@@ -1,6 +1,7 @@
 /** Presentation of the bounded, persisted outline; the model-facing result stays canonical. */
 import type { Theme, ToolDefinition, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { Text, truncateToWidth } from "@earendil-works/pi-tui";
+import { CODE_OUTLINE_MAX_OUTPUT_BYTES, CODE_OUTLINE_MAX_STRUCTURED_BYTES } from "../core/code-outline.ts";
 import { expandDetailHint } from "../extension/shared.ts";
 import type { CodeOutlineToolDetails } from "../tools/code-outline.ts";
 import { createCardFrame } from "./card-frame.ts";
@@ -19,17 +20,25 @@ function validDetails(value: unknown): value is CodeOutlineToolDetails {
 		|| d.hasMore !== (d.totalMatches > d.returned) || d.truncated !== d.hasMore
 		|| !bounded(d.language, 100) || !bounded(d.grammar, 100)
 		|| typeof d.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(d.sha256)) return false;
-	let size = 0;
+	let rawBytes = 0;
+	let visibleCharacters = 0;
 	for (const item of d.symbols) {
 		if (!item || typeof item !== "object") return false;
 		const s = item as Record<string, unknown>;
-		if (!bounded(s.name, 16_384) || !bounded(s.kind, 100)
-			|| (s.container !== undefined && !bounded(s.container, 16_384))
+		if (!bounded(s.name, CODE_OUTLINE_MAX_STRUCTURED_BYTES) || !bounded(s.kind, 100)
+			|| (s.container !== undefined && !bounded(s.container, CODE_OUTLINE_MAX_STRUCTURED_BYTES))
 			|| !integer(s.startLine, 1, 262_145) || !integer(s.endLine, s.startLine, 262_145)) return false;
-		size += s.name.length + s.kind.length + (typeof s.container === "string" ? s.container.length : 0);
-		if (size > 16_384) return false;
+		const fields = s.name + s.kind + (s.container ?? "");
+		rawBytes += Buffer.byteLength(fields);
+		// JSON.stringify leaves DEL and C1 literal. The text fence removes them, while stored rows retain them.
+		visibleCharacters += fields.replace(/[\u007f-\u009f]+/g, "").length;
+		if (rawBytes > CODE_OUTLINE_MAX_STRUCTURED_BYTES || visibleCharacters > CODE_OUTLINE_MAX_OUTPUT_BYTES) return false;
 	}
 	return true;
+}
+
+export function formatOutlineSymbol(symbol: CodeOutlineToolDetails["symbols"][number]): string {
+	return `${JSON.stringify(symbol.name)} [${symbol.kind}]${symbol.container === undefined ? "" : ` in ${JSON.stringify(symbol.container)}`} L${symbol.startLine}-${symbol.endLine}`;
 }
 
 export function renderOutlineCall(args: { path: string; query?: string }, theme: Theme, context: Parameters<NonNullable<ToolDefinition["renderCall"]>>[2]) {
@@ -57,7 +66,7 @@ export function renderOutlineResult(
 		} };
 	}
 	const d = result.details;
-	const rows = d.symbols.map(s => `${JSON.stringify(s.name)} [${s.kind}]${s.container === undefined ? "" : ` in ${JSON.stringify(s.container)}`} L${s.startLine}-${s.endLine}`);
+	const rows = d.symbols.map(formatOutlineSymbol);
 	const metadata = `hasMore=${d.hasMore} · truncated=${d.truncated} · ${d.language} (${d.grammar}) · SHA-256 ${d.sha256}`;
 	const full = [...rows, metadata].join("\n");
 	return createCardFrame({

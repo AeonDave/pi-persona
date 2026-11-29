@@ -40,7 +40,8 @@ function flowResult(name: string, outcome: FlowOutcome): AgentResult {
 	const disposition = flowDisposition(outcome);
 	if (disposition === "done") return base;
 	if (disposition === "stopped") {
-		return { ...base, error: `stopped at checkpoint "${outcome.stoppedAtGate}": not approved`, failureKind: "abort" };
+		const reason = outcome.approvedPlan ? `approved plan saved; open with /plans ${outcome.approvedPlan.planId}` : "not approved";
+		return { ...base, error: `stopped at checkpoint "${outcome.stoppedAtGate}": ${reason}`, failureKind: "abort" };
 	}
 	return { ...base, error: outcome.error ?? "flow failed", failureKind: outcome.cancelled ? "abort" : (outcome.failureKind ?? "agent") };
 }

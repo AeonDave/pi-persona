@@ -15,7 +15,7 @@ const tests = [
 		"Use the council tool to decide: i file di flow di pi-persona meglio in YAML o JSON? Motiva e dai il verdetto."],
 	["03 · SYNTHESIZE (multi-lens audit)", "audit",
 		"Use your default council to review src/ui/agent-tree.ts and report only evidence-backed top risks."],
-	["04 · CRITIC-LOOP", "verify",
+	["04 · CRITIC-LOOP", "dev",
 		"Use your default council to propose a tiny LRU cache design and accept it only after explicit verification."],
 	["05 · PAIR", "dev",
 		"Call council exactly once with strategy pair and roster repair. Evaluate a minimal bounded-queue design and return the driver result plus navigator review."],

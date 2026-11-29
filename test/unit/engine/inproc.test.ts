@@ -574,7 +574,7 @@ test("inproc engine reports an unknown agent and an unresolvable model", async (
 		resolveAgent,
 		contracts,
 		cwd: ".",
-		modelRegistry: { find: () => undefined, getAll: () => [] } as unknown as ModelRegistry,
+		modelRegistry: { find: () => undefined, getAll: () => [], getError: () => undefined } as unknown as ModelRegistry,
 		createSession: fakeSessions([msgEnd("x")]),
 	});
 	const r = await noModel.run({ agent: "a", task: "t", model: "ghost/model" });
@@ -624,6 +624,7 @@ test("inproc engine's unknown-agent error names the installed agents when listAg
 test("inproc engine's model-not-found error names real registry candidates (self-correcting retry)", async () => {
 	const registry = {
 		find: () => undefined,
+		getError: () => undefined,
 		getAll: () => [
 			{ provider: "prov", id: "claude-sonnet-4-6" },
 			{ provider: "prov", id: "claude-haiku-4-5" },

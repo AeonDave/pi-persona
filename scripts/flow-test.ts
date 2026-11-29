@@ -7,13 +7,14 @@
  *   node --import tsx scripts/flow-test.ts
  */
 import * as fs from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { createAgentSession } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, ModelRegistry } from "@earendil-works/pi-coding-agent";
 
 import type { AgentConfig } from "../src/agents/agent.ts";
-import { makeInProcessEngine, type InProcessDeps } from "../src/engine/inproc.ts";
+import { makeInProcessEngine } from "../src/engine/inproc.ts";
+import { userAgentDir } from "../src/extension/agent-dir.ts";
 import { flowHash, parseFlow } from "../src/orchestration/flow.ts";
 import { journalWriter } from "../src/orchestration/flow-journal.ts";
 import { runFlow } from "../src/orchestration/flow-run.ts";
@@ -21,7 +22,8 @@ import { runFlow } from "../src/orchestration/flow-run.ts";
 const MODEL = process.env.LIVE_MODEL || "openai-codex/gpt-5.6-luna";
 const MARKER = "MARKER-ZQ42";
 
-const { session: probe } = await createAgentSession({});
+const agentDir = userAgentDir();
+const { session: probe } = await createAgentSession({ agentDir });
 const operator: AgentConfig = {
 	name: "operator",
 	model: MODEL,
@@ -31,9 +33,9 @@ const operator: AgentConfig = {
 };
 const engine = makeInProcessEngine({
 	resolveAgent: (n) => (n === "operator" ? operator : undefined),
-	modelRegistry: (probe as unknown as { modelRegistry: InProcessDeps["modelRegistry"] }).modelRegistry,
+	modelRegistry: new ModelRegistry(probe.modelRuntime),
 	cwd: process.cwd(),
-	agentDir: process.env.PI_AGENT_DIR || join(homedir(), ".pi", "agent"),
+	agentDir,
 	defaultModel: MODEL,
 });
 

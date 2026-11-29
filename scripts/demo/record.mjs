@@ -65,7 +65,7 @@ const env = {
 	...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^PI_/i.test(key))),
 	HOME: home, USERPROFILE: home,
 	PI_CODING_AGENT_DIR: agentDir, PI_AGENT_DIR: agentDir,
-	PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1", PI_TELEMETRY: "0",
+	PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1",
 	DEMO_SCENARIO: pathToFileURL(scenarioFile).href,
 	TERM: "xterm-256color", COLORTERM: "truecolor", FORCE_COLOR: "3",
 	...scenario.env,

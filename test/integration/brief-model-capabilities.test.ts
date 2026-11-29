@@ -59,8 +59,8 @@ async function delegationPrompt(options: {
 }): Promise<string> {
 	const cwd = tempDir("pi-persona-model-brief-");
 	const agentDir = tempDir("pi-persona-model-brief-agentdir-");
-	const previousAgentDir = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = agentDir;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
 	const agentsDir = path.join(cwd, ".pi", "agents");
 	fs.mkdirSync(agentsDir, { recursive: true });
 	fs.writeFileSync(path.join(agentsDir, "worker.md"), "---\nname: worker\ndescription: bounded helper\n---\nA focused worker.");
@@ -96,8 +96,8 @@ async function delegationPrompt(options: {
 		return result.systemPrompt;
 	} finally {
 		await m.fire("session_shutdown", {}, ctx);
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 	}
 }
 

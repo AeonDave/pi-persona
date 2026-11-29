@@ -15,6 +15,8 @@ import { isPositiveFiniteMs } from "../core/config.ts";
 import { applyEvent, type ChildUsage, createStreamState, feedLines, type ProgressSnapshot, snapshot } from "./stream.ts";
 import { armWatchdogTimeout } from "./watchdog-timeout.ts";
 import { deadlineDiagnostic, type WatchdogDeadline } from "./deadline-diagnostic.ts";
+import { safeChildStderr } from "./model-registry-diagnostic.ts";
+import { cliContextFilesDisabled } from "../extension/pi-cli-args.ts";
 import type { WorkerSession } from "./worker-session.ts";
 
 export interface ChildRunSpec {
@@ -38,6 +40,8 @@ export interface ChildRunResult {
 	usage: ChildUsage;
 	exitCode: number;
 	stderr: string;
+	/** Pi reported a file-level models.json error before stderr redaction. */
+	modelConfigUnavailable?: true;
 	/** True only when an external AbortSignal cancelled the run. */
 	aborted: boolean;
 	/** True when the idle watchdog OR the hard wall-clock cap fired. Disjoint from `aborted`. */
@@ -179,6 +183,7 @@ export async function runChildAgent(
 	const maxLineBytes = 1024 * 1024; // a single unterminated >1 MiB line is stream noise — loud failure, never a silent drop
 
 	const args: string[] = ["--mode", "json", "-p"];
+	if (cliContextFilesDisabled(process.argv)) args.push("--no-context-files");
 	if (spec.session) args.push("--session", spec.session.file);
 	else args.push("--no-session");
 	if (spec.extensionPath) args.push("--extension", spec.extensionPath);
@@ -531,7 +536,7 @@ export async function runChildAgent(
 			output: state.output,
 			usage: state.usage,
 			exitCode,
-			stderr,
+			...safeChildStderr(stderr),
 			aborted,
 			quiescent,
 			// A hard-cap OR startup-deadline kill is a timeout-class death (never a provider reroute) —

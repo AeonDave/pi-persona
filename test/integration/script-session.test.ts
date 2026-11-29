@@ -95,8 +95,8 @@ test("native SDK: script completion wakes once with bounded diagnostics while fu
 	await mkdir(agentDir, { recursive: true });
 	await writeFile(join(cwd, ".pi", "agents", "script-probe.md"), "---\nname: script-probe\nlabel: Script Probe\npersona: true\n---\nScript probe supervisor.\n");
 
-	const previousAgentDir = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = agentDir;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
 	let session: AgentSession | undefined;
 	let disposePromise: Promise<void> | undefined;
 	let releaseScript: (() => Promise<void>) | undefined;
@@ -238,8 +238,8 @@ test("native SDK: script completion wakes once with bounded diagnostics while fu
 			})();
 			await disposePromise;
 		}
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 		// A real job killed at teardown can hold its working directory for a moment on Windows (EBUSY).
 		await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 	}

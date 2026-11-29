@@ -294,7 +294,7 @@ function routingSessionHash(target: string): string | undefined {
 }
 
 /** The same file, spelled two ways. Peers share one registry by construction (that `agentDir`+`hash`
- *  pair IS the registry both sides read), but each reaches it through its own `PI_AGENT_DIR`, which
+ *  pair IS the registry both sides read), but each reaches it through its own profile path, which
  *  may differ in case on Windows or carry relative segments — comparing the peer's path string
  *  byte-for-byte would NACK every large message between two such peers. Directory safety is checked
  *  separately with `lstat`; do not `realpath` here and collapse the accepted spelling contract. */

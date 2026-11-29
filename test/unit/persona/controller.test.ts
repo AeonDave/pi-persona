@@ -26,6 +26,9 @@ class MockHost implements PersonaHost {
 	allToolNames(): string[] {
 		return this.tools;
 	}
+	activeToolNames(): string[] {
+		return this.active;
+	}
 	knownAgents(): string[] {
 		return this.agents;
 	}
@@ -55,15 +58,51 @@ class MockHost implements PersonaHost {
 	warn?: (message: string) => void;
 }
 
-test("activate restricts tools and sets status; deactivate restores the full registry", async () => {
+test("activate restricts tools and sets status; deactivate restores the prior loadout", async () => {
 	const host = new MockHost();
+	host.active = ["read", "write", "delegate"];
 	const c = new PersonaController(host, true);
 	await c.activate(p("name: r\nlabel: R\npersona: true\ntools:\n  allow: [read, delegate]"));
 	assert.deepEqual(host.active, ["read", "delegate"]);
 	assert.equal(host.status, "R");
 	await c.deactivate();
-	assert.deepEqual(host.active, ["read", "grep", "write", "delegate"]);
+	assert.deepEqual(new Set(host.active), new Set(["read", "write", "delegate"]));
 	assert.equal(host.status, undefined);
+});
+
+test("a deny-only persona filters the inherited loadout and still gates calls", async () => {
+	const host = new MockHost();
+	host.active = ["read", "write", "delegate"];
+	const c = new PersonaController(host);
+	await c.activate(p("name: limited\npersona: true\ntools:\n  deny: [write]"));
+	assert.deepEqual(host.active, ["read", "delegate"]);
+	assert.equal(c.gate("write", {})?.block, true);
+	assert.equal(c.gate("delegate", { agent: "scout" }), undefined);
+});
+
+test("switching away from an explicit grant restores the baseline and retains independently activated tools", async () => {
+	const host = new MockHost();
+	host.active = ["read", "write", "delegate"];
+	const c = new PersonaController(host);
+	await c.activate(p("name: reviewer\npersona: true\ntools:\n  allow: [grep]"));
+	assert.deepEqual(host.active, ["grep", "delegate"]);
+	host.tools.push("late_tool");
+	host.active.push("late_tool");
+	await c.activate(p("name: restricted\npersona: true\ntools:\n  deny: [write]"));
+	assert.deepEqual(new Set(host.active), new Set(["read", "delegate", "late_tool"]));
+	host.active = host.active.filter((name) => name !== "read");
+	await c.activate(p("name: default\npersona: true"));
+	assert.deepEqual(new Set(host.active), new Set(["write", "delegate", "late_tool"]));
+});
+
+test("a temporary grant leaves an empty host loadout empty after deactivation", async () => {
+	const host = new MockHost();
+	host.active = [];
+	const c = new PersonaController(host);
+	await c.activate(p("name: reader\npersona: true\ntools:\n  allow: [read]"));
+	assert.deepEqual(host.active, ["read", "delegate"]);
+	await c.deactivate();
+	assert.deepEqual(host.active, []);
 });
 
 test("activate sanitizes and clamps an untrusted persona status label", async () => {
@@ -201,7 +240,7 @@ test("overlapping persona selections finish in request order with one coherent h
 	await c.deactivate();
 	assert.deepEqual(host.model, { provider: "base", id: "b" });
 	assert.equal(host.thinking, "medium");
-	assert.deepEqual(host.active, host.tools);
+	assert.deepEqual(new Set(host.active), new Set(host.tools));
 });
 
 test("persona selection waits for the preceding session commit and recovers after its rejection", async () => {

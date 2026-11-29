@@ -4,24 +4,26 @@
  * and RESUME (a flow skips journaled phases). Run foreground; LIVE_MODEL overrides the default.
  */
 import * as fs from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createAgentSession, ModelRegistry } from "@earendil-works/pi-coding-agent";
 
 import { makeInProcessEngine } from "../src/engine/inproc.ts";
+import { userAgentDir } from "../src/extension/agent-dir.ts";
 import { flowHash, parseFlow } from "../src/orchestration/flow.ts";
 import { journalWriter, parseJournal } from "../src/orchestration/flow-journal.ts";
 import { runFlow } from "../src/orchestration/flow-run.ts";
 
 const MODEL = process.env.LIVE_MODEL || "openai-codex/gpt-5.6-luna";
-const { session: probe } = await createAgentSession({});
+const agentDir = userAgentDir();
+const { session: probe } = await createAgentSession({ agentDir });
 const op = { name: "operator", model: MODEL, systemPrompt: "Follow instructions EXACTLY. Work ONE file per turn — never batch.", source: "h", tools: ["read"] };
 const engine = makeInProcessEngine({
 	resolveAgent: (n) => (n === "operator" ? op : undefined),
 	modelRegistry: new ModelRegistry(probe.modelRuntime),
 	cwd: process.cwd(),
-	agentDir: process.env.PI_AGENT_DIR || join(homedir(), ".pi", "agent"),
+	agentDir,
 	defaultModel: MODEL,
 	childThinking: "xhigh",
 });

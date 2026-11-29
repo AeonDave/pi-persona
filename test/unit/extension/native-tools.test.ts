@@ -1,7 +1,75 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { activateNativeTools, cliRemovedToolNames, cliToolLoadoutIsExplicit, nativeToolNames, nativeToolsForHostDefaults, withNativeToolDefaults } from "../../../src/extension/native-tools.ts";
+import { activateNativeTools, cliToolLoadoutIsExplicit, resolveToolPreferences, nativeToolNames, nativeToolsForHostDefaults, withNativeToolDefaults } from "../../../src/extension/native-tools.ts";
+
+const activeBase = ["read", "bash", "edit", "write", "codemode"];
+const advisoryProfile = {
+	defaultTools: ["+codemode"],
+	tools: [...activeBase, "grep", "find", "ls", "powershell"].map(name => ({ name, sourceInfo: { source: "builtin" } })),
+	active: activeBase, platform: "win32", argv: ["node", "pi"], allows: (_name: string) => true,
+};
+
+const missingNativeToolDefaults = (options: Parameters<typeof resolveToolPreferences>[0]) =>
+	resolveToolPreferences(options).missingDefaults;
+
+test("persona preferences report active selections and recommend only eligible inactive tools in declared order", () => {
+	const ownExtensionPath = "/package/pi-persona/src/extension.ts";
+	const tools = [...advisoryProfile.tools,
+		{ name: "code_outline", sourceInfo: { source: "extension", path: ownExtensionPath } },
+		{ name: "project_index", exposure: "direct", sourceInfo: { source: "sdk" } },
+		...["hidden", "deferred", "codemode", "model-only"].map(exposure =>
+			({ name: `tool_${exposure}`, exposure, sourceInfo: { source: "extension" } })),
+	];
+	const options = { ...advisoryProfile,
+		tools: [...tools, { name: "mcp__local__scan", sourceInfo: { source: "extension" } }], ownExtensionPath,
+		preferredTools: ["project_index", "find", "read", "code_outline", "uninstalled", "tool_deferred", "tool_hidden", "tool_codemode", "tool_model-only", "mcp__local__scan"] };
+	assert.deepEqual(resolveToolPreferences(options), { applicablePreferences: options.preferredTools, active: ["read"], missingDefaults: ["project_index", "find", "code_outline"] });
+	assert.deepEqual(resolveToolPreferences({ ...options, preferredTools: [] }), { applicablePreferences: [], active: [], missingDefaults: [] });
+	assert.deepEqual(resolveToolPreferences({ ...options, argv: ["node", "pi", "--exclude-tools", "ls"] }), { applicablePreferences: options.preferredTools, active: ["read"], missingDefaults: [] });
+	assert.deepEqual(resolveToolPreferences({ ...options, defaultTools: undefined }), { applicablePreferences: options.preferredTools, active: ["read"], missingDefaults: [] });
+	assert.deepEqual(resolveToolPreferences({ ...options, platform: "linux", preferredTools: ["powershell", "grep"] }).missingDefaults, ["grep"]);
+	assert.deepEqual(resolveToolPreferences({ ...options, tools: tools.map(t => ["code_outline", "find"].includes(t.name)
+		? { ...t, sourceInfo: { source: "extension", path: "/other/plugin.ts" } } : t), allows: name => name !== "read" }),
+		{ applicablePreferences: options.preferredTools, active: [], missingDefaults: ["project_index"] });
+});
+
+test("persona preference summaries show platform-applicable names, including uninstalled custom tools", () => {
+	const preferredTools = ["powershell", "missing_tool", "grep"];
+	assert.deepEqual(resolveToolPreferences({ ...advisoryProfile, preferredTools, platform: "linux" }), {
+		applicablePreferences: ["missing_tool", "grep"], active: [], missingDefaults: ["grep"],
+	});
+	assert.deepEqual(resolveToolPreferences({ ...advisoryProfile, preferredTools, platform: "win32" }), {
+		applicablePreferences: preferredTools, active: [], missingDefaults: ["powershell", "grep"],
+	});
+});
+
+test("additive native tool advisory reports only missing, eligible builtin names for the current platform", () => {
+	assert.deepEqual(missingNativeToolDefaults(advisoryProfile), ["grep", "find", "ls", "powershell"]);
+	assert.deepEqual(missingNativeToolDefaults({ ...advisoryProfile, platform: "linux" }), ["grep", "find", "ls"]);
+	const tools = advisoryProfile.tools.filter(tool => tool.name !== "ls").map(tool =>
+		tool.name === "find" ? { ...tool, sourceInfo: { source: "extension" } } : tool);
+	assert.deepEqual(missingNativeToolDefaults({ ...advisoryProfile, tools, active: [...activeBase, "grep"] }), ["powershell"]);
+	assert.deepEqual(missingNativeToolDefaults({ ...advisoryProfile, allows: name => name === "ls" }), ["ls"]);
+	assert.deepEqual(missingNativeToolDefaults({ ...advisoryProfile, defaultTools: ["+codemode", "+find"], active: [...activeBase, "grep", "ls", "powershell"] }), []);
+	for (const exposure of ["hidden", "codemode", "deferred"] as const) {
+		const scoped = advisoryProfile.tools.map(tool => tool.name === "find" ? { ...tool, exposure } : tool);
+		assert.deepEqual(missingNativeToolDefaults({ ...advisoryProfile, tools: scoped, allows: name => name === "find" }), []);
+	}
+});
+
+test("native tool advisory stays quiet for restricted, explicit or malformed selections", () => {
+	for (const defaultTools of [undefined, [], ["read", "bash"], ["+codemode", "read"], ["+codemode", "-grep"], ["+"], ["+ "], ["+codemode,-ls"]]) {
+		assert.deepEqual(missingNativeToolDefaults({ ...advisoryProfile, defaultTools }), []);
+	}
+	for (const selection of [["--tools", "+codemode"], ["-t", "read,bash,edit,write"], ["--no-builtin-tools"], ["--no-tools"], ["-xt", "find"]]) {
+		assert.deepEqual(missingNativeToolDefaults({ ...advisoryProfile, argv: ["node", "pi", ...selection] }), []);
+	}
+	assert.deepEqual(missingNativeToolDefaults({ ...advisoryProfile, active: activeBase.filter(name => name !== "edit") }), []);
+	const replacedBase = advisoryProfile.tools.map(tool => tool.name === "read" ? { ...tool, sourceInfo: { source: "extension" } } : tool);
+	assert.deepEqual(missingNativeToolDefaults({ ...advisoryProfile, tools: replacedBase }), []);
+	assert.deepEqual(missingNativeToolDefaults({ ...advisoryProfile, active: [...activeBase, "grep", "find", "ls", "powershell"] }), []);
+});
 
 test("native tools include only host-registered tools and platform PowerShell", () => {
 	const tools = ["read", "bash", "grep", "find", "ls", "powershell"].map((name) => ({ name, sourceInfo: { source: "builtin" } }));
@@ -86,6 +154,20 @@ test("native activation preserves an explicit Pi CLI tool allowlist", () => {
 	}
 });
 
+test("native tool restrictions come from Pi CLI options, not profile paths or prompt text", () => {
+	assert.equal(cliToolLoadoutIsExplicit(["node", "pi", "--agent-dir", "--no-tools"]), false);
+	assert.equal(cliToolLoadoutIsExplicit(["node", "pi", "--agent-dir", "--", "--no-tools"]), true);
+	assert.equal(cliToolLoadoutIsExplicit(["node", "pi", "--append-system-prompt", "--no-tools"]), false);
+	assert.equal(cliToolLoadoutIsExplicit(["node", "pi", "--", "--no-tools"]), false);
+});
+
+test("a native CLI loadout can be an allowlist or tool modifiers", () => {
+	assert.equal(cliToolLoadoutIsExplicit(["node", "pi", "--tools", "read,bash"]), true);
+	assert.equal(cliToolLoadoutIsExplicit(["node", "pi", "-t", "+grep,-ls"]), true);
+	assert.equal(cliToolLoadoutIsExplicit(["node", "pi", "--no-builtin-tools"]), true);
+	assert.equal(cliToolLoadoutIsExplicit(["node", "pi", "--other"]), false);
+});
+
 test("native defaults augment only an absent grant, never an explicit allowlist", () => {
 	assert.deepEqual(withNativeToolDefaults(undefined, ["grep", "find", "ls"]), ["+grep", "+find", "+ls"]);
 	assert.deepEqual(withNativeToolDefaults([], ["grep"]), []);
@@ -93,13 +175,4 @@ test("native defaults augment only an absent grant, never an explicit allowlist"
 	assert.deepEqual(withNativeToolDefaults(["+grep", "-ls"], ["grep", "find", "ls"]), ["+grep", "-ls"]);
 	assert.deepEqual(nativeToolsForHostDefaults(undefined, ["grep", "find"]), ["grep", "find"]);
 	assert.deepEqual(nativeToolsForHostDefaults(["read", "bash"], ["grep", "find"]), []);
-	assert.deepEqual([...cliRemovedToolNames(["pi", "--tools", "+grep,-ls", "--other"])], ["ls"]);
-	assert.deepEqual([...cliRemovedToolNames(["pi", "--tools", "+read, -grep", "--other"])], ["grep"]);
-	assert.deepEqual([...cliRemovedToolNames(["pi", "--tools=+read,\t-grep "])], ["grep"]);
-	assert.deepEqual([...cliRemovedToolNames(["pi", "-t", "+read, -grep"])], ["grep"]);
-	assert.deepEqual([...cliRemovedToolNames(["pi", "-t=+read,\t-grep "])], ["grep"]);
-	assert.equal(cliToolLoadoutIsExplicit(["pi", "--tools", "read,bash"]), true);
-	assert.equal(cliToolLoadoutIsExplicit(["pi", "-t=read,bash"]), true);
-	assert.equal(cliToolLoadoutIsExplicit(["pi", "--no-builtin-tools"]), true);
-	assert.equal(cliToolLoadoutIsExplicit(["pi", "--other"]), false);
 });

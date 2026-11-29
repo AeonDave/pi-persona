@@ -18,9 +18,9 @@ function boot(t: TestContext, prepare?: (dir: string, file: string) => void) {
 	const file = path.join(data, "settings.json");
 	seedDefaults(root, data, true);
 	prepare?.(data, file);
-	const oldDir = process.env.PI_AGENT_DIR;
+	const oldDir = process.env.PI_CODING_AGENT_DIR;
 	const oldPersist = process.env.PI_PERSONA_PERSIST;
-	process.env.PI_AGENT_DIR = dir;
+	process.env.PI_CODING_AGENT_DIR = dir;
 	delete process.env.PI_PERSONA_PERSIST;
 	const hooks = new Map<string, Handler[]>();
 	const commands = new Map<string, { handler: Handler }>();
@@ -56,7 +56,7 @@ function boot(t: TestContext, prepare?: (dir: string, file: string) => void) {
 	};
 	t.after(async () => {
 		await fire("session_shutdown");
-		if (oldDir === undefined) delete process.env.PI_AGENT_DIR; else process.env.PI_AGENT_DIR = oldDir;
+		if (oldDir === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = oldDir;
 		if (oldPersist === undefined) delete process.env.PI_PERSONA_PERSIST; else process.env.PI_PERSONA_PERSIST = oldPersist;
 	});
 	piPersona(pi as unknown as ExtensionAPI);

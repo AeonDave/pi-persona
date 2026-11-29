@@ -99,10 +99,10 @@
     "node": ">=22.19.0"
   },
   "devDependencies": {
-    "@earendil-works/pi-agent-core": "1.6.1",
-    "@earendil-works/pi-ai": "1.6.1",
-    "@earendil-works/pi-coding-agent": "1.6.1",
-    "@earendil-works/pi-tui": "1.6.1",
+    "@earendil-works/pi-agent-core": "1.7.0",
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@earendil-works/pi-tui": "1.7.0",
     "@types/node": "^22.20.4",
     "@types/pngjs": "6.0.5",
     "fast-check": "^4.10.2",
@@ -114,7 +114,8 @@
     "image": "https://raw.githubusercontent.com/AeonDave/pi-persona/v1.20.2/assets/banner.png",
     "video": "https://cdn.jsdelivr.net/gh/AeonDave/pi-persona@v1.20.2/assets/demo.mp4",
     "extensions": [
-      "./src/extension.ts"
+      "./src/extension.ts",
+      "./src/project-instructions.ts"
     ]
   },
   "dependencies": {

@@ -7,7 +7,7 @@ the work. You can inspect or redirect individual workers without managing every 
 
 | Your request | Start with | What to expect |
 |---|---|---|
-| Implement or fix something | `dev` | A scoped change, checks, and a concise explanation of the result |
+| Implement, fix or check a change | `dev` | A scoped change with evidence, or a checks-only report when you ask for verification without repairs |
 | Build a data pipeline, train or evaluate a model, or analyze data | `data` | Explicit grain, metric definitions, reproducible evidence, and stated uncertainty |
 | Review a change | `audit` | Prioritized, evidence-backed findings; edits only when requested |
 | Turn an idea into an implementation plan | `planner` | Planning first: decisions, dependencies and verifiable steps, with requested implementation as a next step |
@@ -15,14 +15,24 @@ the work. You can inspect or redirect individual workers without managing every 
 | Apply one operation across many independent items | `swarm` | Explicit coverage of completed, failed, and remaining items |
 | Reverse engineer an unfamiliar binary or file format | `reverser` | Artifact-led analysis, competing hypotheses, and evidence-backed conclusions |
 | Handle everyday research, code, documentation, or mixed tasks | `multiagent` | Task-fit delegation, clear hand-offs, and an integrated answer |
-| Repair a failing build or verify an implementation | `verify` | Fresh checks on the actual tree; repairs only when requested, with unresolved failures stated clearly |
+| Choose between alternatives | `magi` | A vote from three perspectives, with the tally and dissent |
+| Compare complete proposals | `judge` | An impartial arbiter weighs at least two valid proposals on an anonymous ballot |
+| Review security evidence | `elite` | An evidence-backed assessment with observed behavior, confidence and gaps |
 
 Switch with `/persona <name>` or F8 (the default shortcut). `/persona seed` installs missing defaults. Existing customized
 persona files remain yours; `/persona restore` replaces installed defaults, so use it only when
 you intend to discard those customizations.
 
-Restart Pi after updating the extension. Known, untouched defaults upgrade automatically; customized
-copies remain unchanged and can be compared with the bundled persona before adopting individual edits.
+After an update, restart Pi or use `/reload`. Known, untouched defaults upgrade automatically.
+The former bundled `verify` profile retires on upgrade. For the same task, select `dev` and ask
+“Run these checks on this revision and report the exit status of each. Leave the code as it is.”
+An edited or project-defined `verify` remains your own persona. The `verifier` worker is still available.
+
+The persona sets the priorities for the first substantive request. Its skill lens tells the
+supervisor which topics to look for in the installed catalog. For example, Planner prioritizes
+interface and migration constraints, while Researcher looks for source evaluation and corroboration.
+If a skill fits, the supervisor loads its instructions and can assign its exact name to a worker.
+The same instructions can serve related follow-ups. A change of subject can warrant another search.
 
 Choose a specialist by the work shape: `reverser` for understanding an unfamiliar artifact, `swarm`
 for independent repeated items, and `multiagent` for general-purpose supervision across kinds of work.
@@ -95,8 +105,11 @@ and trust diagnostics. A receipt confirms submission, not that the worker follow
   neither is a claim about current context occupancy.
 - **`/peek`** gives a compact progress view. A quiet worker is a reason to inspect its last
   progress and current activity, not to launch a duplicate immediately.
-- **`/flow <name> <task>`** runs a flow (`/flow` alone lists them with descriptions; a `gate: true`
-  phase pauses for your approval, showing its output and what runs next). `/orchestrate <task>` runs
+- **`/flow <name> <task>`** runs a flow. Use `/flow` to list flows or `/flow <name>` to preview one.
+  A `gate: true` phase asks for approval before the next phase. A `gate: "plan"` checkpoint also
+  lets you save the reviewed plan and open it in a clean session now or later with `/plans`.
+  [Approved plans](REFERENCE.md#approved-plans)
+- **`/orchestrate <task>`** runs
   the active persona's `orchestration:` block (bundled personas declare `council:` instead, used via the
   `council` tool); both run inline and their result also reaches the
   supervisor's next turn. In the F9 list, `X` stops every running leaf agent after a

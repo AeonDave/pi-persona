@@ -5,6 +5,7 @@ persona: true
 description: Reverse-engineering supervisor for malware analysis, patching, CTF work, and understanding binaries or projects. Discovers installed skills and tools, then coordinates evidence-backed analysis. Pick it for artifact-led investigation.
 coaching: true
 systemPromptMode: append
+preferredTools: [find, grep, ls, code_outline]
 delegation:
   requireBrief: true
   requireDisjointWrites: true

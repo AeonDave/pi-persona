@@ -10,7 +10,7 @@ import { tempDir } from "../../setup/temp-dir.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const FIXTURES = path.join(ROOT, "test", "fixtures", "personas-1.13.4");
-const PERSONAS = ["dev", "planner", "researcher", "swarm", "audit", "verify"] as const;
+const PERSONAS = ["dev", "planner", "researcher", "swarm", "audit"] as const;
 
 for (const name of PERSONAS) {
 	test(`the ${name} experience refresh upgrades the pristine 1.13.4 seed and preserves custom edits`, () => {
@@ -37,15 +37,11 @@ for (const name of PERSONAS) {
 		assert.ok(old);
 		assert.ok(current);
 		const behavior = (persona: NonNullable<typeof old>) => {
-			const { body: _body, description: _description, source: _source, ...contract } = persona;
+			const { body: _body, description: _description, preferredTools: _preferredTools, source: _source, ...contract } = persona;
 			return contract;
 		};
 		const expected = behavior(old);
-		// The refresh changed a persona's declared behaviour in exactly these ways, each on purpose: swarm
-		// declares `ownership: declare` (task 13: `map`'s per-item write-set ledger) and gates parallel writers
-		// at call time; audit and verify gained the call-time gate their own method needs. A persona's council
-		// method (strategy, roster, params) must resolve exactly as it did before; anything else is a refresh
-		// regression.
+		// Pin the intended differences from the older seed as well as the contracts that survive migration.
 		if (name === "swarm") {
 			expected.council = { ...expected.council, params: { ownership: "declare" } };
 			expected.delegation = { requireBrief: true, requireDisjointWrites: true };
@@ -56,11 +52,33 @@ for (const name of PERSONAS) {
 			expected.council = { strategy: "critic-loop", roster: "design", params: { rounds: 2 } };
 			delete expected.tools;
 		}
-		if (name === "audit") expected.delegation = { requireBrief: true };
-		if (name === "verify") expected.delegation = { requireFreshVerification: true, verificationAgents: ["verifier"] };
+		if (name === "planner" || name === "researcher") expected.delegation = { preferDirect: true };
+		if (name === "audit") {
+			expected.delegation = { requireBrief: true };
+			expected.council = { ...expected.council, params: { synthesizer: "reviewer" } };
+		}
 		assert.deepEqual(behavior(current), expected);
 	});
 }
+
+test("only a pristine seeded Verify is retired; an edited profile survives reload", () => {
+	const user = tempDir("pi-persona-verify-retirement-");
+	fs.mkdirSync(path.join(user, "agents"));
+	const target = path.join(user, "agents", "verify.md");
+	const previous = fs.readFileSync(path.join(FIXTURES, "verify.md"), "utf8").replaceAll("\r\n", "\n");
+	for (const eol of ["\n", "\r\n"]) {
+		fs.writeFileSync(target, previous.replaceAll("\n", eol));
+		const result = migratePristineSeededDefaults(ROOT, user);
+		assert.deepEqual(result.retired, [target]);
+		assert.deepEqual(result.warnings, []);
+		assert.equal(fs.existsSync(target), false);
+		assert.deepEqual(migratePristineSeededDefaults(ROOT, user).retired, []);
+	}
+	const custom = previous.replace("Verify", "Local");
+	fs.writeFileSync(target, custom);
+	assert.deepEqual(migratePristineSeededDefaults(ROOT, user).retired, []);
+	assert.equal(fs.readFileSync(target, "utf8"), custom);
+});
 
 test("persona refresh recognizes a pristine CRLF checkout variant", () => {
 	const user = tempDir("pi-persona-crlf-refresh-");

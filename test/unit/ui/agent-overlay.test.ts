@@ -351,6 +351,24 @@ test("a stop aimed at an agent that settles first re-anchors and refuses, instea
 	overlay.dispose();
 });
 
+test("a temporary empty list cannot transfer a stop to a newly armed monitor", (t) => {
+	const tree = new AgentTree();
+	tree.add({ id: "worker", label: "worker" });
+	const stopped: string[] = [];
+	const overlay = new AgentOverlay(tree, TUI_STUB, THEME, () => {}, {
+		onStop: (id) => { stopped.push(id); return true; },
+	});
+	t.after(() => overlay.dispose());
+	tree.remove("worker");
+	assert.match(overlay.render(80).join("\n"), /no agents running/);
+	overlay.handleInput("x"); // no visible row can receive or confirm a directed action
+	tree.add({ id: "monitor:job", kind: "monitor", label: "long-running job" });
+	overlay.handleInput("x");
+	assert.deepEqual(stopped, [], "the first press on the new target only shows the changed selection");
+	overlay.handleInput("x");
+	assert.deepEqual(stopped, ["monitor:job"]);
+});
+
 test("a steer aimed at an agent that settles first is refused the same way", () => {
 	const tree = new AgentTree();
 	tree.add({ id: "a", label: "alpha" });

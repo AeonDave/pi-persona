@@ -240,7 +240,7 @@ export class DelegationNudge {
 	 * The text is fingerprinted immediately and never retained. Returns the reminder text to append to
 	 * that result, or undefined to leave the result untouched.
 	 */
-	observe(toolName: string, size: number, handoffSucceeded = true, failureText?: string): string | undefined {
+	observe(toolName: string, size: number, handoffSucceeded = true, failureText?: string, preferDirect = false): string | undefined {
 		if (GLUE_TOOLS.has(toolName)) return undefined;
 		if (HANDOFF_TOOL_NAMES.has(toolName)) {
 			if (!handoffSucceeded) {
@@ -258,7 +258,7 @@ export class DelegationNudge {
 					this.failedHandoffRepeats = 0;
 				}
 				return renderVisibleCheckpoint("hand-off repair", [
-					"Trigger: hand-off failed before useful work landed; direct-work streak remains active.",
+					"Trigger: hand-off failed before useful work landed.",
 					"Action: fix agent/model/brief/tool grant, then re-dispatch.",
 				]);
 			}
@@ -270,6 +270,7 @@ export class DelegationNudge {
 		// direct work starts a fresh repair sequence.
 		this.failedHandoffKey = undefined;
 		this.failedHandoffRepeats = 0;
+		if (preferDirect) return undefined;
 		const step = Math.max(0, size);
 		this.burn += step;
 		// Only a substantive step advances the run; a trivial call is orchestration glue, not a sweep
@@ -371,20 +372,43 @@ export class PollGuard {
 	}
 }
 
-/** A leading sleep at/above this many seconds holds the turn that background-child wakes need idle. */
+/** A foreground sleep at/above this duration holds the turn that background-child wakes need idle. */
 const LONG_WAIT_SECONDS = 20;
 
 const SLEEP_UNIT_SECONDS: Readonly<Record<string, number>> = { s: 1, m: 60, h: 3600, d: 86_400 };
-// Only the leading statement: GNU `sleep N[smhd]` and PowerShell `Start-Sleep [-Seconds|-s] N` /
-// `-Milliseconds|-m N`. Loops, `a; sleep 30`, scripts and `timeout`/`ping` forms are deliberately out.
-const LEADING_SLEEP = /^\s*(?:sleep\s+(?<bash>[\d.]+)(?<unit>[smhd])?|start-sleep(?:\s+-(?:seconds|s)(?=[:\s]))?[:\s]\s*(?<ps>[\d.]+)|start-sleep\s+-(?:milliseconds|m)[:\s]\s*(?<ms>[\d.]+))(?=[\s;&|)]|$)/i;
+const SLEEP_OPERAND = /^(\d+(?:\.\d*)?|\.\d+)([smhd]?)$/i;
+const POWERSHELL_WAIT = /^start-sleep\s+(?:-(seconds|s|milliseconds|m)(?:\s+|:\s*))?(\d+(?:\.\d*)?|\.\d+)$/i;
+// Inspect only simple foreground commands. Stop at shell syntax we cannot interpret reliably
+// (quoted text, redirects, background jobs, substitutions or control blocks).
+const PLAIN_COMMAND = /^[a-z0-9_./:@%+=,-]+(?:[ \t]+[a-z0-9_./:@%+=,-]+)*$/i;
+const BLOCK_WORD = /^(?:if|then|else|elif|while|until|for|do|done|case|esac|function|exit|return)\b/i;
 
-/** Seconds of a leading long sleep in a shell command, else undefined. */
+function literalWait(statement: string): number | undefined {
+	const ps = POWERSHELL_WAIT.exec(statement);
+	if (ps) return Number(ps[2]) / (ps[1]?.toLowerCase().startsWith("m") ? 1000 : 1);
+	if (!/^sleep[ \t]/i.test(statement)) return undefined;
+	let total = 0;
+	for (const arg of statement.slice(5).trimStart().split(/[ \t]+/)) {
+		const match = SLEEP_OPERAND.exec(arg);
+		if (!match) return undefined;
+		total += Number(match[1]) * (SLEEP_UNIT_SECONDS[match[2]!.toLowerCase()] ?? 1);
+	}
+	return Number.isFinite(total) ? total : undefined;
+}
+
+/** Duration of the first identifiable long foreground wait. */
 export function longWaitSeconds(command: string): number | undefined {
-	const g = LEADING_SLEEP.exec(command)?.groups;
-	if (!g) return undefined;
-	const seconds = g.ms !== undefined
-		? Number(g.ms) / 1000
-		: Number(g.bash ?? g.ps) * (SLEEP_UNIT_SECONDS[g.unit?.toLowerCase() ?? "s"] ?? 1);
-	return seconds >= LONG_WAIT_SECONDS ? seconds : undefined;
+	if (!/\bsleep\b/i.test(command)) return undefined;
+	// Remove shell comments before splitting statements so a semicolon inside a comment stays inert.
+	for (const group of command.replace(/(?:^|[ \t])#[^\r\n]*/gm, "").split(/;|\r?\n/)) {
+		if (!group.trim()) continue;
+		const commands = group.split(/&&|\|/).map(part => part.trim());
+		// An ampersand backgrounds the entire AND-list or pipeline, including earlier commands.
+		if (commands.some(part => !PLAIN_COMMAND.test(part) || BLOCK_WORD.test(part))) return undefined;
+		for (const part of commands) {
+			const seconds = literalWait(part);
+			if (seconds !== undefined && Number.isFinite(seconds) && seconds >= LONG_WAIT_SECONDS) return seconds;
+		}
+	}
+	return undefined;
 }

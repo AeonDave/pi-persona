@@ -16,6 +16,7 @@ import type { ExocomPlane } from "../exocom/plane.ts";
 import type { ExocomSemanticFrame } from "../exocom/envelope.ts";
 import { EXOCOM_WAIT_MAX_MS, waitTimeoutMs } from "../exocom/wait.ts";
 import { normalizeMetadataText } from "../exocom/registry.ts";
+import { armWakeAdvice } from "../extension/shared.ts";
 import { renderLiteralToolResult } from "../ui/literal-tool-result.ts";
 import { renderOutgoingMessageReceipt } from "../ui/outgoing-message.ts";
 import { createReportBody } from "../ui/report-body.ts";
@@ -231,12 +232,12 @@ export function registerExocomWorkTools(pi: ExtensionAPI, deps: ExocomWorkDeps):
 		renderResult: renderWorkMessage("reason", "decline recorded"),
 	});
 
-	pi.registerTool({
+	pi.registerTool<typeof WaitParams, Record<string, unknown>>({
 		name: "exocom_wait",
 		label: "exocom wait",
-		description: `Join one ask WITHOUT blocking this tool call. Returns a retained answer immediately, otherwise a follow-up wakes you on answer or timeout (cap ${EXOCOM_WAIT_MAX_MS}ms).`,
+		description: `Join one ask without blocking this tool call. Returns a retained answer immediately, otherwise schedules a follow-up on answer or timeout (cap ${EXOCOM_WAIT_MAX_MS}ms) while the session stays open. Headless pi -p exits when its turn settles.`,
 		parameters: WaitParams,
-		async execute(_id, params: Static<typeof WaitParams>) {
+		async execute(_id, params: Static<typeof WaitParams>, _signal, _onUpdate, ctx) {
 			identity();
 			const timeoutMs = waitTimeoutMs(params.timeoutMs);
 			const armed = deps.armWait(params.work_key, params.ask_id, timeoutMs);
@@ -247,7 +248,8 @@ export function registerExocomWorkTools(pi: ExtensionAPI, deps: ExocomWorkDeps):
 					{ work_key: params.work_key, ask_id: params.ask_id, status: "answered", ok: answer.ok, msg_id: answer.msg_id },
 				);
 			}
-			return result(`exocom: waiting on ${params.work_key} ask_id=${params.ask_id} · timeout ${timeoutMs}ms · ${armed.id}. End this turn; you will be woken.`, { work_key: params.work_key, ask_id: params.ask_id, timeoutMs, id: armed.id, status: "waiting" });
+			const advice = armWakeAdvice(ctx, "wait", "peer answer", "End this turn; you will be woken.");
+			return result(`exocom: waiting on ${params.work_key} ask_id=${params.ask_id} · timeout ${timeoutMs}ms · ${armed.id}. ${advice}`, { work_key: params.work_key, ask_id: params.ask_id, timeoutMs, id: armed.id, status: "waiting" });
 		},
 		renderCall(args, theme, context) {
 			const pending = renderPendingCall("exocom wait", theme, context);

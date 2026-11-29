@@ -4,7 +4,7 @@ import { Type } from "typebox";
 import { fenceUntrusted } from "../core/fence.ts";
 import { resultReceiptHint } from "../results/retrieval.ts";
 import { expandDetailHint, failureDetails, formatCouncilCallLabel, isInline, toastCause } from "../extension/shared.ts";
-import { knownParams, missingRequiredParams, strategyCatalog } from "../orchestration/strategy.ts";
+import { knownParams, strategyCatalog, validateRequiredParams } from "../orchestration/strategy.ts";
 import { memberBaseLabel, parseRuntimeRosterMember, type RosterMember } from "../orchestration/roster.ts";
 import { formatCouncilResult, humanizeAggregateResult } from "../orchestration/render.ts";
 import type { FailureKind } from "../orchestration/types.ts";
@@ -66,7 +66,7 @@ export function registerCouncilTool(pi: ExtensionAPI, d: CouncilToolDeps): void 
 		persona: Type.Optional(
 			Type.String({
 				description:
-					'Installed persona whose declared council profile to use (for example "magi"). This borrows only its council strategy/roster/params; the active caller remains in control.',
+					"Override only when borrowing a different installed persona's council. Omit for the active persona's own panel and arbiter.",
 			}),
 		),
 		strategy: Type.Optional(
@@ -94,16 +94,14 @@ export function registerCouncilTool(pi: ExtensionAPI, d: CouncilToolDeps): void 
 			"Convene a council of specialists with controlled, complementary biases to deliberate a",
 			"decision or run a coordinated method over a task — returns the selected strategy's result,",
 			"preserving vote tally and dissent when produced.",
-			"Scale it to the task: convene when the method adds value — NOT before every decision, and a",
-			"routine task does not deserve a whole panel. Then act on the result yourself and re-convene only",
-			"when acting surfaces a NEW decision. Do NOT use it for plain independent parallel work: that is",
-			"`delegate`. Interactive sessions run a council in the background: you get a run id at once and ONE",
+			"Use the method the user requests, including for small tasks. Otherwise convene when the configured method adds value.",
+			"Use `map` for a uniform batch with per-item results, and `delegate` for individually specified hand-offs.",
+			"Act on the result and reconvene when a new decision arises. Interactive sessions run a council in the background: you get a run id at once and ONE",
 			"follow-up carries the ruling, so end your turn and never poll it; headless sessions return the",
 			"ruling inline.",
-			'Use `persona: "magi"` to invoke an installed persona\'s declared council without switching away',
-			"from the active caller; its prompt, model, tools, and permissions are never inherited.",
-			"Pass `members` to seat an ad-hoc panel for one call, or `params` to vary the profile's default",
-			'council — e.g. { "reflect": false }.',
+			"Call with just `question` to run the active persona's council. A different `persona` borrows only its declared council settings.",
+			"For an ad-hoc panel, use installed agent names in `members`; give two instances of the same agent different `role` values.",
+			"Use `params` to vary the selected method for this call.",
 			"Pick the strategy by problem class (`*` = required param):",
 		].join(" ")}
 ${strategyCatalog()}`,
@@ -117,9 +115,9 @@ ${strategyCatalog()}`,
 				members: params.members,
 				params: params.params as Record<string, unknown> | undefined,
 			});
-			// A call that cannot run (no such persona, a missing `required` param) is refused HERE, as an
+			// A call that cannot run (no such persona, a missing or malformed required param) is refused HERE, as an
 			// immediate tool error — before a run, a tree row or the model picker exists.
-			const error = resolved.ok ? missingRequiredParams(resolved.value.strategy, resolved.value.params) : resolved.error;
+			const error = resolved.ok ? validateRequiredParams(resolved.value.strategy, resolved.value.params) : resolved.error;
 			if (!resolved.ok || error) {
 				return {
 					content: [{ type: "text", text: `council failed: ${error}` }],

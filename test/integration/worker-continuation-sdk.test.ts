@@ -61,7 +61,7 @@ test("real child Pi reopens its saved conversation and emits only the new turn",
 		const provider = fileURLToPath(new URL("../fixtures/selected-skills-provider.mjs", import.meta.url));
 		await writeFile(receipt, "");
 		await writeFile(join(cwd, "settings.json"), JSON.stringify({ extensions: [provider], retry: { enabled: false }, compaction: { enabled: false } }));
-		const engine = makeEngine({ cwd, resolveAgent: (name) => ({ name, model: "skill-child-test/local", systemPrompt: "Test worker.", source: "test" }), childOptions: { resolveInvocation: (args) => ({ command: process.execPath, args: [cli, ...args] }), env: { PI_AGENT_DIR: cwd, PI_CODING_AGENT_DIR: cwd, PI_OFFLINE: "1", SELECTED_SKILLS_RECEIPT: receipt } } });
+		const engine = makeEngine({ cwd, resolveAgent: (name) => ({ name, model: "skill-child-test/local", systemPrompt: "Test worker.", source: "test" }), childOptions: { resolveInvocation: (args) => ({ command: process.execPath, args: [cli, ...args] }), env: { PI_CODING_AGENT_DIR: cwd, PI_OFFLINE: "1", SELECTED_SKILLS_RECEIPT: receipt } } });
 		const first = await engine.run({ agent: "a", task: "first task", tools: [], session: { file, resume: false } });
 		assert.equal(first.ok, true, first.error);
 		assert.equal(first.sessionSaved, true);
@@ -101,7 +101,7 @@ test("real child rejects changed selected skill before the resumed provider requ
 		await writeFile(skill, originalSkill);
 		await writeFile(receipt, "");
 		await writeFile(join(cwd, "settings.json"), JSON.stringify({ extensions: [provider], retry: { enabled: false }, compaction: { enabled: false } }));
-		const engine = makeEngine({ cwd, resolveAgent: (name) => ({ name, model: "skill-child-test/local", systemPrompt: "Test worker.", source: "test" }), childOptions: { resolveInvocation: (args) => ({ command: process.execPath, args: [cli, ...args] }), env: { PI_AGENT_DIR: cwd, PI_CODING_AGENT_DIR: cwd, PI_OFFLINE: "1", SELECTED_SKILLS_RECEIPT: receipt } } });
+		const engine = makeEngine({ cwd, resolveAgent: (name) => ({ name, model: "skill-child-test/local", systemPrompt: "Test worker.", source: "test" }), childOptions: { resolveInvocation: (args) => ({ command: process.execPath, args: [cli, ...args] }), env: { PI_CODING_AGENT_DIR: cwd, PI_OFFLINE: "1", SELECTED_SKILLS_RECEIPT: receipt } } });
 		const spec = { agent: "a", task: "first", skills: ["audit"], tools: [] };
 		const first = await engine.run({ ...spec, session: { file, resume: false, setExternalWriter: initial.setExternalWriter } });
 		assert.equal(first.ok, true, first.error);

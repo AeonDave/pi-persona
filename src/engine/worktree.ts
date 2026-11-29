@@ -11,6 +11,7 @@
  * its own cwd, i.e. a separate process).
  */
 
+import { isUtf8 } from "node:buffer";
 import { execFile } from "node:child_process";
 import { lstat, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -44,14 +45,14 @@ export function gitFailureCode(error: { code?: unknown; signal?: unknown; killed
 /** Default git runner — `git <args>`, never throwing (returns the exit code). */
 export const defaultGitExec: GitExec = (args) =>
 	new Promise((resolveResult) => {
-		execFile("git", args, { encoding: "utf8", maxBuffer: GIT_MAX_BUFFER, windowsHide: true, timeout: 120_000 }, (err, stdout, stderr) => {
-			if (!err) {
-				resolveResult({ code: 0, stdout, stderr });
+		execFile("git", args, { encoding: "buffer", maxBuffer: GIT_MAX_BUFFER, windowsHide: true, timeout: 120_000 }, (err, stdout, stderr) => {
+			const code = err ? gitFailureCode(err) : 0;
+			// Status 1 can carry a successful --no-index diff. Both paths and patches must survive string transport.
+			if ((code === 0 || code === 1) && !isUtf8(stdout)) {
+				resolveResult({ code: -1, stdout: "", stderr: "Git output contains non-UTF-8 bytes and cannot be represented losslessly" });
 				return;
 			}
-			const e = err as NodeJS.ErrnoException & { code?: number | string; signal?: string | null; killed?: boolean };
-			const code = gitFailureCode(e);
-			resolveResult({ code, stdout: stdout ?? "", stderr: stderr || e.message });
+			resolveResult({ code, stdout: stdout.toString("utf8"), stderr: stderr.toString("utf8") || err?.message || "" });
 		});
 	});
 
@@ -104,7 +105,10 @@ export async function captureWorktreeArtifact(root: string, baseCommit: string, 
 	if (!baseCommit.trim()) {
 		return { ok: false, error: "could not export the isolated worktree diff: starting commit is missing" };
 	}
-	const tracked = await exec(["-C", root, "diff", "--no-ext-diff", "--binary", baseCommit, "--"]);
+	// Export an applicable patch even when Git is configured for human-readable diffs.
+	const diffArgs = ["-C", root, "diff", "--no-ext-diff", "--no-textconv", "--no-color",
+		"--src-prefix=a/", "--dst-prefix=b/", "--binary"];
+	const tracked = await exec([...diffArgs, baseCommit, "--"]);
 	if (tracked.code !== 0) {
 		return { ok: false, error: `could not export the isolated worktree diff: ${tracked.stderr.trim() || `git exited ${tracked.code}`}` };
 	}
@@ -118,7 +122,7 @@ export async function captureWorktreeArtifact(root: string, baseCommit: string, 
 	const parts = tracked.stdout.trim().length > 0 ? [tracked.stdout] : [];
 	let totalChars = tracked.stdout.length;
 	for (const name of listed.stdout.split("\0").filter((entry) => entry.length > 0)) {
-		const result = await exec(["-C", root, "diff", "--no-ext-diff", "--binary", "--no-index", "--", "/dev/null", name]);
+		const result = await exec([...diffArgs, "--no-index", "--", "/dev/null", name]);
 		if (result.code !== 0 && result.code !== 1) {
 			return { ok: false, error: `could not export new file ${name}: ${result.stderr.trim() || `git exited ${result.code}`}` };
 		}
@@ -128,7 +132,7 @@ export async function captureWorktreeArtifact(root: string, baseCommit: string, 
 		}
 		if (result.stdout.trim().length > 0) parts.push(result.stdout);
 	}
-	return { ok: true, diff: parts.join("\n") };
+	return { ok: true, diff: parts.join("") };
 }
 
 /** The caller decides whether its exported result makes cleanup safe. */

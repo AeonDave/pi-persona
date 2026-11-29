@@ -396,6 +396,52 @@ test("after the broker connection drops, the bridge marks the bus offline and pr
 	assert.equal(text, "Progress delivery could not be confirmed. The supervisor may already have received the update.");
 });
 
+test("contact_peer reports no reachable peers after registration fails or the broker disconnects", async () => {
+	for (const mode of ["rejected", "disconnected"] as const) {
+		const pi = makeFakePi();
+		const fake = makeFakeClient({
+			register: async () => { if (mode === "rejected") throw new Error("broker unavailable"); },
+			list: async () => [{ handle: "peer", label: "peer" }],
+		});
+		installBridge(pi.pi, FAKE_CTX, {
+			env: { PI_PERSONA_BUS: "/fake", PI_PERSONA_HANDLE: "child", PI_PERSONA_BUS_TOKEN: BUS_TOKEN, PI_PERSONA_PEERS: "1" },
+			makeClient: () => fake.client,
+		});
+		try {
+			const tool = pi.tool("contact_peer")!;
+			if (mode === "disconnected") {
+				const connected = await tool.execute("before", { action: "list" }, undefined, undefined, FAKE_CTX);
+				assert.deepEqual(connected.details.peers, ["peer"]);
+				fake.drop();
+			}
+			let peers: string[] | undefined;
+			const listing = tool.execute("after", { action: "list" }, undefined, undefined, FAKE_CTX);
+			void listing.then((result: { details: { peers: string[] } }) => { peers = result.details.peers; });
+			// An offline list does not wait for I/O. Check microtasks directly since a recursion
+			// through the settled registration would also prevent a deadline timer from running.
+			for (let i = 0; i < 10; i++) await Promise.resolve();
+			assert.deepEqual(peers, [], mode);
+		} finally { pi.fire("session_shutdown"); }
+	}
+});
+
+test("session_shutdown does not let queued registration success reopen the bridge", async () => {
+	const pi = makeFakePi();
+	let listCalls = 0;
+	const fake = makeFakeClient({ list: async () => { listCalls++; return []; } });
+	installBridge(pi.pi, FAKE_CTX, {
+		env: { PI_PERSONA_BUS: "/fake", PI_PERSONA_HANDLE: "child", PI_PERSONA_BUS_TOKEN: BUS_TOKEN, PI_PERSONA_PEERS: "1" },
+		makeClient: () => fake.client,
+	});
+	// The socket had already registered successfully, but the bridge's promise continuation is queued.
+	pi.fire("session_shutdown");
+	await Promise.resolve();
+	const progress = await pi.tool("contact_supervisor")!.execute("id", { kind: "progress", message: "no wake" }, undefined, undefined, FAKE_CTX);
+	assert.equal(progress.details.delivered, false);
+	assert.equal(fake.sends.length, 0);
+	assert.equal(listCalls, 0);
+});
+
 test("the bridge consumes its credentials: neither token stays in the env tool subprocesses inherit", () => {
 	const env: Record<string, string | undefined> = {
 		PI_PERSONA_BUS: "/fake", PI_PERSONA_HANDLE: "child", PI_PERSONA_BUS_TOKEN: BUS_TOKEN, PI_PERSONA_RESULT_READER_TOKEN: "a".repeat(64),

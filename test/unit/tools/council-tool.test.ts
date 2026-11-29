@@ -37,17 +37,18 @@ function councilTool(): { description: string; parameters: { properties: Record<
 	return tool as unknown as { description: string; parameters: { properties: Record<string, { description?: string }> } };
 }
 
-test("the council description is proportionate: it does not mandate a council before every decision", () => {
+test("an explicit method request takes precedence over routine council sizing", () => {
 	const { description } = councilTool();
 	assert.doesNotMatch(description, /before any significant choice/i);
-	assert.match(description, /not before every decision/i);
+	assert.match(description, /method the user requests, including for small tasks/i);
+	assert.match(description, /otherwise convene when the configured method adds value/i);
 });
 
-test("the council description names when NOT to convene and which sibling tool does that work", () => {
+test("a profile's panel needs only its question; uniform batches and ad-hoc assignments have distinct routes", () => {
 	const { description } = councilTool();
-	assert.match(description, /do not use/i);
-	assert.match(description, /`delegate`/);
-	assert.doesNotMatch(description, /get work done/i);
+	assert.match(description, /just `question` to run the active persona's council/i);
+	assert.match(description, /`map` for a uniform batch with per-item results/i);
+	assert.match(description, /`delegate` for individually specified hand-offs/i);
 });
 
 test("the council description tells the truth about where it runs: background and one wake interactive, inline headless", () => {
@@ -397,6 +398,17 @@ test("a strategy that requires a param fails at once when the call omits it: no 
 			assert.equal(h.tracker.list().length, 0, "nothing was launched");
 			assert.equal(h.stopRegistry.size, 0);
 		}
+	}
+});
+
+test("a malformed required actor is refused before a council run is queued", async () => {
+	for (const mode of ["interactive", "headless"] as const) {
+		const h = councilHarness();
+		const result = await h[mode]({ question: "pick one", strategy: "judge", roster: "magi", params: { judge: { agent: "reviewer", tools: [7] } } });
+		assert.equal(result.isError, true, mode);
+		assert.match(result.content[0].text, /params\.judge.*"tools"/);
+		assert.equal(h.calls.length, 0);
+		assert.equal(h.tracker.list().length, 0);
 	}
 });
 

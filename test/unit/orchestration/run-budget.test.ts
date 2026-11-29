@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import { applyEvent, createStreamState } from "../../../src/engine/stream.ts";
 import { createRunBudget } from "../../../src/orchestration/run-budget.ts";
 
 const LIMITS = { maxChildren: 2, maxConcurrency: 2, timeoutMs: 1000, budgetTokens: 100 };
@@ -25,6 +26,17 @@ test("admit refuses once completed usage reaches the token budget, naming it", (
 	assert.match(stop?.error ?? "", /token budget \(100\)/);
 	assert.doesNotMatch(stop?.error ?? "", /maxChildren/);
 	assert.deepEqual(budget.remaining, { children: 9, tokens: 0 });
+});
+
+test("a completed leg's nested model usage can exhaust the budget before the next admission", () => {
+	const budget = createRunBudget(LIMITS);
+	assert.equal(budget.admit(), undefined);
+	const state = createStreamState();
+	applyEvent(state, { type: "message_end", message: { role: "toolResult", toolName: "codemode",
+		toolCallId: "cm", content: [], usage: { input: 12, output: 88, imageOutput: 74 } } });
+	budget.charge(state.usage);
+	assert.equal(budget.admit()?.limit, "budgetTokens");
+	assert.equal(budget.remaining.tokens, 0);
 });
 
 test("budgetTokens 0 never refuses on tokens and reports unlimited token headroom", () => {

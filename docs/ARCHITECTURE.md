@@ -8,10 +8,14 @@ invariants below win. For the user guide see the [README](../README.md); for the
 in depth see [STRATEGIES.md](STRATEGIES.md); for the contributor quick-reference (commands,
 conventions, gotchas) see [AGENTS.md](../AGENTS.md).
 
-pi-persona is a single Pi coding-agent extension (`@earendil-works/pi-*`, loaded via tsx/jiti — no
+pi-persona's main extension uses Pi's coding-agent API (`@earendil-works/pi-*`, loaded via tsx/jiti — no
 build step) for **supervised multi-agent orchestration**: async workers, live steering, cross-session
 collaboration, and switchable personas. It fuses three concerns — delegation/engine, coordination/bus,
 persona/identity — into one cohesive, cross-OS, data-driven codebase.
+
+The package also includes an independently selectable entry for nested project instructions.
+Supervisors and workers load it through Pi. It has no dependency on the orchestration runtime.
+[Nested project instructions](REFERENCE.md#nested-project-instructions)
 
 ## The model
 
@@ -31,7 +35,9 @@ parses both.
 
 Persona names are data, never dispatch keys. Optional `delegation:` fields apply generic gates to any
 builtin, user, or project persona: `requireBrief`, `outputContract`, `requireDisjointWrites`,
-`requireFreshVerification`, and `verificationAgents`. Council behavior remains independently
+`requireFreshVerification`, and `verificationAgents`. The separate `delegation.preferDirect`
+preference starts work with the supervisor and suppresses routine hand-off reminders. Explicit
+worker and council calls still use the same permission checks. Council behavior remains independently
 declarative through `council: { strategy, roster, params }`; a custom persona can compose any installed
 strategy/team without a core change. Ownership intent follows the agent, not the caller: an agent definition
 can declare the area it alone writes (`writeSet`, e.g. `research` → `.research/`), and a write-capable delegate leg that
@@ -165,7 +171,7 @@ These are the guardrails a contributor must not violate. They are enforced in co
 
 ## Module layout
 
-The supported host is the latest stable Pi (currently 1.6.1). Runtime code uses its public APIs
+The supported host is the latest stable Pi (currently 1.7.0). Runtime code uses its public APIs
 directly; obsolete host facades, ignored SDK options and compatibility-only aliases are removed
 with their callers. Genuine host failures remain explicit rather than fabricating session identity
 or model availability. One-way user-data migrations and retained-history readers are separate data
@@ -357,10 +363,13 @@ and untracked ignored outputs are not exported. The original checkout's ignored 
 untouched; tasks that need local-only inputs must recreate or provide them explicitly. The
 worktree's initial commit is pinned before the worker starts. Export compares the final file state
 against that immutable commit, so worker commits, later unstaged changes and new files are included
-together. A successful export allows the temporary tree to be removed, including after a failed or
+together. Git's display filters and color settings do not affect the patch. Its content and final
+whitespace are preserved. If a text diff contains bytes the result cannot represent as UTF-8,
+the export fails and retains the worktree. A successful export allows the temporary tree to be removed, including after a failed or
 cancelled worker, except for a successfully saved delegate conversation whose tree is retained for
-continuation. A session-backed worker that may still be writing retains the tree without attempting
-concurrent export. Commit history is not applied to the main checkout. If export fails (including
+continuation. A worker that reports it may still be writing retains the tree without exporting,
+including when it has no saved conversation. A session-backed worker must positively confirm
+quiescence. Commit history is not applied to the main checkout. If export fails (including
 the 1,000,000-character artifact limit), or execution throws after the worker callback begins,
 the directory and its worktree registration are retained for manual recovery. The result identifies
 the path, pinned starting commit and cause; it preserves the worker's available output, usage,
@@ -544,12 +553,13 @@ the resolver cache for future runs, never changing an already-running worker.
 
 Native manual and automatic compaction remain Pi-owned. After `session_compact`, Persona prepares
 a bounded request-local snapshot of queued/running and pending uncollected runs, their available
-session-backed result refs, and pending ask IDs. It is scoped to the compaction entry's session and
-branch and remains eligible until the first successful assistant response. The snapshot has no task
-or report bodies, creates no persistent history entry or operator card, and does not wake the model;
-its timestamp makes clear that the observed status can change.
+session-backed result refs, and pending ask IDs. Persona attaches the timestamped observation to a
+request-local copy of Pi's compaction summary. Pi preserves that message when a persona or Mind
+supplies the final system prompt. The checkpoint belongs to the compaction entry's session and
+branch. A retry observes the tracker again and the first successful assistant response consumes
+the checkpoint. Session storage, tool results and wake delivery retain their normal contracts.
 
-Idle compaction is retained behind a hard host-qualification gate. Pi 1.4.0 through 1.6.1 have a reproduced
+Idle compaction is retained behind a hard host-qualification gate. Pi 1.4.0 through 1.7.0 have a reproduced
 controller-cleanup race between overlapping manual compactions; a public hook veto cannot prevent
 it. The entry point must return before constructing its scheduler or registering any lifecycle/input
 hooks, regardless of saved preferences or environment overrides. Context settings expose this block
@@ -864,6 +874,8 @@ schema, provenance, freshness and application checks; valid JSON alone does not 
   to the bus, not read or acted on by the peer. Each child is limited to 64 pending receipts with a
   maximum 10-second wait. Abort, disconnect, a full or missing inbox, or a lost receipt reports
   `delivered: false`. It never waits for a recipient answer or approval and does not replay.
+  A connected worker gives the broker 10 seconds to acknowledge ordinary registration. If the
+  connection ends, peer discovery returns an empty roster and a late acknowledgement cannot reopen it.
   `extension/broker-host.ts`'s `SupervisorBroker` owns the lifecycle: it starts
   the host lazily on the first child-engine build and warns once on a failed bind. The broker subscribes
   to the local bus after binding and leaves endpoint teardown to the native listener. Broker and Exocom
@@ -1377,7 +1389,7 @@ There is no `sync`/`async` switch on `delegate` and no `intercom wait`; the mode
   Two call-time guards (under `config.nudge`, `PI_PERSONA_NUDGE=off` disables both) stop the in-turn
   waits that would block those wakes: a repeated `intercom peek`/`result` whose answer has not changed
   (per scope; `steer`/`stop` reset it) is refused, then asks Pi to end the turn (`terminate` is a hint
-  Pi honours when the peek is the batch's only call); a leading long `sleep`/`Start-Sleep` (>= 20s) is
+  Pi honours when the peek is the batch's only call); a literal foreground `sleep`/`Start-Sleep` (>= 20s) in a simple command chain is
   stopped while background children run or are being launched (interactive only; a sleep prepared
   before a same-batch `delegate` is an accepted false negative). A `delegate` fan-out (`tasks`) is
   held and delivered as ONE completion follow-up when its last member settles, with every failed leg
@@ -1396,8 +1408,12 @@ There is no `sync`/`async` switch on `delegate` and no `intercom wait`; the mode
   slots (one flow invocation shares ONE run budget across all its phases); token budgets, the child limit, the delegation ledger and the fork-bomb guard stay in the SDK and
   engine. A flow parked at a checkpoint is blocked on the OPERATOR: the run carries `awaiting`, peek reads
   `waiting for operator at checkpoint <id>`, the stall watchdog skips it and nothing wakes the model; a
-  rejected checkpoint settles the run `stopped` and the plan reaches the model as its partial output. A
-  persona's `council:` defaults resolve unchanged when the call omits strategy, roster and params. The
+  rejected checkpoint settles the run `stopped` and the plan reaches the model as its partial output.
+  A saved plan checkpoint stops all downstream phases. The operator receives its workspace-scoped
+  receipt and can start a new session once the current one has no other work. The original session
+  retains the flow result without waking its supervisor to carry out the saved plan.
+  [Approved plans](REFERENCE.md#approved-plans)
+  A persona's `council:` defaults resolve unchanged when the call omits strategy, roster and params. The
   mandated `orchestration:` path stays PRE-turn and inline (its result is the supervisor's first answer),
   as do the `/orchestrate` and `/flow` slash commands; those runs register their own abort under their root
   row, so shutdown ends the whole run. **Shutdown stops everything.** Every `session_shutdown` (reload,
@@ -1597,8 +1613,10 @@ must pass. The broker's transport is the only OS-specific code, confined to `bus
   callback or thunk; a run limit is not one — it is the refused leg's own result): the batch stops pulling new items and rethrows the FIRST error immediately.
   `runPersonaStrategy` returns `null` only for "nothing to run" (a persona naming no mode) — that
   is not a failure.
-- Model/thinking baseline is snapshot-once and restored on omit; tools are restored from the **full**
-  registry, never the active subset ("never strip Pi power").
+- The controller captures model and thinking before their first override and restores each when
+  the next persona omits it. A persona with tool restrictions uses the session's active selection
+  as its baseline. Clearing the restriction restores the inherited selection. A persona's
+  `preferredTools` feeds operator guidance and has no effect on the active selection or permissions.
 - The completion/mutation guard keeps child-claimed success ≠ runtime-verified; the `maxChildren` cap
   refuses an oversized fan-out **visibly** (each leg past it is a failed `limit` result and `map` reports
   the items it did not run), never by silently trimming it.

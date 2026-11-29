@@ -356,7 +356,7 @@ export class AgentOverlay extends Container implements Focusable {
 		const anchored = this.selectedId !== undefined ? leaves.find((r) => r.node.id === this.selectedId) : undefined;
 		const nodes = leaves.map((row) => row.node);
 		const leaf = anchored ?? leaves.find((r) => !isNonAgentNode(r.node) && (!isAgentGroup(r.node, nodes) || this.actions.canStop?.(r.node.id) === true)) ?? leaves.find((r) => !isNonAgentNode(r.node)) ?? leaves.find((r) => r.node.kind !== "resource-group") ?? leaves[0];
-		if (this.selectedId !== undefined && anchored === undefined && leaf !== undefined) this.aimLost = true;
+		if (this.selectedId !== undefined && anchored === undefined) this.aimLost = true;
 		this.selectedId = leaf?.node.id;
 		return leaf;
 	}
@@ -369,7 +369,7 @@ export class AgentOverlay extends Container implements Focusable {
 	 */
 	private aimedLeaf(leaves: FlatRow[]): FlatRow | undefined {
 		const leaf = this.selectedLeaf(leaves);
-		if (!this.aimLost) return leaf;
+		if (!leaf || !this.aimLost) return leaf;
 		this.aimLost = false;
 		this.refresh();
 		return undefined;

@@ -1020,7 +1020,7 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 					...(state.collaboration?.tasks.filter((task) => !task.finished && (task.taken?.from_session ?? task.created.from_session) === exocomSessionId).map((task) => task.created.work_key) ?? []),
 				]);
 				for (const work_key of workKeys) {
-					commitLedgerEvent(exocomLedgerFile, {
+					const released = commitLedgerEvent(exocomLedgerFile, {
 						kind: "release",
 						work_key,
 						from_session: exocomSessionId,
@@ -1028,6 +1028,9 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 						msg_id: randomUUID(),
 						ts: new Date().toISOString(),
 					}, { prune: currentLedgerPruneOptions });
+					// A failed ledger transaction affects this whole ledger. Drop the lease below
+					// so peers reconcile the rest, instead of spending a lock retry window per key.
+					if (!released.ok && "transactionFailed" in released) break;
 				}
 			} catch {
 				/* Teardown stays best-effort; registry lease reconciliation handles a crash-equivalent. */

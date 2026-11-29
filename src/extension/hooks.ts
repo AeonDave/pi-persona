@@ -6,9 +6,9 @@ import { existsSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import type { AgentConfig } from "../agents/agent.ts";
-import { buildExocomBrief, RUNTIME_CONTEXT_GUIDANCE } from "../core/brief.ts";
+import { buildExocomBrief, PERSONA_SKILL_ORIENTATION, RUNTIME_CONTEXT_GUIDANCE } from "../core/brief.ts";
 import { EVIDENCE_GUIDANCE } from "../core/evidence.ts";
-import { canCallTool, canDelegateTo, canFanOut } from "../core/capabilities.ts";
+import { canCallTool, canDelegateTo } from "../core/capabilities.ts";
 import type { PiPersonaConfig } from "../core/config.ts";
 import { fenceUntrusted } from "../core/fence.ts";
 import { HANDOFF_TOOL_NAMES, longWaitSeconds, type DelegationNudge, type PersistenceNudge, type PollGuard } from "../core/nudge.ts";
@@ -127,9 +127,10 @@ export interface HookHost {
 	reportDataRootMigration(ctx: ExtensionContext): void;
 	reportSpineWarning(ctx: ExtensionContext): void;
 	reportDefinitionCollisions(ctx: ExtensionContext): void;
+	reportNativeToolDefaults(ctx: ExtensionContext): void;
 	userAgentDir(): string;
 	loadFlow(cwd: string, name: string): { ok: true; flow: FlowSpec } | { ok: false; error: string } | undefined;
-	runFlowVisible(ctx: ExtensionContext, spec: FlowSpec, task: string): Promise<{ output: string; ok: boolean; cancelled?: boolean; error?: string; failureKind?: FailureKind; resultReceipt?: ResultReceipt }>;
+	runFlowVisible(ctx: ExtensionContext, spec: FlowSpec, task: string): Promise<{ output: string; ok: boolean; cancelled?: boolean; error?: string; failureKind?: FailureKind; resultReceipt?: ResultReceipt; approvedPlan?: { planId: string } }>;
 	runStrategyVisible(ctx: ExtensionContext, orch: OrchestrationGrammar, task: string, label: string): Promise<{ output: string; ok: boolean; error?: string; failureKind?: FailureKind; resultReceipt?: ResultReceipt } | undefined>;
 	personaGrammarError(err: unknown): string;
 	intercomRecipient(input: Record<string, unknown>, askId: string | undefined): string;
@@ -157,6 +158,10 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 	const toolAllowed = (name: string): boolean => {
 		const caps = h.controller.capabilities;
 		return pi.getActiveTools().includes(name) && (!caps || canCallTool(caps, name));
+	};
+	const hasDelegateTarget = (): boolean => {
+		const caps = h.controller.capabilities;
+		return toolAllowed("delegate") && h.agents.some((a) => !caps || canDelegateTo(caps, a.name));
 	};
 	// ── restore honesty ───────────────────────────────────────────────────────
 	// A reload/resume/`pi -c` ends this instance and with it every background run, armed timer and
@@ -329,6 +334,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 			}
 		}
 		memoryOwnerReady();
+		if (_event?.reason === "startup") h.reportNativeToolDefaults(ctx);
 	});
 
 	pi.on("session_shutdown", async (event, ctx) => {
@@ -338,6 +344,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		h.lastCtx = ctx;
 		recordLostWork(ctx); // before the notifiers/timers/runs below are torn down
 		h.disposed = true; // gate any late async-run onComplete from touching the next session's instance
+		if (event?.reason === "reload") h.controller.restoreTools();
 		h.deferredOrchestrations.length = 0;
 		h.pendingOrchestration = undefined;
 		h.stopPeek(); // h.reload-hygiene: never leak the idle-peek timer across sessions
@@ -469,6 +476,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		// Stable system-level interpretation of runtime metadata. Never append an acknowledgement
 		// request to the conversation: that would recreate the old identity pseudo-turn loop.
 		prompt = `${prompt}\n\n${RUNTIME_CONTEXT_GUIDANCE}\n\n${EVIDENCE_GUIDANCE}`;
+		if (h.controller.activePersona && event.messageType === "user") prompt += `\n\n${PERSONA_SKILL_ORIENTATION}`;
 		// The session time anchor (core/time.ts). Unconditional, unlike both briefs below: a supervisor
 		// that has been working for hours needs to know it whether or not h.agents or peers exist. It goes
 		// in the SYSTEM prompt because the prompt is re-composed and re-sent every turn rather than
@@ -492,7 +500,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 				: "Headless: a wake is delivered only if it fires before your turn settles; do not end the turn to wait for one.";
 			prompt = `${prompt}\n\n[Session wakes] ${wakeGuidance.join(" ")} ${wakeTail} Avoid duplicate watches.`;
 		}
-		const brief = h.delegationBrief(ctx);
+		const brief = toolAllowed("delegate") ? h.delegationBrief(ctx) : undefined;
 		if (brief) prompt = `${prompt}\n\n${brief}`;
 		// Per-turn exocom peer AWARENESS (mirrors the delegation brief above): regenerated from the
 		// live registry every turn so it cannot desync, and gated implicitly — exocom.plane is only
@@ -516,17 +524,6 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 				}
 			}
 			const xcaps = h.controller.capabilities;
-			// Holding the bus says nothing about `delegate` (canUseBus keys off `intercom` alone), so
-			// read the persona the way h.delegationBrief does — absent capabilities ⇒ unrestricted — but
-			// gate on a REACHABLE target, which is stricter than h.delegationBrief: that one still renders
-			// (with `installedCount`, to say "your allowlist filtered everything away") when fan-out is
-			// allowed and no target survives, whereas urging a peer-vs-sub-agent split with nothing to
-			// delegate to would point the model at a call the gate refuses.
-			// `canFanOut(xcaps)` is defence in depth, not a live branch: `resolveCapabilities` empties
-			// `delegateTargets` whenever the delegate tool is absent (core/capabilities.ts), so the
-			// second conjunct already implies the first and no test can kill the first alone. Kept
-			// because it states the structural rule the second conjunct only happens to encode.
-			const canDelegate = xcaps ? canFanOut(xcaps) && h.agents.some((a) => canDelegateTo(xcaps, a.name)) : h.agents.length > 0;
 			const scope = exocom.scope;
 			const xbrief = buildExocomBrief((peers ?? []).map((p) => {
 				const workspaceId = p.workspace_id ?? scope?.scopeWorkspaceId;
@@ -543,7 +540,8 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 					} : {}),
 				};
 			}), {
-				canDelegate,
+				canDelegate: hasDelegateTarget(),
+				...(h.controller.activePersona?.delegation?.preferDirect ? { preferDirect: true } : {}),
 				tools: {
 					name: !xcaps || canCallTool(xcaps, "exocom_name"),
 					list: !xcaps || canCallTool(xcaps, "exocom_list"),
@@ -662,7 +660,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 				}
 			}
 		}
-		// A long leading sleep holds the turn that the idle-gated completion wake needs idle (and queues
+		// A long foreground sleep holds the turn that the idle-gated completion wake needs idle (and queues
 		// the operator's steering). Interactive only: a headless leg runs inline, so the model is parked
 		// in the delegate call and no wake is waiting on the turn.
 		if (h.config.nudge && ctx.hasUI === true && !event.parentToolCallId && (event.toolName === "bash" || event.toolName === "powershell") && typeof input.command === "string") {
@@ -860,7 +858,9 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		// Grinding-by-hand reminder: a RUN of substantive hands-on commands on the supervisor's own
 		// tools (delegate/council/flow reset the run). `size` classifies substantive vs glue + fat dump.
 		const size = text.length;
-		const sweepNote = h.delegationNudge.observe(event.toolName, size, !errorPatch && event.isError !== true, text);
+		const sweepNote = hasDelegateTarget()
+			? h.delegationNudge.observe(event.toolName, size, !errorPatch && event.isError !== true, text, h.controller.activePersona?.delegation?.preferDirect)
+			: undefined;
 		if (sweepNote) notes.push(sweepNote);
 		// Premature-surrender reminder: a delegated leg that came back BLOCKED/UNKNOWN (delegate/council/flow
 		// results only; because those reset the run the two never fire on one event).
@@ -901,7 +901,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		ctx: ExtensionContext,
 		orch: OrchestrationGrammar,
 		task: string,
-	): Promise<MandatoryOutcome> {
+	): Promise<MandatoryOutcome | undefined> {
 		const flowName = orch.mode === "flow" ? orch.flow : undefined;
 		const label = flowName ? `flow ${flowName}` : (resolveStrategyName(orch) ?? "strategy");
 		try {
@@ -916,6 +916,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 					return mandatoryFailure(label, error, error, "contract");
 				}
 				const outcome = await h.runFlowVisible(ctx, parsed.flow, task);
+				if (outcome.approvedPlan) return undefined; // operator parked the task; no supervisor turn
 				const output = outcome.output || "(the flow returned no output)";
 				if (outcome.ok) return { label, output, ok: true, ...(outcome.resultReceipt ? { resultReceipt: outcome.resultReceipt } : {}) };
 				const error = outcome.cancelled
@@ -970,10 +971,12 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		try {
 			const result = await executeMandatoryOrchestration(h.lastCtx, item.orchestration, item.task);
 			if (h.disposed) return false;
-			h.pendingOrchestration = result;
-			// Source is "extension", so the input hook will not orchestrate this replay again.
-			sendPersonaFollowUp(pi, item.task, "pi-persona-deferred-input");
-			return true;
+			if (result) {
+				h.pendingOrchestration = result;
+				// Source is "extension", so the input hook will not orchestrate this replay again.
+				sendPersonaFollowUp(pi, item.task, "pi-persona-deferred-input");
+				return true;
+			}
 		} catch (err) {
 			h.pendingOrchestration = undefined;
 			if (!h.disposed) {
@@ -985,6 +988,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 			h.orchestrating = false;
 			h.processingDeferredOrchestration = false;
 		}
+		return processNextDeferredOrchestration(); // a parked task starts no turn to drain the FIFO
 	}
 
 	pi.on("input", async (event, ctx) => {
@@ -1018,6 +1022,10 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 			h.pendingOrchestration = await executeMandatoryOrchestration(ctx, orch, task);
 		} finally {
 			h.orchestrating = false;
+		}
+		if (!h.pendingOrchestration) {
+			await processNextDeferredOrchestration();
+			return { action: "handled" };
 		}
 		// Let the user's original prompt proceed; the ruling is injected (hidden) into the
 		// turn's system prompt via before_agent_start — no internal plumbing in the chat.

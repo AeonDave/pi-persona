@@ -6,6 +6,41 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- A plan checkpoint can carry the approved objective and plan into a fresh Pi session or save
+  them for tomorrow. Use `/plans` in the same workspace and profile to pick one up.
+- A separately selectable extension discovers nested project instructions and requires them to
+  reach the model before a native edit or write. It respects workspace trust and Pi's context-file settings.
+- The foreground-wait guard recognizes compound sleep durations and simple command chains while
+  background workers are running.
+- Bundled personas declare preferred tools. The TUI can suggest the exact additions to
+  Pi's `defaultTools`, and `/doctor` shows the active persona's preferences.
+- Switching away from a persona restores the tools it changed. A deny-only persona now filters
+  the session's active tools, so switching personas keeps previously inactive shells and tools off.
+- Pi codemode scripts can filter `code_outline` symbols and pass their line ranges directly to
+  `read`. Scripts that parsed outline text should use the returned object's `symbols` array.
+- Interactive startup can point out native search tools or Windows PowerShell left inactive by
+  a `defaultTools` list such as `["+codemode"]` and show which entries to add.
+- Personas consult the installed skill catalog for each new task using the profile's own priorities.
+  Planner and Researcher start directly, and Audit gathers independent first reviews.
+- Dev supports checks-only requests. It replaces the bundled Verify persona while preserving
+  customized profiles and the verifier worker.
+- Swarm passes each declared write set to its worker and reports failed verification at the run level.
+  Judge retains a lone proposal unjudged and reports coverage for partial panels.
+
+- After compaction, the supervisor receives outstanding worker and question IDs even when a
+  persona or Mind supplies a custom system prompt. A retry uses the latest worker state.
+- Isolated workers preserve Git patch content, including trailing whitespace. If the text cannot
+  be exported losslessly, Persona keeps the checkout and reports its recovery path.
+- F9 protects a newly selected job when the previous selection disappears between screens.
+- A disconnected worker can finish a peer lookup. A broker that accepts a connection but never
+  acknowledges registration can no longer hold the lookup open indefinitely.
+- Exocom preserves the last complete claim when a journal repair fails and bounds the time spent
+  releasing claims when the ledger is unavailable at shutdown.
+- An explicit council roster overrides a persona's inline members. Changing to a strategy that
+  declares its own default team selects that team.
+- `/flow <name>` previews each phase, its team, dependencies and approval checkpoints. Adding a task runs it.
+- Flows reject malformed dependencies and checkpoint flags. An unknown strategy or team, or an
+  invalid required strategy parameter, identifies the affected phase before model selection.
 - A worker can request an idle window longer than Node's maximum single timer delay. A slow session
   shutdown can no longer turn a completed in-process run into a timeout.
 - Timeout diagnostics preserve the error observed before cancellation. Idle failures also identify
@@ -19,8 +54,13 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   range, truncation status and a quoted excerpt before the full protocol receipt.
 - Intercom replies identify the asking worker. Exocom message cards let you read the full outgoing
   message, question, answer or reason for declining. Batched updates keep each sender with its text.
-- Persona now requires Pi 1.6.1. Terminals that display Pi's program status show a flow's
-  Approve/Reject checkpoint as a permission request.
+- Persona now requires Pi 1.7.0. The supervisor, workers and Exocom use the profile selected by
+  `pi --agent-dir`, even when a shell also exports `PI_AGENT_DIR`.
+- Worker totals and strategy token budgets include model usage reported by tools such as
+  codemode image generation and classification.
+- Workers point to the active profile's `models.json` when Pi reports a problem loading it.
+  Child-process diagnostics keep private configuration excerpts out of worker reports.
+- Terminals that display Pi's program status show a flow's Approve/Reject checkpoint as a permission request.
 
 ## [1.20.2](https://github.com/AeonDave/pi-persona/releases/tag/v1.20.2) - 2026-11-25
 

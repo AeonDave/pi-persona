@@ -40,7 +40,8 @@ import type { AgentRunSpec, InfrastructureFailure, SteerFn, StrategyEngine } fro
 import type { AgentResult } from "../orchestration/types.ts";
 import { makeReadResultTool } from "../tools/read-result.ts";
 import { makeCodeOutlineTool } from "../tools/code-outline.ts";
-import { cliRemovedToolNames, cliToolLoadoutIsExplicit, nativeToolNames, withNativeToolDefaults } from "../extension/native-tools.ts";
+import { cliToolLoadoutIsExplicit, nativeToolNames, withNativeToolDefaults } from "../extension/native-tools.ts";
+import { cliContextFilesDisabled } from "../extension/pi-cli-args.ts";
 import { admitResultReadTool, referenceHandoffFailure } from "./result-grant.ts";
 import { makeScopedResultReader, type ResultArchiveView } from "../results/retrieval.ts";
 import { looksLikeProviderError } from "./errors.ts";
@@ -49,6 +50,7 @@ import { nextChildHandle } from "./handles.ts";
 import { combineSignals } from "./signals.ts";
 import { toolModifierFailure, unknownAgentFailure, unknownContractFailure } from "./spec-preflight.ts";
 import { mergeSessionToolAllowlist } from "./session-tools.ts";
+import { modelConfigRemedy } from "./model-registry-diagnostic.ts";
 import { applyEvent, createStreamState, emptyUsage, type ProgressSnapshot, snapshot } from "./stream.ts";
 import { armWatchdogTimeout } from "./watchdog-timeout.ts";
 import { deadlineDiagnostic, type WatchdogDeadline } from "./deadline-diagnostic.ts";
@@ -232,6 +234,7 @@ const createPiSession: CreateInProcSession = async (opts) => {
 		cwd: opts.cwd,
 		agentDir: opts.agentDir,
 		settingsManager,
+		noContextFiles: cliContextFilesDisabled(process.argv),
 		// A worker never owns the terminal: a package the loader installs must not write git/npm output
 		// over the supervisor's TUI or stderr, nor wait on a credential prompt nobody can answer.
 		packageCommandOutput: "capture",
@@ -248,9 +251,8 @@ const createPiSession: CreateInProcSession = async (opts) => {
 		["grep", "find", "ls", "powershell"].map((name) => ({ name, sourceInfo: { source: "builtin" } })),
 		process.platform,
 	).filter((name) => !customOverrides.has(name));
-	const cliRemoved = cliRemovedToolNames(process.argv);
 	const nativeDefaults = settingsManager.getDefaultTools() === undefined && !cliToolLoadoutIsExplicit(process.argv)
-		? hostNativeNames.filter((name) => !cliRemoved.has(name))
+		? hostNativeNames
 		: [];
 	const selectedTools = withNativeToolDefaults(opts.tools, nativeDefaults);
 	const tools = selectedTools?.every((name) => name.startsWith("+") || name.startsWith("-"))
@@ -318,6 +320,16 @@ function resolveModel(reg: ModelRegistry, ref: string | undefined): unknown {
 		if (m) return m;
 	}
 	return reg.getAll().find((m) => m.id === ref);
+}
+
+function missingModelHint(registry: ModelRegistry, ref: string | undefined): string {
+	const remedy = modelConfigRemedy(registry.getError() ?? "");
+	if (remedy) return ` — ${remedy}`;
+	const all = registry.getAll().map((model) => `${model.provider}/${model.id}`);
+	const fragment = (ref ?? "").split("/").pop()?.toLowerCase() ?? "";
+	const matches = fragment ? all.filter((candidate) => candidate.toLowerCase().includes(fragment)) : [];
+	const candidates = (matches.length ? matches : all).slice(0, 5);
+	return candidates.length ? ` — try e.g.: ${candidates.join(", ")}` : "";
 }
 
 // Ref-counted fork-bomb guard: PI_PERSONA_DISABLE stays "1" while ANY sub-session is being
@@ -480,18 +492,12 @@ export function makeInProcessEngine(deps: InProcessDeps): StrategyEngine {
 			const model = resolveModel(deps.modelRegistry, ref);
 			if (!model) {
 				const src = spec.model ? "spec" : picked ? "agent picker" : cfg.model ? "agent config" : "default";
-				// Make the failure self-correcting: name a few real registry refs (nearest
-				// matches first) so the supervisor's retry can pick a valid model at once.
-				const all = deps.modelRegistry.getAll().map((m) => `${m.provider}/${m.id}`);
-				const frag = (ref ?? "").split("/").pop()?.toLowerCase() ?? "";
-				const near = frag ? all.filter((r) => r.toLowerCase().includes(frag)) : [];
-				const hint = (near.length > 0 ? near : all).slice(0, 5);
 				return beforeStart({
 					agent: spec.agent,
 					output: "",
 					usage: emptyUsage(),
 					ok: false,
-					error: `[${spec.agent} · ${ref ?? "(no model)"}] model not found in registry (from ${src})${hint.length > 0 ? ` — try e.g.: ${hint.join(", ")}` : ""}`,
+					error: `[${spec.agent} · ${ref ?? "(no model)"}] model not found in registry (from ${src})${missingModelHint(deps.modelRegistry, ref)}`,
 					failureKind: "unknown-model",
 					...thinkingMetadata,
 				});

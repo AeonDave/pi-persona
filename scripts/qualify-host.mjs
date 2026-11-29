@@ -10,13 +10,12 @@
 
 import assert from "node:assert/strict";
 import { requireCurrentPiHost } from "./lib/package-qualification.ts";
+import { registerQualificationHost } from "./lib/qualification-host.ts";
 import { readFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const HOST_PACKAGES = ["pi-coding-agent", "pi-ai", "pi-agent-core", "pi-tui", "pi-codemode", "pi-mcp"];
 const hostRootArg = process.argv[2];
 if (!hostRootArg || !isAbsolute(hostRootArg)) {
 	throw new Error("Pass the absolute installed @earendil-works/pi-coding-agent package root as the first argument.");
@@ -126,23 +125,12 @@ const missingModelId = "stale";
 const missingRef = `${missingProviderId}/${missingModelId}`;
 
 const routedPackages = new Set();
-registerHooks({
-	resolve(specifier, context, nextResolve) {
-		for (const packageName of HOST_PACKAGES) {
-			const bare = `@earendil-works/${packageName}`;
-			if (specifier === bare) {
-				const packageRoot = packageName === "pi-coding-agent"
-					? hostRoot
-					: join(hostRoot, "node_modules", "@earendil-works", packageName);
-				routedPackages.add(bare);
-				return nextResolve(pathToFileURL(join(packageRoot, "dist/index.js")).href, context);
-			}
-		}
-		return nextResolve(specifier, context);
-	},
-});
+const hostEntryUrl = pathToFileURL(join(hostRoot, "dist", "index.js")).href;
+let routes;
+let successResult;
 
 try {
+	routes = registerQualificationHost(hostEntryUrl, routedPackages);
 	await scaffold();
 	process.env.PI_AGENT_DIR = agentDir;
 	process.env.PI_CODING_AGENT_DIR = agentDir;
@@ -154,9 +142,8 @@ try {
 		throw new Error("Qualification network tripwire: outbound fetch is disabled.");
 	};
 
-	const host = await import(pathToFileURL(join(hostRoot, "dist", "index.js")).href);
-	const piAiRoot = join(hostRoot, "node_modules", "@earendil-works", "pi-ai");
-	const faux = await import(pathToFileURL(join(piAiRoot, "dist", "providers", "faux.js")).href);
+	const host = await import(hostEntryUrl);
+	const faux = await import("@earendil-works/pi-ai/providers/faux");
 	const extensionUrl = new URL("../src/extension.ts", import.meta.url);
 	const { default: piPersona } = await import(extensionUrl.href);
 	assert.ok(routedPackages.has("@earendil-works/pi-coding-agent"), "Source extension did not resolve Pi APIs through the installed host");
@@ -307,7 +294,7 @@ try {
 	assert.ok(councilText.includes("Recovered locally"), `Council did not return the fake local response: ${councilText}`);
 	assert.ok(routedPackages.has("@earendil-works/pi-coding-agent"), "Installed host route was not observed");
 
-	const summary = {
+	successResult = {
 		status: "PASS",
 		host: hostPackage.name,
 		version: hostPackage.version,
@@ -326,7 +313,6 @@ try {
 			network: networkRequests,
 		},
 	};
-	process.stdout.write(`${JSON.stringify(summary)}\n`);
 } catch (error) {
 	process.stderr.write(`${JSON.stringify({ status: "FAIL", host: hostPackage.name, version: hostPackage.version, error: error instanceof Error ? error.message : String(error) })}\n`);
 	if (error instanceof Error && error.stack) process.stderr.write(`${error.stack}\n`);
@@ -347,6 +333,7 @@ try {
 			session.dispose();
 		}
 	}
+	routes?.deregister();
 	if (fetchBefore) globalThis.fetch = fetchBefore;
 	try {
 		assertUnderTemp(tempRoot);
@@ -360,3 +347,5 @@ try {
 		process.exitCode = 1;
 	}
 }
+
+if (successResult && process.exitCode !== 1) process.stdout.write(`${JSON.stringify(successResult)}\n`);

@@ -620,6 +620,29 @@ test("recovery preserves a complete final record that only lost its newline", ()
 	}
 });
 
+test("a failed delimiter repair preserves the complete final record for the next transaction", () => {
+	const dir = mkdtempSync(join(tmpdir(), "pi-persona-ledger-delimiter-failure-"));
+	const ledger = join(dir, "ledger.jsonl");
+	try {
+		const prior = JSON.stringify(claim());
+		const next = claim({ work_key: "wk2", from_session: "sess-b", from_name: "vega", write_set: ["src/b.ts"], msg_id: "claim-after-failed-repair" });
+		writeFileSync(ledger, prior, "utf8");
+		const failed = commitLedgerEvent(ledger, next, {
+			io: { write: (fd, data, offset, length) => {
+				if (data.toString("utf8") === "\n") throw Object.assign(new Error("volume full during delimiter repair"), { code: "ENOSPC" });
+				return writeSync(fd, data, offset, length);
+			} },
+		});
+		assert.equal(readFileSync(ledger, "utf8"), prior, "the existing journal must survive the repair error");
+		assert.equal(failed.ok, false);
+		if (!failed.ok) assert.match(failed.error, /volume full/);
+		assert.equal(commitLedgerEvent(ledger, next).ok, true);
+		assert.deepEqual(loadLedger(ledger).claims.map((entry) => entry.msg_id), ["msg-claim-a", "claim-after-failed-repair"]);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("an unknown unterminated tail fails closed instead of swallowing a successful commit", () => {
 	const dir = mkdtempSync(join(tmpdir(), "pi-persona-ledger-unknown-tail-"));
 	const ledger = join(dir, "ledger.jsonl");

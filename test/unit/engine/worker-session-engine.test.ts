@@ -306,7 +306,7 @@ test("pre-start model rejection marks the untouched conversation quiescent", asy
 	try {
 		let built = false;
 		const engine = makeInProcessEngine({ cwd, resolveAgent: () => ({ name: "a", source: "test", systemPrompt: "test" }),
-			modelRegistry: { find: () => undefined, getAll: () => [] } as unknown as ModelRegistry,
+			modelRegistry: { find: () => undefined, getAll: () => [], getError: () => undefined } as unknown as ModelRegistry,
 			createSession: async () => { built = true; throw new Error("unexpected"); } });
 		const result = await engine.run({ agent: "a", task: "next", model: "test/missing", session: { file: join(cwd, "worker.jsonl"), resume: true } });
 		assert.equal(result.failureKind, "unknown-model");

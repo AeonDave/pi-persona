@@ -30,6 +30,32 @@ test("an explicit roster or members still win, and a method with no team of its 
 	assert.equal(resolve(dev, { strategy: "fanout" }).roster, "repair", "fanout declares no team: the profile's roster is the sensible panel");
 });
 
+test("an explicitly named roster replaces profile members and keeps the method's params", () => {
+	const panel = persona("panel", "council:\n  strategy: magi\n  members: [scout]\n  params: { reflect: true }");
+	for (const profile of [{}, { persona: "panel" }]) {
+		const named = resolve(panel, { ...profile, roster: " review " });
+		assert.deepEqual([named.roster, named.members, named.params], ["review", undefined, { reflect: true }]);
+	}
+});
+
+test("switching methods uses the selected method's team even when the profile declared members", () => {
+	const panel = persona("panel", "council:\n  strategy: magi\n  members: [scout]\n  params: { reflect: true }");
+	for (const profile of [{}, { persona: "panel" }]) {
+		const switched = resolve(panel, { ...profile, strategy: "map" });
+		assert.deepEqual([switched.roster, switched.members, switched.params], ["swarm", undefined, {}]);
+	}
+});
+
+test("profile members stay in effect without a replacement, and explicitly requested members win", () => {
+	const panel = persona("panel", "council:\n  strategy: magi\n  members: [scout]");
+	for (const request of [{}, { strategy: "magi" }, { strategy: "fanout" }]) {
+		const inherited = resolve(panel, request);
+		assert.deepEqual([inherited.roster, inherited.members], ["", ["scout"]]);
+	}
+	const explicit = resolve(panel, { strategy: "map", roster: "review", members: ["reviewer"] });
+	assert.deepEqual([explicit.roster, explicit.members], ["", ["reviewer"]]);
+});
+
 test("persona defaults resolve exactly as declared when the call names no strategy", () => {
 	for (const [strategy, roster] of [["critic-loop", "repair"], ["synthesize", "review"], ["map", "swarm"], ["magi", "magi"], ["judge", "magi"]] as const) {
 		const p = persona(`p-${strategy}`, `council:\n  strategy: ${strategy}\n  roster: ${roster}`);

@@ -529,14 +529,29 @@ test("longWaitSeconds matches a leading sleep of at least 20 seconds, bash and P
 	assert.equal(longWaitSeconds("SLEEP 60"), 60, "case-insensitive");
 });
 
-test("longWaitSeconds ignores short sleeps and anything that is not a leading sleep", () => {
+test("longWaitSeconds counts literal operands and foreground waits in simple command chains", () => {
+	assert.equal(longWaitSeconds("sleep 12 8.5"), 20.5);
+	assert.equal(longWaitSeconds("git status --short && sleep .5m"), 30);
+	assert.equal(longWaitSeconds("npm test; git status; Start-Sleep -Milliseconds 22000"), 22);
+	assert.equal(longWaitSeconds("sleep 30 # let the job finish"), 30);
+	assert.equal(longWaitSeconds("sleep 30 | cat"), 30);
+	assert.equal(longWaitSeconds("# check once\nsleep 30"), 30);
+});
+
+test("longWaitSeconds ignores short sleeps, quoted prose and unsupported shell syntax", () => {
 	for (const command of [
 		"sleep 19",
 		"sleep 2 && curl localhost",
 		"Start-Sleep -Milliseconds 19999",
 		"timeout 30 npm test",
 		"ping -c 30 host",
-		"docker compose up; sleep 30",
+		"echo 'status; sleep 30'",
+		"echo ok # comment; sleep 30",
+		"cat <<EOF\nexample; sleep 30\nEOF",
+		"sleep 30 &",
+		"sleep 30 && echo done &",
+		"echo done # sleep 30",
+		"sleep 30 invalid",
 		"while true; do sleep 5; done",
 		"python -c 'import time; time.sleep(60)'",
 		"sleep infinity",

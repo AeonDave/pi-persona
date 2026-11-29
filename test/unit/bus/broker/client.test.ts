@@ -237,6 +237,27 @@ test("reader handshake has a deadline and cannot reconnect/replay", async (t) =>
 	} finally { t.mock.timers.reset(); client.close(); }
 });
 
+test("an ordinary registration times out when the connected broker never replies", async (t) => {
+	const { net, hostSide } = fakeNet();
+	const host = wireHost(hostSide);
+	const client = makeBrokerClient({ endpoint: "/fake", handle: "child", token: TOKEN, net });
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	try {
+		const registration = client.register().catch((error: unknown) => error);
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.equal(host.frames[0]?.t, "register");
+		t.mock.timers.tick(9_999);
+		assert.equal(hostSide.destroyed, false);
+		t.mock.timers.tick(1);
+		assert.equal(hostSide.destroyed, true, "the handshake deadline must retire a silent connection");
+		assert.match(String(await registration), /broker.*deadline/i);
+		assert.equal(host.frames.length, 1, "registration is never replayed after it was written");
+	} finally {
+		client.close();
+		t.mock.timers.reset();
+	}
+});
+
 test("register connects and completes the register/registered handshake", async () => {
 	const { client, host } = await connectedClient();
 	try {

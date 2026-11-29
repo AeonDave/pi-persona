@@ -1,11 +1,9 @@
 # Compaction and continuity evaluation proposal
 
-**Status (2026-10-27):** native idle timing is restored at the user's request, but activation is
-hard-blocked by a reproduced Pi 1.4.0 compaction lifecycle defect. The Context settings show the
-unavailability; no idle scheduler or lifecycle hooks are installed while the host is unqualified.
-Saved preferences and environment values cannot bypass the block. Custom summaries, continuity
-checkpoints and comparative-quality experiments remain deferred. The current settings contract is
-in [REFERENCE.md](../REFERENCE.md); native Pi compaction remains the only runtime path.
+**Status (2026-11-29).** The overlap defect reproduced through Pi 1.7.0 still blocks the idle
+scheduler. Native manual and automatic compaction support the
+[supervisor continuity checkpoint](../REFERENCE.md#continuing-a-worker-conversation). Pi generates the summary.
+Custom summaries and comparative quality experiments remain proposals.
 
 The earlier settings implementation plan has been closed. This proposal retains the authorized
 timing policy, its blocking evidence, the restored implementation's activation gate, unresolved
@@ -129,8 +127,8 @@ timing and task performance require separate measurements against native Pi beha
 ## Runtime boundary
 
 - While activation is blocked, preserve native Pi compaction preparation, generation,
-  overflow recovery and delivery. Add no scheduler, model request, wake, timer, injected checkpoint
-  or summary artifact to the current path.
+  overflow recovery and delivery. The idle scheduler stays inactive. Supervisor continuity observes
+  compactions that Pi already performed.
 - Native compaction remains the default and sole production path until a separately authorized,
   measured design proves otherwise. Do not mirror native settings into a Persona-owned store.
 - Unknown or estimated context usage stays unknown; do not substitute cumulative worker usage,
@@ -153,18 +151,10 @@ Only the narrow idle-timing policy above is authorized; it must first clear the 
 
 ### Supervisor continuity checkpoint
 
-First opt-in candidate, if a current public host seam supports it. Keep native summary generation;
-derive a small factual checkpoint from authoritative runtime state: run IDs and aliases, pending ask
-IDs, uncollected result references and the next supervisor action only when runtime state knows it.
-Never infer intent from counters.
-
-A future spike could arm a session/branch-bound marker at compaction without sending a message, then
-build a request-local snapshot at the next relevant context preparation. If an operator entry is
-mirrored, it must be bounded and expandable and use a verified public append API. Start with only the
-first post-compaction provider-request chain. State when the snapshot was observed because a worker
-may finish immediately afterward. Include IDs, statuses and references, never ask bodies or report
-payloads. Do not drain inboxes, mark results collected, answer questions, relaunch work, wake an idle
-model or inject growing status on every turn.
+Implemented for Pi's own compactions. The checkpoint draws worker state from the tracker and
+pending questions from the bus. The integration tests check the request received by the provider
+after manual compaction and inside an automatic tool-loop continuation. The comparative evaluation
+below addresses how much this improves task outcomes across repeated compactions.
 
 ### Structured summary experiment
 

@@ -136,6 +136,20 @@ test("exocom_ask distinguishes a durable ledger commit from a deferred peer wake
 	assert.equal(result.details.peerWakeDeferred, true);
 });
 
+test("exocom_wait gives a pending ask wake advice for the current session mode", async () => {
+	const tool = harness().tools.get("exocom_wait");
+	const params = { work_key: "review", ask_id: "ask-1" };
+	const interactive = await tool.execute("ui-wait", params, undefined, undefined, { hasUI: true });
+	assert.equal(interactive.details.status, "waiting");
+	assert.match(interactive.content[0].text, /end this turn; you will be woken/i);
+
+	const headless = await tool.execute("headless-wait", params, undefined, undefined, { hasUI: false });
+	assert.equal(headless.details.status, "waiting");
+	assert.match(headless.content[0].text, /pi -p.*process exits/i);
+	assert.match(headless.content[0].text, /report the peer answer as pending/i);
+	assert.doesNotMatch(headless.content[0].text, /end this turn; you will be woken/i);
+});
+
 test("exocom_wait returns an already-landed answer without arming or losing its fenced evidence", async () => {
 	const h = harness({
 		armWait: () => ({

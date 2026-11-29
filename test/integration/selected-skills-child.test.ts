@@ -32,7 +32,7 @@ async function createFixture(root: string, handler?: string) {
 		resolveAgent: (name) => ({ name, model: "skill-child-test/local", systemPrompt: "worker", source: "test" }),
 		childOptions: {
 			resolveInvocation: (args) => ({ command: process.execPath, args: [cli, ...args] }),
-			env: { PI_AGENT_DIR: root, PI_CODING_AGENT_DIR: root, PI_OFFLINE: "1", SELECTED_SKILLS_RECEIPT: receipt },
+			env: { PI_CODING_AGENT_DIR: root, PI_OFFLINE: "1", SELECTED_SKILLS_RECEIPT: receipt },
 		},
 	});
 	return { engine, receipt };

@@ -28,8 +28,8 @@ export function makeShowImageTool(options: ShowImageToolOptions = {}): ToolDefin
 	return {
 		name: "show_image",
 		label: "Show image",
-		description: "Show a local PNG, JPEG, GIF or WebP image to the user in the terminal. Uses native Pi graphics or a bounded ANSI/ASCII preview without external programs. First frame only; input up to 8 MiB and 16 million pixels. Returns metadata, not image content to the model; use read for model visual analysis. No URL fetching or file changes.",
-		promptSnippet: "Display a local image to the user with show_image; use read when you need to analyze it",
+		description: "Display a local PNG, JPEG, GIF or WebP to the user using native graphics or ANSI/ASCII cells. Call this even if the image was already read when the user wants to see it. Returns metadata to the model. For a request to both show and analyze an image, also use read. First frame only, up to 8 MiB and 16 million pixels.",
+		promptSnippet: "Show an image in the terminal, including one already read for analysis",
 		parameters,
 		annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
 		outputSchema: Type.Object({

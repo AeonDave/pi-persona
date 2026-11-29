@@ -25,6 +25,12 @@ import { inventedExocomNameHint, inventedLegNameHint } from "./naming.ts";
  *  carry THIS string, so the copies cannot drift apart. */
 export const END_TURN_NOTE = "never sleep, poll, peek, or arm a timer for it; end your turn if only it remains";
 
+/** Supervisor instruction for a user-started turn. Pi or its discovery extension supplies the actual skills. */
+export const PERSONA_SKILL_ORIENTATION =
+	"On the first substantive user request, before substantive work or delegation, select installed skills that fit the task and your persona's role. " +
+	"Use the skill descriptions Pi shows or a skill resolver available to you. Reuse instructions already loaded and load only the relevant instructions still needed. " +
+	"If none fit or can be loaded, continue with the available context. Revisit the selection only when the task materially changes.";
+
 /** Stable protocol guidance, not a user-like reminder or the optional behavioral spine. */
 export const RUNTIME_CONTEXT_GUIDANCE =
 	"[pi-persona] Runtime context: identity metadata, skill-prefetch catalogs and clock snapshots " +
@@ -66,6 +72,8 @@ export interface BriefInput {
 	modelCandidates?: string;
 	/** A persona is active: state the standing hand-off default, not just the roster. */
 	standing: boolean;
+	/** The active persona delegates selectively according to its own criteria. */
+	preferDirect?: boolean;
 	/** Interactive session: delegate always runs in the background (headless blocks) — phrases delivery. */
 	background: boolean;
 	/** Require the six-field cold-start packet on every delegated leg. */
@@ -169,7 +177,7 @@ export function buildDelegationBrief(input: BriefInput): string | undefined {
 		return (
 			"[pi-persona] No sub-agents are installed yet, so `delegate`/`council` cannot run. " +
 			"Suggest the user run `/persona seed` once (it installs the bundled agents: operator, " +
-			"scout, reviewer, research, verifier, …) — after that, hand work off as a reflex."
+			"scout, reviewer, research, verifier, …)."
 		);
 	}
 
@@ -252,6 +260,11 @@ export function buildDelegationBrief(input: BriefInput): string | undefined {
 			". Batch: tasks[], every entry carries its own agent + task" + briefFields +
 			"; top-level single-mode fields are not shared. Resume: resume + task + an optional brief override; only resume, task and brief are accepted, configuration stays pinned. Use the latest successful saved run id; a live, failed or cancelled worker cannot be resumed." + ownershipDecision);
 		lines.push(handoffShape);
+		lines.push("When delegating engineering, research or review work, set that worker's `skills` field only to confirmed installed names relevant to its assignment. Omit the field when none apply.");
+		if (input.preferDirect) {
+			lines.push(`Work directly by default. Use the persona's criteria to decide when a bounded hand-off is worthwhile. If you launch workers, ${delivery}. Name each leg yourself. ${inventedLegNameHint()} ${modelSizing}`);
+			return lines.join("\n");
+		}
 	}
 	lines.push(
 		input.standing
@@ -296,6 +309,8 @@ export interface ExocomBriefTools {
 export interface ExocomBriefInput {
 	/** This persona holds `delegate` AND some installed agent survives its allowlist. */
 	canDelegate: boolean;
+	/** The persona's own hand-off criteria already cover when to delegate. */
+	preferDirect?: boolean;
 	/**
 	 * This run can put a question to somebody and get an answer — the caller maps `ctx.hasUI`,
 	 * which is pi's DIALOG capability (true in tui and rpc, false under `-p` and `--mode json`).
@@ -432,7 +447,7 @@ export function buildExocomBrief(peers: ExocomPeerBrief[], input: ExocomBriefInp
 	// "ask your human" has no addressee headless, where the silence is the answer, not permission.
 	// The hand-off is the other half of the partition the line above opens: peer ⇒ judgement you
 	// cannot write down, sub-agent ⇒ work you can.
-	const handoff = input.canDelegate
+	const handoff = input.canDelegate && !input.preferDirect
 		? input.tools.task
 			? " Use a sub-agent for supervised work you own; use voluntary shared tasks when independent colleagues agree to divide a common objective."
 			: " Work you can specify (measure X, test Y) goes to a sub-agent, which reports back instead of conversing."

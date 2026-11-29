@@ -19,7 +19,13 @@ import { tempDir } from "../../setup/temp-dir.ts";
 const usage = { input: 0, output: 0, turns: 0 } as never;
 const okResult = (): AgentResult => ({ agent: "a", output: "done", usage, ok: true });
 
-function baseDeps(gitExec: GitExec, cwd: string = process.cwd(), result: () => AgentResult = okResult): () => BuildEngineDeps {
+function repository(): string {
+	const root = tempDir("pi-persona-engine-change-report-");
+	mkdirSync(join(root, ".git"));
+	return root;
+}
+
+function baseDeps(gitExec: GitExec, cwd: string = repository(), result: () => AgentResult = okResult): () => BuildEngineDeps {
 	const ctx = {
 		cwd,
 		model: { provider: "anthropic", id: "m" },
@@ -101,15 +107,13 @@ test("a leg that aborted with empty output still gets a clean block, never leadi
 });
 
 test("a full leg (before + after capture) spawns exactly two git processes, not four — no redundant rev-parse", async () => {
-	const repoRoot = tempDir("pi-persona-engine-change-report-spawns-");
-	mkdirSync(join(repoRoot, ".git"));
 	let calls = 0;
 	const exec: GitExec = async (args) => {
 		calls += 1;
 		if (args.includes("status")) return { code: 0, stdout: calls === 1 ? "" : " M src/a.ts\0", stderr: "" };
 		return { code: 0, stdout: "", stderr: "" };
 	};
-	const engine = createBuildEngine(baseDeps(exec, repoRoot))();
+	const engine = createBuildEngine(baseDeps(exec))();
 	const r = await engine.run({ agent: "a", task: "t" });
 	assert.equal(r.ok, true);
 	assert.match(r.output, /GIT STATUS SNAPSHOT DELTA/);
@@ -117,14 +121,12 @@ test("a full leg (before + after capture) spawns exactly two git processes, not 
 });
 
 test("PI_PERSONA_LEG_CHANGE_REPORT off: no git process is spawned and the leg's output carries no report block", async () => {
-	const repoRoot = tempDir("pi-persona-engine-change-report-off-");
-	mkdirSync(join(repoRoot, ".git"));
 	let calls = 0;
 	const exec: GitExec = async () => {
 		calls += 1;
 		return { code: 0, stdout: " M src/a.ts\0", stderr: "" };
 	};
-	const deps = baseDeps(exec, repoRoot);
+	const deps = baseDeps(exec);
 	const engine = createBuildEngine(() => ({ ...deps(), config: { engine: "child", broker: false, changeReport: false } as never }))();
 	const r = await engine.run({ agent: "a", task: "t" });
 	assert.equal(r.ok, true);
@@ -133,8 +135,7 @@ test("PI_PERSONA_LEG_CHANGE_REPORT off: no git process is spawned and the leg's 
 });
 
 test("a leg's cwd nested below the repository top still gets a files-changed block", async () => {
-	const repoRoot = tempDir("pi-persona-engine-change-report-");
-	mkdirSync(join(repoRoot, ".git"));
+	const repoRoot = repository();
 	const nested = join(repoRoot, "packages", "app");
 	mkdirSync(nested, { recursive: true });
 	const engine = createBuildEngine(baseDeps(fakeGit(["", " M src/a.ts\0"]), nested))();

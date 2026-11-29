@@ -41,10 +41,9 @@ scrubPiPersonaEnv(process.env);
  *  instead of minting another. */
 const SANDBOX_PREFIX = "pi-persona-test-agentdir-";
 
-// PI_AGENT_DIR is not in the PI_PERSONA_ namespace but it steers the same thing: it is what
-// `personaDataDir()` resolves, i.e. where an activation reads state/config from and — under
-// `PI_PERSONA_SEED=on` — WRITES bundled personas to. Neither the developer's real ~/.pi/agent nor
-// an exported override is an acceptable target for a test run, so pin a throwaway dir.
+// Pi and Persona keep configuration and state in the selected agent directory. Persona can also
+// use PI_AGENT_DIR when Pi has no explicit profile. Pin both names to a throwaway directory so
+// tests never read or seed the developer's profile, including when exercising the fallback.
 //
 // Node's test runner does NOT give its per-file children the environment the runner mutated: each
 // child re-runs this chain and mints its own sandbox. Good for isolation — a file cannot see what
@@ -60,10 +59,9 @@ function isInheritedSandbox(dir: string | undefined): boolean {
 }
 
 if (!isInheritedSandbox(process.env.PI_AGENT_DIR)) {
-	// `tempDir` registers the path it minted, so a test file that later repoints PI_AGENT_DIR at its
-	// own dir (extension.test.ts does) cannot redirect this cleanup onto a directory it owns.
+	// `tempDir` registers the path it minted, so a test that later sets either variable to its own
+	// directory cannot redirect this cleanup.
 	process.env.PI_AGENT_DIR = tempDir(SANDBOX_PREFIX);
 }
-// Keep pi-persona's historical alias, but make the SDK's actual directory agree before any SDK
-// import can capture PI_CODING_AGENT_DIR. In particular, replace a poisoned inherited override.
+// Set Pi's authoritative directory before importing any SDK modules. Replace an inherited override.
 process.env.PI_CODING_AGENT_DIR = process.env.PI_AGENT_DIR;
