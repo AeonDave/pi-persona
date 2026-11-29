@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { findPackageJSON } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { copyHostInstallation } from "../../../scripts/lib/copy-host-installation.ts";
@@ -41,8 +41,12 @@ test("copying an installed SDK retains its hoisted transitive, peer and optional
 	assert.equal(await locate(copiedTelemetry, ai), copiedAi, "the dependency cycle returns the same package");
 	assert.equal(await locate(copiedHost, "schema"), await locate(copiedTelemetry, "schema"));
 	assert.notEqual(await locate(copiedAi, "schema"), await locate(copiedHost, "schema"), "the peer selected by each importer stays distinct");
-	assert.ok((await locate(copiedAi, "platform")).startsWith(copy));
-	assert.ok((await locate(copiedAi, "addon")).startsWith(copy));
+	// locate resolves junctions and Windows short paths, including aliases in the CI temp root.
+	const copiedRoot = await realpath(copy);
+	for (const name of ["platform", "addon"]) {
+		const resolved = await locate(copiedAi, name);
+		assert.ok(resolved.startsWith(copiedRoot + sep), `${name} resolved outside ${copiedRoot}: ${resolved}`);
+	}
 	await assert.rejects(locate(copiedAi, "absent"), { code: "ERR_MODULE_NOT_FOUND" });
 	await assert.rejects(locate(copiedAi, "unavailable"), { code: "ERR_MODULE_NOT_FOUND" });
 	assert.equal(existsSync(join(copiedHost, "node_modules", "extraneous")), false);
