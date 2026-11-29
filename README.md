@@ -21,9 +21,9 @@ collects the reports and integrates the results.
 | Parallel workers | Assign each worker a role, tools, skills, model and effort. In the TUI, results arrive when Pi is idle. Headless `pi -p` returns them inline. [Delegation](docs/REFERENCE.md#multi-agent-quick-start) |
 | Live supervision | Press **F9** to search a worker’s chat, inspect tool calls, send instructions or stop a run. [Worker controls](docs/REFERENCE.md#reading-and-messaging-workers) |
 | Personas and councils | Switch personas, gather independent reviews, run a MAGI vote or pause a workflow for approval. [Strategies and flows](docs/STRATEGIES.md) |
-| Start fresh from an approved plan | “The plan looks good. Tomorrow, open it in a fresh session and start there.” At a plan checkpoint, continue here, open a new session, or save the plan for later. The new session gets the approved decisions, constraints and checks. The exploratory discussion stays in the original session. [Approved plans](docs/REFERENCE.md#approved-plans) |
+| Start fresh from an approved plan | “The plan looks good. Tomorrow, open it in a fresh session and start there.” Save it at a checkpoint and reopen it with `/plans`. The new session gets the approved objective, decisions, constraints and checks. The exploratory discussion stays in the original session. [Approved plans](docs/REFERENCE.md#approved-plans) |
 | Reviewable edits | Isolate changes in a Git worktree and run a verification command there. A nonzero exit fails the run and preserves the worktree for inspection. [Verification and recovery](docs/REFERENCE.md#verifying-isolated-changes) |
-| Directory-specific instructions | In a trusted project, Pi asks for the local `AGENTS.md` before its native tools edit that directory. The same instructions apply to supervised workers and codemode. [Scope and setup](docs/REFERENCE.md#nested-project-instructions) |
+| Directory-specific instructions | In a trusted workspace with project guidance loaded, Pi requires the model to read applicable nested `AGENTS.md` files before native edits or writes. The same check applies to supervised workers and codemode. [Scope and setup](docs/REFERENCE.md#nested-project-instructions) |
 | Reports and follow-ups | Retrieve a retained report after reload or continue a saved worker’s conversation. After compaction the supervisor gets worker status and pending question IDs. [Report retention](docs/REFERENCE.md#data-retention-and-cleanup) · [Worker continuation](docs/REFERENCE.md#continuing-a-worker-conversation) |
 | Session collaboration | Exchange questions, tasks and evidence between independent Pi sessions and coordinate who edits which files. [Exocom guide](docs/COLLABORATION.md) |
 | Background jobs | Run scripts, watch for events and set timers. Track them alongside workers in F9. [Jobs and timers](docs/MONITORS.md) |
@@ -77,8 +77,8 @@ the TUI names them once at startup. [Native tools and permissions](docs/REFERENC
 | Option | Command |
 |---|---|
 | Install for this project | `pi install -l npm:@aeondave/pi-persona` |
-| Pin an npm release | `pi install npm:@aeondave/pi-persona@1.20.2` |
-| Pin the Git tag | `pi install git:github.com/AeonDave/pi-persona@v1.20.2` |
+| Pin an npm release | `pi install npm:@aeondave/pi-persona@1.20.3` |
+| Pin the Git tag | `pi install git:github.com/AeonDave/pi-persona@v1.20.3` |
 | Update an unpinned npm install | `pi update npm:@aeondave/pi-persona` |
 
 Restart Pi after updating. Change pins explicitly. When moving from Git to npm, remove the exact
@@ -109,15 +109,15 @@ The recordings use the real Pi interface and scripted model replies.
 | Control | Action |
 |---|---|
 | **F8** or `/persona <name>` | Switch persona. Use `/persona off` to turn it off. |
-| **F9** or `/agents` | Open the live view. On a worker, use **Enter** to read its chat, `/` to search, `s` to steer and `x` to stop. |
+| **F9** or `/agents` | Open the live view. Select a worker and press **Enter** to read its chat, then `/` to search. In the live list, press `s` to steer or `x` to stop the selected worker. |
 | Click a card or **Ctrl+O** | Expand prompts, results and diagnostics. Ctrl+O is Pi’s default expand binding. |
 | `/peek` | Show a compact progress summary. |
 | `/flow` | List flows. Use `/flow <name>` to preview phases, teams and approval checkpoints. Add a task to run it. |
-| `/plans` | Pick an approved plan from this workspace and start it in a clean, named session. |
+| `/plans` | Pick an approved plan saved for this workspace and Pi profile, then start it in a fresh, named session. |
 | `/persona-settings` or `/doctor` | Change preferences and model assignments, or diagnose configuration. |
 
-Steering reaches in-process workers during a run. Isolated worktree and MCP workers take it as
-a queued follow-up. [Worker controls](docs/REFERENCE.md#reading-and-messaging-workers)
+Steering reaches in-process workers during a run. When the broker is enabled, child-process
+workers receive it as a queued follow-up. [Worker controls](docs/REFERENCE.md#reading-and-messaging-workers)
 
 ## Personas
 
@@ -125,7 +125,7 @@ Use `dev` to build, fix or verify a change. For checks only, try this prompt.
 
 > Run the project’s tests on the current revision and report each command and exit status. Leave the code as it is.
 
-On upgrade, known unmodified copies of the former bundled `verify` persona retire.
+On upgrade, Persona retires recognized, unmodified copies of the former bundled `verify` persona.
 
 Choose `audit` for independent review, `planner` for an implementation plan, or `researcher` for
 a source-backed answer. Use `multiagent` to coordinate different workstreams and `swarm` to apply
@@ -182,4 +182,9 @@ F10 inspector. Restart Pi or use `/reload` after installation. [pi-persona-mind]
 
 From a checkout, run `npm ci`, `npm run typecheck` and `npm test`. The native search integration
 tests require `rg` and `fd` on PATH. Pi loads the TypeScript extension directly.
+
+Before a release, inspect `npm pack --dry-run` and run the live `smoke:wake` check with a
+provider-qualified `LIVE_MODEL`. It spends model tokens and checks that a three-worker batch
+triggers one completion turn with all results and no polling. [Smoke test setup](AGENTS.md#commands)
+
 [Contributor instructions](AGENTS.md) · [Security policy](SECURITY.md) · [MIT license](LICENSE)
