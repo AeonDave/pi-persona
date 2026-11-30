@@ -29,7 +29,7 @@ import {
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 
-import { type AgentNode, type AgentTree, type FlatRow, deriveWaitingNodeIds, effortTag, isWakeSource, isNonAgentNode, nodeGlyph, runningAnnotation, thinkingDetailLine } from "./agent-tree.ts";
+import { type AgentNode, type AgentTree, type FlatRow, compactNodeDetail, deriveWaitingNodeIds, effortTag, isWakeSource, isNonAgentNode, nodeGlyph, runningAnnotation, thinkingDetailLine } from "./agent-tree.ts";
 import { LiveClock } from "./live-clock.ts";
 import { inspectorFrame } from "./inspector-frame.ts";
 import { cumulativeUsageLine, groupLegBrief, groupLegMetadata, groupLegStatus, isAgentGroup, projectAgentGroup } from "./agent-group.ts";
@@ -83,7 +83,7 @@ export function composeAgentRow(input: AgentRowInput): string {
 	const labelMax = Math.max(8, Math.floor(avail * 0.62) - visibleWidth(effort));
 	const label = (safeInline(node.label, labelMax) || "agent") + effort;
 	const detailMax = node.detail ? Math.max(0, avail - labelMax - 2) : 0;
-	const detail = detailMax > 0 ? safeInline(node.detail ?? "", detailMax) : "";
+	const detail = detailMax > 0 ? compactNodeDetail(node, detailMax) : "";
 	const detailText = detail ? t.fg("dim", `  ${detail}`) : "";
 
 	const labelLine = `${indent}${nodeGlyph(node)} ${label}`;
@@ -356,7 +356,7 @@ export class AgentOverlay extends Container implements Focusable {
 		const anchored = this.selectedId !== undefined ? leaves.find((r) => r.node.id === this.selectedId) : undefined;
 		const nodes = leaves.map((row) => row.node);
 		const leaf = anchored ?? leaves.find((r) => !isNonAgentNode(r.node) && (!isAgentGroup(r.node, nodes) || this.actions.canStop?.(r.node.id) === true)) ?? leaves.find((r) => !isNonAgentNode(r.node)) ?? leaves.find((r) => r.node.kind !== "resource-group") ?? leaves[0];
-		if (this.selectedId !== undefined && anchored === undefined && leaf !== undefined) this.aimLost = true;
+		if (this.selectedId !== undefined && anchored === undefined) this.aimLost = true;
 		this.selectedId = leaf?.node.id;
 		return leaf;
 	}
@@ -369,7 +369,7 @@ export class AgentOverlay extends Container implements Focusable {
 	 */
 	private aimedLeaf(leaves: FlatRow[]): FlatRow | undefined {
 		const leaf = this.selectedLeaf(leaves);
-		if (!this.aimLost) return leaf;
+		if (!leaf || !this.aimLost) return leaf;
 		this.aimLost = false;
 		this.refresh();
 		return undefined;

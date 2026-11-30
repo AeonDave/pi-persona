@@ -6,6 +6,23 @@ lives in [`ARCHITECTURE.md`](./ARCHITECTURE.md); strategy shapes and their compl
 live in [`STRATEGIES.md`](./STRATEGIES.md). User-oriented orientation and operating examples start
 in the root [`README.md`](../README.md) and [`EXPERIENCE.md`](./EXPERIENCE.md).
 
+## Tool inventory
+
+Which tools a model can call depends on the session, the active persona and the worker's grants.
+
+| Available to | Tools | Use |
+|---|---|---|
+| Pi sessions | `read`, `write`, `edit`, `bash` | Read files and images, create files, make targeted edits and run shell commands. |
+| Pi sessions with native search enabled | `grep`, `find`, `ls`, plus `powershell` on Windows | Search text, find paths, list a directory or run PowerShell. Explicit tool selections take precedence. [Activation and examples](#native-ossearch-tools) |
+| Pi sessions with optional host tools enabled | `codemode`, `tool_search` | Combine calls in JavaScript or discover deferred tools. [Calling tools from codemode](#native-codemode) |
+| Pi sessions connected to an MCP server with resources | `list_mcp_resources`, `list_mcp_resource_templates`, `read_mcp_resource` | List and read shared resources. Each server can also supply its own tools. |
+| Supervisor | `agent_name`, `models` | Name the session and find eligible models. |
+| Supervisor | `delegate`, `intercom`, `council`, `flow` | Assign work, contact a worker, run a strategy such as MAGI, or run a saved workflow. |
+| Supervisor | `script`, `monitor`, `timer` | Run a background command, react to its output or exit, or schedule a wake. [Jobs and timers](./MONITORS.md) |
+| Supervisor | `code_outline`, `show_image` | Find named declarations and their line ranges, or display a local image in the terminal. Workers can also receive `code_outline`. |
+| Sessions joined to Exocom | [15 Exocom tools](#exocom-collaboration-tools) | Find peers, exchange messages, coordinate tasks and share evidence across independent Pi sessions. |
+| Workers with the corresponding grant | `contact_supervisor`, `contact_peer`, `read_result` | Contact the supervisor, send a one-way message to an eligible sibling, or page through a report the supervisor explicitly shared. |
+
 ## Core API
 
 The runtime is composed from a small, fixed set of primitives. A strategy is a TypeScript file
@@ -40,7 +57,7 @@ hard-fail.
 | `timer` tool | read the fresh clock with `now`, or schedule an idle wake with `arm`, `cancel`, and `list`; alarms are one-shot and in-memory per session; an armed alarm shows as a row in the agent widget and F9 until it fires or is cancelled |
 | `monitor` tool | run a bounded job (`mode: exit`) or event-producing program (`mode: output`) and wake the supervisor; an active monitor shows as a row in the agent widget and F9 until it ends or is cancelled; see [`MONITORS.md`](./MONITORS.md) |
 | `script` tool | run an asynchronous command with executable/args or inline shell code; `list`, `stop` and `result` expose active jobs, process-tree cancellation and retained logs; shown under Scripts in the widget and F9 |
-| `flow` tool and `/flow` | run a journaled DAG of strategies, resumable only for the same flow, task and project; `gate: true` creates an approval checkpoint, shown with the gated output and what runs next (Reject is the default). The `flow` tool runs in the background interactively (receipt, then ONE follow-up when it ends; a checkpoint waits for the operator, peek reads `waiting for operator at checkpoint <id>`, and no wake happens there) and inline headless, where every checkpoint is rejected. A rejected checkpoint is a stop (`stopped · checkpoint <id>` under the `flow <name>` call line, the gated plan is kept), not a failure. `/flow` and `/orchestrate` stay inline and operator-driven, and their results also reach the supervisor's next turn. `/flow` alone lists flows with descriptions; the supervisor brief lists them too, tagging gated flows as needing a human in headless sessions |
+| `flow` tool and `/flow` | run a journaled DAG of strategies, resumable only for the same flow, task and project; `gate: true` creates an approval checkpoint, shown with the gated output and what runs next (Reject is the default). The `flow` tool runs in the background interactively (receipt, then ONE follow-up when it ends; a checkpoint waits for the operator, peek reads `waiting for operator at checkpoint <id>`, and no wake happens there) and inline headless, where every checkpoint is rejected. A rejected checkpoint is a stop (`stopped · checkpoint <id>` under the `flow <name>` call line, the gated plan is kept), not a failure. `/flow` and `/orchestrate` stay inline and operator-driven, and their results also reach the supervisor's next turn. `/flow` lists flows with descriptions. `/flow <name>` previews phases, strategies, teams, dependencies, checkpoints and the handoff mode. Both preview and execution check the installed strategies, named teams and required strategy parameters before model selection. The supervisor brief tags gated flows as needing a human in headless sessions |
 | `models` tool | current-first model shortlist with relative cost bands; a query searches the full eligible catalog in `provider/id` form |
 | persona `mode:` | choose `solo`, `parallel`, `pipeline`, `strategy:<name>`, or `flow:<name>` |
 | persona `coaching:` | give children `contact_supervisor` for progress and blocking decisions |
@@ -54,7 +71,13 @@ For `delegate`, `council` inline members and `sdk.agent`, nonempty `skills` sele
 skill names for that leg. Their instruction bodies are loaded into Pi's native worker skills section
 before the first provider request; absent or model-disabled names fail closed. The native metadata
 list remains available to discovery extensions for additional on-demand loads, and the selection
-does not add tool grants. With `skills` omitted or empty, Pi's ordinary skills catalog is unchanged.
+does not add tool grants. With `skills` omitted or empty, Pi's default catalog lists eligible skill
+names, descriptions and paths when the worker can reach `read` or `bash`.
+
+Both worker engines keep selected skill bodies in the system prompt across compactions and check
+them again on resume. In the supervisor, `/skill:<name>` puts the body in a user message and
+`read` returns it as tool output. Once those messages leave the retained history, the summary
+determines which instructions remain available until the skill is loaded again.
 
 `models` without a query shows up to 40 entries total, including the current model when available,
 with the current model first. Recommendations stay within its provider, textual name root and
@@ -130,6 +153,10 @@ A configured `defaultTools` list is treated as an explicit selection even when i
 Pi's `+name` modifiers. To opt those tools in while keeping a modifier-based loadout, include them
 in the list yourself, for example `defaultTools: ["+codemode", "+grep", "+find", "+ls"]`;
 on Windows, add `"+powershell"` when you want Pi's native PowerShell tool too.
+On a fresh interactive TUI startup, a profile containing only `+name` additions can receive one
+informational notice naming available native tools it has left inactive. A restrictive persona,
+explicit tool selection or exclusion can suppress the notice. Run `/doctor` to see the advice
+again when it applies.
 
 Pi's SDK `noTools: "builtin"` selects the initial loadout; it is not a hard allowlist and the public
 extension API does not expose that flag. If an SDK caller explicitly restores all four native base
@@ -138,9 +165,90 @@ Use an explicit tool allowlist, exclusions or `defaultTools` when the selected n
 
 Pi's grep/find implementations may download their native `rg`/`fd` helper binaries on first use if the binaries are not already available. Pi-persona adds no dependency or search implementation, but use is not guaranteed to be network-free.
 
+### Nested project instructions
+
+The package also supplies a standalone Pi extension for directory-scoped `AGENTS.md` guidance.
+It applies in trusted workspaces after Pi loads a context file from the working directory or one of
+its ancestors. Add a workspace `AGENTS.md` if only nested files exist. Pi's `--no-context-files`
+and `-nc` disable the feature, including for CLI-launched Persona workers. The extension works
+with or without a selected persona. Installed Persona workers load it through Pi's normal extension
+discovery.
+
+An explicit path access through Pi's native `read`, `ls`, `find`, or `grep` identifies applicable
+nested instruction files. Before native `edit` or `write` can change a file in that scope, the model
+must receive each applicable instruction file through a successful whole-file native `read` and a
+subsequent model request. The same gate applies inside codemode, so a script that reads the guidance
+and tries to write in the same request must retry from the following request. Narrower directories
+take precedence. Per directory, `AGENTS.override.md` takes priority over `AGENTS.md` and `AGENTS.MD`.
+
+The extension uses filesystem metadata to discover instruction files and relies on Pi's read tool
+and policy hooks for content. Missing read permissions, filtered output, symlinked instruction files,
+or files above the limits require operator intervention before a scoped edit. The limits are four
+active nested files, 8 KiB per file, and 32 directory levels below the workspace. Request context
+survives compaction while the extension is active. Changes to the file, reloads, and session tree
+navigation require a fresh read. The checks cover paths reported by native tools and resolved within
+the real workspace. Shell commands and recursive searches may touch paths outside that view. When
+an installed extension rewrites native tool paths, load the rewrite before this entry so the final
+path is checked. Extensions that transform subsequent model requests must preserve the guidance.
+
+To try only this extension, run `pi -e /path/to/pi-persona/src/project-instructions.ts`. To enable
+only this entry from an installed package, select it in Pi's `settings.json`.
+
+```json
+{
+  "packages": [
+    {
+      "source": "npm:@aeondave/pi-persona",
+      "extensions": ["src/project-instructions.ts"]
+    }
+  ]
+}
+```
+
+For an installed package that already loads Persona, exclude `src/project-instructions.ts` in
+`pi config` to turn off nested guidance for that profile.
+
+### Persona tool preferences
+
+A persona can recommend up to 16 distinct tool names in its Markdown frontmatter. For example,
+a code-review profile can use this list.
+
+```yaml
+preferredTools: [grep, code_outline]
+```
+
+| Persona | Preferred tools | Where they help |
+|---|---|---|
+| Dev, Elite | `find`, `grep`, `ls`, `code_outline`, `powershell` (Windows) | Locate files, inspect declarations, and check the surrounding workspace. |
+| Audit | `grep`, `code_outline` | Check findings against source lines and declarations. |
+| Planner | `find`, `code_outline` | Locate the files and interfaces affected by a proposed change. |
+| Data | `find`, `grep`, `code_outline` | Trace inputs, queries, and pipeline code. |
+| Researcher | `find`, `grep` | Locate and cross-check local sources. |
+| Reverser | `find`, `grep`, `ls`, `code_outline` | Inventory artifacts and inspect accompanying source files. |
+| Swarm | `find`, `council` | Enumerate file-based work and run the configured batch. |
+| Multiagent | `delegate`, `intercom` | Hand off work and communicate with workers. |
+| MAGI, Judge | `council` | Convene the persona's decision panel. |
+
+Use `/doctor` to see the current persona's preferred tools for your platform and which are active.
+
+When a preferred tool is eligible but inactive in an additions-only `defaultTools` configuration,
+the TUI can suggest its exact `+name` entry at startup or when selecting the persona through
+`/persona` or F8. The operator decides whether to add it. Tool permissions and worker grants
+are configured separately through `tools`. An empty `preferredTools: []` silences these suggestions
+for that persona. Omitting the field keeps the general native-tool advice.
+
 ### Multilanguage code outline
 
-`code_outline({ path, query?, limit? })` reads one regular source file from the project cwd (or an absolute path) and returns named syntax declarations, their kind/container and inclusive physical line ranges. `query` is a literal case-insensitive substring over the name, kind or container. `limit` is 1–200 (default 80); a matching count, `hasMore` and `truncated` report omitted rows. Input is capped at 256 KiB and rendered output at 16 KiB. Fatal UTF-8, parser syntax errors and unsupported extensions are errors rather than empty outlines or text-search fallbacks. The output header reports the selected language and grammar plus a SHA-256 computed from the bytes read; it does not claim an external hash match.
+`code_outline({ path, query?, limit? })` reads one regular source file from the current directory
+or an absolute path. It returns named declarations, their kind and container, and inclusive line
+ranges. `query` matches a literal substring of the name, kind or container, ignoring case.
+`limit` accepts 1–200 rows and defaults to 80.
+
+Input is capped at 256 KiB, formatted text at 16 KiB and UTF-8 JSON at 32 KiB. Both outputs
+contain the same rows. When either budget is reached, `totalMatches` still counts all matches
+and `hasMore` identifies an incomplete list. The text header shows the language, grammar and
+SHA-256 of the bytes read. Exceptionally long paths display a marked suffix. Invalid UTF-8,
+syntax errors and unsupported extensions produce an error.
 
 In the TUI, the compact card shows returned/matching counts and up to four declaration rows with
 their containers and line ranges. Click or use Pi's expand binding to see all returned rows and
@@ -195,9 +303,15 @@ to opt back into native graphics. This does not change
 Pi's image settings; hidden previews and no-color/ASCII environments still take precedence.
 See [Herdr's Windows support](https://herdr.dev/tui/docs/windows-beta/).
 
-The tool returns image metadata to the model, not image pixels; use Pi's `read` tool for model-side
-visual analysis. A headless call prepares the bounded preview but has no attached terminal to show
-it. This is a supervisor tool and is not automatically granted to workers.
+Pi's native `read` sends the image to a vision-capable model. Its attachment row uses Pi's own
+terminal graphics, so it can occupy empty rows in Herdr. To see an image the agent already read,
+ask it to show the same file with `show_image`. A request to both display and analyze a screenshot
+uses both tools. With Pi's protocol detection on `auto`, starting Pi with `PI_IMAGE_PROTOCOL=none`
+in the affected terminal also removes the native image reservation. Keep `terminal.showImages`
+enabled for `show_image` to draw its cell preview.
+
+`show_image` returns only metadata to the model. A headless call prepares the bounded preview.
+This supervisor-only tool follows the active tool grants.
 
 Input is limited to 8 MiB, 16 million source pixels and 16,384 pixels per axis. PNG inspection
 accepts at most 4,096 chunks and 256 palette entries. Animated GIF/WebP inspection is limited to
@@ -211,6 +325,24 @@ These are bounded previews rather than full-resolution image viewing.
 Pi's native `codemode` can call callable pi-persona tools through the normal nested-tool pipeline.
 Argument validation and persona permission gates still apply to every inner call; scripts do not
 turn a denied tool into an allowed one. Native `model-only` and `hidden` tools are not callable.
+
+Inside a codemode script, `return ALL_TOOLS.map(tool => tool.name)` lists the tools the script
+can call in this session. This example reads the implementation of `parse` in a checkout of
+pi-persona. Both calls use the current worker or supervisor's tool permissions.
+
+```js
+const path = "src/core/pi-compat.ts";
+const outline = await tools.code_outline({ path, query: "parse" });
+const symbol = outline.symbols.find(s => s.name === "parse" && s.kind === "function");
+if (!symbol) return "No matching function in the returned symbols.";
+return await tools.read({ path, offset: symbol.startLine, limit: symbol.endLine - symbol.startLine + 1 });
+```
+
+Earlier codemode scripts that parsed the formatted string should use `outline.symbols`.
+Each symbol has a name, kind, optional container and inclusive 1-based line range.
+`returned`, `totalMatches`, `hasMore` and `truncated` describe the selection. The object also
+includes `language`, `grammar` and the SHA-256 of the bytes read. Direct tool calls still return
+the formatted text to the model. Pi extensions can access the same rows in `details.symbols`.
 
 Use scripts for independent batches or for filtering large results before returning them to the
 model, not as a wrapper that prints every result in full. `Promise.allSettled()` preserves successful
@@ -229,6 +361,17 @@ The outer code/result card belongs to Pi, not pi-persona's delegate renderer. Ke
 expandable (`Ctrl+O` by default; `/hotkeys` shows active bindings). `Ctrl+T` toggles thinking blocks
 separately. A smaller script output also reduces model context; merely collapsing its card does not.
 No replacement sandbox or renderer is required for this integration.
+
+### Worker idle timeouts
+
+`delegate` allows 180 seconds between worker events by default. An hour-long build that reports
+progress every minute can finish with that default. A quiet tool call can use up the window while
+the underlying job is still running. On timeout the saved diagnostic names any tools observed open.
+
+For a worker expected to be quiet for up to five minutes, for example, set `timeoutMs: 360000`
+on that single delegation or on the specific `tasks[]` entry. The extra minute allows for variability.
+The other workers keep their own windows. Review partial results and the state of any external job
+before deciding whether a failed delegation needs another attempt.
 
 ### Structured results
 
@@ -446,9 +589,11 @@ delegate { resume: "run-1", task: "Check the remaining edge case" }
 Use the latest run ID for that conversation; the follow-up receives a new run ID. The only other
 accepted field is an optional `brief`. A continuation keeps the worker's alias, agent, exact
 provider/model and other configuration, and the current delegate permissions, brief requirements,
-concurrency limits and interactive/headless behavior are checked again. Configuration or skill/tool
-contract changes, an unavailable transcript, a different owning session/branch, and failed or
-cancelled turns prevent continuation; start a new worker when those checks fail.
+concurrency limits and interactive/headless behavior are checked again. If the worker rejects the
+configuration before its first model request, check `intercom conversations` for the last successful
+run ID. When that conversation is still available, restore the matching configuration and resume
+that ID. To work under different settings, start a new worker. A changed or unavailable transcript,
+a different owning session or branch, or a failed or cancelled worker turn also prevents continuation.
 
 Saved worker transcripts are native Pi session files alongside the owning supervisor session. They
 can contain prompts, tool calls and tool results. Availability is limited to seven days since the
@@ -467,11 +612,11 @@ worktree delegate keeps the same isolated checkout and pinned base for its next 
 its ownership and registration before reopening it and refuses a missing or foreign worktree.
 Other strategy worktrees keep their normal cleanup behavior.
 
-Pi's native manual and automatic compaction remain in control of compaction itself. After one
-finishes, Persona supplies a bounded snapshot of pending run statuses, available result references
-and pending ask IDs to the next request. The snapshot is request-local, contains no task or report
-bodies, and creates no card or wake. The separately host-qualification-blocked idle-compaction
-scheduler remains unavailable.
+After Pi compacts the supervisor's branch, Persona includes up to 24 entries for tracked work
+alongside Pi's summary, with worker statuses, available result references and pending question IDs.
+This works with a custom persona prompt and with Mind active. If the request fails or is aborted,
+Persona checks the worker state again on the next attempt. The first successful response consumes
+the checkpoint. The saved summary and chat history stay as Pi recorded them.
 
 Any leg that does NOT run in `isolation: worktree` shares the real checkout, so its result may
 include a Git status snapshot delta: one `- <path> (<M|A|D|R|?>)` line per observed status change
@@ -572,7 +717,7 @@ foreign-workspace member does not receive usable `exocom_claim` access.
 |---|---|
 | `exocom_list`, `exocom_send`, `exocom_name` | Discover session-qualified targets, send a one-way postcard, or set this session's display handle. A rename does not change the routing identity. |
 | `exocom_claim`, `exocom_release`, `exocom_progress`, `exocom_status` | Declare advisory repository-relative ownership, release it, add progress, or inspect current ledger state. Claims do not enforce OS-level write access. |
-| `exocom_ask`, `exocom_answer`, `exocom_decline`, `exocom_wait` | Send a targeted question that creates an obligation, settle an incoming ask, or arm a non-blocking wake for an answer. |
+| `exocom_ask`, `exocom_answer`, `exocom_decline`, `exocom_wait` | Ask a peer, answer or decline an incoming question, or collect a reply. A pending wait can wake a session while it is open. In headless `pi -p`, report the answer as pending if the turn finishes first. |
 | `exocom_task` | Create a voluntary task (creation does not launch a worker), take it, report progress, finish it as `done` or `abandoned`, or inspect retained tasks. Use `list` then `get` for full details. |
 | `exocom_offer` | Send an optional invitation for an open task to a peer or the pool. It expires after one hour by default and at most 24 hours; it never creates an ask or an obligation to answer. |
 | `exocom_publish` | Share an explicit bounded evidence excerpt for a task, discover titles/message ids by `work_key`, and retrieve one excerpt by `msg_id`. This does not expose an `intercom` terminal-result archive. |
@@ -931,6 +1076,14 @@ The six required `brief` fields are `objective`, `scopeRoe`, `position`, `constr
 `requiredArtifacts`, and `stopConditions`. `verificationAgents` names ordinary installed agents;
 there is no built-in verifier identity.
 
+Set `delegation.preferDirect: true` to make direct work the default for this persona. It can still
+delegate or convene a council when the task merits one. Describe the persona's skill interests in
+its body using topics, artifacts or evidence standards that can match the user's installed catalog.
+On a user request the supervisor gets a shared instruction to reuse relevant loaded skills or look
+for a fit before substantive work. This uses the discovery tools available in that session. A custom
+persona with mandatory pre-turn orchestration starts its declared run before the supervisor sees
+the request. Set worker skills explicitly when that workflow requires a specific installed skill.
+
 When `requireBrief` is enabled, it also applies to read-only scouts. Single-worker calls put the
 brief alongside `agent` and `task`; parallel calls put a complete brief inside **each** `tasks[]`
 entry. A top-level brief is not inherited by the batch, and prose in `task` does not replace these
@@ -969,19 +1122,38 @@ You are the Hardener. Given a diff or area, find and FIX authz/access-control ga
 unsafe-sink risks, secrets/token mishandling, and missing input validation. Cite `file:line`.
 ```
 
-**A flow with a human checkpoint** — phases are journaled and dependents wait for a `gate: true`
-approval. The checkpoint prompt shows the gated phase's output (12 lines) and what runs next, with Reject as the default. A rejection is reported as `stopped · checkpoint <id>` under the `flow <name>` call line and keeps the gated output; it is not a failure, though a mandatory flow still fails closed. Headless sessions always reject checkpoints. Save as `.pi/flows/gated-build.flow.json`:
+### Approved plans
+
+Run `/flow gated-build <task>` to draft a plan with the architect and reviewer. At the plan
+checkpoint, review the objective and the plan, then choose whether to continue the flow here,
+open a fresh session for implementation, or save it for later. Reject is the default.
+
+The two handoff choices save the approved text and stop the old flow before the build phase.
+In the same workspace and Pi profile, use `/plans` to pick a saved plan or `/plans <receipt>`
+to open a specific one. Pi gives the new session a descriptive title. It receives the approved
+plan, including its constraints and verification steps, and uses its own available tools.
+The original conversation remains available in Pi's session history.
+
+Receipts identify the saved text by SHA-256. Each workspace retains up to 32 distinct plans
+within a 2 MiB archive. An individual plan can be up to 128 KiB.
+
+Use `"gate": "plan"` on a phase that produces a transferable plan. For other approvals,
+`"gate": true` offers the usual continue-or-stop checkpoint. Headless sessions reject both.
+Terminals that support Pi's program status display the checkpoint as a permission request.
 
 ```json
 {
   "name": "gated-build",
   "phases": [
-    { "id": "plan",   "strategy": "magi",        "roster": "magi",   "gate": true },
+    { "id": "plan",   "strategy": "critic-loop", "roster": "design", "gate": "plan" },
     { "id": "build",  "strategy": "critic-loop", "roster": "repair", "needs": ["plan"] },
     { "id": "verify", "strategy": "fanout",      "roster": "review", "needs": ["build"] }
   ]
 }
 ```
+
+Use `/flow gated-build` to inspect these three phases. Add the task after the name when you are
+ready to run them. In a flow file, write `"needs": ["plan"]` for a dependency.
 
 **A structured-return contract** — save as `.pi/contracts/ship-verdict.contract.json` so votes and
 judges can tally fields mechanically:
@@ -1029,8 +1201,12 @@ retain attention counts for failed, waiting and stalled descendants. Exocom deta
 are read-only. `script` supports `run` (executable + literal `args`, or inline shell `code`), `list`,
 `stop` and `result`; see [background programs](MONITORS.md#background-programs).
 
+In the conversation, expand a `timer arm`, `monitor arm` or `script run` call to read the reminder,
+executable and literal arguments, or inline script. Failed workers show their cause in the widget
+and F9. Expand the failure card for the original diagnostic.
+
 **Commands** — `/persona [name|off|list|reload|seed|restore|models [council-persona]]` ·
-`/persona-settings [show]` · `/models [query]` · `/orchestrate <task>` · `/flow <name> <task>` ·
+`/persona-settings [show]` · `/models [query]` · `/orchestrate <task>` · `/flow [<name> [<task>]]` ·
 `/peek [id]` · `/exocom` · `/doctor`.
 
 `/persona off` is the deactivation command. `/persona restore` force-restores every bundled resource
@@ -1051,7 +1227,7 @@ build retries. A connected broker child's status shows `⇄ <handle>`; if that c
 status flips to `⇄ offline` and a fresh ask on it fails fast instead of hanging.
 
 `/doctor` also reports the installed host's version against this extension's floor: `pi: <version>
-(requires ≥ 1.6.0)`, with a trailing `— BELOW FLOOR` marker once an installed version fails the
+(requires ≥ 1.7.0)`, with a trailing `— BELOW FLOOR` marker once an installed version fails the
 check (`src/core/pi-compat.ts`). `pi: unknown` means the host's own `package.json` could not be
 resolved (a non-standard install layout) — not a failed check.
 
@@ -1066,6 +1242,12 @@ repeat that probe; they never start git themselves.
 `--exocom` joins this workspace's Exocom plane; `--exocom=Ab0T` joins another workspace's scope
 from a different cwd. Pi owns `--model <provider/id>`, `--thinking
 <off|minimal|low|medium|high|xhigh|max>`, and `--list-models`.
+
+Use `pi --agent-dir <directory>` to keep Persona settings, worker resources and Exocom in the
+selected Pi profile. Pi also accepts `PI_CODING_AGENT_DIR`. When neither is set, an existing
+`PI_AGENT_DIR` override still selects the Persona directory. A terminal that restores a Pi
+session automatically can restore its Pi profile. Reapply any launch-only `--persona` or
+`--exocom[=code]` selection when restarting that session.
 
 | Variable | Default | Effect |
 |---|---|---|

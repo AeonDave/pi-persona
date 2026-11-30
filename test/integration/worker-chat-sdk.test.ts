@@ -46,7 +46,7 @@ for (const kind of ["inproc", "child"] as const) {
 				const provider = fileURLToPath(new URL("../fixtures/worker-chat-provider.mjs", import.meta.url));
 				const cli = join(dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"))), "cli.js");
 				await writeFile(join(cwd, "settings.json"), JSON.stringify({ extensions: [provider], retry: { enabled: false }, compaction: { enabled: false } }));
-				engine = makeEngine({ cwd, resolveAgent: (name) => ({ name, source: "test", systemPrompt: "Test worker." }), childOptions: { resolveInvocation: (args) => ({ command: process.execPath, args: [cli, ...args] }), env: { PI_AGENT_DIR: cwd, PI_CODING_AGENT_DIR: cwd, PI_OFFLINE: "1" } } });
+				engine = makeEngine({ cwd, resolveAgent: (name) => ({ name, source: "test", systemPrompt: "Test worker." }), childOptions: { resolveInvocation: (args) => ({ command: process.execPath, args: [cli, ...args] }), env: { PI_CODING_AGENT_DIR: cwd, PI_OFFLINE: "1" } } });
 			}
 			for (const [turn, task] of ["FIRST CHAT TASK", "SECOND CHAT TASK"].entries()) {
 				let chat: WorkerChatSnapshot | undefined;

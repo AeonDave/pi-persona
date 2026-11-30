@@ -14,7 +14,7 @@ async function fixture(option: "env" | "saved" | "off") {
 	const savedEnv = { ...process.env };
 	const cwd = tempDir("persona-idle-wiring-work-");
 	const agentDir = tempDir("persona-idle-wiring-agent-");
-	process.env.PI_AGENT_DIR = agentDir;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
 	process.env.PI_PERSONA_PERSIST = "off";
 	process.env.PI_PERSONA_TELEMETRY = "off";
 	process.env.PI_PERSONA_LEG_CHANGE_REPORT = "off";

@@ -6,10 +6,11 @@
  * Invariants (lose-nothing): model/thinking baseline is snapshotted ONCE on the
  * first override and restored when a later persona omits the axis; a
  * declared-but-unavailable model/invalid thinking keeps the current value with
- * no override and no restore; tools are restored from the FULL registry.
+ * no override and no restore. Tool transitions undo the previous persona's
+ * changes to the active loadout before applying a new policy.
  */
 
-import { type CapabilityPermissions, type EffectiveCapabilities, resolveCapabilities } from "../core/capabilities.ts";
+import { type CapabilityPermissions, type EffectiveCapabilities, canCallTool, resolveCapabilities } from "../core/capabilities.ts";
 import { sanitizeStatusLabel } from "../core/display-label.ts";
 import { isThinkingLevel, type ThinkingLevel } from "../core/types.ts";
 import { type GateResult, gateToolCall } from "./gating.ts";
@@ -24,6 +25,7 @@ export interface ModelHandle {
 /** The minimal host surface the controller drives (a subset of ExtensionAPI). */
 export interface PersonaHost {
 	allToolNames(): string[];
+	activeToolNames(): string[];
 	knownAgents(): string[];
 	setActiveTools(names: string[]): void;
 	getThinkingLevel(): ThinkingLevel;
@@ -38,7 +40,7 @@ export interface PersonaHost {
 
 export class PersonaController {
 	private active: Persona | undefined;
-	private toolsRestricted = false;
+	private toolOverride: { removed: string[]; added: ReadonlySet<string> } | undefined;
 	private baselineModel: ModelHandle | undefined;
 	private modelOverridden = false;
 	private baselineThinking: ThinkingLevel | undefined;
@@ -99,6 +101,13 @@ export class PersonaController {
 	/** A host model call already underway cannot be cancelled; revoke all remaining work and commits. */
 	cancelTransitions(): void {
 		this.generation++;
+	}
+
+	/** Restore active tools before Pi snapshots the loadout during a host reload. */
+	restoreTools(): void {
+		if (!this.toolOverride) return;
+		this.host.setActiveTools(this.toolsWithoutPersona());
+		this.toolOverride = undefined;
 	}
 
 	/** For the `before_agent_start` hook: the persona-composed prompt, or undefined.
@@ -194,19 +203,30 @@ export class PersonaController {
 	}
 
 	private applyTools(persona: Persona): void {
-		if (persona.tools) {
-			// Use the resolved capability set so a tools-restricted persona still keeps
-			// `delegate` active (unless it explicitly denied it) — delegation is preserved.
-			this.host.setActiveTools([...(this.caps?.tools ?? new Set<string>())]);
-			this.toolsRestricted = true;
-		} else {
+		const caps = this.caps;
+		if (!persona.tools || !caps) {
 			this.restoreTools();
+			return;
 		}
+		const baseline = new Set(this.toolsWithoutPersona());
+		// An explicit allowlist can select registered tools and keeps the delegate exception.
+		// A denylist alone only subtracts from the loadout the host actually activated.
+		const selected = persona.tools.allow !== undefined
+			? [...caps.tools]
+			: [...baseline].filter((name) => canCallTool(caps, name));
+		this.host.setActiveTools(selected);
+		const applied = new Set(this.host.activeToolNames());
+		this.toolOverride = {
+			removed: [...baseline].filter((name) => !applied.has(name)),
+			added: new Set([...applied].filter((name) => !baseline.has(name))),
+		};
 	}
 
-	private restoreTools(): void {
-		if (!this.toolsRestricted) return;
-		this.host.setActiveTools(this.host.allToolNames());
-		this.toolsRestricted = false;
+	private toolsWithoutPersona(): string[] {
+		const active = this.host.activeToolNames();
+		const override = this.toolOverride;
+		if (!override) return active;
+		// Start from the live loadout so later host changes, such as MCP registrations, survive.
+		return [...new Set([...active.filter((name) => !override.added.has(name)), ...override.removed])];
 	}
 }

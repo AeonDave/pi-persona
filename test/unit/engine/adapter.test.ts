@@ -473,6 +473,46 @@ test("child adapter classifies a PRE-STREAM provider death as provider (fallback
 	assert.equal(r.failureKind, "provider", "stderr evidence of a provider rejection reroutes");
 });
 
+test("child keeps diagnostics preceding a model registry warning and treats its multiline tail as private", async () => {
+	const writes = [
+		"Warning: earlier warning\nError: genuine 429 rate limit\n\u001b[33mWarning: models.",
+		"json error: Provider \"private-provider\": private value\n\nError: private second line\n",
+		"File: private-file\nWarning: private or subsequent warning\u001b[39m\n",
+	];
+	const script = writes.map((chunk) => `process.stderr.write(${JSON.stringify(chunk)})`).join(";") + ";process.exitCode=1";
+	const engine = makeEngine({ resolveAgent, childOptions: {
+		resolveInvocation: () => ({ command: process.execPath, args: ["-e", script] }),
+	} });
+	const result = await engine.run({ agent: "a", task: "probe" });
+	assert.equal(result.failureKind, "provider", "a genuine provider failure preceding the private warning still qualifies");
+	assert.match(result.error ?? "", /earlier warning\nError: genuine 429 rate limit/);
+	assert.match(result.error ?? "", /registry warning/i);
+	assert.doesNotMatch(result.error ?? "", /private|models\.json|\u001b/);
+});
+
+test("a JSON error remains actionable after a private model registry warning on stderr", async () => {
+	const event = { type: "message_end", message: { role: "assistant", content: [], stopReason: "error", errorMessage: "provider rejected the request" } };
+	const script = `process.stderr.write("Warning: models.json error: Availability refresh: PRIVATE\\n");process.stdout.write(${JSON.stringify(JSON.stringify(event) + "\n")});`;
+	const engine = makeEngine({ resolveAgent, childOptions: {
+		resolveInvocation: () => ({ command: process.execPath, args: ["-e", script] }),
+	} });
+	const result = await engine.run({ agent: "a", task: "probe" });
+	assert.equal(result.failureKind, "provider");
+	assert.match(result.error ?? "", /provider rejected the request/);
+	assert.doesNotMatch(result.error ?? "", /PRIVATE/);
+});
+
+test("an MCP worker that times out after a configuration warning keeps the timeout diagnosis", async () => {
+	const script = 'process.stderr.write("Warning: models.json error: Invalid models.json schema: PRIVATE\\n");setInterval(() => {}, 60000)';
+	const engine = makeEngine({ resolveAgent, childOptions: { timeoutMs: 2_000, killGraceMs: 150,
+		resolveInvocation: () => ({ command: process.execPath, args: ["-e", script] }),
+	} });
+	const result = await engine.run({ agent: "a", task: "probe", mcp: true });
+	assert.equal(result.failureKind, "timeout");
+	assert.match(result.error ?? "", /timeout/i);
+	assert.doesNotMatch(result.error ?? "", /PRIVATE|OAuth|MCP adapter likely hung/);
+});
+
 test("child adapter classifies Pi's missing-provider-key diagnostic as provider", async () => {
 	const diagnostic = "No API key found for openai-codex";
 	const script = `process.stderr.write(${JSON.stringify(diagnostic + "\n")}); process.exit(1);`;

@@ -117,8 +117,8 @@ function isObject(x: unknown): x is Record<string, unknown> {
 	return typeof x === "object" && x !== null && !Array.isArray(x);
 }
 
-function num(x: unknown): number {
-	return typeof x === "number" && !Number.isNaN(x) ? x : 0;
+function usageAmount(x: unknown): number {
+	return typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : 0;
 }
 
 function assistantText(content: unknown): string | undefined {
@@ -313,7 +313,19 @@ export function applyEvent(state: StreamState, event: unknown): ToolEvent | unde
 
 	if (event.type !== "message_end" || !isObject(event.message)) return;
 	const msg = event.message;
-	if (msg.role !== "assistant") return;
+	if (msg.role !== "assistant" && msg.role !== "toolResult") return;
+
+	// Pi folds nested model/tool charges into the outer tool result. Its final message
+	// is the billing source for the leg, including when the tool reports an error.
+	const usage = msg.usage;
+	if (isObject(usage)) {
+		state.usage.input += usageAmount(usage.input);
+		state.usage.output += usageAmount(usage.output);
+		state.usage.cacheRead += usageAmount(usage.cacheRead);
+		state.usage.cacheWrite += usageAmount(usage.cacheWrite);
+		state.usage.cost += isObject(usage.cost) ? usageAmount(usage.cost.total) : 0;
+	}
+	if (msg.role === "toolResult") return;
 
 	delete state.activity; // a message means it's reasoning, not mid-tool
 	state.partial = ""; // the completed message is folded into the transcript below
@@ -331,18 +343,9 @@ export function applyEvent(state: StreamState, event: unknown): ToolEvent | unde
 	const live = liveContent(msg.content);
 	if (live) appendTranscript(state, live, "\n\n");
 
-	const usage = msg.usage;
-	if (isObject(usage)) {
-		state.usage.input += num(usage.input);
-		state.usage.output += num(usage.output);
-		state.usage.cacheRead += num(usage.cacheRead);
-		state.usage.cacheWrite += num(usage.cacheWrite);
-		state.usage.cost += isObject(usage.cost) ? num(usage.cost.total) : 0;
-		// contextTokens is the *current* window size, not a sum — replace it, but
-		// only when this turn actually reported one (don't zero it out otherwise).
-		if (typeof usage.totalTokens === "number" && !Number.isNaN(usage.totalTokens)) {
-			state.usage.contextTokens = usage.totalTokens;
-		}
+	// Only the assistant reports its current context window. A tool can use another model.
+	if (isObject(usage) && typeof usage.totalTokens === "number" && !Number.isNaN(usage.totalTokens)) {
+		state.usage.contextTokens = usage.totalTokens;
 	}
 
 	if (state.model === undefined && typeof msg.model === "string") state.model = msg.model;

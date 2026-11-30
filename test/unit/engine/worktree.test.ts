@@ -112,6 +112,20 @@ test("captureWorktreeArtifact rejects an artifact too large to return safely", a
 	if (!artifact.ok) assert.match(artifact.error, /too large|limit/i);
 });
 
+test("multi-file worktree exports obey the same inclusive character ceiling as single patches", async () => {
+	const tracked = "x".repeat(worktree.MAX_WORKTREE_ARTIFACT_CHARS - 3) + "\n";
+	for (const added of ["y\n", "yz\n"]) {
+		const { exec } = fakeGit({
+			"no-index": { code: 1, stdout: added },
+			diff: { code: 0, stdout: tracked },
+			"ls-files": { code: 0, stdout: "extra.txt\0" },
+		});
+		const result = await worktree.captureWorktreeArtifact("/wt", PINNED_COMMIT, exec);
+		assert.equal(result.ok, added.length === 2);
+		if (result.ok) assert.equal(result.diff.length, worktree.MAX_WORKTREE_ARTIFACT_CHARS);
+	}
+});
+
 test("withWorktree adds a detached worktree, runs the body with its path, then removes it", async () => {
 	const { exec, calls } = fakeGit();
 	let ranIn = "";

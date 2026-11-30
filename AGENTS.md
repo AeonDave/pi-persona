@@ -1,10 +1,12 @@
 # AGENTS.md — pi-persona
 
-A single Pi coding-agent extension for **supervised multi-agent orchestration**: async workers,
+A Pi coding-agent extension for **supervised multi-agent orchestration**: async workers,
 live steering, cross-session collaboration, and switchable personas. Loaded by Pi via tsx/jiti —
 no build step. Design contract (binding on any conflict): [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md);
 the orchestration layer in depth: [`docs/STRATEGIES.md`](docs/STRATEGIES.md);
 the shared behavioral prompt layer: [`docs/SPINE.md`](docs/SPINE.md).
+The package also exposes `src/project-instructions.ts` as an independent Pi entry for nested
+workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#nested-project-instructions).
 
 ## Commands
 
@@ -42,7 +44,7 @@ the shared behavioral prompt layer: [`docs/SPINE.md`](docs/SPINE.md).
   `@earendil-works/pi-*`; never bundle copies.
 - npm publishes as `@aeondave/pi-persona`. Pi supplies the four `@earendil-works/pi-*` packages
   and `typebox`: keep them as `peerDependencies: "*"` with development-only copies, never runtime
-  dependencies. Target the latest stable Pi only (currently 1.6.0, aligned with `MIN_PI_VERSION`,
+  dependencies. Target the latest stable Pi only (currently 1.7.0, aligned with `MIN_PI_VERSION`,
   the four development pins and README); do not maintain historical-host compatibility branches.
   **No legacy or deferred cleanup:** remove dead code, obsolete options, superseded implementations
   and compatibility-only aliases with their replacement. Update every caller, fixture and document
@@ -86,7 +88,9 @@ the shared behavioral prompt layer: [`docs/SPINE.md`](docs/SPINE.md).
   Any event re-arms the idle window (a chatty tool is never killed), but stall credit follows one rule,
   `madeHeadway` (`engine/async.ts`): raw tool-output chunks earn none, so a leg whose tool streams forever
   raises only the operator-only stall card (nothing is killed, the model is not woken). The idle-timeout
-  failure text names the `timeoutMs` remedy.
+  failure text names the `timeoutMs` remedy and snapshots open tool names before cancellation.
+  Long watchdog windows use a monotonic deadline across timer segments. After an in-process run
+  finishes, only the bounded shutdown handshake and explicit cancellation govern teardown.
   Each strategy SDK also gates every `agent()` call through that budget's semaphore, including direct
   `Promise.all` calls; `parallel` overrides cannot raise its concurrency ceiling. Token budgets
   gate admission using completed usage, so already-running legs can overshoot the threshold.
@@ -231,7 +235,8 @@ the shared behavioral prompt layer: [`docs/SPINE.md`](docs/SPINE.md).
   hidden/context-only: tool renderers may suppress their own `content`, but cannot suppress the
   separate card. This is runtime reinforcement in recent context, where a top-of-prompt persona
   directive has decayed. Pure state machine (`DelegationNudge`); gated to
-  personas holding the `delegate` tool; sub-agents run in separate sessions so the hook only sees the
+  personas holding the `delegate` tool. A routine hand-off reminder also needs a reachable target and a
+  persona that does not prefer direct work. Sub-agents run in separate sessions so the hook only sees the
   supervisor. Its counterweight is **`PersistenceNudge`** — a leg that comes back `[BLOCKED]`/`FLAG:
   UNKNOWN` gets a "don't bank it yet" reminder on each of its three delivery paths (the inline
   `delegate`/`council`/`flow` result — headless only; the background completion
@@ -407,7 +412,7 @@ the shared behavioral prompt layer: [`docs/SPINE.md`](docs/SPINE.md).
 - `src/orchestration/` — `sdk.ts` (`agent`/`parallel`/`reduce`), `strategy.ts` (registry), `strategies/*.ts`, `voting.ts`, `flow*.ts` (DAG + JSONL journal + checkpoint gates), `roster.ts` (teams + `rosterSpec`: a roster member is a bare name OR an inline `{ agent, role, model, skills }` that specialises one agent — every strategy runs members through `rosterSpec`).
 - `src/bus/` — `inproc.ts` (handle-based bus: send/ask/reply/onMessage), `contact.ts` (child `contact_supervisor` tool), `peers.ts` (child `contact_peer` sibling tool — one-way, engine-scoped), `broker/` (cross-process relay, on by default: `paths.ts`/`framing.ts`/`messages.ts` pure, `host.ts`/`client.ts` over `node:net`; `PI_PERSONA_BROKER=off` restores pre-broker spawn). `src/bridge.ts` — the child-mode-only wiring loaded when `PI_PERSONA_BUS` is set.
 - `src/persona/` — `persona.ts` (parse + `expandCouncilPreset`), `controller.ts`, `gating.ts`, `orchestrate.ts`, `config-store.ts` (pure model helpers), `settings-store.ts` (sole persistent settings owner).
-- `src/tools/` — `delegate.ts`, `intercom.ts`, `exocom.ts`, `code-outline.ts` (bounded source adapter) + `code-outline-parser.ts` (lazy WASM resource loader), `background-run.ts` (tracked background council/flow runs: `launch`/`settle`, `TrackedRun`). `src/ui/` — agent-tree/overlay, model-picker, `presentation.ts` (the collapsed-card compaction/sanitization helpers), `wake-rows.ts` (the monitor/timer → tree-row projection), `usage.ts`. `src/extension.ts` — the single ExtensionFactory (wires tools/commands/hooks/engines).
+- `src/tools/` — `delegate.ts`, `intercom.ts`, `exocom.ts`, `code-outline.ts` (bounded source adapter) + `code-outline-parser.ts` (lazy WASM resource loader), `background-run.ts` (tracked background council/flow runs: `launch`/`settle`, `TrackedRun`). `src/ui/` — agent-tree/overlay, model-picker, `presentation.ts` (the collapsed-card compaction/sanitization helpers), `wake-rows.ts` (the monitor/timer → tree-row projection), `usage.ts`. `src/extension.ts` — the orchestration ExtensionFactory (wires tools/commands/hooks/engines).
 - Bundled data-driven assets (discovery precedence builtin < user `~/.pi/agent/persona` < project `.pi/`):
   `personas/*.md`, `agents/*.md` (personas+agents share a folder, split by `persona: true` — a
   persona and an agent must NOT share a name; e.g. `researcher` is the persona, `research` the agent),
@@ -445,6 +450,9 @@ of a service other Pi sessions are using. Skill Optimizer remains independent.
 
 1. **Strategy**: add `src/orchestration/strategies/<name>.ts` (export a `Strategy`), register it in `strategy.ts` `BUILTINS`, add a unit test. Declare `when` (one line), `roster` (positional roles, only where position matters) and `required` (param keys a call must carry) — the `council` tool description is generated from them (`strategyCatalog`) and refuses a missing required param up front; never hand-write a strategy list.
 2. **Persona**: `personas/<name>.md` — frontmatter `persona: true` + optional `council:` / `orchestration:` / `delegation:` / `coaching: true`; runtime behavior is field-driven, never keyed to a persona name.
+   Keep stance, skill interests, decision criteria and evidence standards in the body. Describe skill
+   topics that can match different installations. The shared supervisor prompt handles skill discovery
+   on user requests. Set `delegation.preferDirect: true` for supervisors that usually work directly.
 3. **Agent**: `agents/<name>.md` — optional `tools`, `model`, `writeSet` (repository-relative paths the
    agent alone writes, e.g. `research` → `[.research/]`; inherited by a write-capable `delegate` leg that gives none, so
    the ownership gate sees a declared owner — declarative, never enforced), `isolation: worktree`, `mcp: true`
@@ -453,7 +461,9 @@ of a service other Pi sessions are using. Skill Optimizer remains independent.
    via `delegate`'s `mcp: true` / `AgentRunSpec.mcp`. Pass a server session id in the task to share
    an HTTP backend's state).
 4. **Team**: one line in `teams.yaml` (`name: [agent, ...]`), or per-member `- { agent, role, model?, skills? }` to build an ensemble of perspectives from ONE agent (e.g. `review` is one `reviewer` × 4 lens roles; `design` pairs `architect` + `reviewer` for `critic-loop`). Same-agent members are disambiguated in the live tree by a role hint (`reviewer · SECURITY`) via `rosterNodeKeys`/`roleHint` (`roster.ts`) + the SDK's per-run key (`sdk.ts`), so four lenses show as four steerable nodes — keep the seeding loops and the SDK key derivation in lockstep if you touch either.
-5. **Flow**: `flows/<name>.flow.json` — phases + `needs`, optional `gate: true` (checkpoint).
+5. **Flow**: `flows/<name>.flow.json` — phases + `needs`, optional `gate: true` (checkpoint)
+   or `gate: "plan"` (review and transfer an approved plan). Keep the saved receipt bound to
+   the displayed content and the workspace. A parked flow must never release its old dependents.
 6. **Contract**: `contracts/<name>.contract.json` (request via `outputContract`). **Preset**: `presets/<name>.preset.json`.
 
 ## Boundaries / deferred (do NOT rebuild as "missing")

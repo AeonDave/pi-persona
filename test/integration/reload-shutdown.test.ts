@@ -18,10 +18,10 @@ import { tempDir } from "../setup/temp-dir.ts";
 
 // A reload must stop everything: after session_shutdown returns, nothing of the old activation is
 // running or holding process-global state, so the next activation comes up as the supervisor.
-process.env.PI_AGENT_DIR = tempDir("pi-persona-reload-userdir-");
+process.env.PI_CODING_AGENT_DIR = tempDir("pi-persona-reload-userdir-");
 process.env.PI_PERSONA_PERSIST = "off";
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-seedDefaults(REPO_ROOT, path.join(process.env.PI_AGENT_DIR, "persona"), true);
+seedDefaults(REPO_ROOT, path.join(process.env.PI_CODING_AGENT_DIR, "persona"), true);
 
 // biome-ignore lint: a deliberately loose mock of the Pi ExtensionAPI surface
 type AnyFn = (...args: any[]) => any;
@@ -200,7 +200,7 @@ test("shutdown keeps a background run's natural stopped result and closes the br
 	assert.equal(brokerUpAtSettle, true, "the broker was still up while the child was settling");
 	assert.equal(await canConnect(endpoint!), false, "the broker is closed once shutdown returns");
 
-	const root = path.join(process.env.PI_AGENT_DIR!, "telemetry", "v2", workspaceHash(cwd), "pi-persona");
+	const root = path.join(process.env.PI_CODING_AGENT_DIR!, "telemetry", "v2", workspaceHash(cwd), "pi-persona");
 	const events = fs.readdirSync(root).filter((name) => name.endsWith(".jsonl"))
 		.flatMap((name) => fs.readFileSync(path.join(root, name), "utf8").trim().split("\n").filter(Boolean))
 		.map((line) => JSON.parse(line) as { type: string; payload: { id?: string; patch?: { status?: string; model?: string } } });

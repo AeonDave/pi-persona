@@ -351,6 +351,24 @@ test("a stop aimed at an agent that settles first re-anchors and refuses, instea
 	overlay.dispose();
 });
 
+test("a temporary empty list cannot transfer a stop to a newly armed monitor", (t) => {
+	const tree = new AgentTree();
+	tree.add({ id: "worker", label: "worker" });
+	const stopped: string[] = [];
+	const overlay = new AgentOverlay(tree, TUI_STUB, THEME, () => {}, {
+		onStop: (id) => { stopped.push(id); return true; },
+	});
+	t.after(() => overlay.dispose());
+	tree.remove("worker");
+	assert.match(overlay.render(80).join("\n"), /no agents running/);
+	overlay.handleInput("x"); // no visible row can receive or confirm a directed action
+	tree.add({ id: "monitor:job", kind: "monitor", label: "long-running job" });
+	overlay.handleInput("x");
+	assert.deepEqual(stopped, [], "the first press on the new target only shows the changed selection");
+	overlay.handleInput("x");
+	assert.deepEqual(stopped, ["monitor:job"]);
+});
+
 test("a steer aimed at an agent that settles first is refused the same way", () => {
 	const tree = new AgentTree();
 	tree.add({ id: "a", label: "alpha" });
@@ -752,6 +770,21 @@ test("composeAgentRow leaves an ordinary row untruncated", () => {
 	assert.ok(visibleWidth(row) <= 56, `row exceeds inner=56 (${visibleWidth(row)}): ${JSON.stringify(row)}`);
 	assert.ok(row.includes("L"), "the label still renders");
 	assert.ok(row.endsWith("1m 15s"), "the elapsed badge renders untruncated at the end of the row");
+});
+
+test("F9 list shows the failed worker cause before narrowing the row and keeps raw detail available", (t) => {
+	const detail = `[operator · zai/glm-5.4 +dyn(skills)] Provider API error: ${JSON.stringify({ detail: "Connection reset by peer." })}`;
+	const node: AgentNode = { id: "oak", label: "Oak", kind: "subagent", agent: "operator", parentId: undefined, status: "failed", detail };
+	const row = composeAgentRow({ node, depth: 0, selected: false, inner: 45, now: 0, stallMs: 0, theme: THEME });
+	assert.match(row, /Oak {2}Connection rese…$/);
+	assert.ok(visibleWidth(row) <= 45);
+
+	const tree = new AgentTree();
+	tree.add({ id: node.id, label: node.label, status: node.status, detail });
+	const overlay = new AgentOverlay(tree, TUI_STUB, THEME, () => {});
+	t.after(() => overlay.dispose());
+	overlay.handleInput("\n");
+	assert.match(overlay.render(120).join("\n"), /\[operator · zai\/glm-5\.4 \+dyn\(skills\)\] Provider API error/);
 });
 
 function stopAllOverlay(tree: AgentTree, stopped: string[], canStop?: (id: string) => boolean): AgentOverlay {

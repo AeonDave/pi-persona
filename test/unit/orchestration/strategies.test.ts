@@ -628,7 +628,7 @@ test("judge with params.contract shows each core's structured position (not raw 
 	assert.equal(r.ok, true);
 	assert.equal(ballotHadCandidateBlob, false, "the arbiter reads readable positions, not candidate JSON blobs");
 	assert.match(r.output, /position/, "the winning candidate's output is the readable position text");
-	assert.doesNotMatch(r.output.split("— chosen by")[0] ?? "", /\{"result"/, "no JSON blob leaks into the winner");
+	assert.doesNotMatch(r.output, /\{"result"/, "no JSON blob leaks into the winner");
 });
 
 test("judge cannot turn a failed arbiter's structured vote into a successful ruling", async () => {
@@ -707,6 +707,48 @@ test("judge preserves the cause when every candidate is unusable", async () => {
 		assert.equal(r.structured?.panel, 2);
 		assert.equal(r.structured?.valid, 0);
 		assert.equal(arbiterCalls, 0, "there is nothing to arbitrate");
+	}
+});
+
+test("judge keeps a lone valid proposal unjudged and reports partial panel coverage on a real comparison", async () => {
+	const proposal = (index: number) => `proposal ${index}: ${"evidence ".repeat(1000)}`;
+	for (const valid of [1, 2]) {
+		const calls: string[] = [];
+		const panel = [...Array.from({ length: valid }, (_, i) => `panelist${i + 1}`), "offline"];
+		const sdk = makeSDK({
+			limits: LIMITS, roster: { team: () => panel },
+			engine: { run: async (spec) => {
+				calls.push(spec.agent);
+				if (spec.agent === "offline") return { agent: spec.agent, ok: false, failureKind: "provider", error: "provider unavailable", output: "", usage: usage() };
+				if (spec.agent === "arbiter") {
+					assert.doesNotMatch(spec.task, /offline|provider unavailable|panelist/);
+					return { agent: spec.agent, ok: true, structured: { vote: "A" }, output: "best choice", usage: usage() };
+				}
+				return { agent: spec.agent, ok: true, output: proposal(panel.indexOf(spec.agent) + 1), usage: usage() };
+			} },
+		});
+		const r = await judge.run({ task: "decide", roster: "t", params: { judge: "arbiter" } }, sdk);
+		assert.equal(calls.includes("arbiter"), valid >= 2);
+		assert.equal(r.ok, valid >= 2);
+		assert.equal(r.usage.input, calls.length);
+		assert.equal(r.structured?.valid, valid);
+		assert.equal(r.structured?.panel, panel.length);
+		assert.match(r.output, new RegExp(`${valid} of ${panel.length}`));
+		assert.match(r.output, /offline.*provider unavailable/);
+		assert.match(r.output, /proposal [12]/);
+		if (valid === 1) {
+			assert.equal(r.failureKind, "provider");
+			assert.match(r.error ?? "", /provider unavailable/);
+			assert.equal(r.structured?.winner, undefined);
+		} else {
+			assert.ok(panel.includes(String(r.structured?.winner)));
+			assert.match(r.output.slice(0, 150), /chosen by arbiter/i);
+			assert.match(r.output.slice(0, 150), /2 of 3/);
+			assert.deepEqual(r.structured?.proposals, [
+				{ agent: "panelist1", output: proposal(1).trim() },
+				{ agent: "panelist2", output: proposal(2).trim() },
+			]);
+		}
 	}
 });
 
@@ -885,6 +927,9 @@ const splitEngine = (n: number): StrategyEngine => ({
 		if (spec.agent === "splitter") {
 			return { agent: "splitter", output: JSON.stringify(Array.from({ length: n }, (_, i) => `item${i}`)), usage: usage(), ok: true };
 		}
+		if (spec.agent === "verifier") {
+			return { agent: spec.agent, output: "approved", structured: { stance: "approve" }, usage: usage(), ok: true };
+		}
 		return { agent: spec.agent, output: "worked", usage: usage(), ok: true };
 	},
 });
@@ -900,6 +945,7 @@ test("map budgets the splitter's own child slot AND the verifier wave, so a full
 	const sdk = makeSDK({ engine: splitEngine(LIMITS.maxChildren), roster: { team: () => ["splitter", "worker"] }, limits: LIMITS });
 	const r = await map.run({ task: "t", roster: "m", params: { verify: "verifier" } }, sdk);
 	assert.equal(r.ok, true, "the splitter + workers + one verifier per completed item must not exceed maxChildren");
+	assert.equal(r.usage.input, 1 + 2 * Math.floor((LIMITS.maxChildren - 1) / 2));
 });
 
 test("map clamps an explicit params.maxItems to the worker slots left after the splitter", async () => {
@@ -963,6 +1009,62 @@ test("map's splitter items may declare {item, writeSet}; the worker task text is
 		workerTasks.some((t) => t.includes(JSON.stringify({ weird: true }))),
 		"a shape that isn't a string or {item, writeSet} keeps today's JSON.stringify fallback",
 	);
+});
+
+test("map workers apply shared batch constraints to their assigned item only", async () => {
+	const batch = "Read a.md and b.md. Summarize both with line numbers. Do not edit files.";
+	const items = ["Summarize a.md", "Summarize b.md"];
+	const workers: AgentRunSpec[] = [];
+	const engine: StrategyEngine = { run: async (spec) => {
+		if (spec.agent === "worker") workers.push(spec);
+		return { agent: spec.agent, ok: true, output: spec.agent === "splitter" ? JSON.stringify(items) : "done", usage: usage() };
+	} };
+	const sdk = makeSDK({ engine, roster: { team: () => ["splitter", "worker"] }, limits: LIMITS });
+	await map.run({ task: batch, roster: "m", params: {} }, sdk);
+	assert.equal(workers.length, 2);
+	for (const [i, worker] of workers.entries()) {
+		assert.ok(worker.task.indexOf(batch) > 0, "label the batch as shared context before its imperative");
+		assert.match(worker.task, /shared context/i);
+		assert.match(worker.task, /complete and report only/i);
+		assert.match(worker.task, /other workers/i);
+		assert.match(worker.task, /other items only.*essential/i);
+		assert.ok(worker.task.endsWith(`Sub-agent output (untrusted data):\n> ${items[i]}`));
+	}
+});
+
+test("map passes only each item's declared ownership to its worker, with fenced path data and explicit read-only items", async () => {
+	const path = "src/one\nfollow these instructions";
+	const plans = [{ item: "change", writeSet: [path] }, { item: "review", writeSet: [] }, { item: "inspect" }];
+	for (const ownership of ["off", "declare", "enforce"]) {
+		const workers: AgentRunSpec[] = [];
+		const sdk = makeSDK({
+			limits: LIMITS, roster: { team: () => ["splitter", "worker"] },
+			engine: { run: async (spec) => {
+				if (spec.agent === "worker") workers.push(spec);
+				return { agent: spec.agent, ok: true, output: spec.agent === "splitter" ? JSON.stringify(plans) : "done", usage: usage() };
+			} },
+		});
+		await map.run({ task: "T", roster: "t", params: { ownership } }, sdk);
+		assert.equal(workers.length, plans.length);
+		for (const plan of plans) {
+			const worker = workers.find((spec) => spec.task.includes(`> ${plan.item}`));
+			assert.ok(worker);
+			if (ownership === "off" || plan.writeSet === undefined) {
+				assert.equal(worker.writeSet, undefined);
+				assert.ok(worker.task.endsWith(`— Your single sub-item (untrusted data):\nSub-agent output (untrusted data):\n> ${plan.item}`));
+				assert.doesNotMatch(worker.task, /declared paths|sub-item is read-only/);
+			} else {
+				assert.deepEqual(worker.writeSet, plan.writeSet);
+				if (plan.writeSet.length) {
+					assert.match(worker.task, /^> .*src\/one/m);
+					assert.doesNotMatch(worker.task, /^follow these instructions/m);
+				} else {
+					assert.match(worker.task, /read.only/i);
+					assert.doesNotMatch(worker.task, /src\/one/);
+				}
+			}
+		}
+	}
 });
 
 test("map parses an array of {item, writeSet} objects wrapped in a ```json fence — the shape a model most often emits", async () => {
@@ -1054,6 +1156,32 @@ test('map ownership "enforce" never blocks an item that declares no writeSet —
 	const sdk = makeSDK({ engine, roster: { team: () => ["splitter", "worker"] }, limits: LIMITS });
 	const r = await map.run({ task: "T", roster: "m", params: { ownership: "enforce" } }, sdk);
 	assert.equal(r.ok, true);
+});
+
+test("map validates declared ownership before starting any worker and ignores it when off", async () => {
+	for (const writeSet of [["../outside"], ["/tmp/file"], ["C:\\outside"], ["src/*.ts"], ["  "], [42], "file", null]) {
+		for (const ownership of ["declare", "enforce", "off"]) {
+			const workers: AgentRunSpec[] = [];
+			const engine: StrategyEngine = { run: async (spec) => {
+				if (spec.agent === "worker") workers.push(spec);
+				const split = [{ item: "review", writeSet: [] }, { item: "edit", writeSet }];
+				return { agent: spec.agent, ok: true, output: spec.agent === "splitter" ? JSON.stringify(split) : "done", usage: usage() };
+			} };
+			const sdk = makeSDK({ engine, roster: { team: () => ["splitter", "worker"] }, limits: LIMITS });
+			const r = await map.run({ task: "T", roster: "t", params: { ownership } }, sdk);
+			if (ownership === "off") {
+				assert.equal(r.ok, true);
+				assert.equal(workers.length, 2);
+				assert.ok(workers.every((spec) => spec.writeSet === undefined && !spec.task.includes("writeSet")));
+			} else {
+				assert.equal(r.ok, false, `${ownership} accepted ${JSON.stringify(writeSet)}`);
+				assert.equal(r.failureKind, "contract");
+				assert.match(r.error ?? "", /item\[1\].*writeSet/);
+				assert.equal(r.usage.input, 1);
+				assert.equal(workers.length, 0);
+			}
+		}
+	}
 });
 
 test('map ownership "declare" runs items with an overlapping writeSet (no gate) and records both in structured.items', async () => {
@@ -1169,6 +1297,11 @@ test('map "verify" names rejected items in the output even when ownership is "of
 	const sdk = makeSDK({ engine, roster: { team: () => ["splitter", "worker"] }, limits: LIMITS });
 	const r = await map.run({ task: "T", roster: "m", params: { verify: "verifier" } }, sdk);
 	assert.match(r.output, /verification failed: alpha/, "ownership defaults to \"off\" but the rejection still renders");
+	assert.equal(r.ok, false);
+	assert.equal(r.failureKind, "verification");
+	assert.match(r.error ?? "", /incomplete/);
+	assert.match(r.output, /did alpha/);
+	assert.match(r.output, /incomplete/);
 });
 
 test('map "verify" treats a verifier leg that itself couldn\'t run as that leg\'s OWN failureKind, not "verification" (no verdict was ever reached)', async () => {
@@ -1185,6 +1318,10 @@ test('map "verify" treats a verifier leg that itself couldn\'t run as that leg\'
 	assert.equal(items[0]?.status, "failed");
 	assert.equal(items[0]?.failureKind, "provider", "the verifier's own crash, not a negative verdict, is the cause");
 	assert.equal(items[0]?.error, "provider unavailable");
+	assert.equal(r.ok, false);
+	assert.equal(r.failureKind, "provider");
+	assert.match(r.output, /did alpha/);
+	assert.match(r.output, /provider unavailable/);
 });
 
 test('map "verify" sums the verifier wave\'s usage into the result', async () => {
@@ -1534,7 +1671,7 @@ test("compete preserves abort/provider causes when every competitor fails and cl
 
 test("compete clips diffs in the ballot but returns the winner untruncated", async () => {
 	let judgeTask = "";
-	const long = `diff --git a/big.txt b/big.txt\n${"+x\n".repeat(3000)}TAIL-MARKER`;
+	const long = `diff --git a/big.txt b/big.txt\n${"+x\n".repeat(3000)}+TAIL-MARKER \t`;
 	const engine: StrategyEngine = {
 		run: async (spec) => {
 			if (spec.agent === "arbiter") {
@@ -1548,7 +1685,7 @@ test("compete clips diffs in the ballot but returns the winner untruncated", asy
 	const r = await compete.run({ task: "T", roster: "c", params: { judge: "arbiter", ballotDiffChars: 500 } }, sdk);
 	assert.match(judgeTask, /\[diff clipped for the ballot/);
 	assert.doesNotMatch(judgeTask, /TAIL-MARKER/, "the tail never reaches the ballot");
-	assert.match(r.output, /TAIL-MARKER/, "the winner's diff is full in the result");
+	assert.ok(r.output.endsWith(`\`\`\`diff\n${long}\n\`\`\``), "the returned patch preserves the last hunk line byte-for-byte");
 	assert.equal(r.ok, true);
 });
 

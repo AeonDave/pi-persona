@@ -110,7 +110,26 @@ const ELITE_REQUIRED_ADDITIONS = ["agents/evidence-verifier.md"] as const;
 const PLANNER_REQUIRED_ADDITIONS = ["agents/architect.md"] as const;
 
 export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>> = {
+	"flows/gated-build.flow.json": [
+		// The original gated-build vote, before the transferable plan checkpoint (LF and CRLF).
+		{ size: 465, sha256: "ba728031189aeec6c2d32fc1dfc16b6a5fa62bf8c2967678c76960a7a5cd2036" },
+		{ size: 474, sha256: "26bdc8ee18f727d6472c937296f76c4d28ae3e656fe542f7153867cc663afd79" },
+	],
+	"personas/multiagent.md": [
+		// Pristine experience refresh before tool preferences (LF and CRLF).
+		{ size: 978, sha256: "ed46c2c7497c410f2cd2e1bba552da976dc20661e597eb940429e11129bde7a6" },
+		{ size: 999, sha256: "ccece5a5c28938e614c797a3eea4690000a7d8643fa1095037a8b96e8f489fc2" },
+		// v1.20.2 pristine seed (LF and CRLF).
+		{ size: 2851, sha256: "123d49e644ffa655f4dc49c8bfa458437e3be64ecae4a4a6ffa430a53864c035" },
+		{ size: 2873, sha256: "aa0fc581228cad6d6402d5fb240d93f8393bd594017371681a851fbfe3df17a7" },
+	],
 	"personas/dev.md": [
+		// Pristine experience refresh before tool preferences (LF and CRLF).
+		{ size: 1682, sha256: "4a6351a783cea55d828a7ddc484729fe95e846019375e9792b63ed56aaaf75f7" },
+		{ size: 1714, sha256: "8c77a75987a265affaeb7583c050810863b33a63e903369252cdfde0a7491bf5" },
+		// v1.20.2 pristine seed (LF and CRLF).
+		{ size: 3010, sha256: "a67e5adea2b093fa44eddf2ab00624e2bf2d8411e86d9e5d5dca8f99e19cd00b" },
+		{ size: 3059, sha256: "bdd3d52d2a2cf48ec7c4d3802729094812c4c9eab7e715a8dc96b29f3e6469dc" },
 		// v1.17.6 pristine seed (LF and CRLF checkout variants).
 		{ size: 3013, sha256: "fb5dc172b1831e4511746bc454cf455ecd65de6651d269d0508e050ba33195b9" },
 		{ size: 3063, sha256: "63e31bee43dded900afaa48f9e1d824b22689c31c126f6dd1f3c5ce12b86c096" },
@@ -133,11 +152,23 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 3344, sha256: "a11cd85fd22b1c426c5fe148ceab8550f1815aace0702566fea3ad742bc25c13" },
 	],
 	"personas/data.md": [
+		// Pristine experience refresh before tool preferences (LF and CRLF).
+		{ size: 1404, sha256: "4df4913be0b5e78b7f110cb1ef4b087d5962fb0dced6872a3c4a56f342b6438c" },
+		{ size: 1434, sha256: "faa4eb34e7fffaa390e59b7bfdade78f1ef1efad6d3481d1605ee6ccb63ec457" },
+		// v1.20.2 pristine seed (LF and CRLF).
+		{ size: 3022, sha256: "0d33f3fbf1098ace44dbd4a607de9e29908682d9cf1e2a5499f8ba9f1f41b866" },
+		{ size: 3069, sha256: "4f531c4393205697a5c6a856e04dac4d147e4a60d48fc343a732b196870fc7ff" },
 		// v1.17.6 pristine seed (LF and CRLF checkout variants).
 		{ size: 2976, sha256: "d88a8ccb1b9867dc918ad3fb372847dfd71e47136dc5cdd30907c2cd8b2bfd1f" },
 		{ size: 3023, sha256: "a4ae943475720691c7207c3b6448f1a069d1102658ec35732c9025c80d9be0be" },
 	],
 	"personas/planner.md": [
+		// Pristine experience refresh before tool preferences (LF and CRLF).
+		{ size: 1131, sha256: "995f06e9b7997499aff5979b0905cfc448b98866035e1fe71b379b00e416098e", requiredAdditions: PLANNER_REQUIRED_ADDITIONS },
+		{ size: 1156, sha256: "0b64a58c215b196f874889d7fe414773d466f7e0c8204f941df41d6b42023ed0", requiredAdditions: PLANNER_REQUIRED_ADDITIONS },
+		// v1.20.2 pristine seed (LF and CRLF).
+		{ size: 2784, sha256: "7905cf454c6ecb6aaf6709065a29201181841a24b73081c02c8a35b4c3c1bf57", requiredAdditions: PLANNER_REQUIRED_ADDITIONS },
+		{ size: 2825, sha256: "288175a0b36836408c87fdaa3608ad117a9a5f0e0ac6e4ac0a9d983c5eebd867", requiredAdditions: PLANNER_REQUIRED_ADDITIONS },
 		// v1.17.6 pristine seed (LF and CRLF checkout variants).
 		{ size: 2820, sha256: "93e000f0dd79ed7019ccc0f48fa4138751469827b7d65040eb8b5ff1cd5b8056", requiredAdditions: PLANNER_REQUIRED_ADDITIONS },
 		{ size: 2863, sha256: "550608142f2b26a44a66d76d51e69e187b1e51ae3912888b718dae417438d25e", requiredAdditions: PLANNER_REQUIRED_ADDITIONS },
@@ -149,6 +180,12 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 2493, sha256: "f8f8a8cdb6110022984556a7102f523411053282f818249c20ec8e0153c810e1", requiredAdditions: PLANNER_REQUIRED_ADDITIONS },
 	],
 	"personas/researcher.md": [
+		// Pristine experience refresh before tool preferences (LF and CRLF).
+		{ size: 1079, sha256: "695253d71cc8f986456cd2b28b0d1b61dc8382612d0ba257b352ce4d18e298c2" },
+		{ size: 1100, sha256: "4a2d3884f3521d0bfd90c5ed573326dd371bbf5aa24e8ddb23cd26790f515367" },
+		// v1.20.2 pristine seed (LF and CRLF).
+		{ size: 2616, sha256: "8c30ae4e368205287f3a7fc26fb161be6aca407731d862d5ddf558113b09d354" },
+		{ size: 2652, sha256: "3b850bfd50d826a7dd9d8101b963a1fb49355d77df44b021845354fdc2850853" },
 		// v1.17.6 pristine seed (LF and CRLF checkout variants).
 		{ size: 2497, sha256: "718e858bee53fd28291a3d16ce402612efb8ed61cc550b519cecf0a511ecd31f" },
 		{ size: 2532, sha256: "181f9f0a24a6b9230d5a997119aac3d8839ff31f07ca2caa4567768c34052f48" },
@@ -160,6 +197,12 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 2643, sha256: "717fcd632de176e339928158516f35a6a4d82588e6ca36083726d1dbcfdc0e18" },
 	],
 	"personas/audit.md": [
+		// Pristine experience refresh before tool preferences (LF and CRLF).
+		{ size: 1167, sha256: "a3d47de86668c87c6e231d5a530150a19ca6eb89becef6a222bb5b451a783dcc" },
+		{ size: 1191, sha256: "a5990df7624f2d721f23775d231078c8d8dfcd78f704c48c5e64c9a1402f3ebe" },
+		// v1.20.2 pristine seed (LF and CRLF).
+		{ size: 2665, sha256: "30dce92b1b84bacc7332b10b3fead7b3bdbe7926d35143c3ab8e75e57ead3d30" },
+		{ size: 2705, sha256: "0826405a62662f3d8e0536a50d879faf68d50af64bccedfa9db81228a30da75a" },
 		// v1.17.6 pristine seed (LF and CRLF checkout variants).
 		{ size: 2549, sha256: "2449d2e5ceb709867e8d3b318ab43cc2a9c0accfb9e3f72d85d8b4036a56da3d" },
 		{ size: 2588, sha256: "53c827d54267d6190653db8e0e92ceeca9bbd0a928f9724dac50210c2fa832e6" },
@@ -171,6 +214,12 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 1665, sha256: "0c8dd4e637570aa82b25070a9027a2f46bda25a25f2195d06df0ccb6d98bb211" },
 	],
 	"personas/verify.md": [
+		// Earliest seeded Verify, v1.1.0–v1.6.3 (LF and CRLF).
+		{ size: 1539, sha256: "65085d38f8045b9d9e2e5664d179376ac88e68aff21534745d74f1e2c7f690e8" },
+		{ size: 1562, sha256: "08cf4510e8756facbd3f309d8380ee9b8f5e54879bf9b994790a58920e3e4525" },
+		// v1.20.2 pristine seed (LF and CRLF).
+		{ size: 2866, sha256: "c33f2ceb280d793139c314742ceb2088555211f663cc949a655c6a8bd0638f85" },
+		{ size: 2910, sha256: "a89b0f880793235d82015a18a4aed484dac925cf2f4ea426b4a9a664e34e89eb" },
 		// v1.17.6 pristine seed (LF and CRLF checkout variants).
 		{ size: 2561, sha256: "4b657ea6aafa627fe13af5e37728c3f279d96d2646ebd56e1c18cd39219e3df4" },
 		{ size: 2602, sha256: "8e94f788fc9e89b232e0268bc94ea317ba767363def80b035834cd2e75e0dace" },
@@ -183,10 +232,22 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 	],
 	// v1.7.0–v1.17.1 pristine seeds (LF and CRLF checkout variants); these two had no row before.
 	"personas/judge.md": [
+		// Pristine experience refresh before tool preferences (LF and CRLF).
+		{ size: 1113, sha256: "aef5a26b3294758e60bf8ee2944fdc3c7d6bd8d58a2f050b76b53cb3458e80df" },
+		{ size: 1136, sha256: "5ff3f4580943377385440d04b2623edbc51f949d8336f533ad96888c0cfdfd1e" },
+		// v1.20.2 pristine seed (LF and CRLF).
+		{ size: 2435, sha256: "e509f8f8368c427010245c771ea13dfc9d1c02933b51ba357acb8f58a56b12c1" },
+		{ size: 2472, sha256: "d1c060657838526705e7518d72566df40ff4f40254dc7f3617e663b85a1f5983" },
 		{ size: 1778, sha256: "2f8c987de59d0f2aac6bdb62f556fc5937605d1036b4a42c8ada7a48461d4710" },
 		{ size: 1810, sha256: "3f0287dd7052f1f0bc65b40dc3af52847c0e5b2295cfcb4001ebe345b9e3fadc" },
 	],
 	"personas/magi.md": [
+		// Pristine experience refresh before tool preferences (LF and CRLF).
+		{ size: 973, sha256: "090c80dba19c8fafeb1f383d966566e46cfe25456bc30907a18f9eec80f5892b" },
+		{ size: 994, sha256: "1eb76f1bf5b013141add4ed3345b4dd54940e80e80a9da6e1af453d00ac1fc41" },
+		// v1.20.2 pristine seed (LF and CRLF).
+		{ size: 2711, sha256: "efd773e75e938aa7c118eb4c7e4e6db45d0a3154f08d44f92e303bb318695def" },
+		{ size: 2750, sha256: "99edeae6d5af864e0d1423e2c70d74d4e753544f51c9350ca176e41096288927" },
 		// v1.17.6 pristine seed (LF and CRLF checkout variants).
 		{ size: 2462, sha256: "c6e33eb98cd73f31e0d24784782466a8752efde4ec510c9b8f643b12b6f0be0e" },
 		{ size: 2499, sha256: "78d205a3291bfb26cfad8a1eec9bed7e19b3445aa81d6e9644427f1ae30ccd04" },
@@ -279,6 +340,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 1058, sha256: "78d7c9e7e6d961b0005d216968196dea28b8ef09a8ccd52b0f7a4de97754a800" },
 	],
 	"personas/elite.md": [
+		// v1.20.2 pristine seed (LF and CRLF).
+		{ size: 11080, sha256: "dd387fce3c17e871b198126cb1173dac13524115268aa17f0e4fa4c20c625489", requiredAdditions: ELITE_REQUIRED_ADDITIONS },
+		{ size: 11236, sha256: "c71d3e96fe3d1b2bc883e972e40d9c9c6f2dd3c36a5f0a7b616b308338ccba0f", requiredAdditions: ELITE_REQUIRED_ADDITIONS },
 		// v1.17.6 pristine seed (LF and CRLF checkout variants).
 		{ size: 17767, sha256: "187d854e1a920a04c86964c15b7832e3c17e75e04c053f0efee11011e749b262", requiredAdditions: ELITE_REQUIRED_ADDITIONS },
 		{ size: 18025, sha256: "38d0c7d610f8163521237ed0a0b037b8c74716d58360f5c77f09440e4ef0cb2f", requiredAdditions: ELITE_REQUIRED_ADDITIONS },
@@ -368,9 +432,20 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 19585, sha256: "23146654476bc477c48ce972b13566a31198c41c1aa051540d25cfb45394ab9d", requiredAdditions: ELITE_REQUIRED_ADDITIONS },
 		{ size: 19841, sha256: "2751df2d27066c1d7398be3cc4d72abc4ecba01fb757c34b949bf74d64154dcb", requiredAdditions: ELITE_REQUIRED_ADDITIONS },
 	],
+	"personas/reverser.md": [
+		// v1.20.2 pristine seed (LF and CRLF).
+		{ size: 2882, sha256: "33173b6661d0d72047390fbbb8ebcb0348c3e273da2f369751a3f6da90ab3241" },
+		{ size: 2906, sha256: "a6c52326ea809d1ab35d7d2cbfd27fc558d18e936a87ca1c727b91289bf1b627" },
+	],
 	// Live-peer collaboration landed in v1.12.2. Without these, a seeded copy from 1.7–1.12.1
 	// (and the two earlier untouched hashes) keeps the pre-collaboration prompt forever.
 	"personas/swarm.md": [
+		// Pristine experience refresh before tool preferences (LF and CRLF).
+		{ size: 1300, sha256: "158e4700f4785d4a69795530f198e877ee197aadfec94632acb05997de93c4d5" },
+		{ size: 1328, sha256: "568a2c35047e3a3c0ba46adcd2274e27d1de9f71f0cf7f62d630de34e7ed61c4" },
+		// v1.20.2 pristine seed (LF and CRLF).
+		{ size: 2998, sha256: "e9ae3ae8973a44b79d369c7b48700db85ab0ba2e1c869fcf79dff15195ca82a9" },
+		{ size: 3044, sha256: "f40d3f8c08c555362cc3f1a264c29c6dfc1a8e51fcb4da5df0861fad7ae25f2a" },
 		// v1.17.6 pristine seed (LF and CRLF checkout variants).
 		{ size: 3003, sha256: "0e99ce86374b81abdf4577bb5fe661f0cd336a7b12239e914656906c850d93d7" },
 		{ size: 3051, sha256: "da9e3f8ed7a667d1d19573bf936b6893016553b4eaf6826874f49b2cee4b9320" },
@@ -396,6 +471,8 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 export interface SeedMigrationResult {
 	/** Absolute user paths upgraded from an exact, known-pristine old default. */
 	migrated: string[];
+	/** Removed defaults whose installed bytes still matched a shipped version. */
+	retired: string[];
 	/** Absolute user paths installed as required additions during an eligible migration. */
 	installed: string[];
 	/** Absolute user paths intentionally left alone (edited, unknown, absent, or unchanged). */
@@ -622,13 +699,9 @@ function isMissing(error: unknown): boolean {
 
 function restoreBackupIfTargetMissing(target: string, backup: string, io: ResolvedSeedMigrationIO): boolean {
 	try {
-		io.lstat(target);
-		return false;
-	} catch (error) {
-		if (!isMissing(error)) return false;
-	}
-	try {
-		io.rename(backup, target);
+		// Exclusive placement: an edit that arrives during recovery must keep its name and contents.
+		io.link(backup, target);
+		io.remove(backup);
 		return true;
 	} catch {
 		return false;
@@ -686,7 +759,7 @@ function installMissingAddition(
 }
 
 /**
- * Upgrade bundled persona/agent files whose user copy is byte-for-byte one of the explicitly
+ * Upgrade bundled resources whose user copy is byte-for-byte one of the explicitly
  * known pristine defaults from an older release. This operation is intentionally separate from
  * {@link seedDefaults}: normal seeding preserves every existing file, while activation may call
  * this function once to pick up a security/behavioral default without overwriting user work.
@@ -702,6 +775,7 @@ export function migratePristineSeededDefaults(
 	options: SeedMigrationOptions = {},
 ): SeedMigrationResult {
 	const migrated: string[] = [];
+	const retired: string[] = [];
 	const installed: string[] = [];
 	const skipped: string[] = [];
 	const warnings: string[] = [];
@@ -711,8 +785,11 @@ export function migratePristineSeededDefaults(
 	for (const [relative, entry] of Object.entries(legacyDefaults)) {
 		const source = join(bundledDir, relative);
 		const name = relative.replace(/^.*[\\/]/, "");
-		const target = join(userDir, "agents", name);
-		if (!existsSync(source)) {
+		const target = join(userDir, relative.startsWith("flows/") ? "flows" : "agents", name);
+		// Missing files usually mean an incomplete bundle. Only this explicitly retired
+		// profile may disappear, and only an exact shipped copy in the seed directory.
+		const retire = relative === "personas/verify.md" && !existsSync(source) && existsSync(join(bundledDir, "personas", "dev.md"));
+		if (!retire && !existsSync(source)) {
 			skipped.push(target);
 			continue;
 		}
@@ -768,16 +845,18 @@ export function migratePristineSeededDefaults(
 		try {
 			// Stage the trusted bundled bytes beside the target with exclusive creation. A stale
 			// temp from a crashed prior run is never followed, overwritten, or removed by us.
-			try {
-				io.copyFile(source, staged, constants.COPYFILE_EXCL);
-				stagedOwned = true;
-			} catch (error) {
-				if ((error as NodeJS.ErrnoException).code === "EEXIST") {
-					warnings.push(`seed migration staging path already exists; preserved: ${staged}`);
-					skipped.push(target);
-					continue;
+			if (!retire) {
+				try {
+					io.copyFile(source, staged, constants.COPYFILE_EXCL);
+					stagedOwned = true;
+				} catch (error) {
+					if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+						warnings.push(`seed migration staging path already exists; preserved: ${staged}`);
+						skipped.push(target);
+						continue;
+					}
+					throw error;
 				}
-				throw error;
 			}
 			let current: SpineLegacyStat;
 			try {
@@ -800,6 +879,11 @@ export function migratePristineSeededDefaults(
 				if (!restoreBackupIfTargetMissing(target, backup, io)) warnings.push(`seed migration backup preserved: ${backup}`);
 				warnings.push(`seed migration target changed before replacement: ${target}`);
 				skipped.push(target);
+				continue;
+			}
+			if (retire) {
+				retired.push(target);
+				removeBackup();
 				continue;
 			}
 			options.beforeInstall?.(target, backup, staged);
@@ -831,7 +915,7 @@ export function migratePristineSeededDefaults(
 			}
 		}
 	}
-	return { migrated, installed, skipped, warnings };
+	return { migrated, retired, installed, skipped, warnings };
 }
 
 /** Copy the bundled defaults under `bundledDir` into `userDir`. Returns what changed. */

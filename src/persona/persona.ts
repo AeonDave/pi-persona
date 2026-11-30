@@ -63,6 +63,8 @@ export interface CouncilDraft {
  * behavior: a project/user persona opts into the same packet, contract, and write-set gates by
  * declaring this block in frontmatter. */
 export interface DelegationPolicy {
+	/** Do ordinary work directly; the persona body defines when a hand-off earns its cost. */
+	preferDirect?: boolean;
 	/** Require every delegate leg to carry the complete structured `brief`. */
 	requireBrief?: boolean;
 	/** Default output contract applied to delegate legs that omit one. */
@@ -86,6 +88,8 @@ export interface Persona {
 	systemPromptMode: SystemPromptMode;
 	delegate?: Permission;
 	tools?: Permission;
+	/** Tool discovery preferences for this persona. They do not change permissions. */
+	preferredTools?: string[];
 	/** Absent ⇒ L0 opportunistic delegation. */
 	orchestration?: OrchestrationGrammar;
 	/** Tool-driven council the `council` tool runs (no mandatory firing). After load, any
@@ -103,6 +107,21 @@ export interface Persona {
 	body: string;
 	/** Where it was loaded from (for diagnostics / `/doctor`). */
 	source: string;
+}
+
+const MAX_PREFERRED_TOOLS = 16;
+const MAX_PREFERRED_TOOL_NAME_LENGTH = 64;
+
+function parsePreferredTools(raw: unknown): string[] | undefined {
+	if (!Array.isArray(raw)) return undefined;
+	if (raw.length === 0) return [];
+	const names = new Set<string>();
+	for (const name of raw) {
+		if (typeof name !== "string" || !name || name.length > MAX_PREFERRED_TOOL_NAME_LENGTH || /[^A-Za-z0-9_-]/u.test(name)) continue;
+		names.add(name);
+		if (names.size === MAX_PREFERRED_TOOLS) break;
+	}
+	return names.size ? [...names] : undefined;
 }
 
 function parseOrchestration(raw: unknown): OrchestrationGrammar | undefined {
@@ -154,6 +173,8 @@ export function parsePersona(content: string, source: string): Persona | null {
 	if (delegate) persona.delegate = delegate;
 	const tools = asPermission(fm.tools);
 	if (tools) persona.tools = tools;
+	const preferredTools = parsePreferredTools(fm.preferredTools);
+	if (preferredTools) persona.preferredTools = preferredTools;
 
 	const orchestration = parseOrchestration(fm.orchestration);
 	if (orchestration) persona.orchestration = orchestration;
@@ -171,6 +192,8 @@ function parseDelegationPolicy(value: unknown): DelegationPolicy | undefined {
 	if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
 	const o = value as Record<string, unknown>;
 	const policy: DelegationPolicy = {};
+	const preferDirect = asBoolean(o.preferDirect);
+	if (preferDirect !== undefined) policy.preferDirect = preferDirect;
 	const requireBrief = asBoolean(o.requireBrief);
 	if (requireBrief !== undefined) policy.requireBrief = requireBrief;
 	const requireDisjointWrites = asBoolean(o.requireDisjointWrites);
@@ -322,21 +345,19 @@ export function resolveCouncilInvocation(
 		return { ok: false, error: `${requestedName ? `persona "${requestedName}"` : `the active persona "${activePersona?.name ?? "?"}"`}: ${base.membersProblem}` };
 	}
 	const strategy = request.strategy?.trim() || base?.strategy || "magi";
-	// Ephemeral members win the named team, for this call only: nothing is written back to
-	// teams.yaml, the persona file, or any model/prompt/capability the profile would imply.
-	let members = base?.members;
+	const switched = strategy !== (base?.strategy || "magi");
+	const rosterOverride = request.roster?.trim() || (switched ? getStrategy(strategy)?.team : undefined);
+	// An explicit roster or the new strategy's team replaces the profile's group.
+	// Members supplied on the call still take precedence over both.
+	let members = rosterOverride ? undefined : base?.members;
 	if (request.members !== undefined) {
 		const parsed = parseMembersBlock(request.members);
 		if (!parsed.ok) return { ok: false, error: parsed.error };
 		members = parsed.members;
 	}
-	// A call that switches to another method starts from THAT method's team and params: the profile's roster and
-	// params belong to the profile's own strategy (dev's `repair` pair would otherwise be seated as magi voters).
-	const switched = strategy !== (base?.strategy || "magi");
 	const roster = members
 		? ""
-		: request.roster?.trim() ||
-			(switched ? getStrategy(strategy)?.team : undefined) ||
+		: rosterOverride ||
 			base?.roster ||
 			sourcePersona?.orchestration?.roster ||
 			(!requestedName ? activePersona?.orchestration?.roster : undefined) ||

@@ -11,19 +11,17 @@
 
 import assert from "node:assert/strict";
 import { requireCurrentPiHost } from "./lib/package-qualification.ts";
+import { registerQualificationHost } from "./lib/qualification-host.ts";
 import { readFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const HOST_PACKAGES = ["pi-coding-agent", "pi-ai", "pi-agent-core", "pi-tui", "pi-codemode", "pi-mcp"];
 const requestedHost = process.argv[2] ?? "@earendil-works/pi-coding-agent";
 const requestedMind = process.argv[3] || undefined;
 const requestedFlow = process.argv[4] || undefined;
 const disposableFlowIdleMs = 50;
-const isExplicitPath = isAbsolute(requestedHost) || requestedHost.startsWith("file:");
 const hostEntryUrl = requestedHost.startsWith("file:")
 	? new URL(requestedHost)
 	: isAbsolute(requestedHost)
@@ -45,14 +43,6 @@ const hostPackage = JSON.parse(await readFile(join(hostRoot, "package.json"), "u
 assert.equal(hostPackage.name, "@earendil-works/pi-coding-agent", `Unexpected SDK package at ${hostRoot}`);
 requireCurrentPiHost(hostPackage.version);
 const hostModuleUrl = pathToFileURL(hostEntryPath).href;
-
-function hostSubpackageRoot(packageName) {
-	const nested = join(hostRoot, "node_modules", "@earendil-works", packageName);
-	if (existsSync(join(nested, "package.json"))) return nested;
-	const hoisted = join(dirname(hostRoot), packageName);
-	if (existsSync(join(hoisted, "package.json"))) return hoisted;
-	throw new Error(`Pi host package ${packageName} was not found under ${hostRoot}`);
-}
 
 function extensionModuleUrl(value, label) {
 	if (value.startsWith("file:")) return new URL(value).href;
@@ -93,6 +83,7 @@ let fetchBefore;
 let remoteNetworkRequests = 0;
 let loopbackRequests = 0;
 let teardownError;
+let routes;
 let successResult;
 let fauxCallCount = () => 0;
 let flowServicePid;
@@ -248,28 +239,10 @@ try {
 	await writeFile(legacyConfigPath, JSON.stringify({ "host-smoke": { models: { melchior: modelRef } } }, null, 2), "utf8");
 	await writeFile(legacyStatePath, JSON.stringify({ lastPersona: "host-smoke" }, null, 2), "utf8");
 
-	if (isExplicitPath) {
-		registerHooks({
-			resolve(specifier, context, nextResolve) {
-				for (const packageName of HOST_PACKAGES) {
-					if (specifier !== `@earendil-works/${packageName}`) continue;
-					const packageRoot = packageName === "pi-coding-agent"
-						? hostRoot
-						: hostSubpackageRoot(packageName);
-					return nextResolve(pathToFileURL(join(packageRoot, "dist", "index.js")).href, context);
-				}
-				return nextResolve(specifier, context);
-			},
-		});
-	}
-
+	routes = registerQualificationHost(hostModuleUrl);
 	const host = await import(hostModuleUrl);
-	const piAi = isExplicitPath
-		? await import(pathToFileURL(join(hostSubpackageRoot("pi-ai"), "dist", "providers", "faux.js")).href)
-		: await import("@earendil-works/pi-ai");
-	const piTui = isExplicitPath
-		? await import(pathToFileURL(join(hostSubpackageRoot("pi-tui"), "dist", "index.js")).href)
-		: await import("@earendil-works/pi-tui");
+	const piAi = await import("@earendil-works/pi-ai/providers/faux");
+	const piTui = await import("@earendil-works/pi-tui");
 	const hostTheme = await import(pathToFileURL(join(hostRoot, "dist", "modes", "interactive", "theme", "theme.js")).href);
 	const { default: piPersona } = await import(new URL("../src/extension.ts", import.meta.url).href);
 	const extensionFactories = [piPersona];
@@ -584,6 +557,7 @@ try {
 			session.dispose();
 		}
 	}
+	routes?.deregister();
 	if (fetchBefore) globalThis.fetch = fetchBefore;
 	let flowStopped = true;
 	if (requestedFlow) {

@@ -118,6 +118,7 @@ export function installBridge(pi: ExtensionAPI, ctx: ExtensionContext, deps: Ins
 	// (the same safety default the in-process engine applies; see contact.ts / spec §4.9).
 	const allowBlocking = env.PI_PERSONA_ALLOW_BLOCKING === "1";
 	const bus = new BrokerBus(client);
+	let ended = false;
 	if (canUseBus) pi.registerTool(makeContactSupervisorTool(bus, handle, SUPERVISOR_HANDLE, { allowBlocking }));
 	if (readerToken !== undefined) {
 		pi.registerTool(makeReadResultTool({ read: (request, signal) => bus.connected
@@ -127,25 +128,28 @@ export function installBridge(pi: ExtensionAPI, ctx: ExtensionContext, deps: Ins
 	// The engine-scoped peer roster (B7): fetched from the host's `list` frame and cached —
 	// `contact_peer` accepts an awaitable provider, so the first call can wait for the initial
 	// wire round-trip instead of reporting the empty pre-refresh cache. Refreshes are coalesced
-	// while one is in flight; a generation guard prevents a future overlapping transport change
-	// from applying an older response over a newer roster.
+	// while one is in flight. A disconnected client never reconnects or exposes its old roster.
 	let peerCache: PeerInfo[] = [];
 	let bridgeReady: Promise<void> | undefined;
 	let peerRefresh: Promise<PeerInfo[]> | undefined;
-	let peerRefreshGeneration = 0;
+	const endConnection = (): void => {
+		ended = true;
+		bus.connected = false;
+		bridgeReady = undefined;
+		peerCache = [];
+	};
 	const refreshPeers = (): Promise<PeerInfo[]> => {
 		if (!bus.connected) {
 			const registration = bridgeReady;
-			return registration ? registration.then(() => refreshPeers(), () => peerCache) : Promise.resolve(peerCache);
+			return registration ? registration.then(() => refreshPeers()) : Promise.resolve([]);
 		}
 		if (peerRefresh) return peerRefresh;
-		const generation = ++peerRefreshGeneration;
 		let request: Promise<PeerInfo[]>;
 		try {
 			request = Promise.resolve(client.list()).then(
 				(peers) => {
-					if (generation === peerRefreshGeneration) peerCache = peers;
-					return peers;
+					if (bus.connected) peerCache = peers;
+					return peerCache;
 				},
 				() => {
 					/* best-effort — keep the stale cache rather than clearing a known roster */
@@ -171,6 +175,7 @@ export function installBridge(pi: ExtensionAPI, ctx: ExtensionContext, deps: Ins
 	// Fenced (untrusted text crossing a process boundary), attribution OUTSIDE the fence —
 	// exactly the in-process delivery bridge's rule (`engine/inproc.ts`).
 	client.onDeliver((evt: DeliverEvent) => {
+		if (ended) return;
 		const from = evt.from === SUPERVISOR_HANDLE ? "your supervisor" : `peer ${evt.fromLabel ?? evt.from}`;
 		sendFollowUp(pi, attributeInbound(from, evt.text));
 	});
@@ -180,6 +185,7 @@ export function installBridge(pi: ExtensionAPI, ctx: ExtensionContext, deps: Ins
 	// spec B4). NOT fenced: this is the supervisor speaking, the same as the in-process
 	// engine's `onSteerable`, which injects steer text unfenced.
 	client.onSteer((text) => {
+		if (ended) return;
 		const trimmed = text.trim();
 		if (!trimmed) return;
 		sendFollowUp(pi, `[steer from your supervisor]\n${trimmed}`);
@@ -188,7 +194,8 @@ export function installBridge(pi: ExtensionAPI, ctx: ExtensionContext, deps: Ins
 	// A live connection that drops (host teardown/crash) must not keep reporting "delivered":
 	// flip the bus offline so progress says "dropped" and asks fail fast as "unavailable".
 	client.onClose(() => {
-		bus.connected = false;
+		if (ended) return;
+		endConnection();
 		try {
 			ctx.ui.setStatus("persona-bridge", "⇄ offline");
 		} catch {
@@ -198,15 +205,19 @@ export function installBridge(pi: ExtensionAPI, ctx: ExtensionContext, deps: Ins
 
 	bridgeReady = client.register().then(
 		() => {
+			if (ended) return;
+			bridgeReady = undefined;
 			bus.connected = true;
-			refreshPeers();
 			try {
 				ctx.ui.setStatus("persona-bridge", `⇄ ${handle}`);
 			} catch {
 				/* cosmetic */
 			}
+			if (wantsPeers) void refreshPeers();
 		},
 		() => {
+			if (ended) return;
+			endConnection();
 			// Ordinary comms degrade to a mute executor. An installed read_result remains
 			// fail-closed: a failed handshake cannot expose a fallback body.
 			if (env.PI_PERSONA_DEBUG) process.stderr.write(readerToken !== undefined
@@ -221,7 +232,7 @@ export function installBridge(pi: ExtensionAPI, ctx: ExtensionContext, deps: Ins
 	);
 
 	pi.on("session_shutdown", () => {
-		bus.connected = false;
+		endConnection();
 		client.close();
 	});
 }

@@ -61,9 +61,9 @@ nothing). `timeoutMs` stays a per-leg idle window.
 Every `agent()` call of one run shares the budget's concurrency semaphore, including direct
 `Promise.all` calls and overlapping `parallel()` batches. A requested batch concurrency may lower
 the ceiling, never raise it. Cancellation removes queued legs before they reach an engine.
-`budgetTokens` is an admission guard based on completed legs' input/output usage: queued work
-rechecks it when a slot opens, but already-running legs may exceed it. It is not a hard streaming
-token or billing cap. A limit never throws and never cancels. When the next leg asks for a slot past
+`budgetTokens` checks the input and output tokens of completed legs, including usage Pi reports
+for model calls inside tools. Queued work rechecks it when a slot opens. Already-running legs may
+exceed it. A limit never throws and never cancels. When the next leg asks for a slot past
 `maxChildren` or the token budget, that leg alone resolves as a failed result with `failureKind: "limit"`
 and `not run: the run's maxChildren limit (N) is spent` or `… token budget (N) is spent (S tokens used)`; the
 engine is not called, no child is used, its row settles as failed, and it is never retried. Legs already
@@ -80,7 +80,7 @@ Each strategy decides what a refused leg means and returns what it already paid 
 | `magi` | A refused voter is a missing ballot, named in a `not run: …` line. With any refusal there is no best-by-confidence fallback and a ruling needs a majority of the full roster, so a split or lone partial panel ends `ok:false`/`limit` with the cast answers listed. The reflection round is skipped, and named, unless the run has at least one token and one child per core left. |
 | `council-rounds` | Stops convening at the first round with a refused voter and decides it over the votes cast, with no best-by-confidence fallback; names the voters that did not run and keeps the previous round's debate. A round in which every voter was refused did not convene: the report shows the previous round's tally and round count. |
 | `debate` | Like `council-rounds`: the `bestOf` quorum decides over the votes cast, with no best-by-confidence fallback; a split partial panel ends `ok:false`/`limit` with the cast answers listed. |
-| `judge` | Refused panelists drop out; a refused arbiter returns the panel answers unjudged, `ok: false`, no pick. |
+| `judge` | With fewer than two valid proposals the run returns the available material unjudged and skips the arbiter. With a partial ballot it reports how many proposals arrived and which were excluded. A failed arbiter returns the available answers unjudged. |
 | `compete` | Refused competitors drop out; a refused arbiter returns every valid diff unjudged, `ok: false`, no winner. |
 | `synthesize` | A refused gatherer is a missing gatherer (coverage note); if the merge fails for any reason, the gatherers' unmerged findings are returned after "The synthesis did not complete (…)", `ok: false`. |
 | `pair` | A refused driver fails the pair; a refused navigator adds "navigator did not review" and the driver's result stands. |
@@ -152,7 +152,13 @@ A verifier's stance is read via the SAME
 `"approve"` passes, anything else — an explicit reject/revise, a missing stance, or a verifier leg
 that itself failed to run — flips that item's `structured.items` ledger entry to `status: "failed"`
 (`failureKind: "verification"` for an actual negative verdict; the verifier's own `failureKind` when
-its leg couldn't run at all).
+its leg couldn't run at all). Either outcome fails the overall map run. The report retains the worker's
+output, the cause and the item-level status. With ownership enabled, the splitter must use
+repository-relative paths when it declares a write set. An invalid declaration fails before
+workers start. Each worker receives its own declared paths in its brief. An explicit empty list
+asks that worker to leave files untouched.
+Path declarations communicate assignments and allow overlap checks. Filesystem access follows the
+worker's tool grants.
 
 Every strategy that runs more than one round or step (`council-rounds`, `debate`, `magi`,
 `critic-loop`, `pipeline`) stops at its own round/step boundary when the run is cancelled: an aborted
@@ -234,16 +240,16 @@ Picker preflight reads these declarations instead of guessing participants from 
 - The **`council` tool** warns (via `ui.notify`, never hard-fails — I2 lenient) when a call passes a
   key the active strategy doesn't declare, e.g. `ignoring unknown param "reflct" for magi (known:
   reflect, aggregate)`. A correct call is behaviourally unchanged.
-- The **`council` tool description** renders one line per strategy from the registry: `name(params, required*)
-  — when; roster: positions`. `required` keys (`judge` and `compete` need `params.judge`) are refused at call time
-  — `council failed: "<strategy>" requires params.<key> — …` — before any run, tree row or model picker exists
-  (`missingRequiredParams`); a persona's own `council:` params count, so the bundled personas are unaffected.
-  An unknown strategy or roster is not judged up front: the run reports it in its completion follow-up.
+- The **`council` tool description** renders one line per strategy from the registry with its parameters,
+  use case and roster. `judge` and `compete` require `params.judge`. `validateRequiredParams` flags a
+  missing required value or a malformed required actor before a council starts or opens a model picker.
+  The check includes the active council profile's parameters. Flow preview and execution share the same
+  check and identify the affected phase. Council runs report unknown strategies or rosters in their completion.
 - **`/doctor`** lists each strategy's params live, so the schema is discoverable and this canonical
   table can't drift from the code.
 
-The schema is for discovery and typo-catching, not enforcement: a strategy still reads its own
-`input.params` with inline guards, and unknown keys are ignored, not rejected.
+Strategies still read their own `input.params` with inline guards. Each strategy decides how to
+interpret optional parameters.
 
 ## How personas choose options
 

@@ -16,7 +16,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 
-import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createProgramWakeIndex, registerSessionCards, type RunFailureEntry } from "./ui/session-cards.ts";
 
 import type { AgentConfig } from "./agents/agent.ts";
@@ -53,7 +53,10 @@ import { type EngineAdapterBroker } from "./engine/adapter.ts";
 import { SupervisorBroker } from "./extension/broker-host.ts";
 import { configuredModels, createBuildEngine, DEFAULT_ENGINE_FACTORIES, type EngineFactories } from "./extension/engine.ts";
 import { installHooks, type HookHost } from "./extension/hooks.ts";
-import { activateNativeTools } from "./extension/native-tools.ts";
+import { userAgentDir } from "./extension/agent-dir.ts";
+import { openApprovedPlan, registerApprovedPlansCommand } from "./extension/approved-plans.ts";
+import { reviewPlanCheckpoint } from "./extension/plan-checkpoint.ts";
+import { activateNativeTools, resolveToolPreferences } from "./extension/native-tools.ts";
 import { makeCodeOutlineTool } from "./tools/code-outline.ts";
 import { makeShowImageTool } from "./tools/show-image.ts";
 import { installIdleCompaction } from "./extension/idle-compaction.ts";
@@ -139,7 +142,7 @@ import { snapshotStrategyModels, strategyLegMetadata, type StrategyLegMetadata, 
 import { modelEffortText } from "./ui/model-effort.ts";
 import type { AgentProgress, AgentStatus, SteerFn } from "./orchestration/sdk.ts";
 import { withResultRefs } from "./orchestration/sdk.ts";
-import { knownParams, strategyNames } from "./orchestration/strategy.ts";
+import { knownParams, strategyNames, validateRequiredParams } from "./orchestration/strategy.ts";
 import { compactMemberResult } from "./orchestration/render.ts";
 import { settleAsyncTreeNode } from "./ui/async-settlement.ts";
 import { sumUsage } from "./orchestration/reducers.ts";
@@ -180,6 +183,7 @@ import { WakeRows, type WakeRowChange } from "./ui/wake-rows.ts";
 import { LiveClock } from "./ui/live-clock.ts";
 import { filterModels, ModelPicker, orderModelRefs, type ModelPickerMetadata } from "./ui/model-picker.ts";
 import { compactInlineText, gateReviewText } from "./ui/presentation.ts";
+import { formatFlowPreview } from "./ui/flow-preview.ts";
 import { compactWidget } from "./ui/compact-widget.ts";
 import { ChildUsageLedger, formatPersonaCostStatus, formatUsage, PERSONA_COST_STATUS_KEY } from "./ui/usage.ts";
 
@@ -195,13 +199,7 @@ export const RUN_LIMITS: RunLimits = {
 const BUNDLED_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DATA_DIR = "persona";
 
-/** The Pi global agent dir, overridable via PI_AGENT_DIR (handy for tests/sandboxes). */
-function userAgentDir(): string {
-	return process.env.PI_AGENT_DIR || getAgentDir();
-}
-/** A spawned Pi resolves its global settings/auth from PI_CODING_AGENT_DIR, while pi-persona's
- * test/user override is PI_AGENT_DIR. Pin the child to the same resolved directory the in-process
- * createAgentSession receives, otherwise retry/provider settings diverge between engine backends. */
+/** Pin a spawned Pi to the same absolute profile used by the supervisor and in-process workers. */
 function childPiSettingsEnv(): Record<string, string> {
 	return { PI_CODING_AGENT_DIR: userAgentDir() };
 }
@@ -249,7 +247,7 @@ export function announceAsyncRunSettlement(
 		// TUI card, or the sanitized error toast when no card can be presented — because it deserves
 		// attention even while the supervisor stays busy.
 		if (run.status === "failed") {
-			const toast = () => notify?.(`async run ${id} (${agent}) failed: ${summarizeFailure(run.error ?? "(no detail)")}`, "error");
+			const toast = () => notify?.(`async run ${id} (${agent}) failed: ${summarizeFailure(run.error ?? "(no detail)", run.agent)}`, "error");
 			if (presentFailure) {
 				try { presentFailure(run); }
 				catch { toast(); }
@@ -475,7 +473,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			return migratePristineSeededDefaults(BUNDLED_DIR, personaDataDir(), options.seedMigration);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			return { migrated: [], installed: [], skipped: [], warnings: [`seed migration failed: ${message}`] };
+			return { migrated: [], retired: [], installed: [], skipped: [], warnings: [`seed migration failed: ${message}`] };
 		}
 	};
 	// Version migrations are byte-exact and independent of first-run seeding. Run before the first
@@ -486,6 +484,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		const current = migrateSeededDefaults();
 		seedMigration = {
 			migrated: [...new Set([...seedMigration.migrated, ...current.migrated])],
+			retired: [...new Set([...seedMigration.retired, ...current.retired])],
 			installed: [...new Set([...seedMigration.installed, ...current.installed])],
 			skipped: current.skipped,
 			warnings: current.warnings,
@@ -500,6 +499,11 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		}
 		if (result.installed.length > 0) {
 			const message = `pi-persona: installed ${result.installed.length} required default dependency file(s): ${compactNameList(result.installed)}`;
+			if (ctx.hasUI) ctx.ui.notify(message, "info");
+			else process.stderr.write(`${message}\n`);
+		}
+		if (result.retired.length > 0) {
+			const message = "pi-persona: the bundled verify persona has retired. Use dev for checks-only requests.";
 			if (ctx.hasUI) ctx.ui.notify(message, "info");
 			else process.stderr.write(`${message}\n`);
 		}
@@ -1133,6 +1137,13 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 				return [];
 			}
 		},
+		activeToolNames: () => {
+			try {
+				return pi.getActiveTools();
+			} catch {
+				return [];
+			}
+		},
 		knownAgents: () => agents.map((a) => a.name),
 		setActiveTools: (names) => {
 			try {
@@ -1384,6 +1395,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	// Turns the periodic peek from a poll into an exception signal: it surfaces a leg only when it
 	// NEWLY crosses the stall window, so a healthy background run produces no wakeup at all.
 	const peekWatcher = new PeekWatcher();
+	const savedPlanRuns = new Map<string, { handoff: NonNullable<FlowOutcome["approvedPlan"]>; ctx: ExtensionContext; isCurrent: () => boolean }>();
 	tracker.onComplete((run) => {
 		// A completed fan-out leg keeps a bounded UI receipt until its batch settles; independent
 		// runs leave immediately. Handles still close below, so a receipt never becomes a control.
@@ -1391,7 +1403,25 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		steerRegistry.delete(`async:${run.id}`); // its steer handle is dead once it finishes
 		stopRegistry.delete(`async:${run.id}`); // …and so is its stop handle
 		stopRequested.delete(`async:${run.id}`);
+		const saved = savedPlanRuns.get(run.id);
+		savedPlanRuns.delete(run.id);
 		if (disposed) return; // instance torn down — don't notify the next session or re-arm a cancelled timer
+		if (saved && saved.isCurrent() && run.status === "stopped") {
+			if (tracker.running().length === 0) stopPeek();
+			// The operator explicitly moved execution out of this session. Persist the normal
+			// settlement here without starting another model turn on the old branch.
+			pi.sendMessage({ customType: "pi-persona", content: renderCompletion([run], fenceUntrusted, scanForSurrender),
+				display: true, details: buildSettlementDetails([run]) }, { triggerTurn: false });
+			if (saved.handoff.open === "fresh" && canOpenPlanNow(saved.ctx, saved.handoff.planId)) {
+				// Pi 1.7 constructs a real command context for an explicitly expanded slash command.
+				// Only send our registered command: the plan receipt is runtime-owned, never worker text.
+				const command = pi.getCommands().find(c => c.source === "extension" && /^plans(?::\d+)*$/.test(c.name) &&
+					c.sourceInfo.path && resolve(c.sourceInfo.path) === resolve(fileURLToPath(import.meta.url)));
+				if (command) pi.sendUserMessage(`/${command.name} ${saved.handoff.planId}`, { expandPromptTemplates: true });
+				else saved.ctx.ui.notify(`Cannot open the plan automatically. Use the pi-persona plans command with receipt ${saved.handoff.planId}.`, "warning");
+			}
+			return;
+		}
 		// Immediate human feedback + one semantic completion. Explicit stops are informational,
 		// while failures get an expandable TUI card (a toast elsewhere). Every result is still delivered.
 		announceAsyncRunSettlement(
@@ -2089,17 +2119,41 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		});
 	}
 
+	function checkFlowDefinition(spec: FlowSpec): ReturnType<typeof verifyFlowRefs> {
+		const refs = verifyFlowRefs(spec, { strategies: strategyNames(), teams: new Set(Object.keys(teams)) });
+		if (!refs.ok) return refs;
+		for (const phase of spec.phases) {
+			const error = validateRequiredParams(phase.strategy, phase.params ?? {});
+			if (error) return { ok: false, error, phaseId: phase.id };
+		}
+		return refs;
+	}
+
 	// Run a flow's DAG with the unified tree (phases as nodes, cores beneath) + journaled
 	// resume: a prior run's journal (keyed by flow + task + cwd) skips already-done phases; the
 	// journal is cleared on a fully-successful run.
-	async function runFlowVisible(ctx: ExtensionContext, spec: FlowSpec, baseTask: string, tracked?: TrackedRun): Promise<SavedFlowOutcome> {
-		results.activate(ctx);
+	async function runFlowVisible(ctx: ExtensionContext, spec: FlowSpec, baseTask: string, tracked?: TrackedRun, command = false): Promise<SavedFlowOutcome> {
+		const owner = results.activate(ctx);
+		const branch = spec.phases.some(p => p.gate === "plan") ? ctx.sessionManager?.getLeafId() : null;
+		const onOriginalBranch = () => !disposed && results.archive === owner && (branch == null || ctx.sessionManager.getBranch().some(entry => entry.id === branch));
 		const capture = results.bind(`flow:${randomUUID()}`);
 		const finish = (outcome: FlowOutcome): SavedFlowOutcome => {
 			if (tracked) return outcome;
 			const result: AgentResult = { agent: `flow ${spec.name}`, output: outcome.output, ok: outcome.ok, usage: sumUsage(Object.values(outcome.results).map((result) => result.usage)), ...(outcome.error ? { error: outcome.error } : {}), ...(outcome.failureKind ? { failureKind: outcome.failureKind } : {}) };
 			return { ...outcome, resultReceipt: capture("root", result, { originRunId: untrackedRootRunId(), status: outcome.stoppedAtGate || outcome.cancelled ? "stopped" : outcome.ok ? "done" : "failed" }) };
 		};
+		const flowTeams = teams;
+		const refs = checkFlowDefinition(spec);
+		if (!refs.ok) {
+			return finish({
+				ok: false,
+				results: {},
+				output: `Flow failed at phase ${JSON.stringify(refs.phaseId)}: ${refs.error}`,
+				error: refs.error,
+				failedPhase: refs.phaseId,
+				failureKind: "contract",
+			});
+		}
 		const hash = flowRunHash(spec, baseTask, ctx.cwd);
 		const journalDir = join(personaDataDir(), "flows");
 		const journalPath = join(journalDir, journalFileName(spec)); // encodes the name — any name is storable
@@ -2107,15 +2161,9 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		// Preflight: every participant the flow's phases will spawn — roster members AND the
 		// auxiliary actors each phase's strategy declares (an arbiter, a synthesiser) — resolved
 		// once, up front, so the whole run's models are settled before the first leg starts.
-		// An unknown team resolves to nothing here; `verifyFlowRefs` reports it properly below.
 		const phasePlans = new Map(
 			spec.phases.map((phase) => {
-				let members: RosterMember[] = [];
-				try {
-					members = resolveOrchestrationMembers(phase.roster ? { roster: phase.roster } : {}, teams);
-				} catch {
-					members = [];
-				}
+				const members = resolveOrchestrationMembers(phase.roster ? { roster: phase.roster } : {}, flowTeams);
 				const participants = runParticipants(ctx, { strategy: phase.strategy, ...(phase.params ? { params: phase.params } : {}), members });
 				return [phase.id, { members, participants }] as const;
 			}),
@@ -2143,25 +2191,6 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 				const node: AddNodeInput = { id: pid, label: `${p.id} · ${p.strategy}`, parentId: flowRoot, status: resume[p.id] ? "done" : "running", kind: "phase" };
 				if (resume[p.id]) node.detail = "resumed";
 				agentTree.add(node);
-			}
-			// Yield so a concurrent flow can seed its own tree before we fail-closed on refs —
-			// the check still runs BEFORE any phase/engine work.
-			await Promise.resolve();
-			const refs = verifyFlowRefs(spec, {
-				strategies: strategyNames(),
-				teams: new Set(Object.keys(teams)),
-			});
-			if (!refs.ok) {
-				agentTree.update(flowRoot, { status: "failed", detail: refs.error });
-				const failed: FlowOutcome = {
-					ok: false,
-					results: {},
-					output: refs.error,
-					error: refs.error,
-					failureKind: "contract",
-				};
-				if (spec.phases[0]?.id) failed.failedPhase = spec.phases[0].id;
-				return finish(failed);
 			}
 			// The run limits bound the whole invocation: every phase draws on one child count, one token
 			// total and one maxConcurrency gate. A resume is a new invocation with a fresh budget.
@@ -2215,7 +2244,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 					if (phase.roster) orch.roster = phase.roster;
 					const r = await runPersonaStrategy(orch, task, {
 						engine: phaseEngine,
-						teams,
+						teams: flowTeams,
 						budget,
 						...sessionModelDep(ctx),
 						signal, // cooperative per-round abort inside the phase's strategy, not just the engine
@@ -2242,8 +2271,11 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 					try {
 						// Reject first: a stray Enter on the default row fails closed. The run signal dismisses
 						// the prompt, so a stopped flow is not held open by a question nobody will answer.
+						if (phase.gate === "plan") return await inGateLine(signal, false, () => reviewPlanCheckpoint(ctx, {
+							flow: spec.name, phase: phase.id, next, task: baseTask, output: result.output, signal, canOpen: command || tracked?.background === true, isCurrent: onOriginalBranch,
+						}));
 						const pick = await inGateLine(signal, undefined, () =>
-							ctx.ui.select(gateReviewText({ flow: spec.name, phase: phase.id, next, output: result.output }), ["Reject", "Approve"], { signal }),
+							ctx.ui.select(gateReviewText({ flow: spec.name, phase: phase.id, next, output: result.output }), ["Reject", "Approve"], { signal, blockedKind: "permission" }),
 						);
 						return pick === "Approve";
 					} catch {
@@ -2261,7 +2293,12 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			// A rejected checkpoint is a pause the operator chose, not a failure (same call as the flow tool).
 			const disposition = flowDisposition(outcome);
 			agentTree.update(flowRoot, { status: disposition === "failed" && signal.aborted ? "stopped" : disposition });
-			return finish(outcome);
+			if (tracked?.background && outcome.approvedPlan && !disposed && !signal.aborted) {
+				savedPlanRuns.set(tracked.rootId.slice("async:".length), { handoff: outcome.approvedPlan, ctx, isCurrent: () => !signal.aborted && onOriginalBranch() });
+			}
+			const finished = finish(outcome);
+			if (!tracked && !command && outcome.approvedPlan && !disposed) appendFlowResult(spec.name, finished);
+			return finished;
 		} catch (error) {
 			finish({ ok: false, results: {}, output: "", error: error instanceof Error ? error.message : String(error), failureKind: signal.aborted ? "abort" : "agent" });
 			agentTree.update(flowRoot, { status: signal.aborted ? "stopped" : "failed" });
@@ -2274,6 +2311,36 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			clearStops(flowRoot);
 			clearSteers(flowRoot);
 			agentTree.remove(flowRoot);
+		}
+	}
+
+	function hasPendingSessionWork(): boolean {
+		const sessionId = exocom.sessionId;
+		return Boolean(disposed || orchestrating || processingDeferredOrchestration ||
+			pendingOrchestration || deferredOrchestrations.length || tracker.running().length ||
+			bus.hasPending(SUPERVISOR) || completionNotifier.peekPending().length || intercomNotifier.peekPending().length ||
+			timerNotifier.peekPending().length || monitors?.pendingCount() || scripts?.pendingCount() ||
+			exocom.notifier?.peekPending().length || exocom.waitNotifier?.peekPending().length ||
+			(sessionId && exocom.ledgerState().asks.some(ask => ask.from_session === sessionId || ask.to_session === sessionId)));
+	}
+
+	/** A new Pi session ends the old session's workers and wake sources. Keep independently
+	 *  owned work alive; the persisted plan can be opened as soon as the operator is ready. */
+	function canOpenPlanNow(ctx: ExtensionContext, id: string): boolean {
+		if (disposed) return false;
+		const busy = !ctx.isIdle() || ctx.hasPendingMessages() || idleCompaction?.busy || stopRegistry.size ||
+			bus.pendingAskIdsTo(SUPERVISOR).length || hasPendingSessionWork();
+		if (busy) ctx.ui.notify(`This session still has active work or pending messages. Open the saved plan when ready with ${id ? `/plans ${id}` : "/plans"}.`, "warning");
+		return !busy;
+	}
+
+	async function runCommandFlow(ctx: ExtensionCommandContext, spec: FlowSpec, task: string): Promise<void> {
+		const outcome = await runFlowVisible(ctx, spec, task, undefined, true);
+		appendFlowResult(spec.name, outcome);
+		const handoff = outcome.approvedPlan;
+		if (handoff?.open === "fresh" && canOpenPlanNow(ctx, handoff.planId)) {
+			try { await openApprovedPlan(ctx, handoff.planId); }
+			catch (error) { ctx.ui.notify(`Could not open the saved plan. ${compactInlineText(String(error))} Retry with /plans ${handoff.planId}.`, "error"); }
 		}
 	}
 
@@ -2366,6 +2433,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			// Interactive sessions ALWAYS delegate in the background; headless (`pi -p`) always
 			// blocks (the single turn must carry the result) — mirror that in the copy.
 			background: ctx.hasUI === true,
+			...(delegation?.preferDirect ? { preferDirect: true } : {}),
 			...(delegation?.requireBrief !== undefined ? { requireBrief: delegation.requireBrief } : {}),
 			...(delegation?.outputContract ? { outputContract: delegation.outputContract } : {}),
 			...(delegation?.requireDisjointWrites !== undefined ? { requireDisjointWrites: delegation.requireDisjointWrites } : {}),
@@ -2389,6 +2457,49 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	/** The latest `git --version` probe, refreshed by every /doctor. The settings page's synchronous
 	 *  diagnostics reuse it rather than spawning git themselves. */
 	let gitProbeLine: string | undefined;
+	const shownToolAdvisories = new Set<string>();
+	let advisorySessionId: string | undefined;
+
+	function toolPreferenceReport() {
+		const { defaultTools } = pi.getSettings();
+		const preferredTools = controller.activePersona?.preferredTools;
+		if (!preferredTools && !defaultTools?.length) return {};
+		const caps = controller.capabilities;
+		const { applicablePreferences, active, missingDefaults } = resolveToolPreferences({
+			defaultTools,
+			tools: pi.getAllTools(),
+			active: pi.getActiveTools(),
+			platform: process.platform,
+			argv: process.argv,
+			allows: (name) => !caps || canCallTool(caps, name),
+			...(preferredTools ? { preferredTools } : {}),
+			ownExtensionPath: fileURLToPath(import.meta.url),
+		});
+		return {
+			summary: applicablePreferences && `preferred tools: ${applicablePreferences.join(", ") || "none"} (active: ${active.join(", ") || "none"})`,
+			advisory: missingDefaults.length ? `${applicablePreferences ? "preferred" : "native"} tools inactive. Add ${missingDefaults.map(name => `+${name}`).join(", ")} to Pi's defaultTools to enable them.` : undefined,
+			key: [...missingDefaults].sort().join(","),
+		};
+	}
+
+	function takeToolAdvisory(ctx: ExtensionContext, selection = false): string | undefined {
+		if (ctx.mode !== "tui" || !ctx.hasUI || (selection && !controller.activePersona?.preferredTools)) return undefined;
+		const { advisory, key } = toolPreferenceReport();
+		if (!advisory || !key) return undefined;
+		const sessionId = ctx.sessionManager.getSessionId();
+		if (advisorySessionId !== sessionId) {
+			shownToolAdvisories.clear();
+			advisorySessionId = sessionId;
+		}
+		if (shownToolAdvisories.has(key)) return undefined;
+		shownToolAdvisories.add(key);
+		return advisory;
+	}
+
+	function reportNativeToolDefaults(ctx: ExtensionContext): void {
+		const advisory = takeToolAdvisory(ctx);
+		if (advisory) ctx.ui.notify(`pi-persona: ${advisory}`, "info");
+	}
 
 	function doctorReport(): string {
 		const lines: string[] = [];
@@ -2397,6 +2508,9 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		lines.push(`engine backend: ${config.engine === "child" ? "child-process" : "in-process"}`);
 		const piVersion = installedPiVersion();
 		lines.push(`pi: ${piVersion ?? "unknown"} (requires ≥ ${MIN_PI_VERSION})${piVersion && !satisfiesFloor(piVersion, MIN_PI_VERSION) ? " — BELOW FLOOR" : ""}`);
+		const { summary, advisory } = toolPreferenceReport();
+		if (summary) lines.push(summary);
+		if (advisory) lines.push(advisory);
 		if (gitProbeLine) lines.push(gitProbeLine);
 		const spineRole = (selector: string, source: string | undefined): string => {
 			if (!selector) return "off";
@@ -2415,6 +2529,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		if (seedMigration.installed.length > 0) {
 			lines.push(`seed migration dependencies: installed ${seedMigration.installed.join(", ")}`);
 		}
+		if (seedMigration.retired.length > 0) lines.push(`seed migration: retired ${seedMigration.retired.join(", ")}`);
 		for (const warning of seedMigration.warnings) {
 			lines.push(warning.startsWith("seed migration") ? warning : `seed migration warning: ${warning}`);
 		}
@@ -2545,6 +2660,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		reportDataRootMigration,
 		reportSpineWarning,
 		reportDefinitionCollisions,
+		reportNativeToolDefaults,
 		userAgentDir,
 		loadFlow,
 		runFlowVisible,
@@ -2561,15 +2677,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		enabled: config.idleCompaction,
 		idleMs: config.idleCompactionMinutes * 60_000,
 		thresholdPercent: config.idleCompactionThresholdPercent,
-		canCompact: () => {
-			if (disposed || orchestrating || processingDeferredOrchestration || pendingOrchestration ||
-				deferredOrchestrations.length > 0 || tracker.running().length > 0 || bus.hasPending(SUPERVISOR) ||
-				completionNotifier.peekPending().length > 0 || intercomNotifier.peekPending().length > 0 ||
-				timerNotifier.peekPending().length > 0 || monitors.pendingCount() > 0 || scripts.pendingCount() > 0 ||
-				(exocom.notifier?.peekPending().length ?? 0) > 0 || (exocom.waitNotifier?.peekPending().length ?? 0) > 0) return false;
-			const sessionId = exocom.sessionId;
-			return !sessionId || !exocom.ledgerState().asks.some((ask) => ask.from_session === sessionId || ask.to_session === sessionId);
-		},
+		canCompact: () => !hasPendingSessionWork(),
 		onReleased: () => {
 			if (disposed) return;
 			completionNotifier.kick();
@@ -2582,8 +2690,8 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	});
 	installHooks(pi, hookHost, exocom);
 	installSupervisorContinuity(pi, () => ({
-		runs: [...tracker.running(), ...completionNotifier.peekPending()].filter((run, index, all) =>
-			run.delivery !== "companion" && !run.collected && all.findIndex((other) => other.id === run.id) === index,
+		runs: [...tracker.running(), ...completionNotifier.peekPending()].filter((run) =>
+			run.delivery !== "companion" && !run.collected,
 		).map((run) => ({
 			id: run.id, label: run.label ?? run.agent, status: run.status === "running" && run.queued ? "queued" as const : run.status,
 			...(run.resultReceipt?.storage === "session-entry" ? { resultRef: run.resultReceipt.ref } : {}),
@@ -2659,11 +2767,13 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 				if (ctx.hasUI) ctx.ui.notify(NO_PERSONAS_HINT, "info");
 				return;
 			}
-			await transitionPersona(ctx, () => {
+			const changed = await transitionPersona(ctx, () => {
 				const current = controller.activePersona;
 				const idx = current ? personas.findIndex((p) => p.name === current.name) : -1;
 				return personas[idx + 1]; // past the final persona means off
 			}, true);
+			const advisory = changed && takeToolAdvisory(ctx, true);
+			if (advisory) ctx.ui.notify(`pi-persona: ${advisory}`, "info");
 		},
 	};
 	type KeyId = Parameters<ExtensionAPI["registerShortcut"]>[0];
@@ -2773,6 +2883,13 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		send: steerAgent,
 	});
 
+	registerApprovedPlansCommand(pi, canOpenPlanNow, async (ctx, title, choices) => {
+		const stop = new AbortController();
+		const key = `plans:${randomUUID()}`;
+		stopRegistry.set(key, () => stop.abort());
+		try { return await inGateLine(stop.signal, undefined, () => ctx.ui.select(title, choices, { signal: stop.signal })); }
+		finally { stopRegistry.delete(key); }
+	});
 	// The dedicated settings surface never replaces Pi's /settings and never calls /reload.
 	registerPersonaSettings(pi, {
 		file: settingsFile,
@@ -2945,7 +3062,10 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 					if (!selected) throw new Error(`"${arg}" not found. Try /persona list`);
 					return selected;
 				}, true);
-				if (changed && selected) ctx.ui.notify(`persona: ${selected.label} active`, "info");
+				if (changed && selected) {
+					const advisory = takeToolAdvisory(ctx, true);
+					ctx.ui.notify(`persona: ${selected.label} active${advisory ? `\n${advisory}` : ""}`, "info");
+				}
 			} catch (error) {
 				ctx.ui.notify(`persona: ${toastCause(error instanceof Error ? error.message : String(error))}`, "error");
 			}
@@ -3081,7 +3201,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 					return;
 				}
 				try {
-					appendFlowResult(orch.flow, await runFlowVisible(ctx, parsed.flow, task));
+					await runCommandFlow(ctx, parsed.flow, task);
 				} catch (err) {
 					ctx.ui.notify(`orchestrate failed: ${err instanceof Error ? err.message : String(err)}`, "error");
 				}
@@ -3117,7 +3237,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 
 	// ── /flow (run a *.flow.json DAG over strategies; journaled resume) ───────────
 	pi.registerCommand("flow", {
-		description: "Run a flow (DAG over strategies): /flow <name> <task> — or /flow to list",
+		description: "List flows, preview one with /flow <name>, or run it with /flow <name> <task>",
 		handler: async (args, ctx) => {
 			lastCtx = ctx;
 			const trimmed = args.trim();
@@ -3126,9 +3246,9 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 				ctx.ui.notify(
 					flows.length
 						? [
-							"flows — /flow <name> <task>",
+							"flows — /flow <name> to preview · /flow <name> <task> to run",
 							...flows.map((f) =>
-								`  ${f.name}${f.description ? ` — ${compactInlineText(f.description, { maxChars: 96 })}` : ""}${f.gated ? " [pauses at a checkpoint for your approval]" : ""}`),
+								`  ${compactInlineText(f.name)}${f.description ? ` — ${compactInlineText(f.description, { maxChars: 96 })}` : ""}${f.gated ? " [pauses at a checkpoint for your approval]" : ""}`),
 						].join("\n")
 						: "no flows found — the bundled ones did not load (check the pi-persona install); your own go in .pi/flows/*.flow.json",
 					"info",
@@ -3138,21 +3258,26 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			const sp = trimmed.search(/\s/);
 			const name = sp < 0 ? trimmed : trimmed.slice(0, sp);
 			const task = sp < 0 ? "" : trimmed.slice(sp + 1).trim();
-			if (!task) {
-				ctx.ui.notify(`flow: provide a task — /flow ${name} <task>`, "warning");
-				return;
-			}
 			const parsed = loadFlow(ctx.cwd, name);
 			if (!parsed) {
-				ctx.ui.notify(`flow: no flow named "${name}" (try /flow to list)`, "warning");
+				ctx.ui.notify(`flow: no flow named "${compactInlineText(name)}" (try /flow to list)`, "warning");
 				return;
 			}
 			if (!parsed.ok) {
-				ctx.ui.notify(`flow "${name}" is invalid: ${parsed.error}`, "error");
+				ctx.ui.notify(`flow "${compactInlineText(name)}" is invalid: ${compactInlineText(parsed.error)}`, "error");
+				return;
+			}
+			if (!task) {
+				const checked = checkFlowDefinition(parsed.flow);
+				if (!checked.ok) {
+					ctx.ui.notify(`phase "${compactInlineText(checked.phaseId)}": ${compactInlineText(checked.error)}`, "error");
+					return;
+				}
+				ctx.ui.notify(formatFlowPreview(checked.flow), "info");
 				return;
 			}
 			try {
-				appendFlowResult(name, await runFlowVisible(ctx, parsed.flow, task));
+				await runCommandFlow(ctx, parsed.flow, task);
 			} catch (err) {
 				ctx.ui.notify(`flow failed: ${err instanceof Error ? err.message : String(err)}`, "error");
 			}

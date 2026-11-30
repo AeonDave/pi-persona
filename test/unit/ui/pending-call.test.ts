@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { isComposingCall, PENDING_CALL_FRAME_MS, PENDING_CALL_FRAMES, PENDING_CALL_QUIET_MS, renderPendingCall } from "../../../src/ui/pending-call.ts";
 
 const theme = { fg: (name: string, text: string) => `<${name}>${text}</${name}>`, bold: (text: string) => `**${text}**` };
@@ -64,38 +65,32 @@ test("(a) a live composing call keeps spinning while its arguments change, then 
 	}
 });
 
-test("(b) a restored row without a result settles on its full card within the quiet period", () => {
-	mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000 });
-	try {
-		const state = {};
-		let invalidations = 0;
-		const args = { action: "wait", work_key: "review" };
-		// Exactly what Pi's restore loop hands a row saved without its result.
-		const context = { args, isPartial: true, argsComplete: false, executionStarted: false, state, invalidate: () => { invalidations++; } };
-		assert.ok(renderPendingCall("exocom wait", plain, context), "indistinguishable from composing at first");
-		mock.timers.tick(PENDING_CALL_QUIET_MS + PENDING_CALL_FRAME_MS);
-		const settled = invalidations;
-		assert.equal(renderPendingCall("exocom wait", plain, context), undefined, "after the quiet period it renders its normal card");
-		mock.timers.tick(PENDING_CALL_FRAME_MS * 50);
-		assert.equal(invalidations, settled, "the timer stopped: no further invalidations");
-		assert.equal(renderPendingCall("exocom wait", plain, { ...context, args: { ...args } }), undefined, "a re-render with equal arguments stays settled");
-	} finally {
-		mock.timers.reset();
-	}
+test("(b) a restored row without a result settles on its full card within the quiet period", async (t) => {
+	// Node 22's mock interval ignores cancellation from inside its callback. Advance only the clock.
+	t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
+	const state = {};
+	let invalidations = 0;
+	const args = { action: "wait", work_key: "review" };
+	// Exactly what Pi's restore loop hands a row saved without its result.
+	const context = { args, isPartial: true, argsComplete: false, executionStarted: false, state, invalidate: () => { invalidations++; } };
+	assert.ok(renderPendingCall("exocom wait", plain, context), "indistinguishable from composing at first");
+	t.mock.timers.tick(PENDING_CALL_QUIET_MS);
+	await delay(PENDING_CALL_FRAME_MS * 2);
+	assert.equal(invalidations, 1, "the quiet tick invalidates the restored row");
+	assert.equal(renderPendingCall("exocom wait", plain, context), undefined, "after the quiet period it renders its normal card");
+	await delay(PENDING_CALL_FRAME_MS * 2);
+	assert.equal(invalidations, 1, "the timer stopped: no further invalidations");
+	assert.equal(renderPendingCall("exocom wait", plain, { ...context, args: { ...args } }), undefined, "a re-render with equal arguments stays settled");
 });
 
-test("(c) a discarded row stops requesting renders after the quiet period", () => {
-	mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000 });
-	try {
-		let invalidations = 0;
-		// Rendered once, then dropped from the transcript: nothing ever renders it again.
-		renderPendingCall("flow", plain, { args: { name: "build" }, isPartial: true, argsComplete: false, executionStarted: false, state: {}, invalidate: () => { invalidations++; } });
-		mock.timers.tick(PENDING_CALL_QUIET_MS + PENDING_CALL_FRAME_MS);
-		const settled = invalidations;
-		assert.ok(settled <= Math.ceil(PENDING_CALL_QUIET_MS / PENDING_CALL_FRAME_MS) + 1, "bounded by the quiet period");
-		mock.timers.tick(PENDING_CALL_QUIET_MS * 10);
-		assert.equal(invalidations, settled, "no invalidations after the quiet period");
-	} finally {
-		mock.timers.reset();
-	}
+test("(c) a discarded row stops requesting renders after the quiet period", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
+	let invalidations = 0;
+	// Rendered once, then dropped from the transcript: nothing ever renders it again.
+	assert.ok(renderPendingCall("flow", plain, { args: { name: "build" }, isPartial: true, argsComplete: false, executionStarted: false, state: {}, invalidate: () => { invalidations++; } }));
+	t.mock.timers.tick(PENDING_CALL_QUIET_MS);
+	await delay(PENDING_CALL_FRAME_MS * 2);
+	assert.equal(invalidations, 1, "one final invalidation at the quiet period");
+	await delay(PENDING_CALL_FRAME_MS * 2);
+	assert.equal(invalidations, 1, "no invalidations after the quiet period");
 });

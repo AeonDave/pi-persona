@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
+import { MAX_TIMER_DELAY_MS } from "../../src/core/config.ts";
 import { runChildAgent } from "../../src/engine/child.ts";
 
 const FAKE = fileURLToPath(new URL("../fixtures/fake-pi.mjs", import.meta.url));
@@ -39,6 +40,23 @@ test("runChildAgent passes model/tool allow+deny flags through to the child", as
 	assert.ok(seen.includes("--tools") && seen.includes("read,grep,edit"));
 	assert.ok(seen.includes("--exclude-tools") && seen.includes("edit"));
 	assert.ok(seen.includes("--no-session"));
+});
+
+test("runChildAgent forwards the supervisor's context-file opt-out", async (t) => {
+	const originalArgv = process.argv;
+	t.after(() => { process.argv = originalArgv; });
+	for (const [flags, expected] of [[[], false], [["-nc"], true], [["--no-context-files"], true], [["--", "--no-context-files"], false]] as const) {
+		process.argv = [originalArgv[0]!, originalArgv[1]!, ...flags];
+		const seen: string[] = [];
+		const result = await runChildAgent({ task: "context-file options" }, undefined, {
+			resolveInvocation: (args) => {
+				seen.push(...args);
+				return resolveFake(args);
+			},
+		});
+		assert.equal(result.ok, true);
+		assert.equal(seen.includes("--no-context-files"), expected);
+	}
 });
 
 test("runChildAgent turns an explicit empty tool allowlist into --no-tools", async () => {
@@ -128,17 +146,60 @@ test("runChildAgent kills a hung child after timeoutMs and reports the timeout (
 	assert.equal(r.ok, false);
 	assert.match(r.errorMessage ?? "", /timed out/);
 	assert.match(r.errorMessage ?? "", /raise this leg's timeoutMs if its tool is legitimately silent/, "the idle-timeout text names the remedy");
+	assert.doesNotMatch(r.errorMessage ?? "", /open tool/, "a silent child has no observed tool to attribute");
 });
+
+for (const deadline of ["timeoutMs", "hardTimeoutMs", "startupTimeoutMs"] as const) {
+	test(`runChildAgent preserves the stream error known at ${deadline} before final drain`, async (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout"] });
+		const report = (errorMessage: string) => JSON.stringify({ type: "message_end", message: { role: "assistant", content: [], errorMessage } });
+		// Complete lines are delivered immediately. The final record has no newline and first
+		// becomes an event in finish(), after the watchdog has initiated termination.
+		const prior = deadline === "startupTimeoutMs" ? "" : report("preexisting failure") + "\n";
+		const payload = prior + report("This operation was aborted");
+		const script = `process.stdout.write(${JSON.stringify(payload)});setInterval(() => {}, 1000)`;
+		let observed!: () => void;
+		const firstChunk = new Promise<void>((resolve) => { observed = resolve; });
+		const run = runChildAgent({ task: "deadline evidence" }, undefined, {
+			resolveInvocation: () => ({ command: process.execPath, args: ["-e", script] }),
+			[deadline]: 1000, killGraceMs: 150, onProgress: observed,
+		});
+		await firstChunk;
+		t.mock.timers.tick(1000);
+		const result = await run;
+		assert.equal(result.timedOut, true);
+		assert.equal(result.usage.turns, prior ? 2 : 1, "the final message was actually drained");
+		if (prior) assert.match(result.errorMessage ?? "", /last error: preexisting failure/);
+		else assert.doesNotMatch(result.errorMessage ?? "", /last error/);
+		assert.doesNotMatch(result.errorMessage ?? "", /This operation was aborted/);
+	});
+
+	test(`runChildAgent honors ${deadline} beyond the native timer limit`, async () => {
+		const result = await runChildAgent({ task: "finish normally" }, undefined, {
+			resolveInvocation: resolveFake,
+			[deadline]: MAX_TIMER_DELAY_MS + 1,
+		});
+		assert.equal(result.timedOut, false, result.errorMessage);
+		assert.equal(result.ok, true, result.stderr);
+		assert.match(result.output, /finish normally/);
+	});
+}
 
 test(
 	"runChildAgent escalates to a force tree-kill when the child ignores SIGTERM",
-	{ skip: process.platform === "win32" },
-	async () => {
+	{ skip: process.platform === "win32", timeout: 15_000 },
+	async (t) => {
 		const killed: number[] = [];
-		const r = await runChildAgent({ task: "stubborn [ignore-term]" }, undefined, {
-			resolveInvocation: resolveFake,
+		let handlerReady = false;
+		// A signal sent before the handler is installed would kill the child without any escalation.
+		const ready = JSON.stringify({ type: "turn_start" }) + "\n";
+		const script = `setTimeout(() => { process.on("SIGTERM", () => {}); process.stdout.write(${JSON.stringify(ready)}); setInterval(() => {}, 1_000); }, 300)`;
+		const r = await runChildAgent({ task: "stubborn" }, t.signal, {
+			resolveInvocation: () => ({ command: process.execPath, args: ["-e", script] }),
 			timeoutMs: 120,
 			killGraceMs: 120,
+			isBlocked: () => !handlerReady,
+			onProgress: () => { handlerReady = true; },
 			killProcessTree: (pid) => {
 				killed.push(pid);
 				process.kill(pid, "SIGKILL"); // SIGKILL can't be caught → child actually dies
@@ -336,7 +397,7 @@ test("runChildAgent aborts a running child via the AbortSignal", async () => {
 	assert.equal(r.ok, false);
 });
 
-test("runChildAgent closes every still-running tool when the child is killed mid-tool", async () => {
+test("runChildAgent closes every still-running tool when the child is killed mid-tool", { timeout: 15_000 }, async (t) => {
 	// A killed child never emits the tool_execution_end for whatever it was running, so without a
 	// synthetic close the consumer shows that tool "running" forever.
 	const payload = [
@@ -344,17 +405,25 @@ test("runChildAgent closes every still-running tool when the child is killed mid
 		{ type: "tool_execution_start", toolCallId: "call-2", toolName: "bash", args: { cmd: "build" } },
 		{ type: "tool_execution_end", toolCallId: "call-1", toolName: "read", result: { output: "secret" }, isError: false },
 	].map((event) => `${JSON.stringify(event)}\n`).join("");
-	// Emit the burst, then hang: only the idle watchdog can settle this child.
-	const script = `process.stdout.write(${JSON.stringify(payload)});setInterval(() => {}, 1000)`;
+	// Simulate slow process startup before the tool burst, then hang inside the tool.
+	const script = `setTimeout(() => { process.stdout.write(${JSON.stringify(payload)}); setInterval(() => {}, 1000); }, 500)`;
 	const snaps: Array<{ toolEvent?: unknown }> = [];
-	const r = await runChildAgent({ task: "hang mid-tool" }, undefined, {
+	let sawToolBurst = false;
+	const r = await runChildAgent({ task: "hang mid-tool" }, t.signal, {
 		resolveInvocation: () => ({ command: process.execPath, args: ["-e", script] }),
 		killGraceMs: 200,
 		timeoutMs: 250,
-		onProgress: (snap) => snaps.push(snap),
+		// Release the idle watchdog when the last fixture event has reached the engine.
+		isBlocked: () => !sawToolBurst,
+		onProgress: (snap) => {
+			snaps.push(snap);
+			if (snap.toolEvent?.phase === "end" && snap.toolEvent.callId === "call-1") sawToolBurst = true;
+		},
 	});
 
 	assert.equal(r.timedOut, true);
+	assert.match(r.errorMessage ?? "", /no output for 250ms \(open tool at timeout: bash\)/);
+	assert.doesNotMatch(r.errorMessage ?? "", /read|secret|build/, "closed calls and arguments stay out of the diagnosis");
 	assert.deepEqual(snaps.flatMap((snap) => snap.toolEvent ? [snap.toolEvent] : []), [
 		{ phase: "start", callId: "call-1", name: "read" },
 		{ phase: "start", callId: "call-2", name: "bash" },

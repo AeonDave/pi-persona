@@ -8,10 +8,12 @@ export interface ContinuitySnapshot {
 
 export class SupervisorContinuity {
 	private marker: { session: string; entry: string; prepared: boolean } | undefined;
+	get armed(): boolean { return this.marker !== undefined; }
 	arm(session: string, entry: string): void { this.marker = { session, entry, prepared: false }; }
-	applies(session: string, branch: readonly string[]): boolean {
+	applies(session: string, latestCompaction: string | undefined): boolean {
 		if (!this.marker) return false;
-		if (this.marker.session !== session || !branch.includes(this.marker.entry)) { this.marker = undefined; return false; }
+		if (this.marker.session !== session || this.marker.entry !== latestCompaction) { this.marker = undefined; return false; }
+		this.marker.prepared = false;
 		return true;
 	}
 	prepared(): void { if (this.marker) this.marker.prepared = true; }
@@ -24,14 +26,17 @@ const MAX_ROWS = 24;
 
 /** Only identifier-shaped metadata crosses this boundary. Never include tasks, messages or output. */
 export function renderContinuity(snapshot: ContinuitySnapshot, now: number): string | undefined {
-	const rows: string[] = [];
+	const active: string[] = [];
+	const settled: string[] = [];
+	for (const ask of snapshot.asks) if (ID.test(ask.id)) active.push(`pending ask ${ask.id}`);
 	for (const run of snapshot.runs) {
 		if (!ID.test(run.id)) continue;
 		const label = run.label ? ` ${sanitizeDisplayLabel(run.label, "agent", 48)}` : "";
 		const ref = run.resultRef && REF.test(run.resultRef) ? ` ${run.resultRef}` : "";
+		const rows = run.status === "running" || run.status === "queued" ? active : settled;
 		rows.push(`run ${run.id}${label} ${run.status}${ref}`);
 	}
-	for (const ask of snapshot.asks) if (ID.test(ask.id)) rows.push(`pending ask ${ask.id}`);
+	const rows = active.concat(settled);
 	if (!rows.length) return undefined;
 	const visible: string[] = [];
 	let chars = 0;
@@ -41,5 +46,5 @@ export function renderContinuity(snapshot: ContinuitySnapshot, now: number): str
 		chars += row.length;
 	}
 	const omitted = rows.length - visible.length;
-	return [`[Supervisor continuity: observed ${new Date(now).toISOString()} at request preparation; statuses may change]`, ...visible, ...(omitted ? [`${omitted} additional entries omitted`] : [])].join("\n");
+	return [`[Supervisor continuity from the pi-persona runtime, observed ${new Date(now).toISOString()} at request preparation. Statuses may change.]`, ...visible, ...(omitted ? [`${omitted} additional entries omitted`] : [])].join("\n");
 }

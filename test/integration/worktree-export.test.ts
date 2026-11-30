@@ -127,6 +127,31 @@ test("worktree export applies worker commits, uncommitted edits and new binary f
 	}
 });
 
+test("worktree export reconstructs file contents with custom Git diff presentation settings", async () => {
+	const { tempRoot, repo, exec } = await makeRepoFixture();
+	try {
+		await gitOk(exec, "-C", repo, "config", "diff.digest.textconv", "git hash-object");
+		await gitOk(exec, "-C", repo, "config", "color.ui", "always");
+		await gitOk(exec, "-C", repo, "config", "diff.noprefix", "true");
+		await writeFile(join(repo, ".gitattributes"), "*.txt diff=digest\n");
+		await gitOk(exec, "-C", repo, "add", "--", ".gitattributes");
+		await gitOk(exec, "-C", repo, "commit", "--quiet", "-m", "show file digests in diffs");
+		const tracked = Buffer.from("tracked worker edit\n");
+		const added = Buffer.from("new worker file\n");
+		const artifact = await withWorktree(repo, exec, async (dir, baseCommit) => {
+			await writeFile(join(dir, "committed.txt"), tracked);
+			await writeFile(join(dir, "new.txt"), added);
+			return { cleanup: "remove", value: await captureWorktreeArtifact(dir, baseCommit, exec) };
+		});
+		assert.ok(artifact.ok, artifact.ok ? "" : artifact.error);
+		const applied = await applyArtifact(exec, repo, tempRoot, artifact.diff, "applied-textconv");
+		assert.deepEqual(await readFile(join(applied, "committed.txt")), tracked);
+		assert.deepEqual(await readFile(join(applied, "new.txt")), added);
+	} finally {
+		await rm(tempRoot, { recursive: true, force: true });
+	}
+});
+
 test("worktree export includes commit-only changes", async () => {
 	const { tempRoot, repo, exec } = await makeRepoFixture();
 	try {

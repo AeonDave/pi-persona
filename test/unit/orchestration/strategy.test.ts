@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { getStrategy, knownParams, strategyCatalog, strategyNames, missingRequiredParams } from "../../../src/orchestration/strategy.ts";
+import { getStrategy, knownParams, strategyCatalog, strategyNames, validateRequiredParams } from "../../../src/orchestration/strategy.ts";
 
 // Registry completeness: every built-in strategy MUST be reachable by name (so a new
 // strategy file can't be silently unregistered), and each must declare a matching name.
@@ -16,8 +16,11 @@ test("getStrategy resolves every built-in strategy by name", () => {
 	}
 });
 
-test("getStrategy returns undefined for an unknown strategy", () => {
-	assert.equal(getStrategy("does-not-exist"), undefined);
+test("unknown strategy names have neither an implementation nor a parameter schema", () => {
+	for (const name of ["does-not-exist", "toString", "constructor", "__proto__"]) {
+		assert.equal(getStrategy(name), undefined, name);
+		assert.equal(knownParams(name), undefined, name);
+	}
 });
 
 test("knownParams exposes a strategy's declared params; magi has reflect + aggregate", () => {
@@ -72,12 +75,21 @@ test("strategyCatalog renders one line per registered strategy, generated from t
 	assert.match(lines.find((l) => l.startsWith("- magi")) ?? "", /\(aggregate, reflect\)/, "param keys still show");
 });
 
-test("missingRequiredParams names the absent required param; blank counts as absent; an unknown strategy is the run's to report", () => {
-	assert.equal(missingRequiredParams("magi", {}), undefined);
-	assert.equal(missingRequiredParams("nope", {}), undefined, "unknown strategies are not judged here");
-	assert.equal(missingRequiredParams("judge", { judge: "reviewer" }), undefined);
-	assert.equal(missingRequiredParams("judge", { judge: { agent: "reviewer", role: "tiebreak" } }), undefined);
+test("validateRequiredParams names the absent required param; blank counts as absent; an unknown strategy is the run's to report", () => {
+	assert.equal(validateRequiredParams("magi", {}), undefined);
+	assert.equal(validateRequiredParams("nope", {}), undefined, "unknown strategies are not judged here");
 	for (const blank of [{}, { judge: undefined }, { judge: null }, { judge: "" }, { judge: "   " }]) {
-		assert.match(missingRequiredParams("compete", blank) ?? "", /^"compete" requires params.judge — the arbiter agent/);
+		assert.match(validateRequiredParams("compete", blank) ?? "", /^"compete" requires params.judge — the arbiter agent/);
 	}
+});
+
+test("required actor parameters use the runtime roster parser and optional actors stay out of preflight", () => {
+	for (const strategy of ["judge", "compete"]) {
+		assert.equal(validateRequiredParams(strategy, { judge: " reviewer " }), undefined);
+		assert.equal(validateRequiredParams(strategy, { judge: { agent: "reviewer", role: "tiebreak", tools: ["read"] } }), undefined);
+		assert.match(validateRequiredParams(strategy, { judge: 42 }) ?? "", /params\.judge.*agent name/);
+		assert.match(validateRequiredParams(strategy, { judge: {} }) ?? "", /params\.judge.*"agent"/);
+		assert.match(validateRequiredParams(strategy, { judge: { agent: "reviewer", tools: [7] } }) ?? "", /params\.judge.*"tools"/);
+	}
+	assert.equal(validateRequiredParams("critic-loop", { critic: 42 }), undefined);
 });

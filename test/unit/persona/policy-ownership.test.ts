@@ -63,51 +63,51 @@ test("Elite retains blue custody, live oracles, and the technical purple loop wi
 	assert.match(elite, /verify cleanup/i);
 });
 
-test("Data inherits access/data requirements without defaulting production to read-only", () => {
+test("Data defines the measurement and keeps reproducibility and coverage visible", () => {
 	const data = body("data");
-	assert.match(data, /access\/data rules come from (?:the )?user\/project\/platform/i);
-	assert.match(data, /(?:carry|pass)[^.]*supplied[^.]*rules[^.]*every leg/i);
 	assert.doesNotMatch(data, /production data is read-only unless|writes are authorized/i);
-	assert.match(data, /lineage/);
-	assert.match(data, /reproducibility gap/i);
-	assert.match(data, /never weaken checks or discard inconvenient rows/i);
-	assert.match(data, /preserve others' edits and task scope/i);
+	assert.match(data, /define[^.]*one row[^.]*time window[^.]*denominator/i);
+	assert.match(data, /executable queries[^.]*source snapshots[^.]*filters/i);
+	assert.match(data, /sampling coverage[^.]*uncertainty[^.]*reproducibility/i);
+	assert.match(data, /absence claims[^.]*successful lookups[^.]*coverage/i);
+	assert.match(data, /data assertions[^.]*software checks/i);
 });
 
-test("MAGI inherits execution constraints but keeps its vote, dissent and new-fork method", () => {
+test("MAGI separates the vote from evidence and preserves meaningful dissent", () => {
 	const magi = body("magi");
-	assert.match(magi, /execution constraints come from (?:the )?user\/project\/platform/i);
-	assert.match(magi, /(?:carry|pass)[^.]*supplied requirements[^.]*council[^.]*execution legs/i);
-	assert.doesNotMatch(magi, /irreversible steps[^.]*go-ahead/i);
-	assert.match(magi, /a NEW fork gets a new council/i);
-	assert.match(magi, /do not repeat an unchanged question just to get a preferred vote/i);
-	assert.match(magi, /minority report/i);
-	assert.match(magi, /a vote is a judgment, not proof/i);
-	assert.match(magi, /(?:reconsider|revise)[^.]*evidence/i);
-	assert.doesNotMatch(magi, /never override or soften a ruling/i);
+	assert.match(magi, /closed choice[^.]*facts/i);
+	assert.match(magi, /initial judgments independent/i);
+	assert.match(magi, /tally[^.]*dissent/i);
+	assert.match(magi, /missing or invalid votes[^.]*fallback/i);
+	assert.match(magi, /test the premise/i);
+	assert.match(magi, /revisit[^.]*new evidence/i);
 });
 
-test("Swarm leaves limits to runtime and revisits items only when fresh evidence warrants it", () => {
+test("Judge preserves the distinction between a surviving proposal and a verdict", () => {
+	const judge = body("judge");
+	assert.match(judge, /anonymized ballot/i);
+	assert.match(judge, /no verdict[^.]*surviving proposal as unjudged/i);
+	assert.match(judge, /disproves[^.]*reopen[^.]*new evidence/i);
+});
+
+test("Swarm preserves item ownership, partial coverage and freshness of evidence", () => {
 	const swarm = body("swarm");
-	assert.match(swarm, /runtime owns run limits/i);
-	assert.match(swarm, /supplied execution constraints/i);
 	assert.doesNotMatch(swarm, /do not raise run limits|never rerun completed items|retry only failed items/i);
-	assert.match(swarm, /(?:changed|new) (?:inputs|evidence)[^.]*recheck|recheck[^.]*changed (?:inputs|evidence)/i);
-	assert.match(swarm, /not-run with why/i);
-	assert.match(swarm, /carry not-run items forward by name/i);
-	assert.match(swarm, /agree which items are whose before launching/i);
-	assert.match(swarm, /writeSet/);
+	assert.match(swarm, /independent items[^.]*definition of done/i);
+	assert.match(swarm, /one bounded item[^.]*disjoint write sets/i);
+	assert.match(swarm, /each item's status[^.]*evidence[^.]*artifact/i);
+	assert.match(swarm, /reasons for items that did not run/i);
+	assert.match(swarm, /carry unfinished items forward by name/i);
+	assert.match(swarm, /reuse evidence while its inputs remain valid/i);
 });
 
-test("Verify has no persona-defined attempt cap and preserves its fresh real-check method", () => {
-	const verify = body("verify");
-	assert.match(verify, /supplied execution constraints/i);
-	assert.match(verify, /pass supplied requirements[^.]*both legs/i);
-	assert.doesNotMatch(verify, /same cause surviving a second loop is a blocker/i);
-	assert.match(verify, /reassess[^.]*changed evidence/i);
-	assert.match(verify, /concrete blocker[^.]*remaining unproved work/i);
-	assert.match(verify, /check run on the final tree[^.]*command and exit status/i);
-	assert.match(verify, /fresh `verifier`/i);
-	assert.match(verify, /never delete, weaken, mock away or disable/i);
-	assert.deepEqual(persona("verify").council?.params, { rounds: 4 });
+test("Dev keeps verification-only requests separate from authorized repairs", () => {
+	const dev = body("dev");
+	assert.match(dev, /checks-only requests[^.]*directly[^.]*`verifier`[^.]*without editing/i);
+	assert.match(dev, /edits[^.]*`operator`[^.]*repair[^.]*authorize changes/i);
+	assert.match(dev, /preserving tests and mitigations/i);
+	assert.match(dev, /reuse recorded results only when[^.]*requested checks[^.]*unchanged tree[^.]*rerun was not requested/i);
+	assert.match(dev, /after relevant edits[^.]*verify the final tree/i);
+	assert.match(dev, /exact command[^.]*exit status[^.]*failure output/i);
+	assert.match(dev, /separately[^.]*passed[^.]*failed[^.]*skipped[^.]*unrun/i);
 });

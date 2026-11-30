@@ -30,7 +30,7 @@ test("an accepted peer message queued during a turn survives same-session reload
 	await mkdir(cwd, { recursive: true });
 	await mkdir(agentDir, { recursive: true });
 	const previous = { ...process.env };
-	Object.assign(process.env, { PI_AGENT_DIR: agentDir, PI_CODING_AGENT_DIR: agentDir, PI_PERSONA_EXOCOM: "1", PI_PERSONA_SEED: "off", PI_PERSONA_PERSIST: "off" });
+	Object.assign(process.env, { PI_CODING_AGENT_DIR: agentDir, PI_PERSONA_EXOCOM: "1", PI_PERSONA_SEED: "off", PI_PERSONA_PERSIST: "off" });
 	let release!: () => void;
 	const gate = new Promise<void>((resolve) => { release = resolve; });
 	let started!: () => void;

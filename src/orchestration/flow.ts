@@ -16,7 +16,7 @@ export interface FlowPhase {
 	needs?: string[];
 	params?: Record<string, unknown>;
 	/** A checkpoint: after this phase completes, require approval before its dependents run. */
-	gate?: boolean;
+	gate?: boolean | "plan";
 }
 
 export interface FlowSpec {
@@ -101,13 +101,22 @@ export function parseFlow(content: string): FlowParse {
 		if (typeof p.strategy !== "string" || !p.strategy.trim()) return { ok: false, error: `phase "${p.id}" needs a strategy` };
 		seen.add(p.id);
 		const phase: FlowPhase = { id: p.id, strategy: p.strategy };
-		if (typeof p.roster === "string" && p.roster.trim()) phase.roster = p.roster;
-		if (Array.isArray(p.needs)) {
-			if (!p.needs.every((n): n is string => typeof n === "string")) return { ok: false, error: `phase "${p.id}" needs must be strings` };
+		if (p.roster !== undefined) {
+			if (typeof p.roster !== "string" || !p.roster.trim()) return { ok: false, error: `phase "${p.id}".roster must be a non-empty string` };
+			phase.roster = p.roster;
+		}
+		if (p.needs !== undefined) {
+			if (!Array.isArray(p.needs) || !p.needs.every((n): n is string => typeof n === "string")) {
+				return { ok: false, error: `phase "${p.id}".needs must be an array of phase IDs (strings)` };
+			}
 			phase.needs = p.needs;
 		}
-		if (isObject(p.params)) phase.params = p.params;
-		if (p.gate === true) phase.gate = true;
+		if (p.params !== undefined) {
+			if (!isObject(p.params)) return { ok: false, error: `phase "${p.id}".params must be an object` };
+			phase.params = p.params;
+		}
+		if (p.gate !== undefined && typeof p.gate !== "boolean" && p.gate !== "plan") return { ok: false, error: `phase "${p.id}".gate must be a boolean or "plan"` };
+		if (p.gate === true || p.gate === "plan") phase.gate = p.gate;
 		phases.push(phase);
 	}
 
@@ -130,13 +139,13 @@ export function parseFlow(content: string): FlowParse {
 export function verifyFlowRefs(
 	flow: FlowSpec,
 	known: { strategies: readonly string[]; teams: ReadonlySet<string> },
-): FlowParse {
+): { ok: true; flow: FlowSpec } | { ok: false; error: string; phaseId: string } {
 	for (const phase of flow.phases) {
 		if (!known.strategies.includes(phase.strategy)) {
-			return { ok: false, error: `unknown strategy "${phase.strategy}"` };
+			return { ok: false, error: `unknown strategy "${phase.strategy}"`, phaseId: phase.id };
 		}
 		if (phase.roster && !known.teams.has(phase.roster)) {
-			return { ok: false, error: `unknown roster "${phase.roster}"` };
+			return { ok: false, error: `unknown roster "${phase.roster}"`, phaseId: phase.id };
 		}
 	}
 	return { ok: true, flow };

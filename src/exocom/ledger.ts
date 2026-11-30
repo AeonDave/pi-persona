@@ -45,6 +45,8 @@ export type ApplyResult =
 	| { ok: true; state: LedgerState; duplicate?: true }
 	| { ok: false; error: string };
 
+type LedgerCommitResult = ApplyResult | { ok: false; error: string; transactionFailed: true };
+
 /** Explicit in-memory and on-disk bounds. The store fails closed rather than silently dropping a transition. */
 export const LEDGER_LIMITS = {
 	maxBytes: 1_048_576,
@@ -549,7 +551,7 @@ function appendLocked(path: string, event: LedgerEvent, io?: LedgerFileIO): void
 /** A writer may have died after writing only part of its newline-terminated record.
  * With the transaction lock held, repair that tail before the next commit. Returns the size
  * observed before repair so a transaction still compacts history it had to trim. */
-function recoverIncompleteTrailingRecordLocked(path: string): number {
+function recoverIncompleteTrailingRecordLocked(path: string, io?: LedgerFileIO): number {
 	const fd = openLedger(path, false);
 	if (fd === undefined) return 0;
 	try {
@@ -560,23 +562,28 @@ function recoverIncompleteTrailingRecordLocked(path: string): number {
 		if (content[content.length - 1] === 0x0a) return size;
 		const lastNewline = content.lastIndexOf(0x0a);
 		const tail = content.subarray(lastNewline + 1);
-		if (tail.toString("utf8").trim().length === 0) {
+		const tailText = tail.toString("utf8");
+		if (tailText.trim().length === 0) {
 			ftruncateSync(fd, lastNewline + 1);
 			fsyncSync(fd);
 			return size;
 		}
+		let complete = false;
 		try {
-			JSON.parse(tail.toString("utf8"));
+			JSON.parse(tailText);
+			complete = true;
+		} catch { /* only a parse failure can mark the record incomplete */ }
+		if (complete) {
 			// The record itself is complete and only its terminator was lost. Preserve it and
 			// restore the delimiter before any O_APPEND writer can concatenate the next record.
 			// At the hard size ceiling, leave it byte-identical: commitLedgerEvent uses the
 			// returned pre-repair size to compact it before another append.
 			if (size < LEDGER_LIMITS.maxBytes) {
-				writeSync(fd, Buffer.from("\n"), 0, 1, size);
+				writeAllSync(fd, Buffer.from("\n"), io?.write);
 				fsyncSync(fd);
 			}
 			return size;
-		} catch { /* handled below */ }
+		}
 		// Every record this writer emits starts with `{`. Unknown garbage must fail closed:
 		// appending to it could return success while making the new event unreplayable.
 		if (tail[0] !== 0x7b) throw new Error("ledger has an unknown unterminated tail");
@@ -662,11 +669,11 @@ export function admitLedgerSession(path: string, sessionId: string, now: number,
 	} finally { release(); }
 }
 
-export function commitLedgerEvent(path: string, event: LedgerEvent, options: LedgerCommitOptions = {}): ApplyResult {
+export function commitLedgerEvent(path: string, event: LedgerEvent, options: LedgerCommitOptions = {}): LedgerCommitResult {
 	let release: (() => void) | undefined;
 	try {
 		release = acquireLedgerLock(path, options.io);
-		const sizeBeforeRecovery = recoverIncompleteTrailingRecordLocked(path);
+		const sizeBeforeRecovery = recoverIncompleteTrailingRecordLocked(path, options.io);
 		const loaded = loadLedger(path);
 		const prune = options.prune?.();
 		const pruned = prune ? pruneLedger(loaded, prune) : loaded;
@@ -683,6 +690,6 @@ export function commitLedgerEvent(path: string, event: LedgerEvent, options: Led
 		else if (result.ok && result.duplicate !== true) appendLocked(path, event, options.io);
 		return result;
 	} catch (error) {
-		return { ok: false, error: `ledger transaction failed: ${error instanceof Error ? error.message : String(error)}` };
+		return { ok: false, transactionFailed: true, error: `ledger transaction failed: ${error instanceof Error ? error.message : String(error)}` };
 	} finally { release?.(); }
 }

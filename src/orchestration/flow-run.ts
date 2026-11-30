@@ -27,6 +27,10 @@ export interface FlowPhaseRun {
 
 export type RunPhaseFn = (run: FlowPhaseRun) => Promise<AgentResult>;
 
+/** Saving elsewhere stops this invocation before another wave can start. */
+export interface ApprovedPlanHandoff { planId: string; open: "fresh" | "later" }
+export type GateDecision = boolean | ApprovedPlanHandoff | { error: string };
+
 /** One journal line — appended as each phase completes (for resume). */
 export interface FlowJournalEntry {
 	phase: string;
@@ -74,9 +78,9 @@ export interface FlowRunDeps {
 	resume?: Record<string, ResumedResult>;
 	/** Live UI: phase lifecycle. */
 	onPhase?: (id: string, status: PhaseStatus, result?: AgentResult) => void;
-	/** A gated phase's checkpoint: after it completes, approve before its dependents run.
-	 *  Absent ⇒ gates auto-approve (informational only — headless runs aren't blocked). */
-	approveGate?: (phase: FlowPhase, result: AgentResult) => Promise<boolean>;
+	/** Decide a completed phase before admitting dependents. Without a handler a plan stops.
+	 *  The Pi adapter supplies a handler for both gate kinds and rejects either one headlessly. */
+	approveGate?: (phase: FlowPhase, result: AgentResult) => Promise<GateDecision>;
 }
 
 export interface FlowOutcome {
@@ -98,6 +102,7 @@ export interface FlowOutcome {
 	 *  stays "blocked: …" (a mandatory flow must keep failing closed); `output` is the gated
 	 *  phase's own answer plus a stop note. */
 	stoppedAtGate?: string;
+	approvedPlan?: ApprovedPlanHandoff;
 }
 
 /** What a finished flow IS to a reader. A checkpoint the operator declined is a STOP, their choice, never a
@@ -154,6 +159,7 @@ export const RESULT_PREVIEW_CHARS = 1200;
  *  the archived ref + its status + how to read more — never the full body. */
 function buildPhaseTask(baseTask: string, spec: FlowSpec, phase: FlowPhase, upstream: Record<string, AgentResult>): string {
 	const parts = [`Flow "${spec.name}" — phase "${phase.id}" (strategy: ${phase.strategy}).`, baseTask];
+	if (phase.gate === "plan") parts.push("Produce a self-contained implementation plan for operator approval. Include decisions and constraints, concrete steps, and how to verify the outcome. Leave execution for after approval.");
 	const ups = Object.entries(upstream);
 	if (ups.length === 0) return parts.join("\n");
 	if (spec.handoff === "reference") {
@@ -214,7 +220,7 @@ export async function runFlow(spec: FlowSpec, baseTask: string, deps: FlowRunDep
 	const gateState = new Map<string, "passed" | "rejected">();
 	const done = new Map<string, ResumedResult>();
 	for (const [id, r0] of Object.entries(deps.resume ?? {})) {
-		const gated = byId.get(id)?.gate === true;
+		const gated = !!byId.get(id)?.gate;
 		// A gated phase resumed as ok but WITHOUT a recorded approval (the process died between
 		// journaling its completion and its gate decision) must RE-RUN, not be treated as done —
 		// otherwise it sits in `done` with an unresolved gate and its dependents can never run.
@@ -242,6 +248,7 @@ export async function runFlow(spec: FlowSpec, baseTask: string, deps: FlowRunDep
 	// declaration order is not necessarily topological, so a dependent can appear before the
 	// root failure in `spec.phases`; it must never hide that root cause in the final outcome.
 	const blockedPhaseIds = new Set<string>();
+	let planStop: { phase: string; decision: Exclude<GateDecision, boolean> } | undefined;
 
 	while (remaining.length > 0) {
 		if (deps.signal?.aborted) {
@@ -355,10 +362,16 @@ export async function runFlow(spec: FlowSpec, baseTask: string, deps: FlowRunDep
 		for (const [id, r] of settled) {
 			const phase = byId.get(id);
 			if (!phase?.gate || !r.ok || gateState.has(id)) continue;
-			const approved = deps.approveGate ? await deps.approveGate(phase, r) : true;
+			const approved = deps.approveGate ? await deps.approveGate(phase, r) : phase.gate !== "plan";
+			if (deps.signal?.aborted) { cancelled = true; break; }
+			if (typeof approved !== "boolean") {
+				planStop = { phase: id, decision: approved };
+				break;
+			}
 			gateState.set(id, approved ? "passed" : "rejected");
 			if (approved) journalSettled(id, r, true);
 		}
+		if (planStop || cancelled) break;
 		remaining = remaining.filter((p) => !done.has(p.id));
 	}
 
@@ -379,7 +392,7 @@ export async function runFlow(spec: FlowSpec, baseTask: string, deps: FlowRunDep
 		})
 		.filter((s) => s.trim())
 		.join("\n\n---\n\n");
-	const ok = spec.phases.every((p) => done.get(p.id)?.ok ?? false);
+	const ok = !planStop && !cancelled && spec.phases.every((p) => (done.get(p.id)?.ok ?? false) && !(p.gate === "plan" && gateState.get(p.id) === "rejected"));
 	const failures = spec.phases
 		.map((phase) => ({ phase, result: done.get(phase.id) }))
 		.filter((entry): entry is { phase: FlowPhase; result: AgentResult } => entry.result !== undefined && !entry.result.ok);
@@ -394,24 +407,30 @@ export async function runFlow(spec: FlowSpec, baseTask: string, deps: FlowRunDep
 	// A rejected checkpoint is a STOP, not a failure, only when nothing else went wrong: a real phase
 	// failure or a cancellation is the more important fact and keeps its ordinary report. A rejected
 	// gate with no dependents blocks nothing, so the flow is still `ok` and was not stopped.
-	const stoppedAtGate = !cancellation && !ok && rootFailures.length === 0
-		? spec.phases.find((p) => gateState.get(p.id) === "rejected")?.id
+	const handoff = planStop && "planId" in planStop.decision ? planStop.decision : undefined;
+	const saveError = planStop && "error" in planStop.decision ? planStop.decision.error : undefined;
+	const stoppedAtGate = !cancellation && !ok && rootFailures.length === 0 && !saveError
+		? (handoff ? planStop?.phase : spec.phases.find((p) => gateState.get(p.id) === "rejected")?.id)
 		: undefined;
-	const failedPhase = failure?.phase.id;
-	const error = cancellation ? (failure?.result.error ?? CANCELLED_ERROR) : failure?.result.error;
-	const failureKind = cancellation ? "abort" as const : failure?.result.failureKind;
+	const failedPhase = failure?.phase.id ?? (saveError ? planStop?.phase : undefined);
+	const error = cancellation ? (failure?.result.error ?? CANCELLED_ERROR) : (failure?.result.error ?? saveError ?? (handoff ? `approved plan saved; open with /plans ${handoff.planId}` : undefined));
+	const failureKind = cancellation ? "abort" as const : (failure?.result.failureKind ?? (saveError ? "contract" : undefined));
 	const failureText = failedPhase
 		? `Flow failed at phase "${failedPhase}": ${error ?? "the phase failed"}`
 		: `Flow failed: ${error ?? "the flow did not complete successfully"}`;
 	const cancellationText = `Flow cancelled${failedPhase ? ` at phase "${failedPhase}"` : ""}: ${error ?? CANCELLED_ERROR}`;
 	const outputAlreadySignalsCancellation = /\b(?:cancel(?:led|lation)?|abort(?:ed)?|stopp?ed)\b/i.test(terminalOutput);
 	const terminalReport = (): string => {
+		if (planStop) {
+			const message = handoff ? `Approved plan saved. Open it in a clean session with /plans ${handoff.planId}. This flow stopped before the next phase.` : saveError;
+			return [...Array.from(done.values(), result => result.output), message, ...(failure ? [failureText] : [])].filter(Boolean).join("\n\n");
+		}
 		// A rejected checkpoint answers with the gated phase's own output: that is what the operator was
 		// asked to approve, and dropping it on a "no" would throw away work already paid for. Another
 		// branch that finished keeps its answer beside it.
 		if (stoppedAtGate !== undefined) {
 			return [
-				done.get(stoppedAtGate)?.output ?? "",
+				terminals.some(p => p.id === stoppedAtGate) ? "" : done.get(stoppedAtGate)?.output ?? "",
 				terminalOutput,
 				`- flow stopped at checkpoint "${stoppedAtGate}": not approved (declined, dismissed, or no interactive session). Later phases did not run.`,
 			].filter((part) => part.trim()).join("\n\n");
@@ -438,5 +457,6 @@ export async function runFlow(spec: FlowSpec, baseTask: string, deps: FlowRunDep
 		...(failureKind ? { failureKind } : {}),
 		...(cancelled ? { cancelled: true } : {}),
 		...(stoppedAtGate !== undefined ? { stoppedAtGate } : {}),
+		...(handoff && stoppedAtGate ? { approvedPlan: handoff } : {}),
 	};
 }

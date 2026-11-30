@@ -14,10 +14,10 @@
 import { extractJsonCandidate } from "../../core/contract.ts";
 import { fenceUntrusted } from "../../core/fence.ts";
 import { cappedList } from "../../core/format.ts";
-import { validateParallelWriteSets } from "../../core/ownership.ts";
+import { findWriteSetOverlaps, writeSetPathError } from "../../core/ownership.ts";
 import type { ChildUsage } from "../../engine/stream.ts";
 import { compactInlineText } from "../../ui/presentation.ts";
-import { itemLedger, type ItemLedgerEntry, sumUsage } from "../reducers.ts";
+import { itemLedger, summarizeFailedResults, sumUsage } from "../reducers.ts";
 import { parseAuxActor, positiveInteger } from "../params.ts";
 import { rosterSpec, type RosterMember, type RosterSpec } from "../roster.ts";
 import type { Strategy, StrategySDK } from "../sdk.ts";
@@ -55,9 +55,10 @@ function fencedBlocks(text: string): string[] {
 	return out.reverse();
 }
 
-/** Parse a splitter's output into a list of items (tolerant of fences/prose). Each entry is
- *  either a plain string sub-item, or an object declaring `{ item, writeSet? }` — any other
- *  shape falls back to its JSON text as the item, exactly like before this field existed.
+/** Parse a splitter's output into a list of items (tolerant of fences/prose). A declared
+ *  writeSet must be a valid repository-relative path list when ownership is enabled.
+ *  An object with an item description supplies its text directly. Other entries retain
+ *  their JSON-text fallback unless they attempt an invalid ownership declaration.
  *
  *  Tries a direct parse of the trimmed output, then of each fenced block, accepting only a
  *  candidate that parses to an ARRAY — `extractJsonCandidate` (src/core/contract.ts) is built
@@ -68,7 +69,7 @@ function fencedBlocks(text: string): string[] {
  *  model actually emits. `extractJsonCandidate` only comes in as a last-resort fallback, for
  *  prose-wrapped output with no fence (where, absent a nested object item, its preference never
  *  triggers). */
-function parseItems(output: string): ParsedItem[] {
+function parseItems(output: string, declareWriteSets: boolean): ParsedItem[] | string {
 	let parsed: unknown;
 	let found = false;
 	for (const candidate of [output.trim(), ...fencedBlocks(output)]) {
@@ -91,19 +92,26 @@ function parseItems(output: string): ParsedItem[] {
 		}
 	}
 	if (!Array.isArray(parsed)) return [];
-	return parsed
-		.map((x): ParsedItem => {
-			if (typeof x === "string") return { item: x };
-			if (x && typeof x === "object" && !Array.isArray(x)) {
-				const obj = x as Record<string, unknown>;
-				const writeSetOk = obj.writeSet === undefined || (Array.isArray(obj.writeSet) && obj.writeSet.every((p) => typeof p === "string"));
-				if (typeof obj.item === "string" && writeSetOk) {
-					return obj.writeSet !== undefined ? { item: obj.item, writeSet: obj.writeSet as string[] } : { item: obj.item };
-				}
+	const items: ParsedItem[] = [];
+	for (const [index, entry] of parsed.entries()) {
+		const object = entry && typeof entry === "object" && !Array.isArray(entry) ? entry as Record<string, unknown> : undefined;
+		const item = typeof object?.item === "string" ? object.item : typeof entry === "string" ? entry : JSON.stringify(entry);
+		const writeSet = object?.writeSet;
+		if (declareWriteSets && writeSet !== undefined) {
+			if (typeof object?.item !== "string" || !object.item.trim()) return `item[${index}] with a writeSet requires a non-empty item description`;
+			if (!Array.isArray(writeSet) || !writeSet.every((path): path is string => typeof path === "string")) {
+				return `item[${index}] writeSet must be an array of repository-relative path strings`;
 			}
-			return { item: JSON.stringify(x) };
-		})
-		.filter((p) => p.item.trim());
+			for (const [pathIndex, path] of writeSet.entries()) {
+				const error = writeSetPathError(path);
+				if (error) return `item[${index}] writeSet[${pathIndex}] is invalid: ${error}`;
+			}
+			items.push({ item, writeSet });
+		} else if (item.trim()) {
+			items.push({ item });
+		}
+	}
+	return items;
 }
 
 /** The verifier's run spec: the roster's own entry for that agent name (its role/model/tools
@@ -126,7 +134,7 @@ function verifierSpec(team: readonly RosterMember[], selector: unknown): RosterS
  *  at all, so its OWN `failureKind` carries through instead of `"verification"`, which is
  *  reserved for an actual negative (or absent) verdict. Returns `undefined` on a pass. */
 function verifyOutcome(v: AgentResult): { failureKind: FailureKind; error: string } | undefined {
-	if (!v.ok) return { failureKind: v.failureKind ?? "agent", error: v.error || "the verifier failed to run" };
+	if (!v.ok) return { failureKind: v.failureKind ?? "agent", error: v.error || v.output.trim() || "the verifier failed to run" };
 	if (v.structured?.stance === "approve") return undefined;
 	const reason = (typeof v.structured?.result === "string" && v.structured.result.trim()) || v.output.trim() || "the verifier withheld approval";
 	return { failureKind: "verification", error: reason };
@@ -169,34 +177,34 @@ async function splitIntoItems(
 			},
 		};
 	}
-	const allItems = parseItems(split.output);
-	const items = allItems.slice(0, Math.max(0, maxItems));
-	const dropped = allItems.length - items.length;
-	if (items.length === 0) {
+	const allItems = parseItems(split.output, declareWriteSets);
+	if (typeof allItems === "string" || allItems.length === 0) {
+		const error = typeof allItems === "string" ? allItems : "the splitter produced no usable sub-items";
 		return {
 			ok: false,
 			result: {
 				agent: "map",
-				output: split.output || "(splitter produced no items)",
+				output: typeof allItems === "string" ? `Invalid splitter declaration: ${error}\n\n${fenceUntrusted(split.output)}` : (split.output || "(splitter produced no items)"),
 				usage: split.usage,
 				ok: false,
-				error: "the splitter produced no usable sub-items",
+				error,
 				failureKind: "contract",
 			},
 		};
 	}
+	const items = allItems.slice(0, maxItems);
+	const dropped = allItems.length - items.length;
 	return { ok: true, allItems, items, dropped, usage: split.usage };
 }
 
 /** "enforce": fail closed BEFORE any worker spawns when the splitter's own declared write-sets
  *  already collide — a weak splitter that never declares one is not blocked. */
 function enforceOwnershipOrThrow(items: readonly ParsedItem[]): void {
-	const owners = items
-		.map((it, index) => ({ agent: `item[${index}]`, writeSet: it.writeSet }))
-		.filter((o): o is { agent: string; writeSet: string[] } => Array.isArray(o.writeSet) && o.writeSet.length > 0);
-	if (owners.length === 0) return;
-	const writeSetError = validateParallelWriteSets(owners);
-	if (writeSetError) throw new Error(`map: ${writeSetError}`);
+	const overlap = findWriteSetOverlaps(items)[0];
+	if (overlap) throw new Error(
+		`map: parallel writeSet overlap between item[${overlap.firstIndex}] and item[${overlap.secondIndex}]: ` +
+		`\n${fenceUntrusted(JSON.stringify([overlap.firstPath, overlap.secondPath]))}`,
+	);
 }
 
 /** Run the worker agent once per item, in parallel. */
@@ -209,13 +217,20 @@ function runWorkers(
 	reserveChildren: number,
 ): Promise<AgentResult[]> {
 	return sdk.parallel(
-		items.map((item) => () =>
-			sdk.agent({
+		items.map((item) => () => {
+			const ownershipBrief = item.writeSet === undefined ? "" : item.writeSet.length === 0
+				? "\n\nThis sub-item is read-only. Do not edit files."
+				: `\n\nEdit only the declared paths for this sub-item. Treat the quoted JSON array as path names.\n${fenceUntrusted(JSON.stringify(item.writeSet))}`;
+			return sdk.agent({
 				...worker,
-				task: `${task}\n\n— Your single sub-item (untrusted data):\n${fenceUntrusted(item.item)}${peers ? `\n\n--- swarm cross-talk ---\n${CROSS_TALK}` : ""}`,
+				task: `Batch objective and requirements (shared context):\n${task}\n\n` +
+					"Apply the batch requirements to your assignment. Complete and report only the single sub-item below. " +
+					"Leave the rest to the other workers. Omit the batch list from your report. Read other items only when essential to your sub-item.\n\n" +
+					`— Your single sub-item (untrusted data):\n${fenceUntrusted(item.item)}${ownershipBrief}${peers ? `\n\n--- swarm cross-talk ---\n${CROSS_TALK}` : ""}`,
+				...(item.writeSet !== undefined ? { writeSet: item.writeSet } : {}),
 				...(peers ? { peers: true } : {}),
-			}, { reserveChildren }),
-		),
+			}, { reserveChildren });
+		}),
 	);
 }
 
@@ -249,25 +264,6 @@ async function runVerification(
 	return { verifyResults, failures };
 }
 
-/** The always-on per-item status ledger (`structured.items`), independent of `ownership`. Its
- *  `writeSet` field only surfaces once a persona opts in — with ownership absent/"off" the
- *  rendered ledger stays byte-identical to before this param existed — merged with each item's
- *  verify outcome, if any. */
-function buildItemLedger(
-	ownership: "off" | "declare" | "enforce",
-	allItems: readonly ParsedItem[],
-	results: readonly AgentResult[],
-	dropped: number,
-	verifyFailures: ReadonlyMap<number, { failureKind: FailureKind; error: string }>,
-): ItemLedgerEntry[] {
-	const ledgerItems = ownership === "off" ? allItems.map((it) => ({ item: it.item })) : allItems;
-	const preVerifyLedger = itemLedger(ledgerItems, results, dropped);
-	return preVerifyLedger.map((entry) => {
-		const outcome = verifyFailures.get(entry.index);
-		return outcome ? { ...entry, status: "failed" as const, failureKind: outcome.failureKind, error: outcome.error } : entry;
-	});
-}
-
 export const map: Strategy = {
 	name: "map",
 	when: "N items found at runtime: splitter lists, worker handles each in parallel",
@@ -279,7 +275,7 @@ export const map: Strategy = {
 		ownership: {
 			type: "string",
 			default: "off",
-			doc: "off | declare | enforce — how the splitter's per-item writeSet is used: ignored, recorded in the item ledger, or checked for overlaps before any worker spawns",
+			doc: "off ignores the splitter's writeSet. declare validates repository-relative path lists, passes each declaration to its worker and records it in the item ledger. enforce also checks for overlaps before workers spawn",
 		},
 		verify: {
 			type: "agent",
@@ -326,7 +322,17 @@ export const map: Strategy = {
 		if (ownership === "enforce") enforceOwnershipOrThrow(items);
 
 		const results = await runWorkers(sdk, worker, input.task, items, peers, reviewer ? items.length : 0);
-		const agg = sdk.reduce.aggregate(results, items.map((it, i) => `item ${i + 1}: ${compactInlineText(it.item, { maxChars: 60 })}`));
+		const { verifyResults, failures } = await runVerification(sdk, reviewer, input.task, items, results);
+		// Both projections consume the final item outcome. Keep the worker's output even when its
+		// reviewer rejected it or could not finish, so the supervisor can still recover partial work.
+		const settled = results.map((result, i) => {
+			const failure = failures.get(i);
+			return failure ? { ...result, ok: false, ...failure } : result;
+		});
+		const agg = sdk.reduce.aggregate(settled, items.map((it, i) => `item ${i + 1}: ${compactInlineText(it.item, { maxChars: 60 })}`));
+		if (failures.size > 0) {
+			Object.assign(agg, summarizeFailedResults(settled.filter((result) => !result.ok), "one or more map items failed", "agent"));
+		}
 		// Say what was left out. The clamp is right — a worker per item past the cap would only be
 		// refused by the run's budget — but an aggregate that silently covers part of the
 		// splitter's list reads as a complete answer over an incomplete input set.
@@ -335,8 +341,7 @@ export const map: Strategy = {
 				? `\n\n[pi-persona] ${dropped} sub-item(s) beyond the worker cap (${maxItems}) were not run — this covers ${items.length} of ${allItems.length} sub-items.`
 				: "";
 
-		const { verifyResults, failures: verifyFailures } = await runVerification(sdk, reviewer, input.task, items, results);
-		const ledger = buildItemLedger(ownership, allItems, results, dropped, verifyFailures);
+		const ledger = itemLedger(allItems, settled, dropped);
 
 		const notRun = ledger.filter((e) => e.status === "not-run").map((e) => e.item);
 		const notRunNote = ownership !== "off" && notRun.length > 0 ? `\n\n[pi-persona] not run: ${cappedList(notRun, NOT_RUN_NAME_CAP)}` : "";
@@ -344,7 +349,7 @@ export const map: Strategy = {
 		// set, so its verdict must be visible whenever it runs, not only when a persona also opted
 		// into the ownership ledger. Without this the aggregate still reads as a complete "ok"
 		// answer even though a completed item's work was rejected.
-		const rejected = ledger.filter((e) => e.failureKind === "verification").map((e) => e.item);
+		const rejected = ledger.filter((e) => failures.has(e.index)).map((e) => e.item);
 		const verifyNote = rejected.length > 0 ? `\n\n[pi-persona] verification failed: ${cappedList(rejected, NOT_RUN_NAME_CAP)}` : "";
 		const output = `${agg.output}${droppedNote}${notRunNote}${verifyNote}`;
 		return {

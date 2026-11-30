@@ -32,6 +32,8 @@ introduced a behavior. An `Unreleased` entry is not yet part of a published rele
 
 ## Research and verification records
 
+- [Pi 1.7.0 robustness audit](https://github.com/AeonDave/pi-persona/blob/main/docs/reviews/2026-11-29-robustness-audit.md)
+  covers worktree recovery, broker and Exocom failures, F9 selection, council configuration and installed-package qualification.
 - [Architecture coherence review](https://github.com/AeonDave/pi-persona/blob/main/docs/reviews/2026-11-18-architecture-coherence.md)
   records independent runtime and lifecycle review, reproduced defects, retained shared boundaries
   and the decision against an unproven result-cache optimization.
@@ -42,8 +44,10 @@ introduced a behavior. An `Unreleased` entry is not yet part of a published rele
 - [`Current-host cleanup and final requalification`](https://github.com/AeonDave/pi-persona/blob/main/docs/reviews/2026-10-25-current-host-cleanup.md)
   records the 2026-10-25 snapshot and links the preceding implementation review for its distinct
   behavioral and live-run evidence. Historical reports do not qualify subsequent source changes.
-- [`ROADMAP.md`](https://github.com/AeonDave/pi-persona/blob/main/ROADMAP.md) tracks the remaining work, including the unqualified
-  [compaction proposal](https://github.com/AeonDave/pi-persona/blob/main/docs/plans/2026-10-20-compaction-evaluation-proposal.md): idle timing code is restored but activation is hard-blocked by a reproduced Pi lifecycle defect; summary/checkpoint experiments remain deferred.
+- After Pi compacts, Persona restores worker status and pending question IDs for the supervisor.
+  The [roadmap](https://github.com/AeonDave/pi-persona/blob/main/ROADMAP.md) tracks the
+  [evaluation of custom summaries](https://github.com/AeonDave/pi-persona/blob/main/docs/plans/2026-10-20-compaction-evaluation-proposal.md).
+  Proactive compaction during idle is disabled on the current host. [Idle compaction availability](EXPERIENCE.md#idle-compaction-availability)
 
 ## Documentation maintenance notes
 

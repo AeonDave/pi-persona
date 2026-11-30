@@ -87,6 +87,44 @@ test("applyEvent accumulates assistant text, usage, model, and stop reason", () 
 	assert.equal(s.sawAssistant, true);
 });
 
+test("a settled tool result adds its billed usage once and preserves the assistant's turn and context", () => {
+	for (const isError of [false, true]) {
+		const state = createStreamState();
+		applyEvent(state, { type: "message_end", message: {
+			role: "assistant", content: [{ type: "text", text: "checking" }], model: "worker",
+			thinkingLevel: "high", stopReason: "toolUse", usage: { input: 5, output: 3, totalTokens: 8 },
+		} });
+		const toolResult = {
+			role: "toolResult", toolCallId: "outer", toolName: "codemode", isError,
+			content: [{ type: "text", text: "nested model output" }],
+			usage: { input: 12, output: 88, reasoning: 10, imageOutput: 74,
+				cacheRead: 6, cacheWrite: 2, totalTokens: 108, cost: { total: 0.03 } },
+		};
+		// Pi includes nested tool charges on the outer result, after their own lifecycle events.
+		applyEvent(state, { type: "tool_execution_end", parentToolCallId: "outer", toolCallId: "outer/1",
+			toolName: "nested", result: { usage: { input: 6 } }, isError });
+		applyEvent(state, { type: "tool_execution_end", toolCallId: "outer", toolName: "codemode", result: toolResult, isError });
+		applyEvent(state, { type: "message_start", message: toolResult });
+		applyEvent(state, { type: "message_end", message: toolResult });
+		applyEvent(state, { type: "message_end", message: { role: "toolResult", toolCallId: "read", toolName: "read", content: [] } });
+		assert.deepEqual(state.usage, { input: 17, output: 91, cacheRead: 6, cacheWrite: 2, cost: 0.03, contextTokens: 8, turns: 1 });
+		assert.equal(state.output, "checking");
+		assert.equal(state.model, "worker");
+		assert.equal(state.thinkingEffective, "high");
+		assert.equal(state.stopReason, "toolUse");
+	}
+});
+
+test("invalid usage fields from a tool cannot credit back or poison the leg's counters", () => {
+	const state = createStreamState();
+	applyEvent(state, { type: "message_end", message: {
+		role: "toolResult", toolCallId: "bad", toolName: "custom", content: [],
+		usage: { input: -100, output: 2, cacheRead: NaN, cacheWrite: Infinity, cost: { total: -1 } },
+	} });
+	assert.deepEqual(state.usage, { ...emptyUsage(), output: 2 });
+	assert.equal(state.sawAssistant, false);
+});
+
 test("applyEvent sums usage across turns; output is the last assistant text; model sticks", () => {
 	const s = createStreamState();
 	applyEvent(s, {

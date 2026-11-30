@@ -68,17 +68,18 @@ import { runIntercom } from "../../src/tools/intercom.ts";
 import { seedDefaults, type SpineLegacyIO } from "../../src/core/seed.ts";
 import { failureDetails } from "../../src/extension/shared.ts";
 import { parseTeams } from "../../src/orchestration/roster.ts";
+import { listApprovedPlans } from "../../src/extension/approved-plans.ts";
 import { tempDir } from "../setup/temp-dir.ts";
 
 // Hermetic: point the "user" agent dir at an empty temp dir. pi-persona no longer auto-loads the
 // bundled personas/agents (the bundled dir is only a seed SOURCE), so seed this dir up front —
 // the equivalent of the user running `/persona restore` — to give the persona-dependent tests
 // their personas. The opt-in test below uses its own fresh dir to prove the empty-by-default case.
-process.env.PI_AGENT_DIR = tempDir("pi-persona-userdir-");
+process.env.PI_CODING_AGENT_DIR = tempDir("pi-persona-userdir-");
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const LEGACY_SPINE = fileURLToPath(new URL("../fixtures/spine-1.8.0.md", import.meta.url));
 const LEGACY_WORKER_SPINE = fileURLToPath(new URL("../fixtures/spine.worker-1.8.0.md", import.meta.url));
-const PERSONA_DIR = path.join(process.env.PI_AGENT_DIR, "persona");
+const PERSONA_DIR = path.join(process.env.PI_CODING_AGENT_DIR, "persona");
 seedDefaults(REPO_ROOT, PERSONA_DIR, true);
 // Hermetic by default: general tests must not persist/restore the last persona.
 // The persistence test re-enables it explicitly with its own state file.
@@ -388,6 +389,7 @@ function jsonSchemaArrayItems(schema: unknown): unknown {
 }
 
 const registryDefaults = {
+	getError: () => undefined,
 	getAvailable: (): Array<{ provider: string; id: string }> => [],
 	refresh: async () => ({ aborted: false, errors: new Map<string, Error>() }),
 	getRegisteredProviderIds: (): string[] => [],
@@ -558,7 +560,7 @@ test("piPersona registers the delegate tool, f8/f9 shortcuts, and agents/doctor/
 	assert.ok(m.toolNames().includes("intercom"));
 	assert.ok(m.toolNames().includes("models"));
 	assert.ok(m.toolNames().includes("show_image"));
-	assert.deepEqual(m.commandNames().sort(), ["agents", "doctor", "exocom", "flow", "models", "orchestrate", "peek", "persona", "persona-settings"]);
+	assert.deepEqual(m.commandNames().sort(), ["agents", "doctor", "exocom", "flow", "models", "orchestrate", "peek", "persona", "persona-settings", "plans"]);
 	assert.equal(m.shortcutCount(), 2); // f8 (cycle persona) + f9 (agent overlay)
 });
 
@@ -978,7 +980,7 @@ test("a failed strategy leg replaces its last activity with the terminal cause w
 	const m = makeMockPi();
 	piPersona(m.pi, { engineFactories: { makeEngine: () => { throw new Error("unexpected child engine"); }, makeInProcessEngine: (deps) => ({ run: async (spec) => {
 		deps.onProgress?.({ output: "", turns: 0, tokens: 0, activity: "inspecting source" });
-		if (spec.agent === "fails") return { agent: spec.agent, output: "", usage: emptyUsage(), ok: false, error: "contract rejected", failureKind: "contract" };
+		if (spec.agent === "fails") return { agent: spec.agent, output: "", usage: emptyUsage(), ok: false, error: "[fails · stub/omega +dyn(skills)] contract rejected", failureKind: "contract" };
 		await held;
 		return { agent: spec.agent, output: "ok", usage: emptyUsage(), ok: true };
 	} }) } });
@@ -989,7 +991,7 @@ test("a failed strategy leg replaces its last activity with the terminal cause w
 		await waitUntil(() => (widgets["persona-agents"] ?? []).some((line) => /✗.*fails/.test(line)), "the failed member to settle");
 		const row = widgets["persona-agents"]!.find((line) => /✗.*fails/.test(line))!;
 		assert.match(row, /contract rejected/);
-		assert.doesNotMatch(row, /inspecting source/);
+		assert.doesNotMatch(row, /inspecting source|\[fails ·|\+dyn\(/);
 	} finally {
 		release();
 		await m.fire("session_shutdown", {}, ctx);
@@ -1188,7 +1190,7 @@ test("telemetry closes a tool exactly once at the extension hook boundary", asyn
 	// lifecycle, so that late boundary must not append a second terminal event.
 	m.fire("tool_result", { toolCallId: "call-1", toolName: "delegate", input: { agent: "ghost", task: "private secret" }, content: [], isError: true }, ctx);
 	await m.fire("session_shutdown", {}, ctx);
-	const root = path.join(process.env.PI_AGENT_DIR!, "telemetry", "v2", workspaceHash(cwd), "pi-persona");
+	const root = path.join(process.env.PI_CODING_AGENT_DIR!, "telemetry", "v2", workspaceHash(cwd), "pi-persona");
 	const files = fs.readdirSync(root).filter((name) => name.endsWith(".jsonl"));
 	const events = files.flatMap((name) => fs.readFileSync(path.join(root, name), "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as { type: string; payload?: Record<string, unknown> }));
 	const toolEvents = events.filter((event) => event.type === "tool.started" || event.type === "tool.finished");
@@ -1260,7 +1262,7 @@ test("telemetry admission failure stays non-fatal even when its warning renderer
 		const m = makeMockPi();
 		piPersona(m.pi);
 		const cwd = tempDir("pi-persona-telemetry-admission-");
-		const root = path.join(process.env.PI_AGENT_DIR!, "telemetry", "v2", workspaceHash(cwd), "pi-persona");
+		const root = path.join(process.env.PI_CODING_AGENT_DIR!, "telemetry", "v2", workspaceHash(cwd), "pi-persona");
 		fs.mkdirSync(path.dirname(root), { recursive: true });
 		fs.writeFileSync(root, "existing-file\n"); // Deterministic unsafe namespace on every OS.
 		const { ctx: base, notes } = makeCtx(cwd);
@@ -1287,7 +1289,7 @@ test("telemetry admission failure stays non-fatal even when its warning renderer
 /** Every event this session appended, in file order. The producer keys its file by session, so a
  *  per-test `cwd` (and therefore workspace id) keeps one test's bus out of another's. */
 function readTelemetryEvents(cwd: string): Array<{ type: string; payload: Record<string, unknown> }> {
-	const root = path.join(process.env.PI_AGENT_DIR!, "telemetry", "v2", workspaceHash(cwd), "pi-persona");
+	const root = path.join(process.env.PI_CODING_AGENT_DIR!, "telemetry", "v2", workspaceHash(cwd), "pi-persona");
 	return fs
 		.readdirSync(root)
 		.filter((name) => name.endsWith(".jsonl"))
@@ -1658,6 +1660,96 @@ test("flow checkpoints fail closed in headless mode and when the TUI chooser is 
 	}
 });
 
+test("plan gates preserve the displayed objective and full report, release only on local approval, and park without a wake", async () => {
+	for (const mode of ["later", "fresh", "busy", "continue", "reject", "shutdown", "headless", "save-error", "mandatory"] as const) {
+		const cwd = tempDir("pi-persona-approved-flow-");
+		const directory = path.join(cwd, ".pi", "flows");
+		fs.mkdirSync(directory, { recursive: true });
+		fs.writeFileSync(path.join(directory, "transfer.flow.json"), JSON.stringify({ name: "transfer", phases: [
+			{ id: "review", strategy: "fanout", roster: "review", gate: "plan" },
+			{ id: "build", strategy: "fanout", roster: "review", needs: ["review"] },
+		] }));
+		if (mode === "mandatory") {
+			const agents = path.join(cwd, ".pi", "agents");
+			fs.mkdirSync(agents);
+			fs.writeFileSync(path.join(agents, "planner.md"), "---\nname: planner\npersona: true\norchestration:\n  mode: flow\n  flow: transfer\n---\nPlanning probe.");
+		}
+		const task = "Preserve all constraints 🧪";
+		const tail = "LAST VERIFICATION STEP";
+		const calls: string[] = [];
+		const engine: StrategyEngine = { async run(spec) {
+			calls.push(spec.task);
+			return { agent: spec.agent, usage: emptyUsage(), ok: true, output: "review line\n".repeat(20) + tail };
+		} };
+		const manager = nativeSessionManager("plan-" + mode);
+		const m = makeMockPi(manager);
+		const { ctx: base, notes } = makeCtx(cwd);
+		const pages: string[] = [];
+		let dialogSignal: AbortSignal | undefined;
+		let lateAnswer: ((answer: string) => void) | undefined;
+		let missingWorkspace = false;
+		const ctx = { ...base, get cwd() { return missingWorkspace ? path.join(cwd, "unavailable") : cwd; }, hasUI: mode !== "headless", sessionManager: manager, hasPendingMessages: () => mode === "busy",
+			ui: { ...base.ui, async select(title: string, options: string[], opts: { signal: AbortSignal }) {
+				dialogSignal = opts.signal;
+				assert.equal(options[0], "Reject");
+				pages.push(title);
+				if (mode === "shutdown") return new Promise<string>(resolve => { lateAnswer = resolve; });
+				if (options.includes("Next page")) return "Next page";
+				switch (mode) {
+					case "fresh": case "busy": return "Save and open in a clean session";
+					case "save-error": missingWorkspace = true; return "Save for later";
+					case "mandatory": assert.ok(!options.includes("Save and open in a clean session")); return "Save for later";
+					case "later": return "Save for later";
+					case "continue": return "Approve and continue here";
+					default: return "Reject";
+				}
+			} },
+		};
+		const dispatches: string[] = [];
+		Object.assign(m.pi, {
+			getCommands: () => [{ name: "plans", source: "extension", sourceInfo: { path: path.join(REPO_ROOT, "src", "extension.ts") } }],
+			sendUserMessage: (command: string, opts: unknown) => {
+				assert.deepEqual(opts, { expandPromptTemplates: true });
+				assert.ok(m.sentMessages().length, "the old session must already have its completion");
+				dispatches.push(command);
+			},
+		});
+		piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
+		await m.fire("session_start", {}, ctx);
+		try {
+			const tool = m.tool("flow") as { execute: AnyFn };
+			if (mode === "mandatory") {
+				await m.cmd("persona", "planner", ctx);
+				assert.deepEqual(await m.fire("input", { source: "interactive", text: task }, ctx), { action: "handled" });
+			} else await tool.execute("plan-test", { name: "transfer", task }, undefined, undefined, ctx);
+			if (mode === "shutdown") {
+				await waitUntil(() => !!lateAnswer, "open plan selector");
+				await m.cmd("plans", "", ctx);
+				assert.equal(pages.length, 1, "the archive selector must not displace an open flow gate");
+				assert.ok(notes.some(note => note.includes("active work")));
+				await m.fire("session_shutdown", {}, ctx);
+				assert.equal(dialogSignal?.aborted, true);
+				lateAnswer?.("Save and open in a clean session");
+				await new Promise(resolve => setImmediate(resolve));
+			} else if (mode !== "headless") await waitUntil(() => m.sentMessages().length > 0, "settlement of the plan gate");
+			const saved = listApprovedPlans(cwd);
+			const parks = mode === "fresh" || mode === "later" || mode === "busy" || mode === "mandatory";
+			assert.equal(saved.length, parks ? 1 : 0, mode);
+			assert.equal(calls.some(task => task.includes('phase "build"')), mode === "continue", mode);
+			assert.deepEqual(dispatches, mode === "fresh" ? ["/plans " + saved[0]!.id] : [], mode);
+			if (parks) {
+				assert.match(saved[0]!.text, /^Objective\nPreserve all constraints 🧪\n\nPlan\n/);
+				assert.ok(saved[0]!.text.endsWith(tail));
+				assert.ok(pages.at(-1)?.includes(tail));
+				assert.equal(m.sentMessages().length, 1);
+				assert.deepEqual(m.sentMessages()[0]?.options, mode === "mandatory" ? { deliverAs: "nextTurn" } : { triggerTurn: false });
+			}
+			if (mode === "save-error") assert.match(JSON.stringify(m.sentMessages()), /Could not save the approved plan/);
+			if (mode === "busy") assert.ok(notes.some(note => note.includes("pending messages") && note.includes(saved[0]!.id)));
+		} finally { if (mode !== "shutdown") await m.fire("session_shutdown", {}, ctx); }
+	}
+});
+
 test("a flow checkpoint is reviewable, defaults to Reject, and a 'no' is a stop that keeps the plan", async () => {
 	const cwd = tempDir("pi-persona-flow-gate-review-");
 	fs.mkdirSync(path.join(cwd, ".pi", "flows"), { recursive: true });
@@ -1677,15 +1769,15 @@ test("a flow checkpoint is reviewable, defaults to Reject, and a 'no' is a stop 
 	const m = makeMockPi();
 	piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
 	const base = makeCtx(cwd).ctx;
-	const asked: Array<{ title: string; options: string[]; signal: AbortSignal | undefined }> = [];
+	const asked: Array<{ title: string; options: string[]; signal: AbortSignal | undefined; blockedKind: string | undefined }> = [];
 	const ctx = {
 		...base,
 		hasUI: true,
 		sessionManager: nativeSessionManager("gate-review-session"),
 		ui: {
 			...base.ui,
-			select: async (title: string, options: string[], opts?: { signal?: AbortSignal }) => {
-				asked.push({ title, options, signal: opts?.signal });
+			select: async (title: string, options: string[], opts?: { signal?: AbortSignal; blockedKind?: string }) => {
+				asked.push({ title, options, signal: opts?.signal, blockedKind: opts?.blockedKind });
 				return "Reject";
 			},
 		},
@@ -1705,6 +1797,7 @@ test("a flow checkpoint is reviewable, defaults to Reject, and a 'no' is a stop 
 	assert.match(asked[0]?.title ?? "", /the plan from/, "the operator reads the gated output, not a 160-character stub");
 	assert.deepEqual(asked[0]?.options, ["Reject", "Approve"], "a stray Enter must fail closed");
 	assert.ok(asked[0]?.signal instanceof AbortSignal, "the run's own stop dismisses the prompt");
+	assert.equal(asked[0]?.blockedKind, "permission", "the host reports that a flow is waiting for approval");
 	const wake = String((m.sentMessages()[0]?.message as { content?: string }).content ?? "");
 	assert.match(wake, /1 stopped/, "an unapproved checkpoint is a stop, not a failure");
 	assert.doesNotMatch(wake, /❌/);
@@ -1713,7 +1806,7 @@ test("a flow checkpoint is reviewable, defaults to Reject, and a 'no' is a stop 
 
 	// Telemetry sees the same run: its root leaves the tree "stopped", not "failed".
 	await m.fire("session_shutdown", {}, ctx);
-	const dir = path.join(process.env.PI_AGENT_DIR!, "telemetry", "v2", workspaceHash(cwd), "pi-persona");
+	const dir = path.join(process.env.PI_CODING_AGENT_DIR!, "telemetry", "v2", workspaceHash(cwd), "pi-persona");
 	const events = fs.readdirSync(dir).filter((name) => name.endsWith(".jsonl")).flatMap((name) =>
 		fs.readFileSync(path.join(dir, name), "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as { type: string; payload?: { id?: string; status?: string } }));
 	const roots = events.filter((event) => event.type === "agent.removed" && event.payload?.id === `async:${runId}`);
@@ -2303,9 +2396,39 @@ test("/flow with no argument lists each flow with its description and marks the 
 	await m.fire("session_start", undefined, ctx);
 	await m.cmd("flow", "", ctx);
 	const said = notes.join("\n");
-	assert.match(said, /flows — \/flow <name> <task>/);
+	assert.match(said, /flows — \/flow <name> to preview · \/flow <name> <task> to run/);
 	assert.match(said, /^ {2}deep-review — .+/m);
 	assert.match(said, /^ {2}gated-build — .+\[pauses at a checkpoint for your approval\]$/m);
+});
+
+test("/flow <name> previews teams, dependencies and approvals without starting work", async () => {
+	const cwd = tempDir("persona-flow-preview-");
+	const m = makeMockPi();
+	const unexpectedEngine = () => assert.fail("a preview must not construct a worker engine");
+	piPersona(m.pi, { engineFactories: { makeEngine: unexpectedEngine, makeInProcessEngine: unexpectedEngine } });
+	const { ctx, notes } = makeCtx(cwd, { hasUI: true });
+	await m.fire("session_start", undefined, ctx);
+	try {
+		const messageCount = m.sentMessages().length;
+		ctx.ui.select = async () => assert.fail("a preview must not open a model picker or gate");
+		await m.cmd("flow", "gated-build", ctx);
+		const preview = notes.at(-1) ?? "";
+		assert.match(preview, /gated-build.*3 phases.*inline/i);
+		assert.match(preview, /^\s*plan · critic-loop · team design · plan approval checkpoint/m);
+		assert.match(preview, /^\s*build · critic-loop · team repair · after plan/m);
+		assert.match(preview, /^\s*verify · fanout · team review · after build/m);
+		assert.equal(m.sentMessages().length, messageCount);
+
+		const dir = path.join(cwd, ".pi", "flows");
+		fs.mkdirSync(dir, { recursive: true });
+		fs.writeFileSync(path.join(dir, "broken.flow.json"), JSON.stringify({
+			name: "broken", phases: [{ id: "plan", strategy: "fanout" }, { id: "audit", strategy: "unknown", needs: ["plan"] }],
+		}));
+		await m.cmd("flow", "broken", ctx);
+		assert.match(notes.at(-1) ?? "", /audit.*unknown strategy/i);
+		await m.cmd("flow", "missing", ctx);
+		assert.match(notes.at(-1) ?? "", /no flow named "missing"/);
+	} finally { await m.fire("session_shutdown", {}, ctx); }
 });
 
 test("a pinned persona that does not resolve is reported, not silently ignored", async () => {
@@ -2685,7 +2808,8 @@ test("session_start loads the installed (seeded) personas and agents", async () 
 	const listing = notes.join("\n");
 	assert.match(listing, /dev/);
 	assert.match(listing, /audit/);
-	assert.match(listing, /verify/);
+	assert.match(listing, /planner/);
+	assert.match(listing, /researcher/);
 	assert.match(listing, /magi/);
 });
 
@@ -2951,8 +3075,8 @@ test("an isolated leg cannot fake an artifact with two summary marker lines", as
 
 test("opt-in: a fresh install loads NO personas until /persona restore installs them", async () => {
 	const fresh = tempDir("pi-persona-fresh-");
-	const prev = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = fresh;
+	const prev = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = fresh;
 	try {
 		const m = makeMockPi();
 		piPersona(m.pi); // PI_PERSONA_SEED unset ⇒ no auto-install
@@ -2967,15 +3091,15 @@ test("opt-in: a fresh install loads NO personas until /persona restore installs 
 		assert.match(listing, /dev/);
 		assert.match(listing, /magi/);
 	} finally {
-		if (prev) process.env.PI_AGENT_DIR = prev;
-		else delete process.env.PI_AGENT_DIR;
+		if (prev) process.env.PI_CODING_AGENT_DIR = prev;
+		else delete process.env.PI_CODING_AGENT_DIR;
 	}
 });
 
 test("activation upgrades an exact known-pristine seeded persona before discovery and reports it", async () => {
 	const fresh = tempDir("pi-persona-seeded-persona-migration-");
-	const previousAgentDir = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = fresh;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = fresh;
 	const old = "---\nname: dev\nlabel: Legacy Dev\npersona: true\n---\nOLD BEHAVIOR THAT MUST NOT LOAD\n";
 	const target = path.join(fresh, "persona", "agents", "dev.md");
 	fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -3004,8 +3128,8 @@ test("activation upgrades an exact known-pristine seeded persona before discover
 		await m.cmd("doctor", "", ctx);
 		assert.match(notes.join("\n"), /seed migration: upgraded .*dev\.md/i);
 	} finally {
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 	}
 });
 
@@ -3015,8 +3139,8 @@ test("activation upgrades an exact known-pristine seeded persona before discover
 // live join code must keep resolving it after the upgrade without running a single command.
 test("activation folds a legacy pi-persona storage root into the persona data dir", async () => {
 	const fresh = tempDir("pi-persona-data-root-migration-");
-	const previousAgentDir = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = fresh;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = fresh;
 	const scope = "0123456789abcdef01234567";
 	const legacyCodes = path.join(fresh, "pi-persona", "exocom", "codes");
 	fs.mkdirSync(legacyCodes, { recursive: true });
@@ -3037,16 +3161,16 @@ test("activation folds a legacy pi-persona storage root into the persona data di
 		assert.match(notes.join("\n"), /data root migration: moved 1/i);
 		assert.match(notes.join("\n"), /^git: (git version |UNUSABLE)/m, "doctor reports whether git works for this process");
 	} finally {
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 	}
 });
 
 test("/doctor exposes custom persona-agent name collisions and neither definition loads", async () => {
 	const fresh = tempDir("pi-persona-definition-collision-user-");
 	const cwd = tempDir("pi-persona-definition-collision-project-");
-	const previousAgentDir = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = fresh;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = fresh;
 	const userPersona = path.join(fresh, "persona", "agents", "quartz.md");
 	const projectAgent = path.join(cwd, ".pi", "agents", "quartz.md");
 	fs.mkdirSync(path.dirname(userPersona), { recursive: true });
@@ -3069,16 +3193,16 @@ test("/doctor exposes custom persona-agent name collisions and neither definitio
 		assert.match(report, new RegExp(userPersona.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 		assert.match(report, new RegExp(projectAgent.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 	} finally {
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 	}
 });
 
 test("a malformed project teams.yaml does not abort session_start: builtin teams stay and /doctor names the file", async () => {
 	const fresh = tempDir("pi-persona-bad-teams-user-");
 	const cwd = tempDir("pi-persona-bad-teams-project-");
-	const previousAgentDir = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = fresh;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = fresh;
 	const teamsFile = path.join(cwd, ".pi", "teams.yaml");
 	fs.mkdirSync(path.dirname(teamsFile), { recursive: true });
 	fs.writeFileSync(teamsFile, "broken:\n  - { agent: a, thinking: bogus }\n");
@@ -3096,16 +3220,16 @@ test("a malformed project teams.yaml does not abort session_start: builtin teams
 		assert.match(report, /definition warnings/);
 		assert.match(report, /teams \(\d+\): .*review/, "builtin teams survive the broken project file");
 	} finally {
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 	}
 });
 
 test("a persona naming an uninstalled council preset is reported with its source path", async () => {
 	const fresh = tempDir("pi-persona-bad-preset-user-");
 	const cwd = tempDir("pi-persona-bad-preset-project-");
-	const previousAgentDir = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = fresh;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = fresh;
 	const personaFile = path.join(fresh, "persona", "agents", "ghosty.md");
 	fs.mkdirSync(path.dirname(personaFile), { recursive: true });
 	fs.writeFileSync(personaFile, "---\nname: ghosty\npersona: true\ncouncil:\n  preset: no-such-preset\n---\nSupervisor\n");
@@ -3123,16 +3247,16 @@ test("a persona naming an uninstalled council preset is reported with its source
 		assert.ok(report.includes(`${personaFile}: council preset "no-such-preset" is not installed — council defaults not applied`), report);
 		assert.ok(report.includes("bad.preset.json: not a JSON object — skipped"), report);
 	} finally {
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 	}
 });
 
 test("the session-start collision toast names a fair prefix and counts the rest", async () => {
 	const fresh = tempDir("pi-persona-collision-cap-user-");
 	const cwd = tempDir("pi-persona-collision-cap-project-");
-	const previousAgentDir = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = fresh;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = fresh;
 	fs.mkdirSync(path.join(fresh, "persona", "agents"), { recursive: true });
 	fs.mkdirSync(path.join(cwd, ".pi", "agents"), { recursive: true });
 	for (let i = 0; i < 12; i++) {
@@ -3152,15 +3276,15 @@ test("the session-start collision toast names a fair prefix and counts the rest"
 		assert.match(toast, /ore-5, \+4 more/, "exactly eight names, then a count");
 		assert.doesNotMatch(toast, /ore-6/, "names past the prefix are counted, not listed");
 	} finally {
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 	}
 });
 
 test("opt-in auto-seed refreshes an enabled spine before the first session continues", async () => {
 	const fresh = tempDir("pi-persona-auto-seed-spine-");
-	const previousAgentDir = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = fresh;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = fresh;
 	process.env.PI_PERSONA_SEED = "on";
 	process.env.PI_PERSONA_SPINE = "on";
 	try {
@@ -3180,8 +3304,8 @@ test("opt-in auto-seed refreshes an enabled spine before the first session conti
 		);
 		assert.equal(notes.filter((note) => /spine warning:/i.test(note)).length, 0, "no stale pre-seed warning is emitted");
 	} finally {
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 		delete process.env.PI_PERSONA_SEED;
 		delete process.env.PI_PERSONA_SPINE;
 	}
@@ -3214,7 +3338,7 @@ test("/persona activates a persona and before_agent_start injects its prompt", a
 	await m.cmd("persona", "dev", ctx);
 	const injected = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx);
 	assert.match(injected.systemPrompt, /BASE/);
-	assert.match(injected.systemPrompt, /You are Dev: the engineer/);
+	assert.match(injected.systemPrompt, /You are Dev\./);
 	// An active persona upgrades the soft discovery brief to the STANDING hand-off default.
 	assert.match(injected.systemPrompt, /You are the supervisor: you own the objective/, "active persona ⇒ standing mandate");
 });
@@ -3229,9 +3353,9 @@ test("/persona none is not an off alias; /persona off remains the explicit deact
 		notes.length = 0;
 		await m.cmd("persona", "none", ctx);
 		assert.match(notes.join("\n"), /"none" not found/);
-		assert.match(m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt, /You are Dev: the engineer/);
+		assert.match(m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt, /You are Dev\./);
 		await m.cmd("persona", "off", ctx);
-		assert.doesNotMatch(m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt, /You are Dev: the engineer/);
+		assert.doesNotMatch(m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt, /You are Dev\./);
 		assert.match(notes.join("\n"), /persona: cleared/);
 	} finally {
 		await m.fire("session_shutdown", undefined, ctx);
@@ -3240,8 +3364,8 @@ test("/persona none is not an off alias; /persona off remains the explicit deact
 
 test("/persona restore overwrites bundled definitions while retaining custom pippo and pluto and the active custom persona", async () => {
 	const fresh = tempDir("pi-persona-restore-custom-");
-	const previous = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = fresh;
+	const previous = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = fresh;
 	try {
 		const agentsDir = path.join(fresh, "persona", "agents");
 		fs.mkdirSync(agentsDir, { recursive: true });
@@ -3269,8 +3393,8 @@ test("/persona restore overwrites bundled definitions while retaining custom pip
 			await m.fire("session_shutdown", undefined, ctx);
 		}
 	} finally {
-		if (previous !== undefined) process.env.PI_AGENT_DIR = previous;
-		else delete process.env.PI_AGENT_DIR;
+		if (previous !== undefined) process.env.PI_CODING_AGENT_DIR = previous;
+		else delete process.env.PI_CODING_AGENT_DIR;
 	}
 });
 
@@ -4747,8 +4871,8 @@ test("PI_PERSONA_SPINE=on bypasses an exact pristine v1.8.0 pair without rewriti
 	fs.copyFileSync(fileURLToPath(new URL("../fixtures/spine-1.8.0.md", import.meta.url)), path.join(userDir, "spine.md"));
 	fs.copyFileSync(fileURLToPath(new URL("../fixtures/spine.worker-1.8.0.md", import.meta.url)), path.join(userDir, "spine.worker.md"));
 	fs.writeFileSync(path.join(userDir, ".pi-persona-seeded"), "already seeded under 1.8.0\n");
-	const previousAgentDir = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = agentRoot;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = agentRoot;
 	process.env.PI_PERSONA_SPINE = "on";
 	const cap = captureEngineDeps();
 	try {
@@ -4773,14 +4897,14 @@ test("PI_PERSONA_SPINE=on bypasses an exact pristine v1.8.0 pair without rewriti
 		assert.equal(fs.readFileSync(path.join(userDir, "spine.md"), "utf8"), fs.readFileSync(LEGACY_SPINE, "utf8"));
 		assert.equal(fs.readFileSync(path.join(userDir, "spine.worker.md"), "utf8"), fs.readFileSync(LEGACY_WORKER_SPINE, "utf8"));
 	} finally {
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 		delete process.env.PI_PERSONA_SPINE;
 	}
 });
 
 test("activation bypasses only legacy user-dir roles whose selector is exactly on", async () => {
-	const previousAgentDir = process.env.PI_AGENT_DIR;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
 	const cases = [
 		{ label: "both off", supervisor: "off", worker: "off", bypassSupervisor: false, bypassWorker: false },
 		{ label: "legs only", supervisor: "off", worker: "on", bypassSupervisor: false, bypassWorker: true },
@@ -4794,7 +4918,7 @@ test("activation bypasses only legacy user-dir roles whose selector is exactly o
 			fs.copyFileSync(LEGACY_SPINE, path.join(userDir, "spine.md"));
 			fs.copyFileSync(LEGACY_WORKER_SPINE, path.join(userDir, "spine.worker.md"));
 			fs.writeFileSync(path.join(userDir, ".pi-persona-seeded"), "existing marker\n");
-			process.env.PI_AGENT_DIR = agentRoot;
+			process.env.PI_CODING_AGENT_DIR = agentRoot;
 			process.env.PI_PERSONA_SPINE = scenario.supervisor;
 			process.env.PI_PERSONA_SPINE_LEGS = scenario.worker;
 
@@ -4817,7 +4941,7 @@ test("activation bypasses only legacy user-dir roles whose selector is exactly o
 		fs.copyFileSync(LEGACY_SPINE, path.join(userDir, "spine.md"));
 		fs.copyFileSync(LEGACY_WORKER_SPINE, path.join(userDir, "spine.worker.md"));
 		fs.writeFileSync(explicit, "EXPLICIT SUPERVISOR\n");
-		process.env.PI_AGENT_DIR = agentRoot;
+		process.env.PI_CODING_AGENT_DIR = agentRoot;
 		process.env.PI_PERSONA_SPINE = explicit;
 		process.env.PI_PERSONA_SPINE_LEGS = "on";
 
@@ -4833,8 +4957,8 @@ test("activation bypasses only legacy user-dir roles whose selector is exactly o
 		assert.equal(fs.readFileSync(path.join(userDir, "spine.md"), "utf8"), fs.readFileSync(LEGACY_SPINE, "utf8"));
 		assert.equal(fs.readFileSync(path.join(userDir, "spine.worker.md"), "utf8"), fs.readFileSync(LEGACY_WORKER_SPINE, "utf8"));
 	} finally {
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 		delete process.env.PI_PERSONA_SPINE;
 		delete process.env.PI_PERSONA_SPINE_LEGS;
 	}
@@ -4947,7 +5071,7 @@ test("/doctor marks requested but unusable spine roles as degraded", async () =>
 });
 
 test("legacy inspection failures preserve the user file and are visible in /doctor", async () => {
-	const previousAgentDir = process.env.PI_AGENT_DIR;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
 	try {
 		for (const stage of ["open", "read"] as const) {
 			const agentRoot = tempDir(`pi-persona-inspection-${stage}-failure-`);
@@ -4955,7 +5079,7 @@ test("legacy inspection failures preserve the user file and are visible in /doct
 			const destination = path.join(userDir, "spine.md");
 			fs.mkdirSync(userDir, { recursive: true });
 			fs.copyFileSync(LEGACY_SPINE, destination);
-			process.env.PI_AGENT_DIR = agentRoot;
+			process.env.PI_CODING_AGENT_DIR = agentRoot;
 			process.env.PI_PERSONA_SPINE = "on";
 			process.env.PI_PERSONA_SPINE_LEGS = "off";
 			const legacyIO: SpineLegacyIO = stage === "open"
@@ -4973,21 +5097,21 @@ test("legacy inspection failures preserve the user file and are visible in /doct
 			assert.match(notes.join("\n"), new RegExp(`spine legacy inspection warning:.*${stage}`, "i"));
 		}
 	} finally {
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 		delete process.env.PI_PERSONA_SPINE;
 		delete process.env.PI_PERSONA_SPINE_LEGS;
 	}
 });
 
 test("/persona reload retries enabled-role legacy inspection and clears a resolved warning", async () => {
-	const previousAgentDir = process.env.PI_AGENT_DIR;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
 	const agentRoot = tempDir("pi-persona-migration-reload-");
 	const userDir = path.join(agentRoot, "persona");
 	const destination = path.join(userDir, "spine.md");
 	fs.mkdirSync(userDir, { recursive: true });
 	fs.copyFileSync(LEGACY_SPINE, destination);
-	process.env.PI_AGENT_DIR = agentRoot;
+	process.env.PI_CODING_AGENT_DIR = agentRoot;
 	process.env.PI_PERSONA_SPINE = "on";
 	process.env.PI_PERSONA_SPINE_LEGS = "off";
 	let failRead = true;
@@ -5017,21 +5141,21 @@ test("/persona reload retries enabled-role legacy inspection and clears a resolv
 		assert.doesNotMatch(notes.join("\n"), /spine legacy inspection warning:/i, "a successful retry clears the stale failure");
 		assert.match(notes.join("\n"), /spine legacy bypass:/i);
 	} finally {
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 		delete process.env.PI_PERSONA_SPINE;
 		delete process.env.PI_PERSONA_SPINE_LEGS;
 	}
 });
 
 test("/persona seed preserves an exact legacy copy while /persona restore explicitly updates it", async () => {
-	const previousAgentDir = process.env.PI_AGENT_DIR;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
 	const agentRoot = tempDir("pi-persona-migration-seed-warning-");
 	const userDir = path.join(agentRoot, "persona");
 	const destination = path.join(userDir, "spine.md");
 	fs.mkdirSync(userDir, { recursive: true });
 	fs.copyFileSync(LEGACY_SPINE, destination);
-	process.env.PI_AGENT_DIR = agentRoot;
+	process.env.PI_CODING_AGENT_DIR = agentRoot;
 	process.env.PI_PERSONA_SPINE = "on";
 	process.env.PI_PERSONA_SPINE_LEGS = "off";
 	try {
@@ -5053,8 +5177,8 @@ test("/persona seed preserves an exact legacy copy while /persona restore explic
 		assert.doesNotMatch(notes.join("\n"), /spine legacy bypass:/i);
 		assert.equal(fs.readFileSync(destination, "utf8"), fs.readFileSync(path.join(REPO_ROOT, "prompts", "spine.md"), "utf8"));
 	} finally {
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 		delete process.env.PI_PERSONA_SPINE;
 		delete process.env.PI_PERSONA_SPINE_LEGS;
 	}
@@ -5216,43 +5340,60 @@ test("an `mcp: true` leg routes through the pinned-cwd child engine, and that en
 	}
 });
 
-test("child engines read Pi settings from the same agent dir as the in-process engine", async () => {
-	const expectedAgentDir = process.env.PI_AGENT_DIR!;
-	const previousCodingAgentDir = process.env.PI_CODING_AGENT_DIR;
-	const previousEngine = process.env.PI_PERSONA_ENGINE;
-	process.env.PI_CODING_AGENT_DIR = tempDir("pi-persona-wrong-child-agentdir-");
-	try {
-		for (const scenario of [
-			{ label: "plain child", forceChild: true, mcp: false },
-			{ label: "mcp child", forceChild: false, mcp: true },
-		] as const) {
-			if (scenario.forceChild) process.env.PI_PERSONA_ENGINE = "child";
-			else delete process.env.PI_PERSONA_ENGINE;
-			const cap = captureEngineDeps();
-			const m = makeMockPi();
-			piPersona(m.pi, { engineFactories: cap.factories });
-			const { ctx } = makeCtx(os.tmpdir());
-			await m.fire("session_start", undefined, ctx);
-			await (m.tool("delegate") as { execute: AnyFn }).execute(
-				`retry-settings-${scenario.label}`,
-				{ tasks: [{ agent: "scout", task: "probe", ...(scenario.mcp ? { mcp: true } : {}) }] },
-				undefined,
-				undefined,
-				ctx,
-			);
-			assert.equal(
-				cap.child[0]?.childOptions?.env?.PI_CODING_AGENT_DIR,
-				expectedAgentDir,
-				`${scenario.label} must inherit the same global settings/auth directory as inproc`,
-			);
+for (const scenario of ["native Pi profile", "Persona alias alone"] as const) {
+	test(`supervisor, in-process and child engines share the ${scenario}`, async () => {
+		const expectedAgentDir = tempDir("pi-persona-selected-agentdir-");
+		seedDefaults(REPO_ROOT, path.join(expectedAgentDir, "persona"), true);
+		const previousAlias = process.env.PI_AGENT_DIR;
+		const previousCodingAgentDir = process.env.PI_CODING_AGENT_DIR;
+		const previousEngine = process.env.PI_PERSONA_ENGINE;
+		if (scenario === "native Pi profile") {
+			process.env.PI_CODING_AGENT_DIR = expectedAgentDir;
+			process.env.PI_AGENT_DIR = tempDir("pi-persona-ignored-alias-");
+		} else {
+			delete process.env.PI_CODING_AGENT_DIR;
+			process.env.PI_AGENT_DIR = expectedAgentDir;
 		}
-	} finally {
-		if (previousCodingAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-		else process.env.PI_CODING_AGENT_DIR = previousCodingAgentDir;
-		if (previousEngine === undefined) delete process.env.PI_PERSONA_ENGINE;
-		else process.env.PI_PERSONA_ENGINE = previousEngine;
-	}
-});
+		try {
+			for (const backend of [
+				{ label: "inproc", forceChild: false, mcp: false },
+				{ label: "plain child", forceChild: true, mcp: false },
+				{ label: "mcp child", forceChild: false, mcp: true },
+			] as const) {
+				if (backend.forceChild) process.env.PI_PERSONA_ENGINE = "child";
+				else delete process.env.PI_PERSONA_ENGINE;
+				const cap = captureEngineDeps();
+				const m = makeMockPi();
+				piPersona(m.pi, { engineFactories: cap.factories });
+				const { ctx } = makeCtx(os.tmpdir());
+				await m.fire("session_start", undefined, ctx);
+				try {
+					const result = await (m.tool("delegate") as { execute: AnyFn }).execute(
+						`profile-${backend.label}`,
+						{ tasks: [{ agent: "scout", task: "probe", ...(backend.mcp ? { mcp: true } : {}) }] },
+						undefined,
+						undefined,
+						ctx,
+					);
+					assert.equal(result.isError, false, legText(result));
+					const childProfile = backend.forceChild || backend.mcp
+						? cap.child[0]?.childOptions?.env?.PI_CODING_AGENT_DIR
+						: cap.inproc[0]?.agentDir;
+					assert.equal(childProfile, expectedAgentDir, `${backend.label} should use the selected global profile`);
+				} finally {
+					await m.fire("session_shutdown", {}, ctx);
+				}
+			}
+		} finally {
+			if (previousAlias === undefined) delete process.env.PI_AGENT_DIR;
+			else process.env.PI_AGENT_DIR = previousAlias;
+			if (previousCodingAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+			else process.env.PI_CODING_AGENT_DIR = previousCodingAgentDir;
+			if (previousEngine === undefined) delete process.env.PI_PERSONA_ENGINE;
+			else process.env.PI_PERSONA_ENGINE = previousEngine;
+		}
+	});
+}
 
 test("a persona's `spine: false` suppresses the layer for the legs it spawns, not just its own turns", async () => {
 	// Otherwise the documented judge/verify/audit opt-out is hollow: the persona saves the layer on
@@ -5414,10 +5555,10 @@ test("the f8 shortcut cycles into a persona", async () => {
 });
 
 test("persistence: /persona writes the selection and a fresh session restores it", async () => {
-	const previousAgentDir = process.env.PI_AGENT_DIR;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
 	const agentDir = tempDir("pi-persona-persist-");
 	seedDefaults(REPO_ROOT, path.join(agentDir, "persona"), true);
-	process.env.PI_AGENT_DIR = agentDir;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
 	process.env.PI_PERSONA_PERSIST = "on";
 	try {
 		const m1 = makeMockPi();
@@ -5435,14 +5576,14 @@ test("persistence: /persona writes the selection and a fresh session restores it
 		assert.notEqual(injected, undefined, "the remembered persona is restored");
 		assert.match(injected.systemPrompt, /MAGI/);
 	} finally {
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 		process.env.PI_PERSONA_PERSIST = "off";
 	}
 });
 
 test("persona transitions serialize F8, off and startup, and shutdown revokes queued choices", async () => {
-	const previousAgentDir = process.env.PI_AGENT_DIR;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
 	const previousPersist = process.env.PI_PERSONA_PERSIST;
 	const previousDefault = process.env.PI_PERSONA_DEFAULT;
 	try {
@@ -5454,7 +5595,7 @@ test("persona transitions serialize F8, off and startup, and shutdown revokes qu
 			for (const [name, model, thinking, tool] of [["alpha", "x", "low", "read"], ["beta", "y", "high", "write"]]) {
 				fs.writeFileSync(path.join(definitions, `${name}.md`), `---\nname: ${name}\npersona: true\nmodel: prov/${model}\nthinking: ${thinking}\ntools:\n  allow: [${tool}]\n---\n${name} transition prompt.\n`);
 			}
-			process.env.PI_AGENT_DIR = agentDir;
+			process.env.PI_CODING_AGENT_DIR = agentDir;
 			process.env.PI_PERSONA_PERSIST = "on";
 			if (scenario === "startup") process.env.PI_PERSONA_DEFAULT = "alpha";
 			else delete process.env.PI_PERSONA_DEFAULT;
@@ -5532,7 +5673,7 @@ test("persona transitions serialize F8, off and startup, and shutdown revokes qu
 			}
 		}
 	} finally {
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR; else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 		if (previousPersist === undefined) delete process.env.PI_PERSONA_PERSIST; else process.env.PI_PERSONA_PERSIST = previousPersist;
 		if (previousDefault === undefined) delete process.env.PI_PERSONA_DEFAULT; else process.env.PI_PERSONA_DEFAULT = previousDefault;
 	}
@@ -5698,7 +5839,8 @@ test("council surfaces map's per-item verification ledger: details.items is pres
 		undefined,
 		ctx,
 	);
-	assert.equal(result.isError, false, "the workers all succeeded — a rejected verifier does not fail the whole run");
+	assert.equal(result.isError, true, "a rejected item fails the overall map run");
+	assert.equal(result.details?.failureKind, "verification");
 	const items = result.details?.items as Array<{ item: string; status: string; failureKind?: string }> | undefined;
 	assert.ok(items, "details.items is present on a council run so a UI can reach the per-item ledger");
 	const byItem = Object.fromEntries(items!.map((i) => [i.item, i]));
@@ -5707,6 +5849,7 @@ test("council surfaces map's per-item verification ledger: details.items is pres
 	assert.equal(byItem.beta?.failureKind, "verification");
 	const text = String(result.content?.[0]?.text ?? "");
 	assert.match(text, /verification failed: beta/, "the rejection is visible in the rendered ruling, not just the ledger");
+	assert.match(text, /did beta/, "the rejected item's work is retained with its verdict");
 });
 
 test("/doctor lists each strategy's declared params (or \"no params\")", async () => {
@@ -7556,6 +7699,34 @@ test("a disconnected child's buffered ask never wakes the supervisor after it go
 
 // ── a persona switch is a fresh supervisor contract (nudge.ts's documented reset points) ──
 
+test("direct-first work and unreachable delegates suppress sweep reminders while preserving result verification", async () => {
+	const cwd = tempDir("pi-persona-direct-first-");
+	const definitions = path.join(cwd, ".pi", "agents");
+	fs.mkdirSync(definitions, { recursive: true });
+	fs.writeFileSync(path.join(definitions, "direct.md"), "---\nname: direct\npersona: true\ndelegation:\n  preferDirect: true\n---\nWrite the plan yourself.");
+	fs.writeFileSync(path.join(definitions, "unreachable.md"), "---\nname: unreachable\npersona: true\ndelegate:\n  allow: [absent-worker]\n---\nWork within the available tools.");
+	const m = makeMockPi();
+	piPersona(m.pi);
+	const { ctx } = makeCtx(cwd);
+	try {
+		await m.fire("session_start", undefined, ctx);
+		for (const name of ["direct", "unreachable"]) {
+			await m.cmd("persona", name, ctx);
+			const userTurn = { messageType: "user", prompt: "Prepare the plan.", systemPrompt: "BASE" };
+			const prompt = m.fire("before_agent_start", userTurn, ctx).systemPrompt;
+			if (name === "direct") assert.match(prompt, /work directly by default/i);
+			else assert.match(prompt, /allows none/);
+			const baseline = m.entries().length;
+			const read = { toolName: "read", content: [{ type: "text", text: "x".repeat(41_000) }] };
+			assert.equal(m.fire("tool_result", read, ctx), undefined);
+			assert.equal(m.entries().length, baseline, "no durable sweep card for an intended direct action");
+			const returned = { toolName: "delegate", content: [{ type: "text", text: "[BLOCKED] need access" }] };
+			const verification = m.fire("tool_result", returned, ctx);
+			assert.match(verification.content.at(-1).text, /delegated result needs verification/);
+		}
+	} finally { await m.fire("session_shutdown", {}, ctx); }
+});
+
 test("a delegation checkpoint stays in model context and gets a durable visible TUI card", async () => {
 	const m = makeMockPi();
 	piPersona(m.pi);
@@ -7922,9 +8093,8 @@ test("the sweep reminder names the delegate targets and this session's models (s
 	const roster = action.slice(action.indexOf("— ") + 2, action.lastIndexOf(" — choose"));
 	assert.ok(roster.split(" · ").length <= 4, `at most four targets: ${roster}`);
 	assert.match(roster, /^[a-z][\w-]*( \(|$| · )/, "name first");
-	// Ordered by the active persona's own prompt: dev names scout, then reviewer, then operator.
-	assert.match(roster, /^scout\b/, `the roster starts with the agent dev's prompt names first: ${roster}`);
-	assert.deepEqual(roster.split(" · ").slice(0, 3).map((entry) => entry.split(" (")[0]), ["scout", "reviewer", "operator"]);
+	// Dev's checks-only guidance names the verifier before the repair operator.
+	assert.deepEqual(roster.split(" · ").slice(0, 2).map((entry) => entry.split(" (")[0]), ["verifier", "operator"]);
 	const models = text.split("\n").find((l) => l.startsWith("  Model candidates (your provider; account support may vary): ")) ?? "";
 	assert.equal(
 		models,
@@ -8234,8 +8404,8 @@ test("a per-persona model assignment that cannot be persisted is reported to the
 	// The store's own save path is atomic (temp file + rename); a DIRECTORY where settings.json
 	// belongs is the cross-OS way to make that rename fail the way a locked/full volume would.
 	fs.mkdirSync(path.join(fresh, "persona", "settings.json"), { recursive: true });
-	const prev = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = fresh;
+	const prev = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = fresh;
 	try {
 		const m = makeMockPi();
 		piPersona(m.pi);
@@ -8259,16 +8429,16 @@ test("a per-persona model assignment that cannot be persisted is reported to the
 		assert.match(notes.join("\n"), /could not save the model assignment/i);
 		assert.match(notes.join("\n"), /magi/);
 	} finally {
-		if (prev) process.env.PI_AGENT_DIR = prev;
-		else delete process.env.PI_AGENT_DIR;
+		if (prev) process.env.PI_CODING_AGENT_DIR = prev;
+		else delete process.env.PI_CODING_AGENT_DIR;
 	}
 });
 
 test("a background council parked at the first-run model picker reads 'waiting for operator', not queued or stuck", async () => {
 	const fresh = tempDir("pi-persona-pickwait-");
 	seedDefaults(REPO_ROOT, path.join(fresh, "persona"), true);
-	const prev = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = fresh;
+	const prev = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = fresh;
 	let answer!: (pick: string | undefined) => void;
 	const modal = new Promise<string | undefined>((resolve) => { answer = resolve; });
 	let asked = false;
@@ -8297,8 +8467,8 @@ test("a background council parked at the first-run model picker reads 'waiting f
 		await m.fire("session_shutdown", {}, pickCtx);
 	} finally {
 		answer(undefined);
-		if (prev) process.env.PI_AGENT_DIR = prev;
-		else delete process.env.PI_AGENT_DIR;
+		if (prev) process.env.PI_CODING_AGENT_DIR = prev;
+		else delete process.env.PI_CODING_AGENT_DIR;
 	}
 });
 
@@ -8313,8 +8483,8 @@ for (const command of ["orchestrate", "flow"] as const) {
 		fs.writeFileSync(path.join(cwd, ".pi", "teams.yaml"), "ready:\n  - { agent: reviewer, model: alpha/one }\npickers: [operator, scout]\n");
 		fs.writeFileSync(path.join(cwd, ".pi", "flows", "gate-blocker.flow.json"), JSON.stringify({ name: "gate-blocker", phases: [{ id: "plan", strategy: "fanout", roster: "ready", gate: true }] }));
 		fs.writeFileSync(path.join(cwd, ".pi", "flows", "command-pick.flow.json"), JSON.stringify({ name: "command-pick", phases: [{ id: "work", strategy: "fanout", roster: "pickers" }] }));
-		const prev = process.env.PI_AGENT_DIR;
-		process.env.PI_AGENT_DIR = fresh;
+		const prev = process.env.PI_CODING_AGENT_DIR;
+		process.env.PI_CODING_AGENT_DIR = fresh;
 		const prompts: Array<{ title: string; answer(choice: string | undefined): void }> = [];
 		const commands: Array<Promise<unknown>> = [];
 		let cleanup = false;
@@ -8407,8 +8577,8 @@ for (const command of ["orchestrate", "flow"] as const) {
 			for (const prompt of prompts) prompt.answer(undefined);
 			await m.fire("session_shutdown", {}, ctx);
 			await Promise.all(commands);
-			if (prev) process.env.PI_AGENT_DIR = prev;
-			else delete process.env.PI_AGENT_DIR;
+			if (prev) process.env.PI_CODING_AGENT_DIR = prev;
+			else delete process.env.PI_CODING_AGENT_DIR;
 		}
 	});
 }
@@ -8416,8 +8586,8 @@ for (const command of ["orchestrate", "flow"] as const) {
 test("an aborted automatic model setup retries its unsaved participants while preserving earlier dismissals", async () => {
 	const fresh = tempDir("pi-persona-pickretry-");
 	seedDefaults(REPO_ROOT, path.join(fresh, "persona"), true);
-	const prev = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = fresh;
+	const prev = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = fresh;
 	let pendingPick: ((choice: string | undefined) => void) | undefined;
 	try {
 		const m = makeMockPi();
@@ -8470,16 +8640,16 @@ test("an aborted automatic model setup retries its unsaved participants while pr
 		await m.fire("session_shutdown", {}, pickCtx);
 	} finally {
 		pendingPick?.(undefined);
-		if (prev) process.env.PI_AGENT_DIR = prev;
-		else delete process.env.PI_AGENT_DIR;
+		if (prev) process.env.PI_CODING_AGENT_DIR = prev;
+		else delete process.env.PI_CODING_AGENT_DIR;
 	}
 });
 
 test("a model picker that dies partway keeps — and persists — the picks the user already made", async () => {
 	const fresh = tempDir("pi-persona-partialpick-");
 	seedDefaults(REPO_ROOT, path.join(fresh, "persona"), true);
-	const prev = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = fresh;
+	const prev = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = fresh;
 	try {
 		const m = makeMockPi();
 		piPersona(m.pi);
@@ -8514,8 +8684,8 @@ test("a model picker that dies partway keeps — and persists — the picks the 
 		assert.deepEqual(Object.keys(saved.magi?.models ?? {}), ["melchior"], "the answered pick is persisted on its own");
 		assert.equal(saved.magi.models.melchior, "alpha/one");
 	} finally {
-		if (prev) process.env.PI_AGENT_DIR = prev;
-		else delete process.env.PI_AGENT_DIR;
+		if (prev) process.env.PI_CODING_AGENT_DIR = prev;
+		else delete process.env.PI_CODING_AGENT_DIR;
 		fs.rmSync(fresh, { recursive: true, force: true });
 	}
 });
@@ -8568,8 +8738,8 @@ test("the model picker names the core's verticalization, so the choice is made f
 	// "balthasar" — the picker title is the other place, besides the tree, where a human meets a core.
 	const fresh = tempDir("pi-persona-pickertitle-");
 	seedDefaults(REPO_ROOT, path.join(fresh, "persona"), true);
-	const prev = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = fresh;
+	const prev = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = fresh;
 	try {
 		const m = makeMockPi();
 		piPersona(m.pi);
@@ -8601,8 +8771,8 @@ test("the model picker names the core's verticalization, so the choice is made f
 			assert.ok(asked.includes(`(${purpose})`), `${core}'s picker must name its lens, got "${asked}"`);
 		}
 	} finally {
-		if (prev) process.env.PI_AGENT_DIR = prev;
-		else delete process.env.PI_AGENT_DIR;
+		if (prev) process.env.PI_CODING_AGENT_DIR = prev;
+		else delete process.env.PI_CODING_AGENT_DIR;
 		fs.rmSync(fresh, { recursive: true, force: true });
 	}
 });
@@ -8758,7 +8928,7 @@ test("sticky agent and Exocom widgets cap physical rows at 8 and 7 with long lab
 	const previous = process.env.PI_PERSONA_EXOCOM;
 	process.env.PI_PERSONA_EXOCOM = "1";
 	const cwd = exocomWorkspace();
-	const agentDir = process.env.PI_AGENT_DIR as string;
+	const agentDir = process.env.PI_CODING_AGENT_DIR as string;
 	const hash = workspaceHash(cwd);
 	const m = makeMockPi();
 	m.pi.setActiveTools(["read", "bash", "timer", "monitor"]);
@@ -8803,7 +8973,7 @@ test("the Exocom widget's local row leaves this session's model and context to P
 	const previous = process.env.PI_PERSONA_EXOCOM;
 	process.env.PI_PERSONA_EXOCOM = "1";
 	const cwd = exocomWorkspace();
-	const agentDir = process.env.PI_AGENT_DIR as string;
+	const agentDir = process.env.PI_CODING_AGENT_DIR as string;
 	const hash = workspaceHash(cwd);
 	const m = makeMockPi();
 	const { ctx: base, widgets } = makeExocomCtx(cwd, "local-row-session");
@@ -8829,15 +8999,15 @@ test("the Exocom widget's local row leaves this session's model and context to P
 });
 
 function entryFileFor(cwd: string, sessionId: string): string {
-	return registryPath(process.env.PI_AGENT_DIR as string, workspaceHash(cwd), sessionKey(sessionId));
+	return registryPath(process.env.PI_CODING_AGENT_DIR as string, workspaceHash(cwd), sessionKey(sessionId));
 }
 
 test("--exocom=<code> joins another workspace while advertising the Pi's real workspace", async () => {
 	const prevExocom = process.env.PI_PERSONA_EXOCOM;
-	const prevAgentDir = process.env.PI_AGENT_DIR as string;
+	const prevAgentDir = process.env.PI_CODING_AGENT_DIR as string;
 	process.env.PI_PERSONA_EXOCOM = "1";
 	const agentDir = tempDir("pi-persona-exo-cross-agent-");
-	process.env.PI_AGENT_DIR = agentDir;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
 	const teamCwd = exocomWorkspace();
 	const corpusCwd = exocomWorkspace();
 	const teamHash = workspaceHash(teamCwd);
@@ -8923,7 +9093,7 @@ test("--exocom=<code> joins another workspace while advertising the Pi's real wo
 		await corpus.fire("session_shutdown", undefined, corpusCtx);
 		if (prevExocom === undefined) delete process.env.PI_PERSONA_EXOCOM;
 		else process.env.PI_PERSONA_EXOCOM = prevExocom;
-		process.env.PI_AGENT_DIR = prevAgentDir;
+		process.env.PI_CODING_AGENT_DIR = prevAgentDir;
 		fs.rmSync(teamCwd, { recursive: true, force: true });
 		fs.rmSync(corpusCwd, { recursive: true, force: true });
 		fs.rmSync(agentDir, { recursive: true, force: true });
@@ -8932,10 +9102,10 @@ test("--exocom=<code> joins another workspace while advertising the Pi's real wo
 
 test("an unknown --exocom=<code> fails closed without joining the current workspace", async () => {
 	const prevExocom = process.env.PI_PERSONA_EXOCOM;
-	const prevAgentDir = process.env.PI_AGENT_DIR as string;
+	const prevAgentDir = process.env.PI_CODING_AGENT_DIR as string;
 	delete process.env.PI_PERSONA_EXOCOM;
 	const agentDir = tempDir("pi-persona-exo-unknown-agent-");
-	process.env.PI_AGENT_DIR = agentDir;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
 	const cwd = exocomWorkspace();
 	const m = makeMockPi();
 	const { ctx: base, notes } = makeExocomCtx(cwd, "unknown-code-session");
@@ -8952,7 +9122,7 @@ test("an unknown --exocom=<code> fails closed without joining the current worksp
 		await m.fire("session_shutdown", undefined, ctx);
 		if (prevExocom === undefined) delete process.env.PI_PERSONA_EXOCOM;
 		else process.env.PI_PERSONA_EXOCOM = prevExocom;
-		process.env.PI_AGENT_DIR = prevAgentDir;
+		process.env.PI_CODING_AGENT_DIR = prevAgentDir;
 		fs.rmSync(cwd, { recursive: true, force: true });
 		fs.rmSync(agentDir, { recursive: true, force: true });
 	}
@@ -8982,10 +9152,10 @@ test("exocom status retains the actual plane startup failure after cleanup", asy
 
 test("a headless invalid join code is reported on stderr instead of disappearing with UI notifications", async () => {
 	const prevExocom = process.env.PI_PERSONA_EXOCOM;
-	const prevAgentDir = process.env.PI_AGENT_DIR as string;
+	const prevAgentDir = process.env.PI_CODING_AGENT_DIR as string;
 	delete process.env.PI_PERSONA_EXOCOM;
 	const agentDir = tempDir("pi-persona-exo-invalid-headless-agent-");
-	process.env.PI_AGENT_DIR = agentDir;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
 	const cwd = exocomWorkspace();
 	const m = makeMockPi();
 	const { ctx: base, notes } = makeExocomCtx(cwd, "invalid-code-headless-session");
@@ -9009,7 +9179,7 @@ test("a headless invalid join code is reported on stderr instead of disappearing
 		await m.fire("session_shutdown", undefined, ctx);
 		if (prevExocom === undefined) delete process.env.PI_PERSONA_EXOCOM;
 		else process.env.PI_PERSONA_EXOCOM = prevExocom;
-		process.env.PI_AGENT_DIR = prevAgentDir;
+		process.env.PI_CODING_AGENT_DIR = prevAgentDir;
 		fs.rmSync(cwd, { recursive: true, force: true });
 		fs.rmSync(agentDir, { recursive: true, force: true });
 	}
@@ -9019,7 +9189,7 @@ test("a durable exocom ask reports a deferred peer wake without exposing the pee
 	const prev = process.env.PI_PERSONA_EXOCOM;
 	process.env.PI_PERSONA_EXOCOM = "1";
 	const cwd = exocomWorkspace();
-	const agentDir = process.env.PI_AGENT_DIR as string;
+	const agentDir = process.env.PI_CODING_AGENT_DIR as string;
 	const hash = workspaceHash(cwd);
 	const m = makeMockPi();
 	const { ctx, notes } = makeExocomCtx(cwd, "dispatch-nack-session");
@@ -9178,7 +9348,7 @@ test("exocom_wait removes its timer when the post-registration ledger read fails
 	const prev = process.env.PI_PERSONA_EXOCOM;
 	process.env.PI_PERSONA_EXOCOM = "1";
 	const cwd = exocomWorkspace();
-	const agentDir = process.env.PI_AGENT_DIR as string;
+	const agentDir = process.env.PI_CODING_AGENT_DIR as string;
 	const hash = workspaceHash(cwd);
 	const ledger = ledgerPath(agentDir, hash);
 	const a = makeMockPi();
@@ -9524,7 +9694,7 @@ test("an inbound peer message tells the supervisor to reply to the stable qualif
 	const prev = process.env.PI_PERSONA_EXOCOM;
 	process.env.PI_PERSONA_EXOCOM = "1";
 	const cwd = exocomWorkspace();
-	const agentDir = process.env.PI_AGENT_DIR as string;
+	const agentDir = process.env.PI_CODING_AGENT_DIR as string;
 	const hash = workspaceHash(cwd);
 	const m = makeMockPi();
 	const { ctx } = makeExocomCtx(cwd, "reply-target-session");
@@ -9647,7 +9817,7 @@ test("the ledger protocol canonicalizes ask targets, gates the receiver, and sur
 			ask_id: liveAskId,
 			timeoutMs: 5_000,
 		}, undefined, undefined, ctxA);
-		assert.match(String(armed.content?.[0]?.text ?? ""), /waiting on.*End this turn/i);
+		assert.match(String(armed.content?.[0]?.text ?? ""), /waiting on.*Headless pi -p.*report the peer answer as pending/i);
 		await (b.tool("exocom_answer") as { execute: AnyFn }).execute("answer-live", {
 			ask_id: liveAskId,
 			work_key: "ledger-live-wake",
@@ -9746,7 +9916,7 @@ test("exocom_wait wakes with a peer-left notice, well before its timeout, when t
 			ask_id: askId,
 			timeoutMs: 60_000,
 		}, undefined, undefined, ctxA);
-		assert.match(String(armed.content?.[0]?.text ?? ""), /waiting on.*End this turn/i);
+		assert.match(String(armed.content?.[0]?.text ?? ""), /waiting on.*Headless pi -p.*report the peer answer as pending/i);
 
 		// B leaves the pool. Replacing the entry path with a directory blocks B's own (also fake-timed)
 		// heartbeat from resurrecting it on the same tick — the same trick the vanished-owner claim
@@ -10144,7 +10314,7 @@ test("the exocom brief's conditional clauses are wired to the live run, not to a
 	const prev = process.env.PI_PERSONA_EXOCOM;
 	process.env.PI_PERSONA_EXOCOM = "1";
 	const cwd = exocomWorkspace();
-	const agentDir = process.env.PI_AGENT_DIR as string;
+	const agentDir = process.env.PI_CODING_AGENT_DIR as string;
 	const hash = workspaceHash(cwd);
 	// A persona that keeps the peer bus (`intercom` untouched) but cannot fan out.
 	fs.mkdirSync(path.join(cwd, ".pi", "agents"), { recursive: true });
@@ -10207,7 +10377,7 @@ test("the exocom hand-off follows reachable delegate TARGETS, not merely holding
 	const prev = process.env.PI_PERSONA_EXOCOM;
 	process.env.PI_PERSONA_EXOCOM = "1";
 	const cwd = exocomWorkspace();
-	const agentDir = process.env.PI_AGENT_DIR as string;
+	const agentDir = process.env.PI_CODING_AGENT_DIR as string;
 	const hash = workspaceHash(cwd);
 	// Two personas identical but for the allowlist: one names a seeded agent, the other an agent
 	// that does not exist in this registry.
@@ -10264,11 +10434,11 @@ test("the exocom hand-off follows reachable delegate TARGETS, not merely holding
 test("with no persona and an empty registry the exocom brief offers no sub-agent hand-off", async () => {
 	const prevExocom = process.env.PI_PERSONA_EXOCOM;
 	process.env.PI_PERSONA_EXOCOM = "1";
-	const prevAgentDir = process.env.PI_AGENT_DIR as string;
+	const prevAgentDir = process.env.PI_CODING_AGENT_DIR as string;
 	// A user dir nobody ever seeded — the file-wide one is seeded up front, which is what makes
 	// every other run here see a roster.
 	const agentDir = tempDir("pi-persona-exo-unseeded-");
-	process.env.PI_AGENT_DIR = agentDir;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
 	const cwd = exocomWorkspace();
 	const hash = workspaceHash(cwd);
 	const m = makeMockPi();
@@ -10293,7 +10463,7 @@ test("with no persona and an empty registry the exocom brief offers no sub-agent
 		assert.match(brief, /no longer moves the work this turn is for/, "only the hand-off clause drops");
 	} finally {
 		await m.fire("session_shutdown", undefined, ctx);
-		process.env.PI_AGENT_DIR = prevAgentDir;
+		process.env.PI_CODING_AGENT_DIR = prevAgentDir;
 		if (prevExocom === undefined) delete process.env.PI_PERSONA_EXOCOM;
 		else process.env.PI_PERSONA_EXOCOM = prevExocom;
 		fs.rmSync(cwd, { recursive: true, force: true });
@@ -10311,7 +10481,7 @@ test("the peer roster carries display-deduped call-signs and each peer's special
 	const prev = process.env.PI_PERSONA_EXOCOM;
 	process.env.PI_PERSONA_EXOCOM = "1";
 	const cwd = exocomWorkspace();
-	const agentDir = process.env.PI_AGENT_DIR as string;
+	const agentDir = process.env.PI_CODING_AGENT_DIR as string;
 	const hash = workspaceHash(cwd);
 	const m = makeMockPi();
 	const { ctx } = makeExocomCtx(cwd, "xroster-session");
@@ -10358,7 +10528,7 @@ test("a sender the pool read prunes still gets a reply hint the transport can re
 	const prev = process.env.PI_PERSONA_EXOCOM;
 	process.env.PI_PERSONA_EXOCOM = "1";
 	const cwd = exocomWorkspace();
-	const agentDir = process.env.PI_AGENT_DIR as string;
+	const agentDir = process.env.PI_CODING_AGENT_DIR as string;
 	const hash = workspaceHash(cwd);
 	const m = makeMockPi();
 	const { ctx } = makeExocomCtx(cwd, "prune-sender-session");
@@ -10413,7 +10583,7 @@ test("a burst of peer messages reaches the supervisor in one wake, not one per r
 	const prev = process.env.PI_PERSONA_EXOCOM;
 	process.env.PI_PERSONA_EXOCOM = "1";
 	const cwd = exocomWorkspace();
-	const agentDir = process.env.PI_AGENT_DIR as string;
+	const agentDir = process.env.PI_CODING_AGENT_DIR as string;
 	const hash = workspaceHash(cwd);
 	const m = makeMockPi();
 	const { ctx } = makeExocomCtx(cwd, "inbox-burst-session");
@@ -10465,7 +10635,7 @@ test("an inbox the receiver cannot drain refuses peers at the ack instead of que
 	const prev = process.env.PI_PERSONA_EXOCOM;
 	process.env.PI_PERSONA_EXOCOM = "1";
 	const cwd = exocomWorkspace();
-	const agentDir = process.env.PI_AGENT_DIR as string;
+	const agentDir = process.env.PI_CODING_AGENT_DIR as string;
 	const hash = workspaceHash(cwd);
 	const m = makeMockPi();
 	const { ctx, notes } = makeExocomCtx(cwd, "inbox-cap-session");
@@ -10596,7 +10766,7 @@ test("a broadcast whose failure list was truncated never reports an unmatched pe
 	const prev = process.env.PI_PERSONA_EXOCOM;
 	process.env.PI_PERSONA_EXOCOM = "1";
 	const cwd = exocomWorkspace();
-	const agentDir = process.env.PI_AGENT_DIR as string;
+	const agentDir = process.env.PI_CODING_AGENT_DIR as string;
 	const hash = workspaceHash(cwd);
 	const m = makeMockPi();
 	const { ctx } = makeExocomCtx(cwd, "xbroadcast-session");
@@ -10659,7 +10829,7 @@ test("exocom telemetry keeps its row id and carries wire/reply correlation on co
 	const prev = process.env.PI_PERSONA_EXOCOM;
 	process.env.PI_PERSONA_EXOCOM = "1";
 	const cwd = exocomWorkspace();
-	const agentDir = process.env.PI_AGENT_DIR as string;
+	const agentDir = process.env.PI_CODING_AGENT_DIR as string;
 	const hash = workspaceHash(cwd);
 	const m = makeMockPi();
 	const peerSession = "xwire-peer";
@@ -10711,7 +10881,7 @@ test("broadcast telemetry maps wire ids only by exact target receipt", async () 
 	const prev = process.env.PI_PERSONA_EXOCOM;
 	process.env.PI_PERSONA_EXOCOM = "1";
 	const cwd = exocomWorkspace();
-	const agentDir = process.env.PI_AGENT_DIR as string;
+	const agentDir = process.env.PI_CODING_AGENT_DIR as string;
 	const hash = workspaceHash(cwd);
 	const m = makeMockPi();
 	const peers = Array.from({ length: MAX_BROADCAST_DETAIL_ITEMS + 2 }, (_, index) => ({
@@ -10781,7 +10951,7 @@ test("an errored exocom send never publishes a wire id from its details", async 
 	const prev = process.env.PI_PERSONA_EXOCOM;
 	process.env.PI_PERSONA_EXOCOM = "1";
 	const cwd = exocomWorkspace();
-	const agentDir = process.env.PI_AGENT_DIR as string;
+	const agentDir = process.env.PI_CODING_AGENT_DIR as string;
 	const hash = workspaceHash(cwd);
 	const m = makeMockPi();
 	const peerSession = "xwire-error-peer";
@@ -10825,7 +10995,7 @@ test("an exocom send Pi resolves as \"immediate\" is closed at the turn boundary
 	const prev = process.env.PI_PERSONA_EXOCOM;
 	process.env.PI_PERSONA_EXOCOM = "1";
 	const cwd = exocomWorkspace();
-	const agentDir = process.env.PI_AGENT_DIR as string;
+	const agentDir = process.env.PI_CODING_AGENT_DIR as string;
 	const hash = workspaceHash(cwd);
 	const m = makeMockPi();
 	const { ctx } = makeExocomCtx(cwd, "xorphan-session");
@@ -11183,11 +11353,12 @@ test("a long leading sleep is blocked while a background child runs, and its tel
 		assert.match(blocked.reason ?? "", /A finished run or batch wakes you by itself - end your turn\./);
 		assert.match(blocked.reason ?? "", /For a fixed clock time use timer arm; for an external event use monitor - never to wait for these children\./);
 		assert.equal(m.fire("tool_call", sleepCall("Start-Sleep -Seconds 45", {}, "powershell"), ctx)?.block, true, "powershell is covered too");
-		for (const command of ["sleep 5", "npm test", "docker compose up; sleep 30", "git status"]) {
+		assert.equal(m.fire("tool_call", sleepCall("git status; sleep 10 15"), ctx)?.block, true);
+		for (const command of ["sleep 5", "npm test", "echo 'test; sleep 30'", "git status"]) {
 			assert.equal(m.fire("tool_call", sleepCall(command), ctx), undefined, `${command} is not a long leading sleep`);
 		}
 	}, { cwd, sessionId: "sleep-guard-telemetry" });
-	const root = path.join(process.env.PI_AGENT_DIR!, "telemetry", "v2", workspaceHash(cwd), "pi-persona");
+	const root = path.join(process.env.PI_CODING_AGENT_DIR!, "telemetry", "v2", workspaceHash(cwd), "pi-persona");
 	const events = fs.readdirSync(root).filter((name) => name.endsWith(".jsonl")).flatMap((name) => fs.readFileSync(path.join(root, name), "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as { type: string; payload?: Record<string, unknown> }));
 	const forCall = (id: string, type: string) => events.filter((event) => event.type === type && event.payload?.callId === id);
 	assert.equal(forCall("sleep-sleep 60", "tool.started").length, 1);

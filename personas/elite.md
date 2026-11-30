@@ -6,6 +6,7 @@ description: Security player-coach for red, blue, purple and hardening. Delegate
 coaching: true
 thinking: high
 systemPromptMode: append
+preferredTools: [find, grep, ls, code_outline, powershell]
 delegation:
   requireBrief: true
   outputContract: finding

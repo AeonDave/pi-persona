@@ -7,8 +7,9 @@
  */
 import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { userAgentDir } from "../src/extension/agent-dir.ts";
 
 const modelRef = process.env.LIVE_MODEL?.trim();
 if (!modelRef?.includes("/")) {
@@ -16,7 +17,7 @@ if (!modelRef?.includes("/")) {
 	process.exit(2);
 }
 const thinking = process.env.LIVE_THINKING ?? "xhigh";
-const sourceProfile = process.env.PI_AGENT_DIR || process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
+const sourceProfile = userAgentDir();
 const savedEnv = { ...process.env };
 const root = mkdtempSync(join(tmpdir(), "pi-persona-collaboration-smoke-"));
 const workspace = join(root, "workspace");

@@ -4,6 +4,7 @@
  * gated code) would register through the same map.
  */
 
+import { parseAuxActor } from "./params.ts";
 import type { Strategy, StrategyParam } from "./sdk.ts";
 import { compete } from "./strategies/compete.ts";
 import { councilRounds } from "./strategies/council-rounds.ts";
@@ -32,7 +33,7 @@ const BUILTINS: Record<string, Strategy> = {
 };
 
 export function getStrategy(name: string): Strategy | undefined {
-	return BUILTINS[name];
+	return Object.hasOwn(BUILTINS, name) ? BUILTINS[name] : undefined;
 }
 
 /** The registered built-in strategy names, sorted — for error messages and discovery. */
@@ -44,7 +45,7 @@ export function strategyNames(): string[] {
  *  lenient unknown-key warning. Known param-less strategies return an empty schema;
  *  `undefined` is reserved for an unknown strategy. */
 export function knownParams(name: string): Record<string, StrategyParam> | undefined {
-	const strategy = BUILTINS[name];
+	const strategy = getStrategy(name);
 	return strategy ? (strategy.params ?? {}) : undefined;
 }
 
@@ -64,17 +65,24 @@ export function strategyCatalog(): string {
 		.join("\n");
 }
 
-/** Refuse a council call that cannot run, BEFORE any run, tree row or model picker exists: a
- *  `required` param that is missing or blank (blank counts as missing, exactly as the strategies'
- *  own `parseAuxActor` reads it). `undefined` means the call is sound. An UNKNOWN strategy is not
- *  judged here: the run itself fails with the installed list (an interactive council reports that in
- *  its completion follow-up, not in the launching call). */
-export function missingRequiredParams(name: string, params: Record<string, unknown>): string | undefined {
-	const strategy = BUILTINS[name];
-	const missing = (strategy?.required ?? []).filter((key) => {
+/** Diagnose absent required params or malformed required actors before council or flow setup.
+ *  Required actors use the same parser as strategy execution. Strategy lookup and optional
+ *  parameters belong to the caller and the strategy respectively. */
+export function validateRequiredParams(name: string, params: Record<string, unknown>): string | undefined {
+	const strategy = getStrategy(name);
+	const missing: string[] = [];
+	for (const key of strategy?.required ?? []) {
 		const value = params[key];
-		return value === undefined || value === null || (typeof value === "string" && !value.trim());
-	});
+		const definition = strategy?.params?.[key];
+		if (value === undefined || value === null || (typeof value === "string" && !value.trim())) {
+			missing.push(`params.${key} — ${definition?.doc ?? "required"}`);
+			continue;
+		}
+		if (definition?.type === "agent") {
+			const actor = parseAuxActor(value, key);
+			if (actor?.ok === false) return `"${name}": ${actor.error}`;
+		}
+	}
 	if (missing.length === 0) return undefined;
-	return `"${name}" requires ${missing.map((key) => `params.${key} — ${strategy?.params?.[key]?.doc ?? "required"}`).join("; ")}`;
+	return `"${name}" requires ${missing.join("; ")}`;
 }

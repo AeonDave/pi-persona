@@ -206,16 +206,16 @@ async function harness(root: string, persistentSession?: SessionManager): Promis
 
 async function withHarness(run: (h: Harness) => Promise<void>): Promise<void> {
 	const root = await mkdtemp(join(tmpdir(), "pi-persona-restore-"));
-	const previousAgentDir = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = join(root, "agent");
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = join(root, "agent");
 	let h: Harness | undefined;
 	try {
 		h = await harness(root);
 		await run(h);
 	} finally {
 		await h?.dispose();
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 		// A real job killed at teardown can hold its working directory for a moment on Windows (EBUSY).
 		await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 	}
@@ -226,8 +226,8 @@ const requestsMentioningNotice = (h: Harness) => h.requests.filter((messages) =>
 
 test("two Pi activations opened from one persisted snapshot issue separate run ids", { timeout: 90_000 }, async () => {
 	const root = await mkdtemp(join(tmpdir(), "pi-persona-shared-run-ids-"));
-	const previousAgentDir = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = join(root, "agent");
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = join(root, "agent");
 	let first: Harness | undefined;
 	let second: Harness | undefined;
 	try {
@@ -263,8 +263,8 @@ test("two Pi activations opened from one persisted snapshot issue separate run i
 	} finally {
 		await first?.dispose();
 		await second?.dispose();
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 		await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 	}
 });

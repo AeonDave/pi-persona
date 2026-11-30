@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createBuildEngine, type BuildEngineDeps } from "../../src/extension/engine.ts";
@@ -92,15 +92,22 @@ test("verification command and deadline are immutable admission snapshots", { ti
 
 test("loss of the registered isolated checkout prevents verification and export", { timeout: 30000 }, async () => {
 	const f = await fixture();
+	const savedGitLink = join(f.temp, "worktree.git");
 	try {
-		f.afterWorker(async () => { await rm(join(f.dirs[0]!, ".git")); });
+		f.afterWorker(() => rename(join(f.dirs[0]!, ".git"), savedGitLink));
 		const result = await f.engine.run({ agent: "a", task: "edit", isolation: "worktree", verification: { command: "node -e \"require('node:fs').writeFileSync('should-not-exist','x')\"" } });
 		assert.equal(result.ok, false);
 		assert.equal(result.verification?.status, "skipped");
 		assert.equal(existsSync(join(f.dirs[0]!, "should-not-exist")), false);
 		assert.doesNotMatch(result.output, /ISOLATED WORKTREE ARTIFACT/);
 		assert.equal(result.worktreeRecovery?.path, f.dirs[0]);
-	} finally { await f.cleanup(); }
+	} finally {
+		try {
+			// Restore the fixture's Git link so the regular teardown can remove the worktree.
+			if (existsSync(savedGitLink)) await rename(savedGitLink, join(f.dirs[0]!, ".git"));
+		} finally { await f.cleanup(); }
+	}
+	assert.equal(existsSync(f.dirs[0]!), false, "fixture teardown removes its worktree");
 });
 
 test("verification honors inherited worker defaults before launching", { timeout: 30000 }, async () => {

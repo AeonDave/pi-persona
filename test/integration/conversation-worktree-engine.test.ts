@@ -20,11 +20,15 @@ test("worktree conversations retain and reuse exactly the isolated checkout, whi
 	const children: string[] = [];
 	let retained = "";
 	let uncertainTree = "";
+	let recoveryTree = "";
+	let timeoutTree = "";
+	const nonUtf8 = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]);
 	let mode: "normal" | "fail" | "clean" | "uncertain" = "normal";
 	try {
 		await git("-C", repo, "init", "--quiet");
 		await git("-C", repo, "config", "user.name", "Persona Test");
 		await git("-C", repo, "config", "user.email", "persona@example.invalid");
+		await git("-C", repo, "config", "core.autocrlf", "false");
 		await git("-C", repo, "config", "core.hooksPath", join(temp, "empty-hooks"));
 		await writeFile(join(repo, "file.txt"), "base\n");
 		await git("-C", repo, "add", "file.txt");
@@ -34,7 +38,11 @@ test("worktree conversations retain and reuse exactly the isolated checkout, whi
 			const cwd = options.cwd!;
 			children.push(cwd);
 			if (spec.session?.resume) assert.equal(await readFile(join(cwd, "file.txt"), "utf8"), mode === "normal" ? "first\n" : "second\n");
-			await writeFile(join(cwd, "file.txt"), mode === "clean" ? "base\n" : spec.session?.resume ? "second\n" : "first\n");
+			if (spec.task === "encoded") await writeFile(join(cwd, "report.txt"), nonUtf8);
+			else if (spec.session) await writeFile(join(cwd, "file.txt"), mode === "clean" ? "base\n" : spec.session.resume ? "second\n" : "first\n");
+			else await writeFile(join(cwd, "file.txt"), "worker edit \t\n");
+			if (spec.task === "timeout") return { agent: "a", ok: false, failureKind: "timeout", error: "Worker timed out", output: "partial worker report", usage: emptyUsage(), sessionQuiescent: false };
+			if (spec.task === "quiescent") return { agent: "a", ok: true, output: "done", usage: emptyUsage(), sessionQuiescent: true };
 			return { agent: "a", ok: mode !== "fail", output: "done", usage: emptyUsage(), ...(spec.session ? { sessionSaved: mode === "normal" || mode === "clean", sessionQuiescent: mode !== "uncertain" } : {}) };
 		} }) }, makeBrokerDeps: () => undefined, userAgentDir: () => temp, childPiSettingsEnv: () => ({}), runLimits: { timeoutMs: 1000 } as never, bus: {} as never, supervisorHandle: "s" });
 		const engine = createBuildEngine(deps)(undefined, undefined, { providerFallback: false });
@@ -84,9 +92,39 @@ test("worktree conversations retain and reuse exactly the isolated checkout, whi
 		const ordinary = await engine.run({ agent: "a", task: "ordinary", isolation: "worktree" });
 		assert.equal(ordinary.ok, true, ordinary.error);
 		assert.equal(existsSync(children[5]!), false);
+		const quiescent = await engine.run({ agent: "a", task: "quiescent", isolation: "worktree" });
+		assert.equal(quiescent.ok, true, quiescent.error);
+		assert.match(quiescent.output, /ISOLATED WORKTREE ARTIFACT/);
+		assert.equal(existsSync(children.at(-1)!), false);
+		const timeout = await engine.run({ agent: "a", task: "timeout", isolation: "worktree" });
+		timeoutTree = children.at(-1)!;
+		assert.equal(timeout.ok, false);
+		assert.equal(timeout.failureKind, "timeout");
+		assert.equal(timeout.error, "Worker timed out");
+		assert.equal(timeout.sessionQuiescent, false);
+		assert.equal(timeout.sessionSaved, false);
+		assert.equal(timeout.worktreeRecovery?.path, timeoutTree);
+		assert.equal(timeout.worktreeRecovery?.baseCommit, first.sessionWorktree.baseCommit);
+		assert.match(timeout.output, /without capturing an artifact/);
+		assert.match(timeout.output, /partial worker report/);
+		assert.doesNotMatch(timeout.output, /ISOLATED WORKTREE ARTIFACT/);
+		assert.equal(await readFile(join(timeoutTree, "file.txt"), "utf8"), "worker edit \t\n");
+		const encoded = await engine.run({ agent: "a", task: "encoded", isolation: "worktree" });
+		recoveryTree = encoded.worktreeRecovery?.path ?? "";
+		assert.equal(encoded.ok, false, "a textual patch with non-UTF-8 bytes cannot survive the string transport");
+		assert.match(encoded.error ?? "", /UTF-8/);
+		assert.deepEqual(await readFile(join(recoveryTree, "report.txt")), nonUtf8, "the retained checkout preserves every original byte");
+		const patch = ordinary.output.match(/^```diff\n([\s\S]*?)^```$/m)?.[1];
+		assert.ok(patch, "the supervisor receives the patch after the checkout is removed");
+		const patchPath = join(temp, "ordinary.patch");
+		await writeFile(patchPath, patch);
+		await git("-C", repo, "apply", "--whitespace=nowarn", patchPath);
+		assert.equal(await readFile(join(repo, "file.txt"), "utf8"), "worker edit \t\n");
 	} finally {
 		if (retained && existsSync(retained)) await defaultGitExec(["-C", repo, "worktree", "remove", "--force", retained]);
 		if (uncertainTree && existsSync(uncertainTree)) await defaultGitExec(["-C", repo, "worktree", "remove", "--force", uncertainTree]);
+		if (recoveryTree && existsSync(recoveryTree)) await defaultGitExec(["-C", repo, "worktree", "remove", "--force", recoveryTree]);
+		if (timeoutTree && existsSync(timeoutTree)) await defaultGitExec(["-C", repo, "worktree", "remove", "--force", timeoutTree]);
 		await rm(temp, { recursive: true, force: true });
 	}
 });

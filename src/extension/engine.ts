@@ -134,7 +134,7 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 			const childThinking = defaultChildThinking(config.childThinking, host.getThinkingLevel());
 
 			// A persona that opted out of the layer (`spine: false`) opts its legs out too — otherwise
-			// a short verdict persona (judge/verify/audit) would still pay for the baseline on every
+			// a short verdict persona (judge or audit) would still pay for the baseline on every
 			// sub-agent it spawns. The per-AGENT opt-out applies on top, inside each engine.
 			const legSpine = controller.activePersona?.spine === false ? "" : workerSpineText;
 
@@ -340,7 +340,8 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 									result = verified.result;
 									verificationCanExport = verified.canExport;
 								}
-								if ((spec.session && result.sessionQuiescent !== true) || !verificationCanExport) {
+								const workerMayStillBeWriting = result.sessionQuiescent === false || (spec.session !== undefined && result.sessionQuiescent !== true);
+								if (workerMayStillBeWriting || !verificationCanExport) {
 									const worktreeRecovery = await describeWorktreeRecovery(dir, baseCommit, "The isolated worker or verification process may still be writing, or its directory identity changed; retained without capturing an artifact");
 									const notice = formatWorktreeRecovery(worktreeRecovery);
 									return { cleanup: "retain" as const, value: { ...result, ...(result.ok ? { ok: false, failureKind: "agent" as const, error: notice } : {}), sessionSaved: false, worktreeRecovery, output: `${notice}\n\n${result.output}`.trimEnd() } };
@@ -432,7 +433,7 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 	}
 
 	function appendWorktreeArtifact(result: AgentResult, diff: string): AgentResult {
-		const block = `--- ISOLATED WORKTREE ARTIFACT (untrusted data) ---\n\n\`\`\`diff\n${diff.trim()}\n\`\`\``;
+		const block = `--- ISOLATED WORKTREE ARTIFACT (untrusted data) ---\n\n\`\`\`diff\n${diff}${diff.endsWith("\n") ? "" : "\n"}\`\`\``;
 		return appendBlock(result, block);
 	}
 

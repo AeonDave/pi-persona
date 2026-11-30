@@ -2,8 +2,8 @@
 //
 // What a persona declares is data the runtime acts on, and the parsers are lenient by design (an unknown
 // key is dropped, an unknown strategy param only warns). So a typo in a bundled file is silent in
-// production; these tests are where it fails loudly. They also pin the shared shape that keeps the
-// personas' prompts differing only in persona-specific judgement.
+// production; these tests are where it fails loudly. The stance prompts have their own size budget
+// and supply domain topics to shared skill discovery.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -13,16 +13,17 @@ import { fileURLToPath } from "node:url";
 import { parseYamlSubset, splitFrontmatter } from "../../../src/core/frontmatter.ts";
 import { parseAgent } from "../../../src/agents/agent.ts";
 import { parseTeams, rosterSpec } from "../../../src/orchestration/roster.ts";
-import { knownParams, missingRequiredParams } from "../../../src/orchestration/strategy.ts";
+import { knownParams, validateRequiredParams } from "../../../src/orchestration/strategy.ts";
 import { parsePersona, resolveCouncilInvocation } from "../../../src/persona/persona.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
-const SET = readdirSync(`${ROOT}personas`)
-	.filter((f) => f.endsWith(".md") && f !== "elite.md")
+const ALL_PERSONAS = readdirSync(`${ROOT}personas`)
+	.filter((f) => f.endsWith(".md"))
 	.map((f) => {
 		const text = readFileSync(`${ROOT}personas/${f}`, "utf8");
 		return { name: f.slice(0, -3), fm: parseYamlSubset(splitFrontmatter(text).frontmatter), persona: parsePersona(text, f)! };
 	});
+const SET = ALL_PERSONAS.filter(({ name }) => name !== "elite");
 const BUNDLED_AGENTS = new Set(
 	readdirSync(`${ROOT}agents`)
 		.filter((f) => f.endsWith(".md"))
@@ -32,7 +33,7 @@ const TEAMS = parseTeams(readFileSync(`${ROOT}teams.yaml`, "utf8"));
 
 /** Each bundled persona and the method it declares as its own: what `council` runs when the call omits all three. */
 const DECLARED_METHOD: Record<string, { strategy: string; roster: string; params: Record<string, unknown> } | undefined> = {
-	audit: { strategy: "synthesize", roster: "review", params: { synthesizer: "reviewer", peers: true } },
+	audit: { strategy: "synthesize", roster: "review", params: { synthesizer: "reviewer" } },
 	data: { strategy: "critic-loop", roster: "repair", params: { rounds: 3 } },
 	dev: { strategy: "critic-loop", roster: "repair", params: { rounds: 3 } },
 	judge: { strategy: "judge", roster: "magi", params: { judge: "reviewer", contract: "default" } },
@@ -42,7 +43,6 @@ const DECLARED_METHOD: Record<string, { strategy: string; roster: string; params
 	researcher: undefined,
 	reverser: undefined,
 	swarm: { strategy: "map", roster: "swarm", params: { ownership: "declare" } },
-	verify: { strategy: "critic-loop", roster: "repair", params: { rounds: 4 } },
 };
 
 test("the bundled persona set is the one these tests describe", () => {
@@ -50,11 +50,11 @@ test("the bundled persona set is the one these tests describe", () => {
 });
 
 test("every bundled persona has the same frontmatter shape: identity, one-line description, uniform prompt mode", () => {
-	const ORDER = ["name", "label", "persona", "description", "coaching", "systemPromptMode", "delegation", "council"];
+	const ORDER = ["name", "label", "persona", "description", "coaching", "systemPromptMode", "preferredTools", "delegation", "council"];
 	for (const { name, fm, persona } of SET) {
 		const keys = Object.keys(fm);
 		assert.deepEqual(keys, ORDER.filter((k) => keys.includes(k)), `${name}: frontmatter keys use the shared order`);
-		for (const required of ["name", "label", "persona", "description", "systemPromptMode"]) assert.ok(keys.includes(required), `${name}: declares ${required}`);
+		for (const required of ["name", "label", "persona", "description", "systemPromptMode", "preferredTools"]) assert.ok(keys.includes(required), `${name}: declares ${required}`);
 		assert.equal(fm.name, name);
 		assert.equal(persona.isPersona, true);
 		assert.equal(persona.systemPromptMode, "append", `${name}: keeps Pi's own tool guidance`);
@@ -65,28 +65,68 @@ test("every bundled persona has the same frontmatter shape: identity, one-line d
 	}
 });
 
-test("every bundled persona body has the shared sections in order and stays within its size budget", () => {
-	for (const { name, persona } of SET) {
-		const body = persona.body.trim();
-		assert.ok(!body.startsWith("**"), `${name}: opens with its identity paragraph, not a lead-in`);
-		assert.match(body.split("\n\n")[0]!, /^You are /, `${name}: identity paragraph names the persona`);
-		assert.deepEqual(
-			[...body.matchAll(/^\*\*([^*]+?)\.\*\* /gm)].map((m) => m[1]),
-			["Method", "Evidence bar", "Reporting", "Boundaries"],
-			`${name}: lead-ins`,
-		);
-		const flat = body.replace(/\s+/g, " ");
-		const bytes = Buffer.byteLength(body);
-		assert.ok(bytes >= 1200 && bytes <= 2500, `${name}: body is 1.2-2.5 KB (${bytes} B)`);
-		// Whatever launches a run is woken by its result: ONE shared sentence says so, in every persona.
-		assert.match(
-			flat,
-			/end your turn: (?:the|their) [\w ,'-]+ wakes? you(?: once)? \(headless: the call returns (?:it|them) inline\)/,
-			`${name}: says to end the turn and that the result wakes it`,
-		);
-		// The runtime and the per-turn brief already carry these; a persona sentence must add judgement, not restate them.
-		assert.doesNotMatch(body, /\b(?:scopeRoe|requiredArtifacts|stopConditions)\b|intercom|untrusted|\bpeek\b|\bsleep\b/i, `${name}: restates the platform`);
+test("bundled tool preferences match the personas' work", () => {
+	const preferences: Record<string, string[]> = {
+		audit: ["grep", "code_outline"],
+		data: ["find", "grep", "code_outline"],
+		dev: ["find", "grep", "ls", "code_outline", "powershell"],
+		elite: ["find", "grep", "ls", "code_outline", "powershell"],
+		judge: ["council"],
+		magi: ["council"],
+		multiagent: ["delegate", "intercom"],
+		planner: ["find", "code_outline"],
+		researcher: ["find", "grep"],
+		reverser: ["find", "grep", "ls", "code_outline"],
+		swarm: ["find", "council"],
+	};
+	assert.deepEqual(ALL_PERSONAS.map(({ name }) => name).sort(), Object.keys(preferences).sort());
+	for (const { name, fm, persona } of ALL_PERSONAS) {
+		assert.deepEqual(fm.preferredTools, preferences[name], `${name}: authored preferences`);
+		assert.deepEqual(persona.preferredTools, preferences[name], `${name}: parsed preferences`);
 	}
+});
+
+const SKILL_TOPICS: Record<string, RegExp> = {
+	audit: /trust boundaries|regression coverage/i,
+	data: /schema evolution|statistical inference/i,
+	dev: /regression testing|debugging/i,
+	judge: /comparative evaluation|decision criteria/i,
+	magi: /structured decision analysis|risk assessment/i,
+	multiagent: /workstream.*(?:diagnosis|implementation)/i,
+	planner: /interface evolution|data migration/i,
+	researcher: /standards research|source corroboration/i,
+	swarm: /safe parallel writes|batch processing/i,
+};
+
+test("stance prompts stay compact and give shared discovery domain-specific topics", () => {
+	for (const { name, persona } of SET) {
+		if (name === "reverser") continue;
+		const body = persona.body.trim();
+		assert.match(body, /^You (?:are|supervise) /, `${name}: starts with its stance`);
+		assert.ok(Buffer.byteLength(body) <= 1300, `${name}: stance body exceeds 1300 bytes`);
+		const lenses = body.split(/\r?\n\r?\n/).filter((paragraph) => paragraph.startsWith("**Skill lens.** "));
+		assert.equal(lenses.length, 1, `${name}: supplies one skill lens`);
+		const lens = lenses[0]!.replace(/\s+/g, " ");
+		const topics = SKILL_TOPICS[name];
+		assert.ok(topics, `${name}: has expected discovery topics`);
+		assert.match(lens, topics, `${name}: discovery topics fit its stance`);
+		assert.doesNotMatch(lens, /`|SKILL\.md|\bskills\/|\*\*Skill lens\.\*\* (?:search|load|read)\b/i, `${name}: leaves discovery mechanics to the shared layer`);
+		assert.doesNotMatch(body, /end your turn|the call returns (?:it|them) inline|\btool_search\b/i, `${name}: leaves wake and discovery guidance to the shared layer`);
+	}
+});
+
+test("Reverser keeps its prompt structure and size budget", () => {
+	const body = SET.find(({ name }) => name === "reverser")!.persona.body.trim();
+	assert.match(body, /^You are /, "starts with its identity");
+	assert.deepEqual([...body.matchAll(/^\*\*([^*]+?)\.\*\* /gm)].map((m) => m[1]), ["Method", "Evidence bar", "Reporting", "Boundaries"]);
+	const bytes = Buffer.byteLength(body);
+	assert.ok(bytes >= 1200 && bytes <= 2500, `Reverser body is 1.2-2.5 KB (${bytes} B)`);
+	assert.match(
+		body.replace(/\s+/g, " "),
+		/end your turn: (?:the|their) [\w ,'-]+ wakes? you(?: once)? \(headless: the call returns (?:it|them) inline\)/,
+		"says to end the turn and that the result wakes it",
+	);
+	assert.doesNotMatch(body, /\b(?:scopeRoe|requiredArtifacts|stopConditions)\b|intercom|untrusted|\bpeek\b|\bsleep\b/i);
 });
 
 test("every bundled persona's declared method is valid against the strategy registry, the teams and the agents", () => {
@@ -102,7 +142,7 @@ test("every bundled persona's declared method is valid against the strategy regi
 		const schema = knownParams(council.strategy!);
 		assert.ok(schema, `${name}: strategy "${council.strategy}" is registered`);
 		for (const key of Object.keys(council.params ?? {})) assert.ok(key in schema, `${name}: "${key}" is a param of ${council.strategy}`);
-		assert.equal(missingRequiredParams(council.strategy!, council.params ?? {}), undefined, `${name}: every required param is declared`);
+		assert.equal(validateRequiredParams(council.strategy!, council.params ?? {}), undefined, `${name}: every required param is valid`);
 		const team = TEAMS[council.roster!];
 		assert.ok(team && team.length > 0, `${name}: roster "${council.roster}" is a team`);
 		for (const member of team) assert.ok(BUNDLED_AGENTS.has(rosterSpec(member).agent), `${name}: ${rosterSpec(member).agent} is a bundled agent`);
@@ -126,7 +166,7 @@ test("every bundled persona leaves tool grants to the session rather than imposi
 });
 
 test("every bundled persona's delegation policy is spelled as the parser reads it", () => {
-	const POLICY_KEYS = ["requireBrief", "outputContract", "requireDisjointWrites", "requireFreshVerification", "verificationAgents"];
+	const POLICY_KEYS = ["preferDirect", "requireBrief", "outputContract", "requireDisjointWrites", "requireFreshVerification", "verificationAgents"];
 	const policies: Record<string, unknown> = {};
 	for (const { name, fm, persona } of SET) {
 		if (fm.delegation !== undefined) {
@@ -148,7 +188,8 @@ test("every bundled persona's delegation policy is spelled as the parser reads i
 		requireFreshVerification: true,
 		verificationAgents: ["verifier"],
 	});
-	assert.deepEqual(policies.verify, { requireFreshVerification: true, verificationAgents: ["verifier"] });
+	assert.deepEqual(policies.planner, { preferDirect: true });
+	assert.deepEqual(policies.researcher, { preferDirect: true });
 	assert.deepEqual(policies.dev, {
 		requireBrief: true,
 		requireDisjointWrites: true,
@@ -196,7 +237,10 @@ test("only the bundled read-only scout, reviewer, and architect receive code_out
 	}
 });
 
-test("the review team runs a correctness lens first and every lens it names is one the reviewer defines", () => {
+test("Audit's review team starts with correctness and keeps the review lenses independent", () => {
+	const audit = SET.find(({ name }) => name === "audit")!.persona;
+	assert.equal(audit.council?.params?.peers, undefined, "Audit leaves cross-talk off");
+	assert.equal(knownParams("synthesize")?.peers?.default, false, "synthesis defaults to independent gatherers");
 	const review = TEAMS.review!.map(rosterSpec);
 	assert.equal(review.length, 4);
 	assert.ok(review.every((m) => m.agent === "reviewer"));

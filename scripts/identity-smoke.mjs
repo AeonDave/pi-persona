@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { userAgentDir } from "../src/extension/agent-dir.ts";
 
 import { workspaceHash } from "../src/exocom/paths.ts";
 import { endpoint } from "../src/exocom/paths.ts";
@@ -41,8 +41,7 @@ const standaloneMarker = "IDENTITY_SMOKE_STANDALONE";
 
 // Keep the same global Pi directory that supplies the user's existing provider auth. The
 // workspace is temporary, so the Exocom scope and its registry slot remain isolated per mode.
-const configuredAgentDir = process.env.PI_AGENT_DIR?.trim();
-const agentDir = configuredAgentDir ? resolve(configuredAgentDir) : getAgentDir();
+const agentDir = userAgentDir();
 
 const delay = (ms) => new Promise((resolveDelay) => setTimeout(resolveDelay, ms));
 
@@ -79,7 +78,7 @@ function makeEnv(exocom) {
 		...process.env,
 		// Resolve this explicitly because the RPC child has a temporary cwd while the sender runs
 		// from the repository cwd. It preserves the same auth directory and registry root.
-		PI_AGENT_DIR: agentDir,
+		PI_CODING_AGENT_DIR: agentDir,
 		PI_PERSONA_DISABLE: "",
 		PI_PERSONA_DEFAULT: "dev",
 		PI_PERSONA_SEED: "off",

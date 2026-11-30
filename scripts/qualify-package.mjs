@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Installed-TARBALL qualification. No provider traffic or operator profile is permitted.
- * node scripts/qualify-package.mjs --host 1.6.0
+ * node scripts/qualify-package.mjs --host 1.7.0
  * Or pass an installed current-host package path; older host versions are rejected.
  * A version downloads only official Pi packages with scripts disabled; a path copies an installed
  * host into OS temp. All artifacts/logs are retained there for diagnosis. Repack after integration.
@@ -15,6 +15,7 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { HOST_PEERS, inspectPackage, isRealPathWithin, qualificationEnv, resetCandidatePackage, requireCurrentPiHost } from "./lib/package-qualification.ts";
 import { runQualificationProcess } from "./lib/package-qualification-process.ts";
+import { copyHostInstallation } from "./lib/copy-host-installation.ts";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const requested = [];
@@ -75,14 +76,7 @@ for (const [index, target] of requested.entries()) {
 				cliSha256: createHash("sha256").update(await readFile(originalCliPath)).digest("hex"),
 				...(existsSync(originalRuntimePath) ? { cliRuntimeSha256: createHash("sha256").update(await readFile(originalRuntimePath)).digest("hex") } : {}),
 			};
-			await cp(target, hostRoot, { recursive: true, dereference: true });
-			// Installed hosts normally have nested dependencies. Copy hoisted siblings as needed,
-			// rather than letting the copied host fall back to this repository's development tree.
-			for (const dependency of Object.keys(original.dependencies ?? {})) {
-				const sourceManifest = findPackageJSON(dependency, pathToFileURL(join(target, "probe.mjs")));
-				const localManifest = join(hostRoot, "node_modules", dependency, "package.json");
-				if (!existsSync(localManifest)) await cp(dirname(sourceManifest), dirname(localManifest), { recursive: true, dereference: true });
-			}
+			result.origin.copiedPackages = await copyHostInstallation(target, installation);
 		} else {
 			await mkdir(installation, { recursive: true });
 			await writeFile(join(installation, "package.json"), JSON.stringify({ private: true, type: "module" }));
@@ -132,6 +126,15 @@ for (const [index, target] of requested.entries()) {
 		const fixtures = join(hostRoot, "node_modules", "package-qualification-fixtures");
 		await mkdir(fixtures, { recursive: true });
 		for (const name of ["provider", "tripwire"]) await cp(join(repo, "test", "fixtures", `package-qualification-${name}.mjs`), join(fixtures, `${name}.mjs`));
+		// The CLI is bundled. Prove the installed package can also load Pi's public SDK graph.
+		const sdkReceipts = join(installation, "sdk-import.jsonl");
+		await command(`sdk-import-${index}`, process.execPath, [
+			"--import", pathToFileURL(join(fixtures, "tripwire.mjs")).href, "--input-type=module", "--eval",
+			'import assert from "node:assert/strict"; import { createAgentSession } from "@earendil-works/pi-coding-agent"; assert.equal(typeof createAgentSession, "function");',
+		], packageRoot, { ...env, PACKAGE_QUALIFICATION_RECEIPTS: sdkReceipts });
+		const sdkEvents = (await readFile(sdkReceipts, "utf8")).trim().split(/\r?\n/).map((line) => JSON.parse(line).event);
+		assert.deepEqual(sdkEvents, ["network_tripwire_armed"], "SDK import attempted network access");
+		result.publicSdkLoaded = true;
 		for (const engine of ["inproc", "child"]) {
 			const runRoot = join(installation, engine);
 			await mkdir(runRoot, { recursive: true });

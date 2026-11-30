@@ -8,7 +8,7 @@ import { tempDir } from "../setup/temp-dir.ts";
 // A fresh install loads NO personas until `/persona seed` (deliberate). F8 and /doctor must say so
 // instead of staying silent. The agent dir is empty and PI_PERSONA_SEED is scrubbed by the hermetic
 // import, so no persona is ever installed here.
-process.env.PI_AGENT_DIR = tempDir("pi-persona-zero-persona-");
+process.env.PI_CODING_AGENT_DIR = tempDir("pi-persona-zero-persona-");
 
 // biome-ignore lint: a deliberately loose mock of the Pi ExtensionAPI surface
 type AnyFn = (...args: any[]) => any;
@@ -31,6 +31,7 @@ function makeMockPi() {
 		sendMessage: () => {},
 		getAllTools: () => [],
 		getActiveTools: () => [],
+		getSettings: () => ({}),
 		setActiveTools: () => {},
 		getThinkingLevel: () => "medium",
 		setThinkingLevel: () => {},

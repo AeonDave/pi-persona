@@ -14,7 +14,7 @@ type AnyFn = (...args: any[]) => any;
 test("same extension and tracker retain delegate receipts and Intercom history after shutdown/start", async () => {
 	const cwd = tempDir("pi-persona-result-reactivation-");
 	const agentDir = tempDir("pi-persona-result-reactivation-agent-");
-	process.env.PI_AGENT_DIR = agentDir;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
 	process.env.PI_PERSONA_PERSIST = "off";
 	mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 	writeFileSync(join(cwd, ".pi", "agents", "reader.md"), "---\nname: reader\ntools: [read]\n---\nRead only.\n");

@@ -71,6 +71,7 @@ export interface MakeBrokerClientDeps {
 const RECONNECT_BASE_MS = 250;
 const RECONNECT_MAX_MS = 5000;
 const CONNECT_MAX_ATTEMPTS = 6;
+const REGISTER_TIMEOUT_MS = 10_000;
 const ASK_TIMEOUT_MS = 600_000;
 // A roster lookup is one local socket/pipe round-trip, unlike a blocking supervisor ask. Do not
 // let a half-open broker pin `contact_peer list/send` until the child idle watchdog fires.
@@ -301,12 +302,13 @@ export function makeBrokerClient(deps: MakeBrokerClientDeps): BrokerClient {
 		});
 
 		return new Promise<void>((resolve, reject) => {
-			const timer = deps.readerToken !== undefined ? setTimeout(() => {
-				registerSettle?.reject(new Error("Result reader handshake deadline exceeded."));
+			const reader = deps.readerToken !== undefined;
+			const timer = setTimeout(() => {
+				registerSettle?.reject(new Error(reader ? "Result reader handshake deadline exceeded." : "Broker handshake deadline exceeded."));
 				registerSettle = undefined;
 				s.destroy();
-			}, RESULT_READ_TIMEOUT_MS) : undefined;
-			timer?.unref?.();
+			}, reader ? RESULT_READ_TIMEOUT_MS : REGISTER_TIMEOUT_MS);
+			timer.unref?.();
 			registerSettle = {
 				resolve: () => { clearTimeout(timer); resolve(); },
 				reject: (error) => { clearTimeout(timer); reject(error); },

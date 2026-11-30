@@ -56,6 +56,37 @@ test("delegation policy is data-driven for any custom persona name", () => {
 	});
 });
 
+test("preferredTools records exact names in order independently of permissions and the prompt", () => {
+	const persona = parsePersona(
+		"---\nname: custom\npreferredTools: [grep, code_outline, grep, My-Tool]\ntools:\n  allow: [read]\n  deny: [grep]\n---\nBody",
+		"/p/custom.md",
+	);
+	assert.deepEqual(persona?.preferredTools, ["grep", "code_outline", "My-Tool"]);
+	assert.deepEqual(persona?.tools, { allow: ["read"], deny: ["grep"] });
+	assert.equal(persona?.body, "Body");
+});
+
+test("preferredTools ignores malformed entries and bounds the list", () => {
+	const names = Array.from({ length: 17 }, (_, i) => `tool-${i}`);
+	const lines = [
+		"---", "name: custom", "preferredTools:", "  - { name: read }", "  - [read]", "  - 42", "  - true",
+		"  - 'gre*'", "  - 'gr?p'", "  - 'with space'", "  - ' padded'", "  - 'placed\tinside'",
+		"  - 'with\u001bcontrol'", "  - 'trailing\u2028'", "  - 'unicode\u200bspace'",
+		`  - ${"a".repeat(65)}`, ...names.flatMap((name) => [`  - ${name}`, `  - ${name}`]), "---",
+	];
+	const persona = parsePersona(lines.join("\n"), "/p/custom.md");
+	assert.deepEqual(persona?.preferredTools, names.slice(0, 16));
+	assert.equal(persona?.tools, undefined);
+	for (const authored of ["read", "{ name: read }", "['*', 'with space']"]) {
+		assert.equal(parsePersona(`---\nname: custom\npreferredTools: ${authored}\n---`, "/p/custom.md")?.preferredTools, undefined);
+	}
+});
+
+test("preferredTools preserves an explicitly empty list", () => {
+	assert.deepEqual(parsePersona("---\nname: custom\npreferredTools: []\n---", "/p/custom.md")?.preferredTools, []);
+	assert.equal(parsePersona("---\nname: custom\n---", "/p/custom.md")?.preferredTools, undefined);
+});
+
 test("parsePersona returns null when the name is missing", () => {
 	assert.equal(parsePersona("---\nlabel: x\n---\nbody", "/s"), null);
 });
@@ -244,14 +275,14 @@ test("with no spine the composition is BYTE-IDENTICAL to the pre-spine result", 
 	}
 });
 
-test("audit council params include peers: true (adoption example)", () => {
-	const audit = parsePersona(
-		"---\nname: audit\npersona: true\ncouncil:\n  strategy: synthesize\n  roster: review\n  params: { synthesizer: reviewer, peers: true }\n---\nAudit supervisor.",
-		"/p/audit.md",
+test("a custom synthesis council can opt in to peer communication", () => {
+	const panel = parsePersona(
+		"---\nname: panel\npersona: true\ncouncil:\n  strategy: synthesize\n  roster: review\n  params: { synthesizer: reviewer, peers: true }\n---\nReview supervisor.",
+		"/p/panel.md",
 	)!;
-	assert.equal(audit.council?.strategy, "synthesize");
-	assert.equal(audit.council?.roster, "review");
-	assert.deepEqual(audit.council?.params, { synthesizer: "reviewer", peers: true });
+	assert.equal(panel.council?.strategy, "synthesize");
+	assert.equal(panel.council?.roster, "review");
+	assert.deepEqual(panel.council?.params, { synthesizer: "reviewer", peers: true });
 });
 
 test("resolveCouncilInvocation borrows a named persona's council without changing the active caller", () => {

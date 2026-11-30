@@ -135,7 +135,7 @@ async function boot(opts: {
 	if (opts.initialModels) fs.writeFileSync(path.join(fresh, "persona", "config.json"), JSON.stringify({
 		"judge-host": { models: opts.initialModels }, other: { models: { operator: "beta/two" } },
 	}));
-	process.env.PI_AGENT_DIR = fresh;
+	process.env.PI_CODING_AGENT_DIR = fresh;
 	const m = makeMockPi();
 	const runs: AgentRunSpec[] = [];
 	const engines: EngineFactories = opts.engines ?? {
@@ -588,6 +588,48 @@ test("a model-fallback toast is sanitised and can never throw into the run", asy
 		assert.match(String(result.content?.[0]?.text ?? ""), /untrusted data/i);
 	}
 });
+
+for (const [kind, phase, error] of [
+	["strategy", { strategy: "missing-strategy", roster: "panel" }, 'unknown strategy "missing-strategy"'],
+	["roster", { strategy: "fanout", roster: "missing-roster" }, 'unknown roster "missing-roster"'],
+	["judge parameter", { strategy: "judge", roster: "panel" }, '"judge" requires params.judge'],
+	["compete parameter", { strategy: "compete", roster: "panel" }, '"compete" requires params.judge'],
+	["malformed judge parameter", { strategy: "judge", roster: "panel", params: { judge: 42 } }, '"judge": params.judge must be an agent name'],
+] as const) {
+	for (const hasUI of [true, false]) {
+		test(`a bad flow ${kind} identifies its phase before model setup (${hasUI ? "background" : "inline"})`, async () => {
+			const cwd = projectWith("panel: [operator, scout]\n");
+			fs.mkdirSync(path.join(cwd, ".pi", "flows"), { recursive: true });
+			fs.writeFileSync(path.join(cwd, ".pi", "flows", "bad-ref.flow.json"), JSON.stringify({
+				name: "bad-ref",
+				phases: [
+					{ id: "plan", strategy: "fanout", roster: "panel" },
+					{ id: "review", ...phase, needs: ["plan"] },
+				],
+			}));
+			const h = await boot({ cwd, hasUI, persona: personaOf("Host."), select: () => "beta/two" });
+			try {
+				const flow = h.m.tool("flow") as { execute: AnyFn };
+				const result = await flow.execute("bad-ref", { name: "bad-ref", task: "review" }, undefined, undefined, h.ctx);
+				if (hasUI) {
+					const texts = () => h.m.sentMessages().map(({ message }) => String((message as { content?: string }).content));
+					await waitUntil(() => texts().some((text) => text.includes("1 failed")), "the failed flow completion");
+					assert.deepEqual(h.titles, [], "an invalid flow must not open a model picker");
+					assert.ok(texts().some((text) => text.includes('phase "review"') && text.includes(error)), texts().join("\n"));
+				} else {
+					assert.equal(result.isError, true);
+					assert.equal(result.details.failureKind, "contract");
+					assert.equal(result.details.failedPhase, "review");
+					assert.ok(result.details.error.startsWith(error), result.details.error);
+				}
+				assert.deepEqual(h.savedModels(), {}, "an invalid flow must not save model assignments");
+				assert.deepEqual(h.runs, [], "an invalid flow must not start workers");
+			} finally {
+				await h.m.fire("session_shutdown", {}, h.ctx);
+			}
+		});
+	}
+}
 
 for (const mode of ["rpc", "tui"] as const) {
 	for (const kind of ["council", "flow"] as const) {

@@ -4,7 +4,7 @@ import { Type } from "typebox";
 import { fenceUntrusted } from "../core/fence.ts";
 import { resultReceiptHint } from "../results/retrieval.ts";
 import { expandDetailHint, failureDetails, formatCouncilCallLabel, isInline, toastCause } from "../extension/shared.ts";
-import { knownParams, missingRequiredParams, strategyCatalog } from "../orchestration/strategy.ts";
+import { knownParams, strategyCatalog, validateRequiredParams } from "../orchestration/strategy.ts";
 import { memberBaseLabel, parseRuntimeRosterMember, type RosterMember } from "../orchestration/roster.ts";
 import { formatCouncilResult, humanizeAggregateResult } from "../orchestration/render.ts";
 import type { FailureKind } from "../orchestration/types.ts";
@@ -13,6 +13,7 @@ import { resolveCouncilInvocation } from "../persona/persona.ts";
 import type { OrchestrationGrammar, Persona } from "../persona/persona.ts";
 import type { PersonaController } from "../persona/controller.ts";
 import { Text } from "@earendil-works/pi-tui";
+import { compactDiagnosticPreview, projectFailureReport } from "../ui/failure-report.ts";
 import { renderPendingCall } from "../ui/pending-call.ts";
 import { createReportBody } from "../ui/report-body.ts";
 import { orchestrationLaunchLines, withOrchestrationRequest, type OrchestrationLaunchSnapshot } from "../ui/orchestration-launch.ts";
@@ -65,7 +66,7 @@ export function registerCouncilTool(pi: ExtensionAPI, d: CouncilToolDeps): void 
 		persona: Type.Optional(
 			Type.String({
 				description:
-					'Installed persona whose declared council profile to use (for example "magi"). This borrows only its council strategy/roster/params; the active caller remains in control.',
+					"Override only when borrowing a different installed persona's council. Omit for the active persona's own panel and arbiter.",
 			}),
 		),
 		strategy: Type.Optional(
@@ -93,16 +94,14 @@ export function registerCouncilTool(pi: ExtensionAPI, d: CouncilToolDeps): void 
 			"Convene a council of specialists with controlled, complementary biases to deliberate a",
 			"decision or run a coordinated method over a task — returns the selected strategy's result,",
 			"preserving vote tally and dissent when produced.",
-			"Scale it to the task: convene when the method adds value — NOT before every decision, and a",
-			"routine task does not deserve a whole panel. Then act on the result yourself and re-convene only",
-			"when acting surfaces a NEW decision. Do NOT use it for plain independent parallel work: that is",
-			"`delegate`. Interactive sessions run a council in the background: you get a run id at once and ONE",
+			"Use the method the user requests, including for small tasks. Otherwise convene when the configured method adds value.",
+			"Use `map` for a uniform batch with per-item results, and `delegate` for individually specified hand-offs.",
+			"Act on the result and reconvene when a new decision arises. Interactive sessions run a council in the background: you get a run id at once and ONE",
 			"follow-up carries the ruling, so end your turn and never poll it; headless sessions return the",
 			"ruling inline.",
-			'Use `persona: "magi"` to invoke an installed persona\'s declared council without switching away',
-			"from the active caller; its prompt, model, tools, and permissions are never inherited.",
-			"Pass `members` to seat an ad-hoc panel for one call, or `params` to vary the profile's default",
-			'council — e.g. { "reflect": false }.',
+			"Call with just `question` to run the active persona's council. A different `persona` borrows only its declared council settings.",
+			"For an ad-hoc panel, use installed agent names in `members`; give two instances of the same agent different `role` values.",
+			"Use `params` to vary the selected method for this call.",
 			"Pick the strategy by problem class (`*` = required param):",
 		].join(" ")}
 ${strategyCatalog()}`,
@@ -116,9 +115,9 @@ ${strategyCatalog()}`,
 				members: params.members,
 				params: params.params as Record<string, unknown> | undefined,
 			});
-			// A call that cannot run (no such persona, a missing `required` param) is refused HERE, as an
+			// A call that cannot run (no such persona, a missing or malformed required param) is refused HERE, as an
 			// immediate tool error — before a run, a tree row or the model picker exists.
-			const error = resolved.ok ? missingRequiredParams(resolved.value.strategy, resolved.value.params) : resolved.error;
+			const error = resolved.ok ? validateRequiredParams(resolved.value.strategy, resolved.value.params) : resolved.error;
 			if (!resolved.ok || error) {
 				return {
 					content: [{ type: "text", text: `council failed: ${error}` }],
@@ -266,17 +265,19 @@ ${strategyCatalog()}`,
 			const body = sanitizeTerminalText(d.body || (first && first.type === "text" ? first.text : ""));
 			const metadata = d.launch ? `\n\nLaunch request (Pi may clamp effort):\n${orchestrationLaunchLines(d.launch, expanded, context).join("\n")}` : "";
 			if (failed) {
-				const cause = compactInlineText([d.failureKind, d.error].filter((part): part is string => !!part).join(" · "), { maxChars: 160 });
+				const report = projectFailureReport(body, d.error, "council");
+				const cause = compactInlineText([d.failureKind, report.cause].filter((part): part is string => !!part).join(" · "), { maxChars: 160 });
 				// The call line above already says "council"; the heading carries only the outcome.
 				const title = () => theme.fg("error", theme.bold(`failed${cause ? ` · ${cause}` : ""}`));
 				if (expanded) {
 					// Only a completed council retains a ruling body; preflight/host errors are literal.
-					if (typeof d.body === "string") return createReportBody(body || "(no ruling)", theme, { header: title, footer: metadata }, context?.lastComponent);
-					return new Text(`${title()}\n${theme.fg("toolOutput", body || "(no ruling)")}${theme.fg("dim", metadata)}`, 0, 0);
+					if (typeof d.body === "string") return createReportBody(report.fullBody || "(no ruling)", theme, { header: title, footer: metadata }, context?.lastComponent);
+					return new Text(`${title()}\n${theme.fg("toolOutput", report.fullBody || "(no ruling)")}${theme.fg("dim", metadata)}`, 0, 0);
 				}
-				const preview = compactVisibleText(body || "(no ruling)", { maxLines: 3, maxLineChars: 100 });
-				const hint = preview.truncated ? `\n${theme.fg("dim", expandDetailHint(context))}` : "";
-				return new Text(`${title()}\n${theme.fg("toolOutput", preview.text)}${hint}${theme.fg("dim", metadata)}`, 0, 0);
+				const renderPreview = d.error || typeof d.body === "string" ? compactVisibleText : compactDiagnosticPreview;
+				const preview = renderPreview(report.compactBody, { maxLines: 3, maxLineChars: 100 });
+				const hint = preview.truncated || report.hiddenDiagnostic ? `\n${theme.fg("dim", expandDetailHint(context))}` : "";
+				return new Text(`${title()}${report.compactBody ? `\n${theme.fg("toolOutput", preview.text)}` : ""}${hint}${theme.fg("dim", metadata)}`, 0, 0);
 			}
 			const text = formatCouncilResult(
 				{ headline: d.headline, status: d.status, tally: d.tally, usedFallback: d.usedFallback, body },

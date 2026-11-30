@@ -83,7 +83,7 @@ interface Harness {
 async function boot(selectModel: (title: string, options: string[]) => string): Promise<Harness> {
 	const agentDir = tempDir("pi-persona-aux-model-user-");
 	seedDefaults(REPO_ROOT, path.join(agentDir, "persona"), true);
-	process.env.PI_AGENT_DIR = agentDir;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
 	const personaFile = path.join(agentDir, "persona", "agents", "display-host.md");
 	fs.mkdirSync(path.dirname(personaFile), { recursive: true });
 	fs.writeFileSync(personaFile, personaText());

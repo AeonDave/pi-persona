@@ -46,6 +46,24 @@ test("malformed history and native errors fall back to literal content", () => {
 	assert.match(plain(component.render(80)), /failed[\s\S]*parser failed/);
 });
 
+test("a stored outline renders a bounded computed method whose control characters disappear on screen", () => {
+	const tool = makeCodeOutlineTool();
+	const component = new ToolExecutionComponent("code_outline", "saved-method", { path: "a.ts" }, {}, tool, { requestRender() {} } as unknown as TUI, process.cwd());
+	// The TypeScript grammar accepts a string-literal computed name containing DEL.
+	const show = (name: string) => {
+		const symbols = [{ name, kind: "method", container: "Box", startLine: 2, endLine: 2 }];
+		component.updateResult({ content, details: { ...details, symbols, totalMatches: 1, returned: 1, hasMore: false, truncated: false }, isError: false });
+		return plain(component.render(80));
+	};
+	const rawName = "method" + "\x7f".repeat(20_000);
+	assert.match(show(rawName), /1 of 1 matching symbols/);
+	component.setExpanded(true);
+	assert.match(show(rawName), /"method" \[method\] in "Box" L2-2/);
+	assert.doesNotMatch(plain(component.render(80)), /\x7f/);
+	assert.match(show("m".repeat(20_000)), /CANONICAL/);
+	assert.match(show("\x7f".repeat(33_000)), /CANONICAL/);
+});
+
 test("a failed outline body honours the output pad like the call row and the success card", () => {
 	const tool = makeCodeOutlineTool();
 	const component = new ToolExecutionComponent("code_outline", "pad", { path: "a.ts" }, { outputPad: 2 }, tool, { requestRender() {} } as unknown as TUI, process.cwd());

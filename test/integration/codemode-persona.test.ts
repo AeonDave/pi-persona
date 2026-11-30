@@ -237,6 +237,7 @@ async function scaffold(root: string): Promise<{ cwd: string; agentDir: string }
 	const cwd = join(root, "workspace");
 	const agentDir = join(root, "agent");
 	await mkdir(join(cwd, ".pi", "agents"), { recursive: true });
+	await writeFile(join(cwd, ".pi", "agents", "read-helper.md"), "---\nname: read-helper\ntools: [read]\n---\nRead the assigned file and report relevant facts.\n");
 	await mkdir(agentDir, { recursive: true });
 	return { cwd, agentDir };
 }
@@ -253,8 +254,8 @@ async function exists(path: string): Promise<boolean> {
 test("native codemode harness joins extension shutdown before deleting its temporary profile", async () => {
 	const root = await mkdtemp(join(tmpdir(), "pi-persona-codemode-shutdown-"));
 	const { cwd, agentDir } = await scaffold(root);
-	const previousAgentDir = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = agentDir;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
 	let h: Harness | undefined;
 	try {
 		await writeFile(join(cwd, ".pi", "agents", "native-probe.md"), "---\nname: native-probe\nlabel: Native Probe\npersona: true\n---\nNative codemode probe supervisor.\n");
@@ -264,8 +265,8 @@ test("native codemode harness joins extension shutdown before deleting its tempo
 		assert.equal(h.telemetryTypes.filter((type) => type === "instance.stopped").length, 1, "dispose awaits the extension lifecycle, not only the SDK listeners");
 	} finally {
 		await h?.dispose();
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 		await rm(root, { recursive: true, force: true });
 	}
 });
@@ -273,8 +274,8 @@ test("native codemode harness joins extension shutdown before deleting its tempo
 test("native codemode: a nested read past singleHeavyChars never nudges, and only the outer printed output drives the nudge", { timeout: 90_000 }, async () => {
 	const root = await mkdtemp(join(tmpdir(), "pi-persona-codemode-native-"));
 	const { cwd, agentDir } = await scaffold(root);
-	const previousAgentDir = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = agentDir;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
 	let h: Harness | undefined;
 	try {
 		await writeFile(
@@ -371,17 +372,93 @@ test("native codemode: a nested read past singleHeavyChars never nudges, and onl
 		assert.equal(second.nudgesBefore, 0, "nothing was minted after 2 steps — the nested read consumed no step");
 	} finally {
 		await h?.dispose();
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 		await rm(root, { recursive: true, force: true });
 	}
 });
 
+for (const { name, grantRead } of [
+	{ name: "use structured code_outline ranges to read one method", grantRead: true },
+	{ name: "code_outline works with read excluded from the session grant", grantRead: false },
+]) {
+	test(`native codemode: ${name}`, { timeout: 90_000 }, async () => {
+		const root = await mkdtemp(join(tmpdir(), "pi-persona-codemode-outline-"));
+		const { cwd, agentDir } = await scaffold(root);
+		const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+		process.env.PI_CODING_AGENT_DIR = agentDir;
+		let h: Harness | undefined;
+		try {
+			await writeFile(
+				join(cwd, ".pi", "agents", "native-probe.md"),
+				"---\nname: native-probe\nlabel: Native Probe\npersona: true\n---\nNative codemode probe supervisor.\n",
+			);
+			const selected = ["  selected() {", "", '    return "SELECTED_SOURCE";', "  }"];
+			await writeFile(join(cwd, "fixture.ts"), [
+				"class Box {",
+				'  before() { return "BEFORE_SOURCE"; }',
+				...selected,
+				'  after() { return "AFTER_SOURCE"; }',
+				"}",
+			].join("\n"));
+
+			const tools = ["code_outline", "codemode", ...(grantRead ? ["read"] : [])];
+			h = await harness({ persona: "native-probe", tools, cwd, agentDir });
+			const { session, setResponses, results, notifications } = h;
+			assert.ok(notifications.includes("persona: Native Probe active"), "the test persona is active");
+			assert.equal(session.getCallableToolNames().includes("read"), grantRead, "the session grant controls nested read access");
+			const script = [
+				'const outline = await tools.code_outline({ path: "fixture.ts" });',
+				'const method = outline.symbols.find((symbol) => symbol.name === "selected" && symbol.container === "Box");',
+				'if (!method) throw new Error("Missing Box.selected from outline");',
+				'const source = await tools.read({ path: "fixture.ts", offset: method.startLine, limit: method.endLine - method.startLine + 1 });',
+				'text(source);',
+			].join("\n");
+			const delivered: Array<{ toolName: string; text: string; isError: boolean }> = [];
+			setResponses([
+				fauxAssistantMessage(fauxToolCall("codemode", { code: script }, { id: "cm-outline" }), { stopReason: "toolUse" }),
+				(context) => {
+					for (const message of context.messages) {
+						if (message.role === "toolResult") {
+							delivered.push({ toolName: message.toolName, text: textOf(message), isError: message.isError });
+						}
+					}
+					return fauxAssistantMessage("done");
+				},
+			]);
+			await session.prompt("Find and read only Box.selected using codemode.");
+
+			assert.deepEqual(delivered.map(({ toolName, isError }) => ({ toolName, isError })), [{ toolName: "codemode", isError: !grantRead }]);
+			const output = delivered[0]?.text ?? "";
+			if (grantRead) {
+				const body = output.replace(/^Script completed\nWall time [\d.]+ seconds\nOutput:\n/, "");
+				assert.equal(body, `${selected.join("\n")}\n\n[2 more lines in file. Use offset=7 to continue.]`);
+			} else {
+				assert.match(output, /tools\.read does not exist/);
+				assert.doesNotMatch(output, /(?:BEFORE|SELECTED|AFTER)_SOURCE/);
+			}
+			assert.deepEqual(
+				results.map(({ toolName, parentToolCallId, isError }) => ({ toolName, parentToolCallId, isError })),
+				[
+					{ toolName: "code_outline", parentToolCallId: "cm-outline", isError: false },
+					...(grantRead ? [{ toolName: "read", parentToolCallId: "cm-outline", isError: false }] : []),
+					{ toolName: "codemode", parentToolCallId: undefined, isError: !grantRead },
+				],
+			);
+		} finally {
+			await h?.dispose();
+			if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+			else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+			await rm(root, { recursive: true, force: true });
+		}
+	});
+}
+
 test("native codemode: the same heavy file read DIRECTLY does nudge — the nested silence is the nesting, not the size", { timeout: 90_000 }, async () => {
 	const root = await mkdtemp(join(tmpdir(), "pi-persona-codemode-dump-"));
 	const { cwd, agentDir } = await scaffold(root);
-	const previousAgentDir = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = agentDir;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
 	let h: Harness | undefined;
 	try {
 		await writeFile(
@@ -414,13 +491,14 @@ test("native codemode: the same heavy file read DIRECTLY does nudge — the nest
 		assert.ok(direct.chars > 40_000, `the direct result is past singleHeavyChars (${direct.chars} chars)`);
 		const model = delivered[1] ?? "";
 		assert.match(model, new RegExp(CHECKPOINT), "a model-visible fat dump nudges");
+		assert.match(model, /read-helper/, "the reminder names a reachable worker");
 		assert.match(model, /one direct tool result/, "…through the dump trigger");
 		assert.match(model, new RegExp(HEAVY), "…and this is the very payload the nested read swallowed");
 		assert.equal(nudges.length, 1, `one card, from that result: ${JSON.stringify(nudges)}`);
 	} finally {
 		await h?.dispose();
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 		await rm(root, { recursive: true, force: true });
 	}
 });
@@ -428,8 +506,8 @@ test("native codemode: the same heavy file read DIRECTLY does nudge — the nest
 test("native codemode: a persona-denied nested bash call is refused by the runtime gate and never runs", { timeout: 90_000 }, async () => {
 	const root = await mkdtemp(join(tmpdir(), "pi-persona-codemode-deny-"));
 	const { cwd, agentDir } = await scaffold(root);
-	const previousAgentDir = process.env.PI_AGENT_DIR;
-	process.env.PI_AGENT_DIR = agentDir;
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
 	let h: Harness | undefined;
 	try {
 		await writeFile(
@@ -486,8 +564,8 @@ test("native codemode: a persona-denied nested bash call is refused by the runti
 		assert.equal(await exists(marker), false, "the denied command never ran");
 	} finally {
 		await h?.dispose();
-		if (previousAgentDir === undefined) delete process.env.PI_AGENT_DIR;
-		else process.env.PI_AGENT_DIR = previousAgentDir;
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 		await rm(root, { recursive: true, force: true });
 	}
 });

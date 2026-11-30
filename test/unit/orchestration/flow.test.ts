@@ -24,6 +24,45 @@ const flow = (phases: unknown[], name = "f"): string => JSON.stringify({ name, p
 const usage = () => ({ input: 1, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 1 });
 const ok = (agent: string, output: string): AgentResult => ({ agent, output, usage: usage(), ok: true });
 
+test("saving a plan stops every remaining old-session phase and keeps the reviewed work without journaling a release", async () => {
+	const parsed = parseFlow(flow([
+		{ id: "plan", strategy: "s", gate: "plan" }, { id: "other", strategy: "s" },
+		{ id: "build", strategy: "s", needs: ["plan"] }, { id: "independent", strategy: "s", needs: ["other"] },
+	]));
+	assert.ok(parsed.ok);
+	const ran: string[] = [];
+	const journal: { gateApproved?: boolean }[] = [];
+	const outcome = await runFlow(parsed.flow, "objective", {
+		hash: "test", journal: entry => journal.push(entry),
+		runPhase: async ({ phase }) => { ran.push(phase.id); return ok(phase.id, "whole " + phase.id); },
+		approveGate: async () => ({ planId: "a".repeat(64), open: "later" }),
+	});
+	assert.deepEqual(ran, ["plan", "other"]);
+	assert.equal(outcome.ok, false);
+	assert.equal(outcome.stoppedAtGate, "plan");
+	assert.equal(outcome.approvedPlan?.open, "later");
+	assert.match(outcome.output, /\/plans a{64}/);
+	assert.doesNotMatch(outcome.output, /not approved/);
+	assert.equal(journal.some(entry => entry.gateApproved), false);
+});
+
+test("plan gates hash independently from ordinary gates, fail closed without an approver, and retain save failures", async () => {
+	const old = parseFlow(flow([{ id: "draft", strategy: "s", gate: true }]));
+	const current = parseFlow(flow([{ id: "draft", strategy: "s", gate: "plan" }]));
+	assert.ok(old.ok && current.ok);
+	assert.notEqual(flowRunHash(current.flow, "task", "cwd"), flowRunHash(old.flow, "task", "cwd"));
+	const deps = { hash: "x", runPhase: async () => ok("draft", "complete plan") };
+	const rejected = await runFlow(current.flow, "task", deps);
+	assert.equal(rejected.stoppedAtGate, "draft");
+	assert.equal(rejected.ok, false, "terminal plan gates still require operator approval");
+	assert.equal(rejected.output.match(/complete plan/g)?.length, 1);
+	const failed = await runFlow(current.flow, "task", { ...deps, approveGate: async () => ({ error: "archive inaccessible" }) });
+	assert.equal(failed.ok, false);
+	assert.equal(failed.failureKind, "contract");
+	assert.equal(failed.error, "archive inaccessible");
+	assert.match(failed.output, /complete plan[\s\S]*archive inaccessible/);
+});
+
 test("parseFlow accepts a valid JSON DAG over strategies", () => {
 	const r = parseFlow(
 		flow([
@@ -76,6 +115,30 @@ test("parseFlow rejects malformed JSON, empty/duplicate/dangling phases", () => 
 	assert.equal(parseFlow(flow([{ id: "a", strategy: "s", needs: ["ghost"] }])).ok, false, "dangling need");
 	assert.equal(parseFlow(flow([{ id: "a" }])).ok, false, "missing strategy");
 	assert.equal(parseFlow(JSON.stringify({ phases: [{ id: "a", strategy: "s" }] })).ok, false, "missing name");
+});
+
+test("parseFlow rejects malformed optional execution fields and identifies the phase and field", async (t) => {
+	const invalid: Record<string, unknown[]> = {
+		needs: ["review", ["review", 1], null],
+		gate: ["true", 1, null],
+		roster: [42, "  ", null],
+		params: [[], "majority", null],
+	};
+	for (const [field, values] of Object.entries(invalid)) {
+		await t.test(field, () => {
+			for (const value of values) {
+				const parsed = parseFlow(flow([{ id: "review", strategy: "s" }, { id: "ship", strategy: "s", [field]: value }]));
+				assert.ok(!parsed.ok, `rejected ${field}=${JSON.stringify(value)}`);
+				assert.match(parsed.error, new RegExp(`phase "ship"\\.${field}\\b`));
+			}
+		});
+	}
+});
+
+test("parseFlow keeps the canonical shape for an explicit false gate and empty execution options", () => {
+	const phase = { id: "review", strategy: "s", needs: [], params: {} };
+	const parsed = parseFlow(flow([{ ...phase, gate: false }]));
+	assert.deepEqual(parsed, { ok: true, flow: { name: "f", phases: [phase] } });
 });
 
 test("parseFlow keeps a path-hostile flow name — the name is identity, the filename is an encoding of it", () => {

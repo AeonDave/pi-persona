@@ -161,6 +161,17 @@ test("the standing default delegates bounded multi-step execution while keeping 
 	assert.match(sync, /Fan independent legs out in one `delegate` call \(the call returns when they finish\)\./);
 });
 
+test("a direct-first persona keeps the hand-off contract without the early delegation default", () => {
+	const base = { agents: AGENTS, teams: {}, flows: [], standing: true, background: true, preferDirect: true };
+	const brief = buildDelegationBrief({ ...base, requireBrief: true }) ?? "";
+	assert.match(brief, /work directly by default/i);
+	assert.match(brief, /single: agent \+ task \+ a complete brief/i);
+	assert.ok(brief.includes(END_TURN_NOTE));
+	assert.match(brief, /that worker's `skills` field.*confirmed installed names/i);
+	assert.doesNotMatch(brief, /Default to an early hand-off|Fan independent legs out|Convene `council` by problem class/);
+	assert.doesNotMatch(buildDelegationBrief({ ...base, agents: [] }) ?? "", /hand work off as a reflex/);
+});
+
 test("the standing brief gives ONE task-tier model-sizing sentence after the hand-off shape, with no model names", () => {
 	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing: true, background: true }) ?? "";
 	const sentence = `Models: reuse supplied cached current-provider candidates across turns and tasks until the base model changes. Use \`models\` for targeted lookup or explicit refresh; do not scan again just because the brief reappears. After a base model/provider change, reassess worker choices using refreshed candidates if supplied (★ = your session provider). Low/medium/high rank relative advertised API cost among recent candidates from the same provider only when numeric prices exist; missing or zero is unknown. An insufficient comparison set is also unknown. Prefer candidates near your current model's name and numbered generation before comparing cost; an older model is not preferred merely because it is cheaper. Choose the least expensive candidate capable of the bounded task; spend more only when task fit warrants it. Cost tier does not imply capability or reasoning effort. Catalog visibility is not account support. ${MODEL_SELECTION_GUIDANCE} Prefer the current provider by default; use another configured provider/model for a leg only if the user explicitly requests or authorizes it. Never guess stale ids or silently switch provider/billing.`;
@@ -670,7 +681,9 @@ test("buildExocomBrief: the bound is pinned verbatim, so it cannot drift into a 
 test("buildExocomBrief: the sub-agent hand-off appears only when this persona can actually delegate", () => {
 	const yes = buildExocomBrief(PEERS, { canDelegate: true, canAskHuman: true, tools: ALL_EXOCOM_TOOLS }) ?? "";
 	const no = buildExocomBrief(PEERS, { canDelegate: false, canAskHuman: true, tools: ALL_EXOCOM_TOOLS }) ?? "";
+	const direct = buildExocomBrief(PEERS, { ...XOPTS, preferDirect: true }) ?? "";
 	assert.match(yes, /goes to a sub-agent, which reports back instead of conversing/);
+	assert.doesNotMatch(direct, /goes to a sub-agent/, "the peer brief respects the active persona's direct-work policy");
 	assert.doesNotMatch(no, /goes to a sub-agent/, "a persona that cannot fan out is not told to");
 	assert.doesNotMatch(no, /measure X/);
 	assert.match(no, /no longer moves the work this turn is for/, "only the hand-off clause drops, not the bound");

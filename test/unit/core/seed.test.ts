@@ -449,6 +449,25 @@ test("migration accepts multiple exact historical versions for one seeded defaul
 	}
 });
 
+test("a pristine seeded flow upgrades in the flows directory and a customized flow stays intact", () => {
+	const user = userDir();
+	const name = "gated-build.flow.json";
+	for (const dir of ["agents", "flows"]) fs.mkdirSync(path.join(user, dir));
+	const target = path.join(user, "flows", name);
+	const other = path.join(user, "agents", name);
+	const previous = "old flow";
+	const spec = { size: previous.length, sha256: createHash("sha256").update(previous).digest("hex") };
+	const options = { legacyDefaults: { [`flows/${name}`]: spec } };
+	fs.writeFileSync(target, previous);
+	fs.writeFileSync(other, previous);
+	assert.deepEqual(migratePristineSeededDefaults(REPO_ROOT, user, options).migrated, [target]);
+	assert.equal(read(target), read(path.join(REPO_ROOT, "flows", name)));
+	assert.equal(read(other), previous);
+	fs.writeFileSync(target, "our flow");
+	assert.deepEqual(migratePristineSeededDefaults(REPO_ROOT, user, options).migrated, []);
+	assert.equal(read(target), "our flow");
+});
+
 test("migration applies dependencies from the historical version that actually matched", () => {
 	const b = tempDir("pi-persona-migration-bundled-");
 	const u = userDir();

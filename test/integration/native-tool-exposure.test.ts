@@ -1,16 +1,152 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
-import { createAgentSession, DefaultResourceLoader, ModelRegistry, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, DefaultResourceLoader, ModelRegistry, ModelRuntime, SessionManager, SettingsManager, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { nativeToolNames, withNativeToolDefaults } from "../../src/extension/native-tools.ts";
 import { makeCodeOutlineTool } from "../../src/tools/code-outline.ts";
 import { makeShowImageTool } from "../../src/tools/show-image.ts";
 import { PNG } from "pngjs";
 import { makeInProcessEngine } from "../../src/engine/inproc.ts";
 import piPersona from "../../src/extension.ts";
+
+test("defaultTools advice follows startup and explicit persona selections without changing Pi's loadout", { timeout: 20_000 }, async () => {
+	const root = await mkdtemp(join(tmpdir(), "pi-persona-native-advisory-"));
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	const previousPersona = process.env.PI_PERSONA_DEFAULT;
+	process.env.PI_CODING_AGENT_DIR = root;
+	try {
+		const cwd = join(root, "workspace");
+		const agentsDir = join(cwd, ".pi", "agents");
+		await mkdir(agentsDir, { recursive: true });
+		const native = ["grep", "find", "ls", ...(process.platform === "win32" ? ["powershell"] : [])];
+		await writeFile(join(agentsDir, "quiet.md"), `---\nname: quiet\npersona: true\ntools:\n  deny: [${native.join(", ")}]\n---\nQuiet supervisor.\n`);
+		for (const name of ["dev", "magi"]) {
+			await copyFile(new URL(`../../personas/${name}.md`, import.meta.url), join(agentsDir, `${name}.md`));
+		}
+		await writeFile(join(agentsDir, "custom.md"), "---\nname: custom\npersona: true\npreferredTools: [ls, project_index, find, code_outline, missing_tool]\n---\nCustom supervisor.\n");
+		await writeFile(join(agentsDir, "empty.md"), "---\nname: empty\npersona: true\npreferredTools: []\n---\nSupervisor without tool preferences.\n");
+		const provider = "native-advisory-offline";
+		const faux = fauxProvider({ provider, models: [{ id: "local" }] });
+		const runtime = await ModelRuntime.create({ authPath: join(root, "auth.json"), modelsPath: null,
+			modelsStorePath: join(root, "models.json"), refreshOnCreate: false, allowModelNetwork: false });
+		runtime.registerNativeProvider(faux.provider);
+		await runtime.setRuntimeApiKey(provider, "offline-test-key");
+		const missing = native.filter((name) => name !== "find");
+		for (const scenario of [
+			{ mode: "tui", expected: missing, exerciseLifecycle: true },
+			{ mode: "tui", expected: missing.filter((name) => name !== "grep"), excludeTools: ["gr*"] },
+			{ mode: "tui", expected: [], tools: ["read"] },
+			{ mode: "tui", expected: [], persona: "quiet" },
+			{ mode: "tui", expected: missing, persona: "dev" },
+			{ mode: "tui", expected: ["grep", "ls", "code_outline", ...(process.platform === "win32" ? ["powershell"] : [])], persona: "dev", inactiveTool: "code_outline" },
+			{ mode: "tui", expected: ["council"], persona: "magi", inactiveTool: "council" },
+			{ mode: "tui", expected: ["ls", "project_index"], persona: "custom" },
+			{ mode: "tui", expected: [], persona: "custom", excludeTools: ["ls", "project_index"] },
+			{ mode: "tui", expected: [], persona: "empty" },
+			{ mode: "tui", expected: [], startReason: "reload", exerciseSwitch: true },
+			{ mode: "tui", expected: [], startReason: "reload" },
+			{ mode: "rpc", expected: [], persona: "custom" },
+			{ mode: "print", expected: [] },
+		] as const) {
+			if ("persona" in scenario) process.env.PI_PERSONA_DEFAULT = scenario.persona;
+			else delete process.env.PI_PERSONA_DEFAULT;
+			const inactiveTool = "inactiveTool" in scenario ? scenario.inactiveTool : undefined;
+			const settings = SettingsManager.inMemory({ defaultTools: ["+find"], retry: { enabled: false }, compaction: { enabled: false } });
+			const loader = new DefaultResourceLoader({ cwd, agentDir: root, settingsManager: settings,
+				noSkills: true, noContextFiles: true, noPromptTemplates: true, noThemes: true,
+				...(inactiveTool ? { additionalExtensionPaths: [fileURLToPath(new URL("../../src/extension.ts", import.meta.url))] } : {}),
+				extensionFactories: [(pi) => {
+					pi.registerTool({ ...makeCodeOutlineTool(), name: "project_index", defaultActive: false });
+					if (!inactiveTool) return piPersona(pi);
+				}],
+			});
+			await loader.reload();
+			const { session } = await createAgentSession({ cwd, agentDir: root, model: faux.models[0]!, modelRuntime: runtime,
+				settingsManager: settings, resourceLoader: loader, sessionManager: SessionManager.inMemory(cwd),
+				...("excludeTools" in scenario ? { excludeTools: [...scenario.excludeTools] } : {}),
+				...("tools" in scenario ? { tools: [...scenario.tools] } : {}),
+				...("startReason" in scenario ? { sessionStartEvent: { type: "session_start", reason: scenario.startReason } } : {}),
+			});
+			const notices: Array<{ text: string; level: string | undefined }> = [];
+			const errors: unknown[] = [];
+			const uiContext = {
+				notify: (text: string, level?: string) => notices.push({ text, level }),
+				setStatus: () => {},
+				setWidget: () => {},
+			} as unknown as ExtensionUIContext;
+			const advisories = () => notices.filter(({ text }) => text.startsWith("pi-persona: ") && text.includes("tools inactive."));
+			try {
+				if (inactiveTool) {
+					assert.ok(session.getActiveToolNames().includes(inactiveTool));
+					session.setActiveToolsByName(session.getActiveToolNames().filter(name => name !== inactiveTool));
+				}
+				await session.bindExtensions({ mode: scenario.mode, uiContext, onError: (error) => errors.push(error) });
+				assert.deepEqual(errors, [], "session startup ran without extension errors");
+				assert.deepEqual(advisories().map(({ text, level }) => [text.match(/\+\w+/g), level]),
+					scenario.expected.length ? [[scenario.expected.map((name) => `+${name}`), "info"]] : []);
+				for (const { text } of advisories()) assert.match(text, /to Pi's defaultTools/);
+				if (inactiveTool) assert.ok(!session.getActiveToolNames().includes(inactiveTool));
+				for (const name of missing) assert.ok(!session.getActiveToolNames().includes(name), `${name} stays inactive`);
+				if ("persona" in scenario && scenario.persona === "dev") {
+					await session.prompt("/doctor");
+					const preferred = ["find", "grep", "ls", "code_outline", ...(process.platform === "win32" ? ["powershell"] : [])];
+					assert.ok(notices.at(-1)?.text.includes(`preferred tools: ${preferred.join(", ")} (active:`));
+				}
+				if ("persona" in scenario && scenario.persona === "custom") {
+					await session.prompt("/doctor");
+					assert.match(notices.at(-1)?.text ?? "", /preferred tools: ls, project_index, find, code_outline, missing_tool \(active: find, code_outline\)/);
+					assert.ok(!session.getActiveToolNames().includes("project_index"), "advice leaves the extension tool inactive");
+					if (scenario.mode === "rpc") {
+						await session.prompt("/persona dev");
+						assert.doesNotMatch(notices.at(-1)?.text ?? "", /defaultTools/);
+						await session.prompt("/persona off");
+					}
+				}
+				if ("exerciseSwitch" in scenario) {
+					await session.prompt("/persona custom");
+					assert.match(notices.at(-1)?.text ?? "", /^persona: .* active\npreferred tools inactive\. Add \+ls, \+project_index to Pi's defaultTools/);
+					const runner = session.extensionRunner!;
+					const cycle = runner.getShortcuts({}).get("f8")!;
+					await cycle.handler(runner.createContext()); // custom -> dev
+					assert.deepEqual(advisories().map(({ text }) => text.match(/\+\w+/g)), [missing.map(name => `+${name}`)]);
+					await session.prompt("/persona custom");
+					assert.doesNotMatch(notices.at(-1)?.text ?? "", /defaultTools/, "do not repeat the same advice");
+					await cycle.handler(runner.createContext());
+					assert.equal(advisories().length, 1);
+					for (const name of missing) assert.ok(!session.getActiveToolNames().includes(name), `selecting a preference leaves ${name} inactive`);
+					await session.prompt("/persona off");
+				}
+				if ("exerciseLifecycle" in scenario) {
+					let providerContext = "";
+					faux.setResponses([(context) => { providerContext = JSON.stringify(context.messages); return fauxAssistantMessage("done"); }]);
+					await session.prompt("Reply with done.");
+					assert.match(providerContext, /Reply with done/);
+					assert.doesNotMatch(providerContext, /native tools inactive/);
+					for (const reason of ["reload", "resume", "new", "fork", "startup"] as const) {
+						await session.extensionRunner?.emit({ type: "session_start", reason });
+					}
+					await session.prompt("/doctor");
+					assert.match(notices.at(-1)?.text ?? "", /\nnative tools inactive\. Add \+grep/);
+					assert.equal(advisories().length, 1, "turns and subsequent lifecycle events do not repeat the notice");
+					assert.deepEqual(errors, [], "turn and lifecycle hooks completed");
+				}
+			} finally {
+				await session.extensionRunner?.emit({ type: "session_shutdown", reason: "quit" });
+				session.dispose();
+			}
+		}
+	} finally {
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+		if (previousPersona === undefined) delete process.env.PI_PERSONA_DEFAULT;
+		else process.env.PI_PERSONA_DEFAULT = previousPersona;
+		await rm(root, { recursive: true, force: true });
+	}
+});
 
 test("Pi SDK exposes native search, code-outline and image preview tools against the session cwd", { timeout: 20_000 }, async () => {
 	const previousOffline = process.env.PI_OFFLINE;

@@ -51,8 +51,9 @@ function extractDiff(output: string): { summary: string; diff: string } | undefi
 	const j = output.lastIndexOf("\n" + DIFF_FENCE_OPEN);
 	const i = j >= 0 ? j + 1 : output.startsWith(DIFF_FENCE_OPEN) ? 0 : -1;
 	if (i < 0) return undefined;
-	const body = output.slice(i).match(TAIL_DIFF_FENCE)?.[1]?.trim();
-	return body ? { summary: output.slice(0, i).trim(), diff: body } : undefined;
+	// The output renderer supplies the newline before the closing fence. All other bytes belong to the patch.
+	const body = output.slice(i).match(TAIL_DIFF_FENCE)?.[1]?.replace(/\n$/, "");
+	return body?.trim() ? { summary: output.slice(0, i).trim(), diff: body } : undefined;
 }
 
 /** Clip a diff for the ballot only — the winner's diff is always returned in full. */
