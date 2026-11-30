@@ -20,6 +20,7 @@ import { existsSync, readFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { tempDir } from "../setup/temp-dir.ts";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const PROBE = path.join(REPO_ROOT, "test", "fixtures", "env-probe.mjs");
@@ -115,14 +116,16 @@ for (const script of ["test", "test:unit"] as const) {
 		assert.equal(existsSync(agentDir ?? ""), false, `the sandbox must not outlive its process — ${agentDir} is still on disk`);
 	});
 
-	test(`npm run ${script} does not accept an exported PI_AGENT_DIR that merely LOOKS like the sandbox`, () => {
-		// The child recognises the dir it inherited by name, so it does not mint one per test file.
-		// Recognition by name alone is spoofable: a directory called <sandbox prefix>-anything, sitting
-		// anywhere on disk, would be honoured and a `PI_PERSONA_SEED=on` run would seed straight into
-		// it. Being inside the temp dir has to be part of the recognition, not just the minting.
-		const decoy = path.join(REPO_ROOT, "pi-persona-test-agentdir-decoy");
+	test(`npm run ${script} keeps the inherited sandbox and replaces a sandbox-shaped checkout path`, () => {
+		const inheritedSandbox = process.env.PI_AGENT_DIR;
+		assert.ok(inheritedSandbox, "the parent test already has a sandbox");
+		assert.equal(probe(script, { ...POISON, PI_AGENT_DIR: inheritedSandbox }).agentDir, inheritedSandbox);
+		// Simulate a checkout under the OS temp dir regardless of where the suite is running.
+		const checkout = tempDir("pi-persona-test-checkout-");
+		const decoy = path.join(checkout, "pi-persona-test-agentdir-decoy");
 		const agentDir = probe(script, { ...POISON, PI_AGENT_DIR: decoy }).agentDir;
-		assert.notEqual(agentDir, decoy, "a sandbox-shaped path outside the temp dir is still the developer's disk");
-		assert.ok(agentDir?.startsWith(os.tmpdir()), `expected a real temp sandbox, got ${agentDir}`);
+		assert.notEqual(agentDir, decoy, "a sandbox-shaped path in a checkout must be replaced");
+		assert.ok(agentDir, "PI_AGENT_DIR is set by the choke point");
+		assert.equal(path.relative(os.tmpdir(), path.dirname(agentDir)), "", "the sandbox is minted directly in the OS temp dir");
 	});
 }

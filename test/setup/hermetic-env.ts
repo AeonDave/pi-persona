@@ -12,7 +12,7 @@
  * variable still set it for themselves, after this has run.
  */
 
-import { basename, resolve } from "node:path";
+import { basename, dirname, relative, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
 import { tempDir } from "./temp-dir.ts";
@@ -52,10 +52,10 @@ const SANDBOX_PREFIX = "pi-persona-test-agentdir-";
 // test FILE per run (~70 for `npm test`) into the temp dir forever.
 function isInheritedSandbox(dir: string | undefined): boolean {
 	if (!dir) return false;
-	// Both halves matter. The name is what lets a child recognise the dir its parent minted instead
-	// of minting another; being under the temp dir is what stops a merely sandbox-SHAPED path — an
-	// exported `PI_AGENT_DIR=<repo>/pi-persona-test-agentdir-x` — from being honoured and seeded into.
-	return basename(dir).startsWith(SANDBOX_PREFIX) && resolve(dir).startsWith(resolve(tmpdir()));
+	// tempDir creates direct children of the OS temp dir. A sandbox-shaped directory inside a
+	// checkout must be replaced even when the checkout itself lives under the OS temp dir.
+	const resolvedDir = resolve(dir);
+	return basename(resolvedDir).startsWith(SANDBOX_PREFIX) && relative(tmpdir(), dirname(resolvedDir)) === "";
 }
 
 if (!isInheritedSandbox(process.env.PI_AGENT_DIR)) {

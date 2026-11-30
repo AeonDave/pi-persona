@@ -12,9 +12,11 @@ import { makeShowImageTool } from "../../src/tools/show-image.ts";
 import { PNG } from "pngjs";
 import { makeInProcessEngine } from "../../src/engine/inproc.ts";
 import piPersona from "../../src/extension.ts";
+import { tempDir } from "../setup/temp-dir.ts";
 
 test("defaultTools advice follows startup and explicit persona selections without changing Pi's loadout", { timeout: 20_000 }, async () => {
-	const root = await mkdtemp(join(tmpdir(), "pi-persona-native-advisory-"));
+	// Telemetry retention can still be traversing this profile after session shutdown.
+	const root = tempDir("pi-persona-native-advisory-");
 	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
 	const previousPersona = process.env.PI_PERSONA_DEFAULT;
 	process.env.PI_CODING_AGENT_DIR = root;
@@ -144,7 +146,6 @@ test("defaultTools advice follows startup and explicit persona selections withou
 		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 		if (previousPersona === undefined) delete process.env.PI_PERSONA_DEFAULT;
 		else process.env.PI_PERSONA_DEFAULT = previousPersona;
-		await rm(root, { recursive: true, force: true });
 	}
 });
 
