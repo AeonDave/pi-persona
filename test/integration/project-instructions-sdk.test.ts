@@ -7,6 +7,7 @@ import { contentText, fauxAssistantMessage, fauxProvider, fauxToolCall, type Tra
 import { createAgentSession, createCodemodeExtension, DefaultResourceLoader, ModelRegistry, ModelRuntime, SessionManager, SettingsManager, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { makeInProcessEngine } from "../../src/engine/inproc.ts";
 import projectInstructions from "../../src/project-instructions.ts";
+import { readPage } from "../../src/project-instructions/read-page.ts";
 import { tempDir } from "../setup/temp-dir.ts";
 
 const localRule = "Use the narrower scope's WIDGET_RULE when modifying files.";
@@ -165,6 +166,7 @@ test("native edit rechecks amended guidance and requires fresh delivery after re
 	const { cwd, requests, promptWith, session } = await fixture(t);
 	const guidance = join(cwd, "nested", "AGENTS.md");
 	const widget = join(cwd, "nested", "widget.ts");
+	await writeFile(guidance, localRule + "\nSECOND_RULE");
 	const edit = (id: string, oldText: string, newText: string) => call("edit", {
 		path: pathToFileURL(widget).href, edits: [{ oldText, newText }],
 	}, id);
@@ -183,21 +185,140 @@ test("native edit rechecks amended guidance and requires fresh delivery after re
 	assert.equal(await readFile(widget, "utf8"), "revised");
 });
 
-test("oversized instructions and workspace links do not authorize a write", async (t) => {
+test("large guidance gates scoped writes until its full native read reaches the model", async (t) => {
+	const { cwd, requests, promptWith } = await fixture(t);
+	const content = "A project rule.\r\n".repeat(680).padEnd(11_585 - "FINAL_LARGE_RULE".length) + "FINAL_LARGE_RULE";
+	await writeFile(join(cwd, "nested", "AGENTS.md"), content);
+	await promptWith(write("nested/widget.ts", "unread"),
+		call("read", { path: "nested/AGENTS.md" }, "large-read"), write("nested/widget.ts", "authorized"));
+	assert.match(result(requests.at(-1)!, "unread").text, /read.*AGENTS\.md/i);
+	assert.match(JSON.stringify(requests[2]), /FINAL_LARGE_RULE/);
+	assert.equal(result(requests.at(-1)!, "authorized").error, false);
+	assert.equal(await readFile(join(cwd, "nested", "widget.ts"), "utf8"), "updated");
+});
+
+test("repairing the selected regular guidance itself still requires its parent's guidance", async (t) => {
+	const { cwd, requests, promptWith } = await fixture(t);
+	await mkdir(join(cwd, "nested", "child"));
+	const guidance = "nested/child/AGENTS.md";
+	await writeFile(join(cwd, guidance), "x".repeat(70_000));
+	await promptWith(write(guidance, "parent-unread"), call("read", { path: "nested/AGENTS.md" }, "parent"),
+		call("edit", { path: guidance, edits: [{ oldText: "x".repeat(70_000), newText: "REPAIRED_RULE" }] }, "repair"),
+		write("nested/child/source.ts", "still-gated"));
+	assert.match(result(requests.at(-1)!, "parent-unread").text, /nested\/AGENTS\.md/);
+	assert.equal(result(requests.at(-1)!, "repair").error, false);
+	assert.equal(await readFile(join(cwd, guidance), "utf8"), "REPAIRED_RULE");
+	assert.match(result(requests.at(-1)!, "still-gated").text, /child\/AGENTS\.md/);
+});
+
+test("scoped edits wait for contiguous native pages from the same guidance revision", async (t) => {
+	const { cwd, requests, promptWith } = await fixture(t);
+	const guidance = "nested/AGENTS.md";
+	const path = join(cwd, guidance);
+	const prefix = "Règle de projet.\r\n".repeat(2_000);
+	await writeFile(path, prefix + "PREVIOUS_TAIL\r\n");
+	await promptWith(call("read", { path: guidance }, "page-one"), write("nested/widget.ts", "incomplete"));
+	assert.match(result(requests.at(-1)!, "page-one").text, /offset=2001/);
+	assert.match(result(requests.at(-1)!, "incomplete").text, /offset=2001/);
+	await writeFile(path, prefix + "NEW_REVISION_TAIL\r\n");
+	await promptWith(call("read", { path: guidance, offset: 2001 }, "orphan"),
+		write("nested/widget.ts", "new-revision-blocked"), call("read", { path: guidance }, "restart"),
+		call("read", { path: guidance, offset: 2002 }, "skipped-line"), write("nested/widget.ts", "gap"),
+		call("read", { path: guidance, offset: 2001 }, "last"), write("nested/widget.ts", "complete"));
+	const messages = requests.at(-1)!;
+	assert.equal(result(messages, "new-revision-blocked").error, true);
+	assert.equal(result(messages, "gap").error, true);
+	assert.equal(result(messages, "complete").error, false);
+	assert.equal(await readFile(join(cwd, "nested/widget.ts"), "utf8"), "updated");
+});
+
+test("a native truncation notice matching the missing byte count cannot stand in for the last rule", async (t) => {
+	const { cwd, requests, promptWith } = await fixture(t);
+	const content = "x\n".repeat(2_000) + "y".repeat(61);
+	await writeFile(join(cwd, "nested", "AGENTS.md"), content);
+	await promptWith(call("read", { path: "nested/AGENTS.md" }, "same-size"),
+		write("nested/widget.ts", "missing-tail"));
+	const messages = requests.at(-1)!;
+	assert.equal(Buffer.byteLength(result(messages, "same-size").text), Buffer.byteLength(content));
+	assert.equal(result(messages, "missing-tail").error, true);
+	assert.equal(await readFile(join(cwd, "nested", "widget.ts"), "utf8"), "original");
+});
+
+test("a read policy that removes native truncation details cannot authorize a same-size partial read", async (t) => {
+	const { cwd, requests, promptWith } = await fixture(t, { guard: (pi) => {
+		pi.on("tool_result", ({ toolName }) => toolName === "read" ? { details: null } : undefined);
+	} });
+	await writeFile(join(cwd, "nested", "AGENTS.md"), "x\n".repeat(2_000) + "y".repeat(61));
+	await promptWith(call("read", { path: "nested/AGENTS.md" }, "filtered"), write("nested/widget.ts", "closed"));
+	const visible = result(requests.at(-1)!, "filtered").text;
+	assert.equal(Buffer.byteLength(visible), 4_061);
+	assert.ok(!readPage({ content: [{ type: "text", text: visible }], structuredContent: visible, details: null }, 4_061, 1));
+	assert.equal(result(requests.at(-1)!, "closed").error, true);
+	assert.equal(await readFile(join(cwd, "nested", "widget.ts"), "utf8"), "original");
+});
+
+test("guidance larger than Pi's byte window requires visible pages again after compaction", async (t) => {
+	const { cwd, requests, promptWith, session } = await fixture(t);
+	const path = "nested/AGENTS.md";
+	const line = "x".repeat(1_023) + "\n";
+	await writeFile(join(cwd, path), line.repeat(52) + "LAST_BYTE_WINDOW_RULE");
+	await promptWith(call("read", { path }, "window"), call("read", { path, offset: 51 }, "tail"),
+		write("nested/widget.ts", "seen"));
+	assert.match(result(requests.at(-1)!, "window").text, /offset=51/);
+	assert.equal(result(requests.at(-1)!, "seen").error, false);
+	await session.compact();
+	await promptWith(write("nested/more.ts", "compacted"));
+	assert.doesNotMatch(JSON.stringify(requests.at(-1)), /LAST_BYTE_WINDOW_RULE/);
+	assert.match(result(requests.at(-1)!, "compacted").text, /read.*AGENTS\.md/i);
+});
+
+test("large codemode-only guidance can be relayed in explicit native read ranges", async (t) => {
+	const { cwd, requests, promptWith } = await fixture(t, { codemode: true });
+	const guidance = ("x".repeat(127) + "\n").repeat(415) + "LAST_CODEMODE_RULE";
+	await writeFile(join(cwd, "nested", "AGENTS.md"), guidance);
+	const reads = Array.from({ length: 5 }, (_, index) => call("codemode", {
+		code: `text(await tools.read({path:"nested/AGENTS.md",offset:${index * 85 + 1},limit:85}));`,
+	}, `page-${index}`));
+	await promptWith(call("codemode", { code: 'await tools.read({path:"nested/AGENTS.md",limit:85});' }, "discarded"));
+	assert.match(JSON.stringify(requests.at(-1)), /one page per call/);
+	await promptWith(...reads, call("codemode", { code: 'text(await tools.write({path:"nested/widget.ts",content:"updated"}));' }, "after"));
+	assert.match(result(requests.at(-1)!, "page-4").text, /LAST_CODEMODE_RULE/);
+	assert.equal(await readFile(join(cwd, "nested/widget.ts"), "utf8"), "updated");
+});
+
+test("workspace links do not escape scope enforcement", async (t) => {
 	const { cwd, requests, promptWith } = await fixture(t);
 	const outside = tempDir("project-instructions-outside-");
 	await writeFile(join(outside, "AGENTS.md"), "OUTSIDE_SCOPE_PAYLOAD");
 	await writeFile(join(outside, "widget.ts"), "outside");
 	await symlink(outside, join(cwd, "alias"), process.platform === "win32" ? "junction" : "dir");
 	await symlink(join(cwd, "nested"), join(outside, "inbound"), process.platform === "win32" ? "junction" : "dir");
-	await writeFile(join(cwd, "nested", "AGENTS.md"), "OVERSIZED_GUIDANCE".repeat(600));
-	await promptWith(write("nested/widget.ts", "oversized"), write("alias/widget.ts", "outside"), write(join(outside, "inbound", "widget.ts"), "inbound"));
-	assert.match(result(requests.at(-1)!, "oversized").text, /exceeds 8192 bytes/);
+	await promptWith(write("alias/widget.ts", "outside"), write(join(outside, "inbound", "widget.ts"), "inbound"));
 	assert.match(result(requests.at(-1)!, "outside").text, /outside the workspace/);
-	assert.match(result(requests.at(-1)!, "inbound").text, /exceeds 8192 bytes/);
-	assert.doesNotMatch(JSON.stringify(requests), /OUTSIDE_SCOPE_PAYLOAD|OVERSIZED_GUIDANCE/);
+	assert.match(result(requests.at(-1)!, "inbound").text, /read.*AGENTS\.md/i);
+	assert.doesNotMatch(JSON.stringify(requests), /OUTSIDE_SCOPE_PAYLOAD|WIDGET_RULE/);
 	assert.equal(await readFile(join(cwd, "nested", "widget.ts"), "utf8"), "original");
 	assert.equal(await readFile(join(outside, "widget.ts"), "utf8"), "outside");
+});
+
+test("a nonregular guidance path cannot claim the regular file self-repair exemption", async (t) => {
+	const { cwd, requests, promptWith } = await fixture(t);
+	const link = "other/AGENTS.md";
+	await mkdir(join(cwd, link), { recursive: true });
+	await promptWith(write("other/source.ts", "not-file"));
+	assert.match(result(requests.at(-1)!, "not-file").text, /not a regular file/);
+	const alias = "other/AGENTS.override.md";
+	const target = join(cwd, "nested", "AGENTS.md");
+	try {
+		await symlink(target, join(cwd, alias), "file");
+	} catch (error) {
+		if (process.platform !== "win32" || (error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+		t.diagnostic("Windows did not grant file-symlink creation in this profile.");
+		return;
+	}
+	await promptWith(write(alias, "linked-repair"));
+	assert.equal(result(requests.at(-1)!, "linked-repair").error, true);
+	assert.equal(await readFile(target, "utf8"), localRule);
 });
 
 test("an override takes priority and the nested target still inherits its parent scope", async (t) => {
@@ -247,4 +368,23 @@ test("a real in-process worker discovers the standalone extension and inherits C
 		assert.equal(JSON.stringify(requests[1]).includes(projection), !disabled);
 		assert.equal(await readFile(join(cwd, "nested", "widget.ts"), "utf8"), disabled ? "updated" : "original");
 	}
+});
+
+test("a worktree can apply every inherited instruction across six nested scopes", async (t) => {
+	const { cwd, requests, promptWith } = await fixture(t);
+	const directories = Array.from({ length: 6 }, (_, index) => ["nested", ...Array<string>(index).fill("child")].join("/"));
+	const target = directories.at(-1)! + "/source.ts";
+	const reads = [];
+	for (const [index, directory] of directories.entries()) {
+		await mkdir(join(cwd, directory), { recursive: true });
+		await writeFile(join(cwd, directory, "AGENTS.md"), `RULE_${index}`);
+		reads.push(call("read", { path: directory + "/AGENTS.md" }, `read-scope-${index}`));
+	}
+	await promptWith(write(target, "before"), ...reads.slice(0, -1), write(target, "missing-last"),
+		reads.at(-1)!, write(target, "after"));
+	const messages = requests.at(-1)!;
+	assert.equal(result(messages, "before").error, true);
+	assert.equal(result(messages, "missing-last").error, true);
+	assert.equal(result(messages, "after").error, false);
+	assert.equal(await readFile(join(cwd, target), "utf8"), "updated");
 });

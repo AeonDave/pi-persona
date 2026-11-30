@@ -1,32 +1,38 @@
+import { createHash } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { getAgentDir, type ContextEventResult, type ContextWithSystemEvent, type ExtensionAPI, type ExtensionContext, type ToolCallEventResult } from "@earendil-works/pi-coding-agent";
+import { DEFAULT_MAX_BYTES, getAgentDir, type ContextEventResult, type ContextWithSystemEvent, type ExtensionAPI, type ExtensionContext, type ToolCallEventResult } from "@earendil-works/pi-coding-agent";
 import { cliContextFilesDisabled } from "./extension/pi-cli-args.ts";
 import {
-	displayPath, instructionIn, instructionsFor, isInstructionName, isWithin, MAX_INSTRUCTION_FILES, pathKey, resolveTarget,
+	addressesRegularInstruction, displayPath, instructionIn, instructionsFor, isInstructionName, isWithin, pathKey, resolveTarget,
 	type InstructionFile,
 } from "./project-instructions/files.ts";
+import { readPage } from "./project-instructions/read-page.ts";
 
 const ACCESS_TOOLS = new Set(["read", "ls", "find", "grep"]);
 const MUTATION_TOOLS = new Set(["edit", "write"]);
 const MAX_IN_FLIGHT = 32;
+const RECENT_SCOPES = 4;
+const MAX_REPLAY_BYTES = RECENT_SCOPES * DEFAULT_MAX_BYTES;
 const MARKER = "[Nested project instructions]";
 
-interface LoadedInstructions {
-	text: string;
+interface LoadedPage {
+	digest: string;
 	toolCallId: string;
 	parentToolCallId: string | undefined;
 }
 
 interface ActiveInstructions {
 	file: InstructionFile;
-	loaded?: LoadedInstructions;
+	read?: { pages: LoadedPage[]; bytes: number; nextOffset: number | undefined; replay: string | undefined };
 	problem?: string;
 }
 
 interface ReadAccess {
 	path: string;
 	file?: InstructionFile;
+	offset?: number;
+	limit?: number;
 }
 
 function remember<T>(values: Map<string, T>, key: string, value: T, limit: number): void {
@@ -45,14 +51,13 @@ function nativeReadAvailable(pi: ExtensionAPI): boolean {
 		|| (tool?.exposure === "direct" && pi.getActiveTools().includes("read"));
 }
 
-function fullText(result: unknown, bytes: number): string | undefined {
-	if (!result || typeof result !== "object" || !("content" in result) || !Array.isArray(result.content)
-		|| result.content.length !== 1 || !("structuredContent" in result)) return;
-	const [block] = result.content as unknown[];
-	if (!block || typeof block !== "object" || !("type" in block) || block.type !== "text"
-		|| !("text" in block) || typeof block.text !== "string" || result.structuredContent !== block.text
-		|| Buffer.byteLength(block.text, "utf8") !== bytes || block.text.includes("\uFFFD") || block.text.includes("\0")) return;
-	return block.text;
+function readRequest(root: string, entry: ActiveInstructions): string {
+	const path = displayPath(root, entry.file.path);
+	return entry.read?.nextOffset ? `${path} with offset=${entry.read.nextOffset}` : path;
+}
+
+function digest(text: string): string {
+	return createHash("sha256").update(text).digest("hex");
 }
 
 /** Independent Pi extension. Native successful reads are the only source of instruction text. */
@@ -60,6 +65,7 @@ export default function projectInstructions(pi: ExtensionAPI): void {
 	if (cliContextFilesDisabled(process.argv)) return;
 	let workspace: { cwd: string; root: string } | undefined;
 	const active = new Map<string, ActiveInstructions>();
+	let activeLimit = RECENT_SCOPES;
 	const preRead = new Map<string, InstructionFile>();
 	const observed = new Map<string, ReadAccess>();
 	const delivered = new Map<string, string>();
@@ -79,6 +85,7 @@ export default function projectInstructions(pi: ExtensionAPI): void {
 		clearProjection();
 		workspace = undefined;
 		active.clear();
+		activeLimit = RECENT_SCOPES;
 		preRead.clear();
 		observed.clear();
 		delivered.clear();
@@ -89,12 +96,24 @@ export default function projectInstructions(pi: ExtensionAPI): void {
 		enableProjection();
 		const current = active.get(file.key);
 		const entry = current?.file.revision === file.revision ? current : { file };
-		remember(active, file.key, entry, MAX_INSTRUCTION_FILES);
+		remember(active, file.key, entry, activeLimit);
 		return entry;
 	}
 
 	function scope(path: string): InstructionFile[] {
-		return workspace ? instructionsFor(workspace.root, path) : [];
+		const files = workspace ? instructionsFor(workspace.root, path) : [];
+		// A single edit must be able to retain its entire chain while the model reads each ancestor.
+		activeLimit = Math.max(activeLimit, files.length);
+		return files;
+	}
+
+	function canReplay(file: InstructionFile): boolean {
+		if (file.bytes > DEFAULT_MAX_BYTES) return false;
+		let reserved = file.bytes;
+		for (const entry of active.values()) {
+			if (entry.file.key !== file.key && entry.read?.replay !== undefined) reserved += entry.file.bytes;
+		}
+		return reserved <= MAX_REPLAY_BYTES;
 	}
 
 	function blockWith(reason: string): ToolCallEventResult {
@@ -144,8 +163,12 @@ export default function projectInstructions(pi: ExtensionAPI): void {
 				if (candidate?.key === pathKey(target) && !candidate.problem) remember(preRead, toolCallId, candidate, MAX_IN_FLIGHT);
 				return;
 			}
-			if (files.length === 0) return;
+			// A regular instruction file can itself need repair. Its ancestors and any
+			// different, higher-priority file in the same directory still govern that edit.
+			const selected = files.at(-1);
+			if (selected?.key === pathKey(target) && !selected.problem && addressesRegularInstruction(workspace.cwd, input.path)) files.pop();
 			const scheduled = files.map(schedule);
+			if (scheduled.length === 0) return;
 			if (!nativeReadAvailable(pi)) {
 				return blockWith("Scoped edit blocked. The native read tool is unavailable under this session's grants. Ask the operator to resolve access before modifying this scope.");
 			}
@@ -156,9 +179,9 @@ export default function projectInstructions(pi: ExtensionAPI): void {
 				const file = displayPath(workspace.root, problem.file.path);
 				return blockWith(`Scoped edit blocked. ${file} ${problem.file.problem ?? problem.problem}. Ask the operator to resolve the instruction file or read policy before modifying this scope.`);
 			}
-			const unread = pending.filter((entry) => !entry.loaded);
+			const unread = pending.filter((entry) => !entry.read || entry.read.nextOffset !== undefined);
 			if (unread.length > 0) {
-				const names = unread.map(({ file }) => displayPath(workspace!.root, file.path)).join(", ");
+				const names = unread.map((entry) => readRequest(workspace!.root, entry)).join(", ");
 				return { block: true, reason: `Read ${names} in full with Pi's native read tool, then retry from the next model request.` };
 			}
 			return { block: true, reason: "Scoped edit blocked until the instructions reach the next model request. Retry in that request." };
@@ -173,8 +196,9 @@ export default function projectInstructions(pi: ExtensionAPI): void {
 		const { input, toolName, toolCallId } = event;
 		if (!workspace || !ctx.isProjectTrusted() || !ACCESS_TOOLS.has(toolName) || !("path" in input) || typeof input.path !== "string" || !nativeTool(pi, toolName)) return;
 		const candidate = preRead.get(toolCallId);
-		if (candidate && toolName === "read" && (input.offset === undefined || input.offset === 1) && input.limit === undefined) {
-			remember(observed, toolCallId, { path: input.path, file: candidate }, MAX_IN_FLIGHT);
+		if (candidate && toolName === "read" && (input.limit === undefined || (typeof input.limit === "number" && Number.isSafeInteger(input.limit) && input.limit > 0))
+			&& (input.offset === undefined || (typeof input.offset === "number" && Number.isSafeInteger(input.offset) && input.offset > 0))) {
+			remember(observed, toolCallId, { path: input.path, file: candidate, offset: input.offset ?? 1, ...(input.limit === undefined ? {} : { limit: input.limit }) }, MAX_IN_FLIGHT);
 			return;
 		}
 		remember(observed, toolCallId, { path: input.path }, MAX_IN_FLIGHT);
@@ -188,18 +212,24 @@ export default function projectInstructions(pi: ExtensionAPI): void {
 		try {
 			const target = resolveTarget(workspace.cwd, workspace.root, access.path);
 			if (!target) return;
-			if (access.file) {
+			if (access.file && access.offset !== undefined) {
 				const current = instructionIn(dirname(target));
 				if (!current || current.key !== pathKey(target) || current.key !== access.file.key || current.revision !== access.file.revision) return;
 				const entry = schedule(current);
-				const text = !event.isError && event.durationMs !== undefined ? fullText(event.result, current.bytes) : undefined;
-				if (text === undefined) {
-					delete entry.loaded;
-					delivered.delete(current.key);
-					entry.problem = "was denied, filtered, or returned without a whole UTF-8 text result";
+				const progress = access.offset === 1 ? { pages: [], bytes: 0, nextOffset: 1, replay: canReplay(current) ? "" : undefined } : entry.read;
+				if (progress?.nextOffset !== access.offset) return;
+				const page = !event.isError && event.durationMs !== undefined ? readPage(event.result, current.bytes - progress.bytes, access.offset, access.limit) : undefined;
+				delivered.delete(current.key);
+				if (!page) {
+					delete entry.read;
+					entry.problem = "was denied, filtered, or returned without a complete UTF-8 page. If a line exceeds Pi's native read limit, split it by editing the instruction file itself";
 				} else {
 					delete entry.problem;
-					entry.loaded = { text, toolCallId: event.toolCallId, parentToolCallId: event.parentToolCallId };
+					progress.pages.push({ digest: digest(page.visible), toolCallId: event.toolCallId, parentToolCallId: event.parentToolCallId });
+					if (progress.replay !== undefined) progress.replay += page.text;
+					progress.bytes += Buffer.byteLength(page.text);
+					progress.nextOffset = page.moreLines ? access.offset + page.moreLines : undefined;
+					entry.read = progress;
 				}
 			}
 			if (event.isError || event.durationMs === undefined) return;
@@ -215,6 +245,13 @@ export default function projectInstructions(pi: ExtensionAPI): void {
 		if (!workspace || !ctx.isProjectTrusted() || (active.size === 0 && !mutationProblem)) return;
 		const lines: string[] = [];
 		const readAvailable = nativeReadAvailable(pi);
+		type ToolResult = Extract<typeof messages[number], { role: "toolResult" }>;
+		const readResults = new Map<string, ToolResult>();
+		for (const message of messages) {
+			if (message.role === "toolResult" && !message.isError && (message.toolName === "read" || message.toolName === "codemode")) {
+				readResults.set(message.toolCallId, message);
+			}
+		}
 		for (const [key, entry] of active) {
 			const directory = dirname(entry.file.path);
 			try {
@@ -235,21 +272,31 @@ export default function projectInstructions(pi: ExtensionAPI): void {
 			const owner = displayPath(workspace.root, directory);
 			const problem = entry.file.problem ?? entry.problem;
 			if (!readAvailable || problem) {
-				if (!readAvailable) delete entry.loaded;
+				if (!readAvailable) delete entry.read;
 				lines.push(`${path} ${problem ?? "requires an authorized native read"}. Ask the operator to resolve this before modifying ${owner}.`);
 				continue;
 			}
-			const loaded = entry.loaded;
-			if (!loaded) {
-				lines.push(`Read ${path} in full with Pi's native read tool before modifying ${owner}.`);
+			const read = entry.read;
+			const resultVisible = read && (read.nextOffset === undefined || read.replay === undefined)
+				&& read.pages.every((page) => {
+					const message = readResults.get(page.parentToolCallId ?? page.toolCallId);
+					return message?.toolName === (page.parentToolCallId ? "codemode" : "read")
+						&& message.content.some((block) => block.type === "text" && digest(block.text) === page.digest);
+				});
+			if (read && read.replay === undefined && !resultVisible) {
+				delete entry.read;
+				lines.push(`Read ${path} again so every page is visible. In codemode use text(await tools.read(...)) for one page per call, with a line limit small enough to display it in full.`);
 				continue;
 			}
-			delivered.set(key, entry.file.revision);
-			const resultVisible = !loaded.parentToolCallId && messages.some((message) => message.role === "toolResult"
-				&& message.toolCallId === loaded.toolCallId && !message.isError && message.content.length === 1
-				&& message.content[0]?.type === "text" && message.content[0].text === loaded.text);
+			if (!read || read.nextOffset !== undefined) {
+				lines.push(`Read ${readRequest(workspace.root, entry)} with Pi's native read tool before modifying ${owner}.`);
+				continue;
+			}
 			if (resultVisible) lines.push(`Apply the full read of ${path} above only to ${owner} and its descendants.`);
-			else lines.push(`Instructions from ${path}, only for ${owner} and its descendants\n${loaded.text.replace(/^\uFEFF/, "").split("\n").map((line) => `    ${line}`).join("\n")}`);
+			else if (read.replay !== undefined) {
+				lines.push(`Instructions from ${path}, only for ${owner} and its descendants\n${read.replay.replace(/^\uFEFF/, "").split("\n").map((line) => `    ${line}`).join("\n")}`);
+			}
+			delivered.set(key, entry.file.revision);
 		}
 		if (mutationProblem) {
 			lines.push(mutationProblem);

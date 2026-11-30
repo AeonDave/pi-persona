@@ -176,17 +176,25 @@ discovery.
 
 An explicit path access through Pi's native `read`, `ls`, `find`, or `grep` identifies applicable
 nested instruction files. Before native `edit` or `write` can change a file in that scope, the model
-must receive each applicable instruction file through a successful whole-file native `read` and a
-subsequent model request. The same gate applies inside codemode, so a script that reads the guidance
+must receive each applicable instruction file through Pi's native `read`. If Pi returns a page,
+continue at the indicated line offset until the whole file has been read, then retry the edit from
+the next model request. The same gate applies inside codemode, so a script that reads the guidance
 and tries to write in the same request must retry from the following request. Narrower directories
 take precedence. Per directory, `AGENTS.override.md` takes priority over `AGENTS.md` and `AGENTS.MD`.
 
 The extension uses filesystem metadata to discover instruction files and relies on Pi's read tool
-and policy hooks for content. Missing read permissions, filtered output, symlinked instruction files,
-or files above the limits require operator intervention before a scoped edit. The limits are four
-active nested files, 8 KiB per file, and 32 directory levels below the workspace. Request context
-survives compaction while the extension is active. Changes to the file, reloads, and session tree
-navigation require a fresh read. The checks cover paths reported by native tools and resolved within
+and policy hooks for content. Missing read permissions, filtered output, and symlinked instruction
+files can prevent scoped edits. To repair a regular instruction file, edit it directly. Applicable
+parent instructions, higher-priority overrides, and the session's tool permissions still apply.
+The extension checks every applicable ancestor, including in deep worktrees. It keeps a bounded
+text cache for compaction. Each file can use up to one native read window, with four windows
+shared across all files. For guidance outside that cache, each page must remain visible in the
+request. If compaction drops a page, read the file again.
+In codemode, use `text(await tools.read({ path, offset, limit }))` for one page per call, with
+a line count small enough to display the entire result. If a single line is too long for
+Pi to display, split that line in the instruction file.
+Changes to the instructions, reloads, and session tree navigation require a fresh read.
+The checks cover paths reported by native tools and resolved within
 the real workspace. Shell commands and recursive searches may touch paths outside that view. When
 an installed extension rewrites native tool paths, load the rewrite before this entry so the final
 path is checked. Extensions that transform subsequent model requests must preserve the guidance.

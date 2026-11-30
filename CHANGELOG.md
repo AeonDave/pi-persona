@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows the version scheme
 used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
+## [1.20.4](https://github.com/AeonDave/pi-persona/releases/tag/v1.20.4) - 2026-11-30
+
+- Fix native edits getting stuck in worktrees with a nested `AGENTS.md` larger than 8 KiB.
+  Pi can read the guidance in pages and then edit files in that scope. You can also repair
+  the instruction file itself while following any applicable parent or override instructions.
+- Deep worktrees, long paths, and directories inheriting more than four instruction files now
+  use the same read-before-edit checks as other directories.
+
 ## [1.20.3](https://github.com/AeonDave/pi-persona/releases/tag/v1.20.3) - 2026-11-30
 
 - A plan checkpoint can carry the approved objective and plan into a fresh Pi session or save
