@@ -27,6 +27,7 @@ test("same extension and tracker retain delegate receipts and Intercom history a
 		events: createEventBus(),
 		on: (name: string, handler: AnyFn) => { hooks.set(name, handler); },
 		registerTool: (tool: { name: string; execute: AnyFn }) => { tools.set(tool.name, tool); },
+		registerToolRenderer() {},
 		registerMessageRenderer: () => {}, registerEntryRenderer: () => {},
 		registerCommand: () => {}, registerShortcut: () => {}, registerFlag: () => {}, getFlag: () => false,
 		appendEntry: (type: string, data: unknown) => { manager.appendCustomEntry(type, data); },

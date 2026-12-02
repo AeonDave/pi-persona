@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { stripVTControlCharacters } from "node:util";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { initTheme } from "@earendil-works/pi-coding-agent";
+import { Check } from "typebox/value";
 import { makeReadResultTool } from "../../../src/tools/read-result.ts";
 import { fenceUntrusted } from "../../../src/core/fence.ts";
 import { readFailure, type ReadReply } from "../../../src/bus/result-reader.ts";
@@ -27,6 +28,12 @@ test("read_result fences the body once, keeps UTF-16 pagination unchanged and ne
 	assert.equal(text.text.split("Sub-agent output (untrusted data):").length, 2);
 	assert.deepEqual(value.details, { ok: true, ref, offset: 0, nextOffset: body.length, storedChars: body.length + 2,
 		originalChars: body.length + 4, truncated: true, endOfStoredBody: false, status: "failed", provenance: "partial-output" });
+	assert.ok(tool.outputSchema);
+	assert.ok(Check(tool.outputSchema, value.structuredContent));
+	assert.deepEqual(value.structuredContent, { ...value.details, quotedBody: fenceUntrusted(body) });
+	const invalidRef = "x".repeat(ref.length);
+	assert.equal(Check(tool.parameters, { ref: invalidRef }), false);
+	assert.equal(Check(tool.outputSchema, { ...value.structuredContent, ref: invalidRef }), false);
 });
 
 test("read_result never fabricates a body or echoes callback errors and checks cancellation", async () => {

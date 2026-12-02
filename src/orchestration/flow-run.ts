@@ -9,8 +9,9 @@
  */
 
 import { fenceUntrusted } from "../core/fence.ts";
+import { formatOperatorNote } from "../core/plan-approval.ts";
 import { emptyUsage } from "../engine/stream.ts";
-import type { FlowPhase, FlowSpec } from "./flow.ts";
+import { type FlowPhase, type FlowSpec, topoOrder } from "./flow.ts";
 import type { AgentResult, FailureKind } from "./types.ts";
 
 export type PhaseStatus = "running" | "done" | "failed";
@@ -27,9 +28,10 @@ export interface FlowPhaseRun {
 
 export type RunPhaseFn = (run: FlowPhaseRun) => Promise<AgentResult>;
 
-/** Saving elsewhere stops this invocation before another wave can start. */
+/** Saving elsewhere ends the invocation at the plan checkpoint. */
 export interface ApprovedPlanHandoff { planId: string; open: "fresh" | "later" }
-export type GateDecision = boolean | ApprovedPlanHandoff | { error: string };
+type PlanStop = ApprovedPlanHandoff | { error: string };
+export type GateDecision = boolean | { operatorNote: string } | PlanStop;
 
 /** One journal line — appended as each phase completes (for resume). */
 export interface FlowJournalEntry {
@@ -39,6 +41,7 @@ export interface FlowJournalEntry {
 	output: string;
 	/** A gated phase whose checkpoint was approved — so a resume doesn't re-prompt. */
 	gateApproved?: boolean;
+	operatorNote?: string;
 	/** Reference handoff: the archived `result:<UUID>` this phase's output lives under — the
  *  body itself is NOT journaled in that mode (resume reads it back via the archive). */
 	resultRef?: string;
@@ -49,6 +52,7 @@ export interface FlowJournalEntry {
 /** A resume map value: a phase result plus whether its checkpoint gate was already approved. */
 export type ResumedResult = AgentResult & {
 	gateApproved?: boolean;
+	operatorNote?: string;
 	resultVersion?: 1;
 	/** Reference handoff: the archived ref this phase was journaled under (from the journal). */
 	resultRef?: string;
@@ -67,12 +71,12 @@ export interface FlowRunDeps {
 	 *  how a RESUME rebuilds a done phase's output without re-running it. Required for a
 	 *  reference-mode resume that has refs to restore; absent ⇒ every ref reads unavailable. */
 	readArchivedResult?: (ref: string) => { ok: true; body: string; status: "done" | "failed" | "stopped"; truncated?: boolean } | { ok: false; error: string };
-	/** Grace an aborted wave gets to unwind cooperatively before its still-running phases are
+	/** Grace an aborted flow gets to unwind cooperatively before its still-running phases are
 	 *  force-settled (defaults to {@link ABORT_GRACE_MS}); shrinkable in tests. */
 	abortGraceMs?: number;
 	/** Append one entry as each phase completes. */
 	journal?: (entry: FlowJournalEntry) => void;
-	/** A cancelled wave can still journal late phase results after the run returns. */
+	/** A cancelled flow can still journal late phase results after the run returns. */
 	onJournalDrain?: (settled: Promise<unknown>) => void;
 	/** Phases already completed (from a prior run's journal) — skipped, output reused. */
 	resume?: Record<string, ResumedResult>;
@@ -80,7 +84,7 @@ export interface FlowRunDeps {
 	onPhase?: (id: string, status: PhaseStatus, result?: AgentResult) => void;
 	/** Decide a completed phase before admitting dependents. Without a handler a plan stops.
 	 *  The Pi adapter supplies a handler for both gate kinds and rejects either one headlessly. */
-	approveGate?: (phase: FlowPhase, result: AgentResult) => Promise<GateDecision>;
+	approveGate?: (phase: FlowPhase, result: AgentResult, inheritedNotes: string) => Promise<GateDecision>;
 }
 
 export interface FlowOutcome {
@@ -111,7 +115,7 @@ export function flowDisposition(outcome: { ok: boolean; stoppedAtGate?: string |
 	return outcome.ok ? "done" : outcome.stoppedAtGate !== undefined ? "stopped" : "failed";
 }
 
-/** How long an aborted wave is given to unwind COOPERATIVELY before its still-running phases are
+/** How long an aborted flow is given to unwind COOPERATIVELY before its still-running phases are
  *  force-settled as cancelled. A strategy that consults the run signal returns its own (more
  *  informative) result — the last good draft, the upstream step's output, the usage already
  *  billed — inside this window; a strategy that ignores the signal must not be able to hold the
@@ -123,17 +127,17 @@ const ABORT_GRACE_MS = 5_000;
 
 const CANCELLED_ERROR = "cancelled: the flow run was aborted";
 
-/** Resolves when `signal` aborts — never, when there is none. `dispose` drops the listener, so a
- *  many-wave run doesn't accumulate one per wave on a long-lived signal. */
-function whenAborted(signal: AbortSignal | undefined): { promise: Promise<void>; dispose: () => void } {
-	if (!signal) return { promise: new Promise<void>(() => { /* never */ }), dispose: () => { /* nothing to drop */ } };
-	let onAbort = (): void => { /* replaced below */ };
-	const promise = new Promise<void>((resolve) => {
-		onAbort = (): void => resolve();
-		if (signal.aborted) resolve();
+/** A phase or a UI prompt can outlive cancellation. Drop its listener on either outcome. */
+async function untilAborted<T>(work: Promise<T>, signal?: AbortSignal): Promise<T | undefined> {
+	if (!signal) return work;
+	let onAbort!: () => void;
+	const aborted = new Promise<undefined>(resolve => {
+		onAbort = () => resolve(undefined);
+		if (signal.aborted) onAbort();
 		else signal.addEventListener("abort", onAbort, { once: true });
 	});
-	return { promise, dispose: () => signal.removeEventListener("abort", onAbort) };
+	try { return await Promise.race([work, aborted]); }
+	finally { signal.removeEventListener("abort", onAbort); }
 }
 
 /** Await `p`, but give up after `ms`. The timer is unref'd: a pending grace must never be the
@@ -153,6 +157,31 @@ function within(p: Promise<unknown>, ms: number): Promise<void> {
 /** Reference handoff: how much of an upstream body is embedded as a PREVIEW (contract 2).
  *  The full report stays in the archive; the dependent pages it with `read_result`. */
 export const RESULT_PREVIEW_CHARS = 1200;
+
+function checkpointNote(id: string, note: string): string {
+	return `Plan checkpoint ${JSON.stringify(id)}\n${formatOperatorNote(note)}`;
+}
+
+/** Operator instructions travel along dependency edges independently of worker output and ref grants.
+ * Walk only when a note exists. A visited ancestor contributes once even through a diamond. */
+function inheritedNotes(phase: FlowPhase, byId: ReadonlyMap<string, FlowPhase>, approvedNotes: ReadonlyMap<string, string>): string[] {
+	if (!approvedNotes.size) return [];
+	const pending = [...(phase.needs ?? [])];
+	const ancestors = new Set<string>();
+	while (pending.length) {
+		const id = pending.pop()!;
+		if (ancestors.has(id)) continue;
+		ancestors.add(id);
+		for (const parent of byId.get(id)?.needs ?? []) pending.push(parent);
+	}
+	const blocks: string[] = [];
+	// Declaration order makes the reviewed text and receipt independent of parallel completion order.
+	for (const id of byId.keys()) {
+		const note = approvedNotes.get(id);
+		if (note !== undefined && ancestors.has(id)) blocks.push(checkpointNote(id, note));
+	}
+	return blocks;
+}
 
 /** Build a phase's task. Inline (the default, first-class): the base task plus each upstream
  *  phase's FULL fenced output. Reference: per upstream phase ONLY a bounded fenced preview +
@@ -187,17 +216,50 @@ function buildPhaseTask(baseTask: string, spec: FlowSpec, phase: FlowPhase, upst
 	return parts.join("\n");
 }
 
+/** A checkpoint ends its dependency level for the whole invocation: a saved plan can transfer
+ * control to a fresh session. Between checkpoints, each phase waits only for its own inputs.
+ * A resume skips work at its original depth so it cannot move a branch across a checkpoint. */
+function checkpointStages(byId: ReadonlyMap<string, FlowPhase>, done: ReadonlyMap<string, ResumedResult>): FlowPhase[][] {
+	const phases = [...byId.values()];
+	const topo = topoOrder(phases);
+	if (!topo.ok) throw new Error(topo.error);
+	const depths = new Map<string, number>();
+	for (const id of topo.order) {
+		let depth = 0;
+		for (const need of byId.get(id)!.needs ?? []) depth = Math.max(depth, (depths.get(need) ?? -1) + 1);
+		depths.set(id, depth);
+	}
+	const levels: FlowPhase[][] = [];
+	for (const phase of phases) {
+		(levels[depths.get(phase.id)!] ??= []).push(phase);
+	}
+	const stages: FlowPhase[][] = [];
+	let stage: FlowPhase[] = [];
+	for (const level of levels) {
+		const pending = level.filter(p => !done.has(p.id));
+		for (const phase of pending) stage.push(phase);
+		if (pending.some(p => p.gate)) {
+			stages.push(stage);
+			stage = [];
+		}
+	}
+	if (stage.length) stages.push(stage);
+	return stages;
+}
+
 export async function runFlow(spec: FlowSpec, baseTask: string, deps: FlowRunDeps): Promise<FlowOutcome> {
 	const byId = new Map(spec.phases.map((p) => [p.id, p]));
 	const reference = spec.handoff === "reference";
 	/** One journal write, mode-aware: reference lines carry the ref (+version marker) and never
 	 *  the body; inline lines stay byte-identical to the historical format. */
-	const journalSettled = (id: string, r: AgentResult, gateApproved = false): void => {
+	const journalSettled = (id: string, r: AgentResult, gateApproved = false, operatorNote?: string): void => {
 		if (!deps.journal) return;
 		const ref = r.resultReceipt?.ref;
-		deps.journal(reference
-			? { phase: id, hash: deps.hash, ok: r.ok, output: "", ...(r.ok && ref !== undefined ? { resultRef: ref, resultVersion: 1 as const } : {}), ...(gateApproved ? { gateApproved: true } : {}) }
-			: { phase: id, hash: deps.hash, ok: r.ok, output: r.output, ...(gateApproved ? { gateApproved: true } : {}) });
+		deps.journal({
+			phase: id, hash: deps.hash, ok: r.ok, output: reference ? "" : r.output,
+			...(reference && r.ok && ref !== undefined ? { resultRef: ref, resultVersion: 1 as const } : {}),
+			...(gateApproved ? { gateApproved: true } : {}), ...(operatorNote !== undefined ? { operatorNote } : {}),
+		});
 	};
 	/** Reference resume: rebuild a done phase's output from the terminal archive. A ref that
 	 *  cannot be read back marks the phase `refUnavailable` — its dependents BLOCK (no respawn,
@@ -218,6 +280,7 @@ export async function runFlow(spec: FlowSpec, baseTask: string, deps: FlowRunDep
 	// A gated phase only satisfies its dependents once its checkpoint is "passed" (or it blocks
 	// them once "rejected"). Resume pre-seeds gates the journal already recorded as approved.
 	const gateState = new Map<string, "passed" | "rejected">();
+	const approvedNotes = new Map<string, string>();
 	const done = new Map<string, ResumedResult>();
 	for (const [id, r0] of Object.entries(deps.resume ?? {})) {
 		const gated = !!byId.get(id)?.gate;
@@ -233,146 +296,107 @@ export async function runFlow(spec: FlowSpec, baseTask: string, deps: FlowRunDep
 		if (gated && r.ok && !r.gateApproved && !r.refUnavailable) continue;
 		done.set(id, r);
 		if (gated && r0.gateApproved) gateState.set(id, "passed");
+		if (byId.get(id)?.gate === "plan" && r0.gateApproved && r0.operatorNote !== undefined) approvedNotes.set(id, r0.operatorNote);
 	}
-	// A FAILED gated phase has no checkpoint to resolve — its gate must not keep dependents
-	// from being considered (needFailed then records them "blocked", exactly like a failed
-	// non-gated need; otherwise they'd never become ready and silently vanish, stuck ⏳).
-	const gateResolved = (id: string): boolean => !byId.get(id)?.gate || gateState.has(id) || done.get(id)?.ok === false;
-	const needFailed = (n: string): boolean => (done.has(n) && !done.get(n)?.ok) || gateState.get(n) === "rejected";
-	/** An OK need whose archived reference cannot serve dependents (unreadable at resume, or a
-	 *  live capture that produced no ref). The need stays DONE — only its dependents block. */
-	const needUnavailable = (n: string): boolean => (done.get(n)?.refUnavailable ?? "") !== "";
-	let remaining = spec.phases.filter((p) => !done.has(p.id));
 	let cancelled = false;
-	// Keep blocked dependents distinct from phases that actually ran and failed. The flow's
-	// declaration order is not necessarily topological, so a dependent can appear before the
-	// root failure in `spec.phases`; it must never hide that root cause in the final outcome.
+	// A blocked dependent may be declared before the phase that actually failed.
 	const blockedPhaseIds = new Set<string>();
-	let planStop: { phase: string; decision: Exclude<GateDecision, boolean> } | undefined;
+	let planStop: { phase: string; decision: PlanStop } | undefined;
 
-	while (remaining.length > 0) {
-		if (deps.signal?.aborted) {
-			cancelled = true;
-			break;
-		}
-		// A phase can be considered once every need is done AND any gated need is resolved.
-		const ready = remaining.filter((p) => (p.needs ?? []).every((n) => done.has(n) && gateResolved(n)));
-		if (ready.length === 0) break; // acyclic + progress guarantees this can't happen
-
-		// A phase whose any need FAILED, whose gate was REJECTED, or (reference mode) whose need's
-		// archived ref cannot be read — record, don't run.
-		const blocked = ready.filter((p) => (p.needs ?? []).some((n) => needFailed(n) || needUnavailable(n)));
-		for (const p of blocked) {
-			blockedPhaseIds.add(p.id);
-			const gateReject = (p.needs ?? []).some((n) => gateState.get(n) === "rejected");
-			const unavailableNeed = (p.needs ?? []).find((n) => needUnavailable(n));
-			const error = gateReject
-				? "blocked: a checkpoint gate was not approved"
-				: unavailableNeed !== undefined
-					? `blocked: upstream phase "${unavailableNeed}" result reference is unavailable (${done.get(unavailableNeed)?.refUnavailable})`
-					: "blocked: an upstream phase failed";
-			const r: AgentResult = { agent: p.id, output: "", usage: emptyUsage(), ok: false, error };
-			done.set(p.id, r);
-			deps.onPhase?.(p.id, "failed", r);
-			deps.journal?.({ phase: p.id, hash: deps.hash, ok: false, output: "" });
-		}
-
-		const runnable = ready.filter((p) => !blocked.includes(p));
-		// Phases that produced their own result. Anything still missing when an aborted wave's
-		// grace expires is force-settled below, so a run-level abort can cut a wave already in
-		// flight instead of waiting on strategies that never consult the signal.
-		const settled = new Map<string, AgentResult>();
+	for (const stage of checkpointStages(byId, done)) {
+		if (deps.signal?.aborted) { cancelled = true; break; }
+		const active = new Set<string>();
 		let forced = false;
-		const phases = runnable.map(
-			async (p): Promise<void> => {
-				deps.onPhase?.(p.id, "running");
-				const upstream: Record<string, AgentResult> = {};
-				for (const n of p.needs ?? []) {
-					const u = done.get(n);
-					if (u) upstream[n] = u;
-				}
-				// Reference mode: the phase's legs are granted EXACTLY its direct needs' refs —
-				// never a transitive ancestor's (the reader scope mirrors the task's previews).
-				const resultRefs: readonly string[] = reference
-					? (p.needs ?? []).map((n) => done.get(n)?.resultReceipt?.ref).filter((x): x is string => x !== undefined)
-					: [];
-				const task = buildPhaseTask(baseTask, spec, p, upstream);
-				// A throwing phase (e.g. a misconfigured strategy) is a phase FAILURE, not a
-				// crashed DAG — record it failed so its dependents block and the flow finishes.
-				let r: ResumedResult;
-				try {
-					r = await deps.runPhase({ phase: p, task, upstream, resultRefs });
-				} catch (err) {
-					const error = err instanceof Error ? err.message : String(err);
-					r = { agent: p.id, output: "", usage: emptyUsage(), ok: false, error };
-				}
-				// Reference mode is a durability contract: a phase that finished without an archived
-				// ref cannot serve its dependents. It stays done — dependents BLOCK on it below.
-				if (reference && r.ok && r.resultReceipt?.ref === undefined) {
-					r = { ...r, refUnavailable: "the phase completed without an archived result reference" };
-				}
-				// The run already gave up on this phase and moved on. Its UI node is torn down and
-				// its outcome is already reported, so re-drive neither — but work that DID complete
-				// is still worth keeping: journal it so a RESUME reuses the output instead of paying
-				// for the same phase a second time. A late FAILURE is not journaled — there is
-				// nothing to reuse, and a resume has to re-run it anyway.
-				if (forced) {
-					if (r.ok) journalSettled(p.id, r);
-					return;
-				}
-				settled.set(p.id, r);
-				deps.onPhase?.(p.id, r.ok ? "done" : "failed", r);
-				journalSettled(p.id, r);
-			},
-		);
-		const wave = Promise.all(phases);
-		deps.onJournalDrain?.(Promise.allSettled(phases));
 
-		const abort = whenAborted(deps.signal);
-		try {
-			await Promise.race([wave, abort.promise]);
-			if (deps.signal?.aborted) await within(wave, deps.abortGraceMs ?? ABORT_GRACE_MS);
-		} finally {
-			abort.dispose();
-		}
-		if (deps.signal?.aborted) {
-			forced = true;
-			for (const p of runnable) {
-				if (settled.has(p.id)) continue;
-				// `failureKind: "abort"` is the distinction every other layer keys on (the strategies'
-				// own cancelled results carry it) — without it a phase the USER stopped reads to its
-				// consumers as one that simply failed.
-				const r: AgentResult = { agent: p.id, output: "", usage: emptyUsage(), ok: false, error: CANCELLED_ERROR, failureKind: "abort" };
-				settled.set(p.id, r);
+		const execute = async (p: FlowPhase): Promise<void> => {
+			if (deps.signal?.aborted) return;
+			const needs = p.needs ?? [];
+			const rejected = needs.some(id => gateState.get(id) === "rejected");
+			const unavailable = needs.find(id => done.get(id)?.refUnavailable);
+			if (rejected || unavailable !== undefined || needs.some(id => !done.get(id)?.ok)) {
+				const error = rejected ? "blocked: a checkpoint gate was not approved"
+					: unavailable !== undefined ? `blocked: upstream phase "${unavailable}" result reference is unavailable (${done.get(unavailable)?.refUnavailable})`
+					: "blocked: an upstream phase failed";
+				const r: AgentResult = { agent: p.id, output: "", usage: emptyUsage(), ok: false, error };
+				blockedPhaseIds.add(p.id);
+				done.set(p.id, r);
 				deps.onPhase?.(p.id, "failed", r);
-				// Deliberately NOT journaled: the phase produced nothing, so a resume has to re-run
-				// it rather than skip it as done.
+				journalSettled(p.id, r);
+				return;
 			}
+
+			active.add(p.id);
+			deps.onPhase?.(p.id, "running");
+			const upstream = Object.fromEntries(needs.map(id => [id, done.get(id)!]));
+			// Only direct needs grant archive reads. Operator notes follow ancestry separately.
+			const resultRefs = reference
+				? needs.map(id => done.get(id)?.resultReceipt?.ref).filter((ref): ref is string => ref !== undefined)
+				: [];
+			const notes = inheritedNotes(p, byId, approvedNotes).join("\n\n");
+			const task = [buildPhaseTask(baseTask, spec, p, upstream), notes].filter(Boolean).join("\n\n");
+			let r: ResumedResult;
+			try {
+				r = await deps.runPhase({ phase: p, task, upstream, resultRefs });
+			} catch (err) {
+				const error = err instanceof Error ? err.message : String(err);
+				r = { agent: p.id, output: "", usage: emptyUsage(), ok: false, error };
+			}
+			if (reference && r.ok && r.resultReceipt?.ref === undefined) {
+				r = { ...r, refUnavailable: "the phase completed without an archived result reference" };
+			}
+			active.delete(p.id);
+			if (forced) {
+				// The UI and outcome are final. A late success is still reusable on resume.
+				if (r.ok) journalSettled(p.id, r);
+				return;
+			}
+			done.set(p.id, r);
+			deps.onPhase?.(p.id, r.ok ? "done" : "failed", r);
+			journalSettled(p.id, r);
+		};
+
+		// Register dependency promises in topological order. Previously completed needs
+		// (resume or an earlier checkpoint) already have their result in done.
+		const pending = new Map<string, Promise<void>>();
+		for (const phase of stage) {
+			const waits = (phase.needs ?? []).map(id => pending.get(id)).filter((p): p is Promise<void> => p !== undefined);
+			pending.set(phase.id, waits.length ? Promise.all(waits).then(() => execute(phase)) : execute(phase));
 		}
-		for (const [id, r] of settled) done.set(id, r);
+		const drain = Promise.allSettled(pending.values());
+		deps.onJournalDrain?.(drain);
+		await untilAborted(Promise.all(pending.values()), deps.signal);
 		if (deps.signal?.aborted) {
-			// Gates are skipped on the way out — an aborted run must not stop to prompt for a
-			// checkpoint nobody is waiting on.
-			cancelled = spec.phases.some((p) => done.get(p.id)?.ok !== true);
+			await within(drain, deps.abortGraceMs ?? ABORT_GRACE_MS);
+			forced = true;
+			for (const id of active) {
+				const r: AgentResult = { agent: id, output: "", usage: emptyUsage(), ok: false, error: CANCELLED_ERROR, failureKind: "abort" };
+				done.set(id, r);
+				deps.onPhase?.(id, "failed", r);
+			}
+			cancelled = spec.phases.some(p => done.get(p.id)?.ok !== true || (p.gate && !gateState.has(p.id)));
 			break;
 		}
 
-		// Resolve checkpoint gates for phases that just completed OK — sequentially, so the
-		// next readiness pass sees each gate's verdict (a rejected gate blocks its dependents).
-		for (const [id, r] of settled) {
-			const phase = byId.get(id);
-			if (!phase?.gate || !r.ok || gateState.has(id)) continue;
-			const approved = deps.approveGate ? await deps.approveGate(phase, r) : phase.gate !== "plan";
-			if (deps.signal?.aborted) { cancelled = true; break; }
-			if (typeof approved !== "boolean") {
-				planStop = { phase: id, decision: approved };
+		// All checkpoint peers have settled. Prompt in declaration order and hold every
+		// later level until these decisions are complete, including independent branches.
+		for (const phase of stage) {
+			const r = done.get(phase.id);
+			if (!phase.gate || !r?.ok) continue;
+			const notes = phase.gate === "plan" ? inheritedNotes(phase, byId, approvedNotes).join("\n\n") : "";
+			const approved = deps.approveGate ? await untilAborted(deps.approveGate(phase, r, notes), deps.signal) : phase.gate !== "plan";
+			if (approved === undefined || deps.signal?.aborted) { cancelled = true; break; }
+			if (typeof approved !== "boolean" && !("operatorNote" in approved)) {
+				planStop = { phase: phase.id, decision: approved };
 				break;
 			}
-			gateState.set(id, approved ? "passed" : "rejected");
-			if (approved) journalSettled(id, r, true);
+			gateState.set(phase.id, approved ? "passed" : "rejected");
+			if (approved) {
+				const note = typeof approved === "object" ? approved.operatorNote : undefined;
+				if (note !== undefined) approvedNotes.set(phase.id, note);
+				journalSettled(phase.id, r, true, note);
+			}
 		}
 		if (planStop || cancelled) break;
-		remaining = remaining.filter((p) => !done.has(p.id));
 	}
 
 	// Missing reference evidence is a failed resume, even when the saved phase is a sink
@@ -382,13 +406,23 @@ export async function runFlow(spec: FlowSpec, baseTask: string, deps: FlowRunDep
 			...result, ok: false, error: `Archived result reference is unavailable: ${result.refUnavailable}`, failureKind: "contract",
 		});
 	}
-	const results: Record<string, AgentResult> = Object.fromEntries(done);
+	const results: Record<string, AgentResult> = Object.fromEntries(
+		spec.phases.filter(p => done.has(p.id)).map(p => [p.id, done.get(p.id)!]),
+	);
 	const needed = new Set(spec.phases.flatMap((p) => p.needs ?? []));
 	const terminals = spec.phases.filter((p) => !needed.has(p.id));
+	// A terminal checkpoint has no next worker. Carry its approval to the supervisor in
+	// the report, with worker prose quoted separately from operator-authored text.
+	const terminalHasNote = terminals.some(p => approvedNotes.has(p.id));
+	function phaseReport(id: string, output: string): string {
+		if (!terminalHasNote) return output;
+		const note = !needed.has(id) ? approvedNotes.get(id) : undefined;
+		return [note && checkpointNote(id, note), output && fenceUntrusted(output)].filter(Boolean).join("\n\n");
+	}
 	const terminalOutput = terminals
 		.map((p) => {
 			const result = done.get(p.id);
-			return `${result?.output ?? ""}${result?.resultReceipt?.truncated ? "\n[pi-persona] Archive retention truncated this report; this is the partial stored body." : ""}`;
+			return `${phaseReport(p.id, result?.output ?? "")}${result?.resultReceipt?.truncated ? "\n[pi-persona] Archive retention truncated this report; this is the partial stored body." : ""}`;
 		})
 		.filter((s) => s.trim())
 		.join("\n\n---\n\n");
@@ -423,16 +457,16 @@ export async function runFlow(spec: FlowSpec, baseTask: string, deps: FlowRunDep
 	const terminalReport = (): string => {
 		if (planStop) {
 			const message = handoff ? `Approved plan saved. Open it in a clean session with /plans ${handoff.planId}. This flow stopped before the next phase.` : saveError;
-			return [...Array.from(done.values(), result => result.output), message, ...(failure ? [failureText] : [])].filter(Boolean).join("\n\n");
+			return [...spec.phases.map(p => phaseReport(p.id, done.get(p.id)?.output ?? "")), message, ...(failure ? [failureText] : [])].filter(Boolean).join("\n\n");
 		}
 		// A rejected checkpoint answers with the gated phase's own output: that is what the operator was
 		// asked to approve, and dropping it on a "no" would throw away work already paid for. Another
 		// branch that finished keeps its answer beside it.
 		if (stoppedAtGate !== undefined) {
 			return [
-				terminals.some(p => p.id === stoppedAtGate) ? "" : done.get(stoppedAtGate)?.output ?? "",
+				terminals.some(p => p.id === stoppedAtGate) ? "" : phaseReport(stoppedAtGate, done.get(stoppedAtGate)?.output ?? ""),
 				terminalOutput,
-				`- flow stopped at checkpoint "${stoppedAtGate}": not approved (declined, dismissed, or no interactive session). Later phases did not run.`,
+				`- flow stopped at checkpoint "${stoppedAtGate}": not approved (declined, dismissed, or no interactive session).${needed.has(stoppedAtGate) ? " Dependent phases were blocked." : ""}`,
 			].filter((part) => part.trim()).join("\n\n");
 		}
 		if (cancellation) {
@@ -445,7 +479,7 @@ export async function runFlow(spec: FlowSpec, baseTask: string, deps: FlowRunDep
 		// can fail at once; each keeps its own. A failed terminal is already in `terminalOutput`.
 		const partials = rootFailures
 			.filter((entry) => !terminals.includes(entry.phase))
-			.map((entry) => entry.result.output);
+			.map((entry) => phaseReport(entry.phase.id, entry.result.output));
 		return [...partials, terminalOutput, failureText].filter((part) => part.trim()).join("\n\n");
 	};
 	return {

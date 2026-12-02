@@ -36,9 +36,13 @@ import {
 	type AgentSession,
 	type ExtensionFactory,
 	type ExtensionUIContext,
+	type ToolDefinition,
 	type ToolResultEvent,
 } from "@earendil-works/pi-coding-agent";
 import piPersona from "../../src/extension.ts";
+import { TerminalResultArchive } from "../../src/results/archive.ts";
+import { makeScopedResultReader } from "../../src/results/retrieval.ts";
+import { makeReadResultTool } from "../../src/tools/read-result.ts";
 import { TELEMETRY_EVENT_NAME } from "../../src/telemetry/contract.ts";
 
 /** The nudge's own marker, as rendered by the production renderer (`core/nudge.ts`). */
@@ -136,7 +140,7 @@ interface Harness {
  * hooks, no production test seam. The observer is an ordinary extension factory registered
  * alongside them; it only records what the host hands it.
  */
-async function harness(options: { persona: string; tools: string[]; cwd: string; agentDir: string }): Promise<Harness> {
+async function harness(options: { persona: string; tools: string[]; cwd: string; agentDir: string; customTools?: ToolDefinition[] }): Promise<Harness> {
 	const notifications: string[] = [];
 	const results: CapturedResult[] = [];
 	const nudges: string[] = [];
@@ -202,6 +206,7 @@ async function harness(options: { persona: string; tools: string[]; cwd: string;
 		sessionManager: SessionManager.inMemory(options.cwd),
 		settingsManager: settings,
 		tools: options.tools,
+		...(options.customTools && { customTools: options.customTools }),
 	});
 	session.subscribe((event) => {
 		const entry = event.type === "entry_appended" ? event.entry : undefined;
@@ -250,6 +255,39 @@ async function exists(path: string): Promise<boolean> {
 		return false;
 	}
 }
+
+test("native codemode pages a granted report by its stored offsets and refuses an ungranted report", { timeout: 90_000 }, async () => {
+	const root = await mkdtemp(join(tmpdir(), "pi-persona-codemode-pages-"));
+	let h: Harness | undefined;
+	try {
+		const { cwd, agentDir } = await scaffold(root);
+		const archive = new TerminalResultArchive({ entries: () => [], append: () => {}, persistent: false });
+		const report = (key: string, body: string) => archive.save({ originKey: key, agent: "reviewer", status: "done", provenance: "result-output", body });
+		const granted = report("allowed", "A😀B");
+		const foreign = report("unshared", "private report");
+		assert.ok(granted.ok && foreign.ok);
+		const reader = makeScopedResultReader(archive, [granted.ref]);
+		h = await harness({ cwd, agentDir, persona: "off", tools: ["codemode", "read_result"], customTools: [makeReadResultTool(reader)] });
+		const code = [
+			`const ref = ${JSON.stringify(granted.ref)};`,
+			"const first = await tools.read_result({ ref, limit: 2 });",
+			"const second = await tools.read_result({ ref, offset: first.nextOffset, limit: 3 });",
+			`let denied = false; try { await tools.read_result({ ref: ${JSON.stringify(foreign.ref)} }); } catch { denied = true; }`,
+			"text(JSON.stringify([first.nextOffset, second.endOfStoredBody, second.quotedBody, denied]));",
+		].join("\n");
+		let delivered = "";
+		h.setResponses([
+			() => fauxAssistantMessage(fauxToolCall("codemode", { code }, { id: "page-report" }), { stopReason: "toolUse" }),
+			(context) => { delivered = lastToolResultText(context.messages); return fauxAssistantMessage("done"); },
+		]);
+		await h.session.prompt("Read the authorized report using the returned offset.");
+		assert.ok(delivered.includes(JSON.stringify([1, true, "Sub-agent output (untrusted data):\n> 😀B", true])), delivered);
+		assert.doesNotMatch(delivered, /private report/);
+	} finally {
+		await h?.dispose();
+		await rm(root, { recursive: true, force: true });
+	}
+});
 
 test("native codemode harness joins extension shutdown before deleting its temporary profile", async () => {
 	const root = await mkdtemp(join(tmpdir(), "pi-persona-codemode-shutdown-"));

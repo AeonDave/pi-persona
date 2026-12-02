@@ -1,16 +1,19 @@
+export const EXOCOM_AVAILABILITIES = ["available", "busy", "away"] as const;
+export const MAX_PROFILE_CAPABILITIES = 8;
+export const MAX_PROFILE_CAPABILITY_CHARS = 48;
+
 /** Self-reported presence only; these fields carry no identity or authorization. */
 export interface ExocomProfile {
 	capabilities: readonly string[];
-	availability?: "available" | "busy" | "away";
+	availability?: typeof EXOCOM_AVAILABILITIES[number];
 }
 
 const UNSAFE_PROFILE_TEXT = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060-\u206f<>]/g;
-const AVAILABILITIES = new Set(["available", "busy", "away"]);
 
 function normalizeCapability(value: unknown): string | undefined {
 	if (typeof value !== "string") return undefined;
 	const clean = Array.from(value.normalize("NFKC").replace(UNSAFE_PROFILE_TEXT, " ").replace(/\s+/g, " ").trim())
-		.slice(0, 48).join("");
+		.slice(0, MAX_PROFILE_CAPABILITY_CHARS).join("");
 	return clean || undefined;
 }
 
@@ -26,12 +29,10 @@ export function normalizeExocomProfile(value: unknown): ExocomProfile | undefine
 			if (!capability || seen.has(capability.toLowerCase())) continue;
 			seen.add(capability.toLowerCase());
 			capabilities.push(capability);
-			if (capabilities.length === 8) break;
+			if (capabilities.length === MAX_PROFILE_CAPABILITIES) break;
 		}
 	}
-	const availability = typeof input.availability === "string" && AVAILABILITIES.has(input.availability)
-		? input.availability as ExocomProfile["availability"]
-		: undefined;
+	const availability = EXOCOM_AVAILABILITIES.find(status => status === input.availability);
 	if (capabilities.length === 0 && availability === undefined) return undefined;
 	return {
 		capabilities,

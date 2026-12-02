@@ -2,7 +2,7 @@
  * The parent supplies a reader that checks CURRENT capabilities/owner and its explicit ref
  * grant on every call. The broker owns attachment, cancellation and wire validation only. */
 import { isResultRef } from "../results/record.ts";
-import { RESULT_READ_DEFAULT, RESULT_READ_MAX, type ResultReadRequest, type ResultProvenance,
+import { RESULT_PROVENANCES, RESULT_READ_DEFAULT, RESULT_READ_MAX, TERMINAL_STATUSES, type ResultReadRequest, type ResultProvenance,
 	type TerminalStatus } from "../results/types.ts";
 
 export type { ResultReadRequest } from "../results/types.ts";
@@ -75,8 +75,8 @@ export function isReadPageDetails(value: unknown): value is ReadPageDetails {
 	if (!closedRecord(value, PAGE_FIELDS) || value.ok !== true || !isResultRef(value.ref)
 		|| !counter(value.offset) || !counter(value.storedChars) || !counter(value.originalChars)
 		|| value.originalChars < value.storedChars || value.truncated !== (value.originalChars > value.storedChars)
-		|| (value.status !== "done" && value.status !== "failed" && value.status !== "stopped")
-		|| (value.provenance !== "result-output" && value.provenance !== "partial-output" && value.provenance !== "error")) return false;
+		|| !TERMINAL_STATUSES.some(status => status === value.status)
+		|| !RESULT_PROVENANCES.some(source => source === value.provenance)) return false;
 	const end = "nextOffset" in value ? value.nextOffset : value.storedChars;
 	if (!counter(end) || end < value.offset || end > value.storedChars || end - value.offset > RESULT_READ_MAX) return false;
 	return "nextOffset" in value

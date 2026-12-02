@@ -381,3 +381,55 @@ test("forget never writes cleanup metadata onto a different branch during worktr
 		assert.equal((await runtime.forget(ctx, "run-1")).ok, true, `cleanup can be finalized on branch A after ${branchA}`);
 	} finally { rmSync(worktree, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("a fresh inspector reopens a saved native lineage after reload and rechecks the branch and policy during the read", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "persona-saved-inspection-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	let parent = SessionManager.create(dir, dir);
+	const anchor = parent.appendMessage({ role: "user", content: "parent", timestamp: 1 });
+	const ctx = () => ({ cwd: dir, sessionManager: parent }) as unknown as ExtensionContext;
+	const pi = { appendEntry: (type: string, data: unknown) => parent.appendCustomEntry(type, data) } as unknown as ExtensionAPI;
+	let denied = false;
+	const activate = () => new WorkerConversations(pi, { currentContext: ctx, persona: () => null, fingerprint: () => "a".repeat(64), gate: () => denied ? "denied" : undefined });
+	const runtime = activate();
+	const spec: AgentRunSpec = { agent: "scout", task: "first" };
+	const turn = runtime.start(ctx(), spec)!;
+	const prepared = turn.prepare(spec);
+	const worker = SessionManager.open(prepared.session!.file, dir, dir);
+	const root = worker.appendMessage({ role: "user", content: "first task", timestamp: 2 });
+	const result = { agent: "scout", ok: true, output: "done", usage: emptyUsage(), modelUsed: "native/model", sessionSaved: true };
+	assert.equal(turn.settle("run-first", prepared, result).sessionSaved, true);
+	turn.release();
+	const resumed = runtime.resume(ctx(), { resume: "run-first", task: "follow-up" });
+	assert.ok(resumed.ok);
+	const second = resumed.value.turn.prepare(specOf(resumed.value.params as AgentRunSpec));
+	const followup = SessionManager.open(second.session!.file);
+	followup.appendMessage({ role: "user", content: "discarded worker branch", timestamp: 3 });
+	followup.branch(root);
+	followup.appendMessage({ role: "user", content: "follow-up task", timestamp: 4 });
+	assert.equal(resumed.value.turn.settle("run-second", second, result).sessionSaved, true);
+	resumed.value.turn.release();
+
+	parent = SessionManager.open(parent.getSessionFile()!);
+	const fresh = activate();
+	const [saved] = fresh.chatCandidates(ctx());
+	assert.ok(saved);
+	assert.equal(saved.runId, "run-second");
+	const read = () => fresh.readChat(ctx(), saved, new AbortController().signal);
+	const snapshot = await read();
+	assert.ok(snapshot);
+	const content = JSON.stringify(snapshot.blocks);
+	assert.match(content, /first task.*follow-up task/);
+	assert.doesNotMatch(content, /discarded worker branch/);
+	const pending = read();
+	denied = true;
+	assert.equal(await pending, undefined);
+	assert.deepEqual(fresh.chatCandidates(ctx()), []);
+	denied = false;
+	const pendingBranch = read();
+	parent.branch(anchor);
+	parent.appendMessage({ role: "user", content: "new parent branch", timestamp: 5 });
+	assert.equal(await pendingBranch, undefined);
+	assert.deepEqual(fresh.chatCandidates(ctx()), []);
+	assert.equal(await read(), undefined);
+});

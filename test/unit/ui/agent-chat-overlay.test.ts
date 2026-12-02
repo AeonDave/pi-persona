@@ -200,3 +200,54 @@ test("the worker chat legend advertises the live back and scroll bindings", (t) 
 	assert.match(view, /ctrl\+b\/ctrl\+f/);
 	assert.doesNotMatch(view, /esc back|↑↓/);
 });
+
+test("saved worker rows open lazily in the chat reader and late responses cannot resurrect a closed detail", async (t) => {
+	const tree = new AgentTree();
+	const saved: AgentNode = { id: "async:run-saved", label: "Saved worker", parentId: undefined, status: "done", detail: "saved conversation" };
+	let reads = 0;
+	let deliver: ((value: WorkerChatSnapshot) => void) | undefined;
+	const overlay = new AgentOverlay(tree, tui, theme, () => {}, {
+		savedWorkers: [{ ...saved, loadChat: async () => { reads++; return new Promise((resolve) => { deliver = resolve; }); } }],
+	});
+	t.after(() => overlay.dispose());
+	assert.match(overlay.render(90).join("\n"), /Recent workers/);
+	overlay.handleInput(" ");
+	overlay.handleInput("j");
+	assert.match(overlay.render(90).join("\n"), /Saved worker/);
+	assert.equal(reads, 0);
+	overlay.handleInput("\n");
+	assert.match(overlay.render(90).join("\n"), /loading saved conversation/i);
+	assert.equal(reads, 1);
+	overlay.handleInput("\x1b");
+	deliver!(chat);
+	await new Promise<void>((resolve) => setImmediate(resolve));
+	assert.doesNotMatch(overlay.render(90).join("\n"), /final worker message/);
+	overlay.handleInput("\n");
+	deliver!(chat);
+	await new Promise<void>((resolve) => setImmediate(resolve));
+	assert.match(overlay.render(90).join("\n"), /final worker message/);
+	overlay.handleInput("/");
+	assert.match(overlay.render(90).join("\n"), /search/i);
+	assert.equal(reads, 2);
+});
+
+test("the saved row shares its live or recent identity and keeps this run's chat when disk verification fails", async (t) => {
+	const tree = new AgentTree();
+	const row: AgentNode = { id: "async:run-dual", label: "Dual source", parentId: undefined, detail: undefined, status: "done", chat };
+	const overlay = new AgentOverlay(tree, tui, theme, () => {}, {
+		savedWorkers: [{ ...row, loadChat: async () => undefined }],
+		recentWorkers: () => [row],
+	});
+	t.after(() => overlay.dispose());
+	overlay.handleInput(" ");
+	assert.equal(overlay.render(90).join("\n").match(/Dual source/g)?.length, 1);
+	overlay.handleInput("j");
+	overlay.handleInput("\n");
+	await new Promise<void>((resolve) => setImmediate(resolve));
+	const text = overlay.render(90).join("\n");
+	assert.match(text, /final worker message/);
+	assert.match(text, /saved conversation unavailable/i);
+	overlay.handleInput("\x1b");
+	tree.add({ id: row.id, label: row.label, status: row.status, chat });
+	assert.equal(overlay.render(90).join("\n").match(/Dual source/g)?.length, 1);
+});

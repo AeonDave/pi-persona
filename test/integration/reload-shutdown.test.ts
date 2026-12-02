@@ -36,6 +36,7 @@ function makeMockPi() {
 		getSettings: () => ({ outputPad: 0 }),
 		on: (name: string, handler: AnyFn) => { hooks[name] = handler; },
 		registerTool: (def: { name: string; execute: AnyFn }) => { tools[def.name] = def; },
+		registerToolRenderer() {},
 		registerMessageRenderer: () => {},
 		registerEntryRenderer: () => {},
 		appendEntry: () => {},

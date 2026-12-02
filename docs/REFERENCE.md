@@ -304,19 +304,24 @@ remain visible. Downsampling averages the covered pixels with alpha weighting to
 features without color bleeding from transparent pixels. Plain ASCII adapts its brightness ramp
 to light or dark themes.
 
-Inside Herdr, `auto` conservatively uses terminal cells: Herdr advertises Kitty graphics to Pi
-but hides the outer terminal's identity, and Windows Terminal cannot display that graphics path.
-For Herdr attached to a known-compatible terminal, launch Pi with `PI_IMAGE_PROTOCOL=kitty`
-to opt back into native graphics. This does not change
-Pi's image settings; hidden previews and no-color/ASCII environments still take precedence.
+Inside Herdr, `auto` uses terminal cells because Herdr advertises Kitty graphics to Pi even when
+the outer terminal cannot display them. For a pane with working Kitty support, set
+`terminal.images` to `"kitty"` in Pi or launch Pi with `PI_IMAGE_PROTOCOL=kitty` while protocol
+detection is automatic. Explicit ANSI and ASCII modes still use cells.
 See [Herdr's Windows support](https://herdr.dev/tui/docs/windows-beta/).
 
-Pi's native `read` sends the image to a vision-capable model. Its attachment row uses Pi's own
-terminal graphics, so it can occupy empty rows in Herdr. To see an image the agent already read,
-ask it to show the same file with `show_image`. A request to both display and analyze a screenshot
-uses both tools. With Pi's protocol detection on `auto`, starting Pi with `PI_IMAGE_PROTOCOL=none`
-in the affected terminal also removes the native image reservation. Keep `terminal.showImages`
-enabled for `show_image` to draw its cell preview.
+Pi's native `read` sends its image attachment to a vision-capable model. When the terminal lacks
+reliable native graphics, Persona draws the same attachment in the tool row using the cell renderer
+from `show_image`. This works for saved reads even if the original file has moved. When Pi resizes
+a PNG and sends it as JPEG, the preview uses the returned JPEG. `terminal.showImages`
+controls both previews. Use `show_image` to display an image again or select a specific display mode.
+
+On automatic detection, Pi 1.7 also reserves rows for Kitty output in Herdr. If those rows appear
+blank below the cell preview, start Pi in that pane with `PI_IMAGE_PROTOCOL=none`
+(PowerShell: `$env:PI_IMAGE_PROTOCOL = 'none'`, then `pi`). For a persistent profile setting,
+set `terminal.images` to `false` and keep `terminal.showImages` enabled. Either choice gives one
+cell preview. If the pane displays Kitty graphics correctly, explicitly selecting `kitty` gives
+one native image instead.
 
 `show_image` returns only metadata to the model. A headless call prepares the bounded preview.
 This supervisor-only tool follows the active tool grants.
@@ -351,6 +356,16 @@ Each symbol has a name, kind, optional container and inclusive 1-based line rang
 `returned`, `totalMatches`, `hasMore` and `truncated` describe the selection. The object also
 includes `language`, `grammar` and the SHA-256 of the bytes read. Direct tool calls still return
 the formatted text to the model. Pi extensions can access the same rows in `details.symbols`.
+
+A worker granted `read_result` can follow a shared report across pages. If `page.endOfStoredBody`
+is false, pass `page.nextOffset` as the next call's `offset`. Offsets count UTF-16 units in the
+stored report. `page.quotedBody` contains the quoted worker text, and `page.truncated` tells you
+whether the archive retained the whole original report. The grant is checked on every page.
+
+With Exocom active, `tools.exocom_list({ limit: 8 })` returns a page of peers. Read
+`page.peers[i].target` for the qualified address and `page.nextOffset` for the next page, when
+present. Scripts that previously parsed the display strings from these two tools can now use
+their fields directly.
 
 Use scripts for independent batches or for filtering large results before returning them to the
 model, not as a wrapper that prints every result in full. `Promise.allSettled()` preserves successful
@@ -475,18 +490,18 @@ Collapsed tool and reasoning blocks use at most two visible preview rows, even f
 output or narrow terminals. Expand or search to inspect the complete retained text. Other compact
 literal tool results use up to four preview rows and show an expansion hint when content is hidden.
 
-The collapsed **recent workers** group uses Persona's existing retained async runs. It creates
-no new archive, worker or model request. A chat already open remains readable when its live row
-is removed; controls then become unavailable. Strategy legs are available while their tree exists
-or while already open, rather than becoming a second archive of completed strategies.
+The **recent workers** group includes retained runs and saved delegate conversations on the
+current session branch. After a reload, open a saved worker with Enter to search its retained
+turns, including earlier turns of a continued worker. Persona checks the current permissions,
+worker configuration and transcript integrity before displaying it. Reading starts no worker
+and sends no model request. Strategy legs remain readable while their tree or detail view is open.
 
-Chats are bounded operator views of the **current run**, on both execution engines: at most
+Both live and saved views show at most
 128 blocks and 96,000 text characters, with 16,000 per text/result and 4,000 for arguments.
 Trimming is labelled. Images are placeholders, and recorded edit diffs are read from tool results,
-never recomputed against current files. This view is not restored after reload and does not replay
-the earlier turns of a resumed worker. Saved worker conversations and durable terminal reports
-keep their separate retention and retrieval contracts. Nothing from this view is added to model
-context or counted as new progress.
+never recomputed against current files. Live chats show the current run. F9 reads a saved chat
+from its existing transcript when opened, subject to the [continuation limits](#continuing-a-worker-conversation).
+Terminal reports have their own retention. Reading a chat does not add it to model context.
 
 To send a correction without asking the supervisor model, use:
 
@@ -1136,14 +1151,24 @@ Run `/flow gated-build <task>` to draft a plan with the architect and reviewer. 
 checkpoint, review the objective and the plan, then choose whether to continue the flow here,
 open a fresh session for implementation, or save it for later. Reject is the default.
 
+To add an instruction of your own, choose **Add operator note** before approving.
+For example, enter “Run the Windows tests first.” The checkpoint shows the note on its own
+review page, where you can replace or remove it. The original plan keeps its wording.
+Work that depends on the approved plan receives the note as an instruction from you. If it
+reaches another plan checkpoint, that checkpoint shows the inherited notes before you approve.
+A note on the flow's final checkpoint appears in the report.
+
 The two handoff choices save the approved text and stop the old flow before the build phase.
 In the same workspace and Pi profile, use `/plans` to pick a saved plan or `/plans <receipt>`
-to open a specific one. Pi gives the new session a descriptive title. It receives the approved
-plan, including its constraints and verification steps, and uses its own available tools.
+to open a specific one. The picker previews the note added at approval. Pi gives the new session
+a descriptive title. It receives the approved plan, its notes, constraints and verification steps,
+and uses its own available tools.
 The original conversation remains available in Pi's session history.
 
-Receipts identify the saved text by SHA-256. Each workspace retains up to 32 distinct plans
-within a 2 MiB archive. An individual plan can be up to 128 KiB.
+The SHA-256 receipt identifies the approved text and its optional note. Approving the same plan
+with two different notes produces two receipts. Each workspace retains up to 32 distinct plans
+within a 2 MiB archive. The plan and inherited notes together can be up to 128 KiB. A new note
+can add up to 4 KiB of UTF-8 text.
 
 Use `"gate": "plan"` on a phase that produces a transferable plan. For other approvals,
 `"gate": true` offers the usual continue-or-stop checkpoint. Headless sessions reject both.

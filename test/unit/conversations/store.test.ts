@@ -408,3 +408,43 @@ test("explicit forget checks branch, lock and worktree cleanup before deleting a
 		assert.deepEqual(store.listAll(), []);
 	} finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("the saved chat reader follows the native leaf, verifies settlement and refuses a busy, expired or foreign lineage", async (t) => {
+	const h = storeFixture("persona-conversation-chat-");
+	t.after(h.close);
+	const created = h.store.create();
+	assert.ok(created.ok);
+	const entries = [
+		{ type: "session", version: 3, id: "worker", cwd: h.dir },
+		{ type: "message", id: "a", parentId: null, message: { role: "user", content: "original question" } },
+		{ type: "message", id: "b", parentId: "a", message: { role: "assistant", content: "off branch" } },
+		{ type: "compaction", id: "c", parentId: "a", summary: "internal summary" },
+		{ type: "message", id: "d", parentId: "c", message: { role: "user", content: "follow-up" } },
+		{ type: "message", id: "e", parentId: "d", message: { role: "assistant", content: [{ type: "text", text: "answer" }, { type: "image", data: "secret-image-bytes" }] } },
+	];
+	const payload = entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n";
+	writeFileSync(created.value.file, payload);
+	assert.ok(created.value.commit({ rootRunId: "run-chat", runId: "run-chat", cwd: h.dir, persona: null, fingerprint: "a".repeat(64), spec: { agent: "scout", task: "inspect" }, model: "provider/model" }).ok);
+	const read = (branch?: readonly unknown[]) => h.store.readChat("run-chat", branch, () => true, new AbortController().signal);
+	assert.equal((await read()).ok, false);
+	created.value.release();
+	assert.equal((await read([])).ok, false);
+	assert.equal((await h.store.readChat("run-chat", undefined, () => false, new AbortController().signal)).ok, false);
+	assert.equal(h.store.chatCandidates().length, 1);
+	const saved = await read();
+	assert.ok(saved.ok);
+	const blocks = JSON.stringify(saved.value.blocks);
+	assert.match(blocks, /original question.*follow-up.*answer.*image omitted/);
+	assert.doesNotMatch(blocks, /off branch|internal summary|secret-image-bytes/);
+	const sameBytesElsewhere = join(h.dir, "other-file");
+	fs.linkSync(created.value.file, sameBytesElsewhere);
+	assert.equal((await read()).ok, false, "a hard link cannot be used as a transcript, even when its digest matches");
+	assert.deepEqual(h.store.chatCandidates(), []);
+	unlinkSync(sameBytesElsewhere);
+	writeFileSync(created.value.file, payload.replace("answer", "forged"));
+	assert.equal((await read()).ok, false);
+	writeFileSync(created.value.file, payload);
+	h.advance(CONVERSATION_RETENTION_MS + 1);
+	assert.equal((await read()).ok, false);
+	assert.deepEqual(h.store.chatCandidates(), []);
+});

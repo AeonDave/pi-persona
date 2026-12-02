@@ -7,6 +7,8 @@ import { tryFileClaim } from "../io/file-claim.ts";
 import { processState } from "../io/process-state.ts";
 import { nativeSessionStorage, prepareSessionStorage, regularPath } from "../io/session-storage.ts";
 import { ConversationHistory, CONVERSATION_ENTRY, CONVERSATION_FORGOTTEN_ENTRY } from "./history.ts";
+import { savedWorkerChat } from "./saved-chat.ts";
+import type { WorkerChatSnapshot } from "../core/worker-chat.ts";
 import { restoreRejectedResume } from "./rejected-resume.ts";
 import type { ConversationCommit, ConversationLease, ConversationListing, ConversationRecord, ConversationResult, ConversationStoreDeps } from "./types.ts";
 
@@ -105,15 +107,9 @@ export class ConversationStore {
 		try {
 			const prepared = this.prepare();
 			if (!prepared.ok) return prepared;
-			const entries = this.entries();
-			const all = this.records(entries);
-			const selected = all.findLast((r) => r.runId === runId);
-			if (!selected) return fail("unavailable", "Conversation is unavailable in this session");
-			const latest = all.findLast((r) => r.key === selected.key);
-			if (!latest || latest.runId !== runId) return fail("stale", "A later turn already continued this conversation");
-			if (this.forgotten(entries).has(selected.key) || existsSync(join(this.directory!, `${selected.key}.forgotten`))) return fail("unavailable", "Conversation has been forgotten");
-			if (branchEntries && !this.records(branchEntries).some((r) => r.key === selected.key && r.runId === runId)) return fail("branch", "Conversation is not available on this session branch");
-			if (this.expired(latest)) return fail("expired", "Conversation retention has expired");
+			const selected = this.select(runId, branchEntries);
+			if (!selected.ok) return selected;
+			const latest = selected.value;
 			const lease = this.makeLease(latest.key, latest);
 			if (!lease.ok) return lease;
 			pendingLease = lease.value;
@@ -121,11 +117,48 @@ export class ConversationStore {
 			const current = this.entries();
 			const check = this.records(current).findLast((r) => r.key === latest.key);
 			if (!check || check.runId !== latest.runId) return fail("stale", "Conversation changed during admission");
-			if (this.forgotten(current).has(selected.key) || existsSync(join(this.directory!, `${selected.key}.forgotten`))) return fail("unavailable", "Conversation has been forgotten");
+			if (this.forgotten(current).has(latest.key) || existsSync(join(this.directory!, `${latest.key}.forgotten`))) return fail("unavailable", "Conversation has been forgotten");
 			pendingLease = undefined; // The successful caller now owns the lease and its writer lifecycle.
 			return { ok: true, value: { record: latest, lease: lease.value } };
 		} catch (e) { return fail("storage", String(e)); }
 		finally { pendingLease?.release(); }
+	}
+
+	private select(runId: string, branchEntries?: readonly unknown[]): ConversationResult<ConversationRecord> {
+		const entries = this.entries();
+		const all = this.records(entries);
+		const selected = all.findLast((r) => r.runId === runId);
+		if (!selected) return fail("unavailable", "Conversation is unavailable in this session");
+		const latest = all.findLast((r) => r.key === selected.key);
+		if (!latest || latest.runId !== runId) return fail("stale", "A later turn already continued this conversation");
+		if (this.forgotten(entries).has(selected.key) || existsSync(join(this.directory!, `${selected.key}.forgotten`))) return fail("unavailable", "Conversation has been forgotten");
+		if (branchEntries && !this.records(branchEntries).some((r) => r.key === selected.key && r.runId === runId)) return fail("branch", "Conversation is not available on this session branch");
+		if (this.expired(latest)) return fail("expired", "Conversation retention has expired");
+		return { ok: true, value: latest };
+	}
+
+	/** Metadata-only candidates for the inspector. Verify the selected bytes when opened. */
+	chatCandidates(branchEntries?: readonly unknown[]): ConversationRecord[] {
+		return this.listings(branchEntries, false).filter((item) => item.available).map((item) => item.record);
+	}
+
+	async readChat(runId: string, branchEntries: readonly unknown[] | undefined, allowed: (record: ConversationRecord) => boolean, signal: AbortSignal): Promise<ConversationResult<WorkerChatSnapshot>> {
+		try {
+			if (!this.directory || !regularPath(this.directory) || !lstatSync(this.directory).isDirectory()) return fail("unavailable", "Saved conversation unavailable");
+			const selected = this.select(runId, branchEntries);
+			if (!selected.ok) return selected;
+			if (!allowed(selected.value)) return fail("denied", "Saved conversation unavailable");
+			const locked = this.lock(selected.value.key);
+			if (!locked.ok) return locked;
+			try {
+				const current = this.select(runId, branchEntries);
+				if (!current.ok) return current;
+				if (current.value.key !== selected.value.key || !allowed(current.value)) return fail("changed", "Saved conversation unavailable");
+				const chat = await savedWorkerChat(join(this.directory, `${current.value.key}.jsonl`), current.value.transcriptHash, CONVERSATION_MAX_FILE_BYTES, signal);
+				if (this.expired(current.value) || !allowed(current.value) || signal.aborted) return fail("changed", "Saved conversation unavailable");
+				return { ok: true, value: chat };
+			} finally { locked.value(); }
+		} catch { return fail("unavailable", "Saved conversation unavailable"); }
 	}
 
 	list(branchEntries?: readonly unknown[]): ConversationRecord[] {
@@ -133,16 +166,20 @@ export class ConversationStore {
 	}
 
 	listAll(branchEntries?: readonly unknown[]): ConversationListing[] {
+		return this.listings(branchEntries, true);
+	}
+
+	private listings(branchEntries: readonly unknown[] | undefined, verifyDigest: boolean): ConversationListing[] {
 		try {
-			if (!this.directory) return [];
+			if (!this.directory || !regularPath(this.directory)) return [];
 			const entries = this.entries();
 			const all = this.records(entries), forgotten = this.forgotten(entries);
-			const branch = branchEntries ? this.records(branchEntries) : all;
+			const branch = branchEntries ? new Map(this.records(branchEntries).map((record) => [record.runId, record.key])) : undefined;
 			const latest = new Map<string, ConversationRecord>();
 			for (const record of all) latest.set(record.key, record);
 			const out: ConversationListing[] = [];
 			for (const r of latest.values()) {
-				if (!branch.some((b) => b.key === r.key && b.runId === r.runId)) continue;
+				if (branch && branch.get(r.runId) !== r.key) continue;
 				const file = join(this.directory, `${r.key}.jsonl`);
 				const pendingMarker = existsSync(join(this.directory, `${r.key}.forgotten`));
 				if (forgotten.has(r.key) || pendingMarker) {
@@ -153,7 +190,7 @@ export class ConversationStore {
 				if (this.lockIsBusy(join(this.directory, `${r.key}.lock`))) reason = "busy";
 				else if (this.expired(r)) reason = "expired";
 				else {
-					try { if (!this.usableFile(file) || this.hashFile(file).digest !== r.transcriptHash) reason = "transcript-unavailable"; }
+					try { if (!this.usableFile(file) || (verifyDigest && this.hashFile(file).digest !== r.transcriptHash)) reason = "transcript-unavailable"; }
 					catch { reason = "transcript-unavailable"; }
 				}
 				out.push({ record: structuredClone(r), available: reason === undefined, ...(reason === undefined ? {} : { reason }) });
@@ -255,7 +292,7 @@ export class ConversationStore {
 		return { ok: true, value: true };
 	}
 	private usableFile(file: string): boolean {
-		try { const s = lstatSync(file); return regularPath(file) && s.isFile() && s.size > 0 && s.size <= CONVERSATION_MAX_FILE_BYTES; }
+		try { const s = lstatSync(file); return regularPath(file) && s.isFile() && s.nlink === 1 && s.size > 0 && s.size <= CONVERSATION_MAX_FILE_BYTES; }
 		catch { return false; }
 	}
 	private hashFile(file: string) {

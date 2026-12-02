@@ -1,9 +1,10 @@
 # Compaction and continuity evaluation proposal
 
-**Status (2026-11-29).** The overlap defect reproduced through Pi 1.7.0 still blocks the idle
+**Status (2026-11-30).** The overlap defect reproduced through Pi 1.7.0 still blocks the idle
 scheduler. Native manual and automatic compaction support the
 [supervisor continuity checkpoint](../REFERENCE.md#continuing-a-worker-conversation). Pi generates the summary.
-Custom summaries and comparative quality experiments remain proposals.
+The paired coding pilot below covers one native-summary scenario. The wider comparative evaluation
+remains a proposal.
 
 The earlier settings implementation plan has been closed. This proposal retains the authorized
 timing policy, its blocking evidence, the restored implementation's activation gate, unresolved
@@ -177,6 +178,44 @@ separate approval. Failed or cancelled attempts need visible usage/failure seman
 hide paid fallbacks or retry after user abort.
 
 ## Evaluation and acceptance
+
+### Paired coding pilot
+
+From a Persona source checkout, run the following command with a provider-qualified model and
+the entry point of a Mind checkout. Both arms use the same provider and model. This is a live
+evaluation that consumes provider tokens.
+
+```sh
+node --import tsx scripts/evaluate-compaction.ts --model <provider/model> --mind-extension ../pi-persona-mind/src/index.ts
+```
+
+Use `--provider-extension <entry>` for a provider supplied by an extension and
+`--auth-file <path>` for Pi credentials. Pi may refresh OAuth credentials in that file.
+The pilot runs each arm in its own temporary workspace and profile.
+Both receive the same correction to a coding convention. In the companion arm the ordinary
+direct user input also exercises Mind's branch-note capture. Pi compacts three times, and the last
+turn asks for a source edit without repeating the convention. The check reads the resulting
+file and verifies the corrected rule and the neighboring entries. The pilot measures resumption for
+one corrected convention under manual native compaction. Automatic compaction timing and performance
+across projects remain part of the wider evaluation.
+
+On 2026-11-30, two paired runs on Windows used Pi 1.7.0 and
+`claude-pro-max-native/claude-sonnet-5-5` for the foreground and all twelve native summaries.
+Each of the four sessions made seven observed SDK model requests. After each compaction the raw
+convention turns were outside the retained history. All twelve summaries mentioned both prefixes.
+
+| Final edit after three compactions | Persona | Persona with Mind |
+|---|---|---|
+| Added the corrected literal `folio-r7:{orderId}` | 2/2 | 2/2 |
+| Preserved both existing label entries | 2/2 | 2/2 |
+| Current rule also present in a Mind reference at resumption | — | 2/2, one reference each |
+
+All four edits passed the same static check on the resulting JavaScript module. Every final request
+already had the corrected prefix in Pi's summary, so the results leave open whether the added Mind
+reference would improve an edit when a summary omits or misstates the rule. Pi requested
+`cacheRetention: "none"` for each native summary.
+
+### Wider evaluation
 
 Use safe, synthetic, versioned repository tasks with known ground truth. Do not copy private sessions
 into fixtures. Separate timing from summary-method effects:

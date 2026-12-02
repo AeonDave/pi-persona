@@ -58,6 +58,22 @@ export interface ImagePreviewData {
 	frame: "first";
 }
 
+/** Check nonempty canonical base64 without allocating decoded bytes. */
+export function boundedBase64ByteLength(value: unknown, maxBytes: number): number | "invalid" | "too-large" {
+	if (typeof value !== "string" || value.length === 0 || value.length % 4 !== 0) return "invalid";
+	const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
+	const bytes = value.length / 4 * 3 - padding;
+	if (bytes > maxBytes) return "too-large";
+
+	const end = value.length - padding;
+	if (/[^A-Za-z0-9+/]/.test(value.slice(0, end))) return "invalid";
+	const last = value.charAt(end - 1);
+	// Any unused low bits of the final digit must be zero.
+	if (padding === 2 && !"AQgw".includes(last)) return "invalid";
+	if (padding === 1 && !"AEIMQUYcgkosw048".includes(last)) return "invalid";
+	return bytes;
+}
+
 function validate(image: RgbaImage): void {
 	if (!Number.isSafeInteger(image.width) || !Number.isSafeInteger(image.height)
 		|| image.width < 1 || image.height < 1 || image.data.length !== image.width * image.height * 4) {

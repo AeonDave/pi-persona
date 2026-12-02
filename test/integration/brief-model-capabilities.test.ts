@@ -20,6 +20,7 @@ function makeMockPi(initialActive: string[]) {
 		on: (event: string, handler: AnyFn) => { hooks[event] = handler; },
 		registerTool: (definition: { name: string }) => { tools[definition.name] = definition; },
 		events: createEventBus(),
+		registerToolRenderer() {},
 		registerMessageRenderer: () => {},
 		registerEntryRenderer: () => {},
 		appendEntry: () => {},

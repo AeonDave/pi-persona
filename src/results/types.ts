@@ -12,8 +12,10 @@ export const RESULT_READ_MAX = 16_000;
 export const RESULT_LIST_DEFAULT = 20;
 export const RESULT_LIST_MAX = 50;
 
-export type TerminalStatus = "done" | "failed" | "stopped";
-export type ResultProvenance = "result-output" | "partial-output" | "error";
+export const TERMINAL_STATUSES = ["done", "failed", "stopped"] as const;
+export const RESULT_PROVENANCES = ["result-output", "partial-output", "error"] as const;
+export type TerminalStatus = typeof TERMINAL_STATUSES[number];
+export type ResultProvenance = typeof RESULT_PROVENANCES[number];
 export type ResultStorage = "session-entry" | "memory-only";
 export type ResultWarning = "no-session-storage" | "accounting-unavailable" | "invalid-history"
 	| "duplicate-history" | "ambiguous-history" | "append-failed" | "body-truncated";

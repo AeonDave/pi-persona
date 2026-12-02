@@ -5,7 +5,7 @@ import { getCellDimensions, resetCapabilitiesCache, setCapabilities, setCellDime
 // Test-only deep import: Node resolves it here, but Pi's extension loader cannot, so `src` must not.
 import { calculateImageCellSize } from "@earendil-works/pi-tui/dist/terminal-image.js";
 import { nativeImageColumns } from "../../../src/core/image-preview.ts";
-import { createImagePreview } from "../../../src/ui/image-preview.ts";
+import { createCellImagePreview, createImagePreview } from "../../../src/ui/image-preview.ts";
 const theme = { fg: (_:string, text:string) => text } as unknown as Theme;
 const data = { path:"example.png", sourceMime:"image/png", sourceBytes:70, sourceWidth:1, sourceHeight:2, width:1, height:2, pngBase64:Buffer.from("89504e470d0a1a0a0000000d494844520000000100000002", "hex").toString("base64"), thumbnail:{width:1,height:2,rgbaBase64:Buffer.from([255,0,0,255,0,0,0,0]).toString("base64")}, frame:"first" as const };
 
@@ -27,6 +27,63 @@ test("cell previews use the theme appearance for luminance and transparent pixel
  const light={...theme,appearance:"light"} as Theme;
  assert.deepEqual(createImagePreview(image,{theme:dark,showImages:true,expanded:false,mode:"ascii"}).render(3),[" @ "]);
  assert.deepEqual(createImagePreview(image,{theme:light,showImages:true,expanded:false,mode:"ascii"}).render(3),["@  "]);
+});
+
+test("attachment cells share show_image rendering in color and ASCII at both heights", () => {
+ const saved={LC_ALL:process.env.LC_ALL,NO_COLOR:process.env.NO_COLOR,TERM:process.env.TERM};
+ try {
+  process.env.LC_ALL="C.UTF-8"; process.env.TERM="xterm"; delete process.env.NO_COLOR;
+  setCapabilities({images:"kitty",trueColor:true,hyperlinks:false});
+  const raster={width:4,height:80,data:Buffer.alloc(4*80*4,255)};
+  const image={...data,thumbnail:{width:raster.width,height:raster.height,rgbaBase64:raster.data.toString("base64")}};
+  for(const expanded of [false,true]) {
+   const attachment=createCellImagePreview(raster,{theme,expanded,mode:"auto"});
+   const local=createImagePreview(image,{theme,showImages:true,expanded,mode:"ansi"});
+   const rows=attachment.render(30);
+   assert.equal(rows.length,expanded?20:8);
+   assert.match(rows.join(""),/▀/);
+   assert.deepEqual(rows,local.render(30));
+   process.env.NO_COLOR="";
+   assert.match(attachment.render(30).join(""),/^[ -~]*$/);
+   assert.deepEqual(attachment.render(30),local.render(30));
+   delete process.env.NO_COLOR;
+  }
+ } finally {
+  for(const [key,value] of Object.entries(saved)) { if(value===undefined) delete process.env[key]; else process.env[key]=value; }
+  resetCapabilitiesCache();
+ }
+});
+
+test("cell preview caches only its last width and display style until invalidated", () => {
+ const saved={LC_ALL:process.env.LC_ALL,NO_COLOR:process.env.NO_COLOR,TERM:process.env.TERM};
+ try {
+  process.env.LC_ALL="C.UTF-8"; process.env.TERM="xterm"; delete process.env.NO_COLOR;
+  const dark={...theme,appearance:"dark"} as Theme;
+  const light={...theme,appearance:"light"} as Theme;
+  const context={theme:dark,expanded:false,mode:"auto" as "auto" | "ascii"};
+  const raster={width:4,height:4,data:Buffer.alloc(4*4*4,255)};
+  const preview=createCellImagePreview(raster,context);
+  setCapabilities({images:null,trueColor:true,hyperlinks:false});
+  const wide=preview.render(30);
+  assert.equal(preview.render(30),wide);
+  assert.match(wide.join(""),/\x1b\[38;2;/);
+  assert.ok(preview.render(10).every(line=>visibleWidth(line)<=10));
+  assert.notEqual(preview.render(30),wide);
+  setCapabilities({images:null,trueColor:false,hyperlinks:false});
+  assert.doesNotMatch(preview.render(30).join(""),/\x1b\[38;2;/);
+  context.mode="ascii";
+  assert.match(preview.render(30).join(""),/@@@@/);
+  context.theme=light;
+  const lightRows=preview.render(30);
+  assert.match(lightRows.join(""),/^ *$/);
+  assert.equal(preview.render(30),lightRows);
+  preview.invalidate();
+  assert.notEqual(preview.render(30),lightRows);
+  assert.deepEqual(preview.render(30),lightRows);
+ } finally {
+  for(const [key,value] of Object.entries(saved)) { if(value===undefined) delete process.env[key]; else process.env[key]=value; }
+  resetCapabilitiesCache();
+ }
 });
 
 test("native Kitty and iTerm2 previews center their actual image reservation", () => {
@@ -116,6 +173,16 @@ test("history requires PNG signature and IHDR dimensions matching metadata", () 
  assert.match(createImagePreview(bad,{theme,showImages:true,expanded:true,mode:'auto'}).render(80).join(''),/unavailable/);
  const wrong={...data,width:2};
  assert.match(createImagePreview(wrong,{theme,showImages:true,expanded:true,mode:'auto'}).render(80).join(''),/unavailable/);
+});
+
+test("stored previews reject noncanonical base64 aliases", () => {
+ const context={theme,showImages:true,expanded:false,mode:"ascii" as const};
+ const rgbaBase64=data.thumbnail.rgbaBase64.slice(0,-2)+"B=";
+ assert.deepEqual(Buffer.from(rgbaBase64,"base64"),Buffer.from(data.thumbnail.rgbaBase64,"base64"));
+ for(const malformed of [{...data,pngBase64:data.pngBase64+"AB=="},{...data,thumbnail:{...data.thumbnail,rgbaBase64}}]) {
+  assert.match(createImagePreview(malformed,context).render(60).join(""),/unavailable/);
+ }
+ assert.equal(createImagePreview(data,context).render(60).length,1);
 });
 
 test("large bounded PNG payload metadata validates without stack overflow", () => {

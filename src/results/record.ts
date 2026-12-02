@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { isThinkingLevel } from "../core/types.ts";
 import { parseWorktreeVerificationResult } from "../core/worktree-verification-record.ts";
 import {
-	RESULT_MAX_BODY_CHARS, RESULT_MAX_RECORD_BYTES, RESULT_READ_DEFAULT, RESULT_READ_MAX,
+	RESULT_MAX_BODY_CHARS, RESULT_MAX_RECORD_BYTES, RESULT_PROVENANCES, RESULT_READ_DEFAULT, RESULT_READ_MAX, TERMINAL_STATUSES,
 	type TerminalResultInput, type TerminalResultRecord, type TerminalUsage,
 } from "./types.ts";
 
@@ -10,10 +10,10 @@ const INPUT_KEYS = ["originKey", "originRunId", "status", "agent", "label", "mod
 	"thinkingEffective", "usage", "verification", "createdAt", "body", "provenance", "error"];
 const RECORD_KEYS = [...INPUT_KEYS, "version", "ref", "payloadHash", "originalChars", "storedChars", "truncated"];
 const USAGE_KEYS = ["input", "output", "cacheRead", "cacheWrite", "cost", "turns"];
-const REF_PATTERN = /^result:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const RESULT_REF_PATTERN = /^result:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export function isResultRef(value: unknown): value is string {
-	return typeof value === "string" && REF_PATTERN.test(value);
+	return typeof value === "string" && RESULT_REF_PATTERN.test(value);
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -46,8 +46,8 @@ function usage(value: unknown): value is TerminalUsage {
 
 function validFields(value: Record<string, unknown>): boolean {
 	return text(value.originKey, 1024) && text(value.agent, 128)
-		&& (value.status === "done" || value.status === "failed" || value.status === "stopped")
-		&& (value.provenance === "result-output" || value.provenance === "partial-output" || value.provenance === "error")
+		&& TERMINAL_STATUSES.some(status => status === value.status)
+		&& RESULT_PROVENANCES.some(source => source === value.provenance)
 		&& typeof value.body === "string"
 		&& (value.originRunId === undefined || text(value.originRunId, 128))
 		&& (value.label === undefined || text(value.label, 256))

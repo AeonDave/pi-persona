@@ -2,26 +2,28 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { fenceUntrusted, stripTerminalControls } from "../core/fence.ts";
+import { fenceUntrusted } from "../core/fence.ts";
+import { approvedPlanIssue, formatOperatorNote, operatorNoteIssue } from "../core/plan-approval.ts";
 import { workspaceHash } from "../exocom/paths.ts";
 import { waitForFileClaim } from "../io/file-claim.ts";
 import { compactInlineText } from "../ui/presentation.ts";
 import { userAgentDir } from "./agent-dir.ts";
 
-export interface ApprovedPlan { readonly id: string; readonly text: string; readonly savedAt: number }
+interface ApprovalNotes {
+	readonly inheritedNotes?: string;
+	readonly operatorNote?: string;
+}
+export interface ApprovedPlan extends ApprovalNotes { readonly id: string; readonly text: string; readonly savedAt: number }
 
-const MAX_PLAN_BYTES = 128 * 1024;
 const MAX_PLANS = 32;
 const MAX_STORE_BYTES = 2 * 1024 * 1024;
 const receiptId = /^[0-9a-f]{64}$/;
-const hash = (text: string): string => createHash("sha256").update(text).digest("hex");
-
-export function approvedPlanIssue(text: string): string | undefined {
-	if (!text.trim()) return "The approved plan is empty.";
-	if (Buffer.byteLength(text) > MAX_PLAN_BYTES) return "The approved plan exceeds 128 KiB.";
-	if (Buffer.from(text).toString("utf8") !== text) return "The approved plan contains invalid UTF-8 text.";
-	if (stripTerminalControls(text) !== text.replace(/\r\n/g, "\n")) return "The approved plan contains terminal controls that cannot be displayed faithfully.";
-	return undefined;
+function approvalHash(text: string, { inheritedNotes, operatorNote }: ApprovalNotes): string {
+	const hash = createHash("sha256").update(text);
+	// Validated fields exclude NUL. Tagged boundaries bind each part and keep plain receipts stable.
+	if (inheritedNotes !== undefined) hash.update("\0inherited\0").update(inheritedNotes);
+	if (operatorNote !== undefined) hash.update("\0note\0").update(operatorNote);
+	return hash.digest("hex");
 }
 
 function scopeOf(cwd: string): string { return workspaceHash(realpathSync(cwd)); }
@@ -53,7 +55,8 @@ function readPlans(file: string, scope: string): ApprovedPlan[] {
 	}
 	const seen = new Set<string>();
 	for (const plan of archive.plans) {
-		if (typeof plan?.text !== "string" || approvedPlanIssue(plan.text) || hash(plan.text) !== plan.id ||
+		if (typeof plan?.text !== "string" || approvedPlanIssue(plan.text, plan.inheritedNotes) ||
+			(plan.operatorNote !== undefined && operatorNoteIssue(plan.operatorNote)) || approvalHash(plan.text, plan) !== plan.id ||
 			!Number.isSafeInteger(plan.savedAt) || !Number.isFinite(new Date(plan.savedAt).getTime()) || seen.has(plan.id)) {
 			throw new Error("Approved-plan archive failed its integrity check.");
 		}
@@ -69,8 +72,8 @@ export function listApprovedPlans(cwd: string): ApprovedPlan[] {
 }
 
 /** Called only after the operator selects a handoff for this exact snapshot. */
-export function saveApprovedPlan(cwd: string, text: string): ApprovedPlan {
-	const issue = approvedPlanIssue(text);
+export function saveApprovedPlan(cwd: string, text: string, { operatorNote, inheritedNotes }: ApprovalNotes = {}): ApprovedPlan {
+	const issue = approvedPlanIssue(text, inheritedNotes) ?? (operatorNote === undefined ? undefined : operatorNoteIssue(operatorNote));
 	if (issue) throw new Error(issue);
 	const scope = scopeOf(cwd);
 	const file = storeFile(scope);
@@ -81,7 +84,8 @@ export function saveApprovedPlan(cwd: string, text: string): ApprovedPlan {
 	if (!release) throw new Error("Approved-plan archive is busy. Try saving again.");
 	try {
 		const existing = readPlans(file, scope);
-		const plan = { id: hash(text), text, savedAt: Date.now() };
+		const notes = { ...(inheritedNotes !== undefined ? { inheritedNotes } : {}), ...(operatorNote !== undefined ? { operatorNote } : {}) };
+		const plan = { id: approvalHash(text, notes), text, ...notes, savedAt: Date.now() };
 		const plans = [plan, ...existing.filter((entry) => entry.id !== plan.id)].slice(0, MAX_PLANS);
 		let payload = JSON.stringify({ version: 1, scope, plans });
 		while (Buffer.byteLength(payload) > MAX_STORE_BYTES) {
@@ -134,8 +138,11 @@ async function startApprovedPlan(ctx: ExtensionCommandContext, id: string): Prom
 		withSession: async (fresh) => {
 			try {
 				if (scopeOf(fresh.cwd) !== scope) throw new Error("Replacement session workspace changed.");
-				await fresh.sendUserMessage("Implement the operator-approved plan below. Preserve its scope, decisions, constraints, and verification steps. Use the tools available in this session.\nApproved plan SHA-256: " +
-					plan.id + "\n\n" + fenceUntrusted(plan.text), { expandPromptTemplates: false });
+				const prompt = [
+					"Implement the operator-approved plan below. Preserve its scope, decisions, constraints, and verification steps. Use the tools available in this session.\nApproved plan SHA-256: " + plan.id,
+					fenceUntrusted(plan.text), plan.inheritedNotes, plan.operatorNote && formatOperatorNote(plan.operatorNote),
+				].filter(Boolean).join("\n\n");
+				await fresh.sendUserMessage(prompt, { expandPromptTemplates: false });
 				delivered = true;
 			} catch (error) { fresh.ui.notify("Approved-plan delivery failed. Reopen with " + retry + ". " + compactInlineText(String(error)), "error"); }
 		},
@@ -156,7 +163,10 @@ export function registerApprovedPlansCommand(pi: Pick<ExtensionAPI, "registerCom
 					if (canOpen && !canOpen(ctx, "")) return;
 					const plans = listApprovedPlans(ctx.cwd);
 					if (!plans.length) { ctx.ui.notify("No approved plans saved for this workspace.", "info"); return; }
-					const choices = plans.map((p) => title(p) + " · " + new Date(p.savedAt).toISOString() + " · " + p.id.slice(0, 12));
+					const choices = plans.map((p) => {
+						const note = p.operatorNote ?? p.inheritedNotes;
+						return title(p) + (note ? " · Note: " + compactInlineText(note, { maxChars: 48 }) : "") + " · " + new Date(p.savedAt).toISOString() + " · " + p.id.slice(0, 12);
+					});
 					const prompt = "Implement an approved plan in a new session";
 					const selected = choose ? await choose(ctx, prompt, choices) : await ctx.ui.select(prompt, choices);
 					if (selected === undefined) return;

@@ -59,6 +59,7 @@ import { reviewPlanCheckpoint } from "./extension/plan-checkpoint.ts";
 import { activateNativeTools, resolveToolPreferences } from "./extension/native-tools.ts";
 import { makeCodeOutlineTool } from "./tools/code-outline.ts";
 import { makeShowImageTool } from "./tools/show-image.ts";
+import { makeReadImageRenderer } from "./ui/read-image-preview.ts";
 import { installIdleCompaction } from "./extension/idle-compaction.ts";
 import { installActivityIngress, installCompanionPresence } from "./extension/companion.ts";
 import { installCardFrameProvider } from "./extension/card-frame.ts";
@@ -174,7 +175,7 @@ import {
 import { shortModel } from "./tools/delegate.ts";
 import { formatIntercomDelivery, formatIntercomSender } from "./tools/intercom.ts";
 import { renderTimerFire, TimerScheduler, type TimerEntry } from "./core/timer.ts";
-import { AgentOverlay } from "./ui/agent-overlay.ts";
+import { AgentOverlay, type SavedWorkerRow } from "./ui/agent-overlay.ts";
 import { registerAgentCommand, type AgentMessageTarget } from "./extension/agent-command.ts";
 import { inspectorFrame } from "./ui/inspector-frame.ts";
 import { windowOverlayOptions } from "./ui/window-chrome.ts";
@@ -952,6 +953,12 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 					collapsedGroups: collapsedResourceGroups,
 					onGroupToggle: renderAgentWidget,
 					peerSnapshot: () => exocom.peerSnapshot(),
+					savedWorkers: conversations.chatCandidates(ctx).sort((a, b) => b.updatedAt - a.updatedAt).map((record): SavedWorkerRow => ({
+						loadChat: (signal) => conversations.readChat(ctx, record, signal),
+						id: `async:${record.runId}`, label: record.spec.name ?? record.spec.agent, parentId: undefined, status: "done",
+						kind: "subagent", agent: record.spec.agent, model: record.model, detail: "saved conversation",
+						...(record.thinking ? { thinking: record.thinking } : {}),
+					})),
 					recentWorkers: () => tracker.list().filter((run) => run.status !== "running" && run.progress.chat !== undefined)
 						.sort((a, b) => (b.settledAt ?? 0) - (a.settledAt ?? 0)).map((run): AgentNode => ({
 							id: `async:${run.id}`, label: runDisplayName(run), parentId: undefined,
@@ -1218,10 +1225,12 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		const caps = controller.capabilities;
 		return pi.getActiveTools().includes("code_outline") && (!caps || canCallTool(caps, "code_outline"));
 	} }));
-	pi.registerTool(makeShowImageTool({ authorize: () => {
+	const configuredProtocol = () => pi.getSettings().terminal?.images;
+	pi.registerTool(makeShowImageTool({ configuredProtocol, authorize: () => {
 		const caps = controller.capabilities;
 		return pi.getActiveTools().includes("show_image") && (!caps || canCallTool(caps, "show_image"));
 	} }));
+	pi.registerToolRenderer(makeReadImageRenderer(configuredProtocol));
 
 	// The semantic comm plane (guardrails §4.2/§4.9): the in-process bus carries a child's
 	// `contact_supervisor` messages to the supervisor (handle "supervisor"). Distinct from
@@ -2178,7 +2187,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 				agentTree.update(flowRoot, { status: "failed", detail: error });
 				return finish({ ok: false, results: {}, output: error, error, failureKind: "limit" });
 			}
-			const resume = journal.status === "owned" ? readJournal(journalPath, hash) : {};
+			const resume = journal.status === "owned" ? readJournal(journalPath, hash, spec.phases) : {};
 			const writeCheckpoint = journalWriter(journalPath);
 			let reportedJournalFailure = false;
 			await ensurePersonaModels(ctx, spec.phases.flatMap((p) => phasePlans.get(p.id)?.participants ?? []), signal, flowRoot, tracked);
@@ -2188,8 +2197,9 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			}
 			for (const p of spec.phases) {
 				const pid = `${flowRoot}/${p.id}`;
-				const node: AddNodeInput = { id: pid, label: `${p.id} · ${p.strategy}`, parentId: flowRoot, status: resume[p.id] ? "done" : "running", kind: "phase" };
-				if (resume[p.id]) node.detail = "resumed";
+				const resumed = Object.hasOwn(resume, p.id);
+				const node: AddNodeInput = { id: pid, label: `${p.id} · ${p.strategy}`, parentId: flowRoot, status: resumed ? "done" : "running", kind: "phase" };
+				if (resumed) node.detail = "resumed";
 				agentTree.add(node);
 			}
 			// The run limits bound the whole invocation: every phase draws on one child count, one token
@@ -2260,7 +2270,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 				// Checkpoint gate: only an explicit interactive approval may release dependents.
 				// Headless, dismissal, and UI failure all reject: a human checkpoint is a safety
 				// boundary, never an informational prompt. Approval is journaled for resume.
-				approveGate: async (phase, result) => {
+				approveGate: async (phase, result, inheritedNotes) => {
 					if (!ctx.hasUI) return false;
 					const next = spec.phases.filter((p) => p.needs?.includes(phase.id));
 					// The run is the OPERATOR's to release here, not the model's: say so on the tree row and, for a
@@ -2272,7 +2282,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 						// Reject first: a stray Enter on the default row fails closed. The run signal dismisses
 						// the prompt, so a stopped flow is not held open by a question nobody will answer.
 						if (phase.gate === "plan") return await inGateLine(signal, false, () => reviewPlanCheckpoint(ctx, {
-							flow: spec.name, phase: phase.id, next, task: baseTask, output: result.output, signal, canOpen: command || tracked?.background === true, isCurrent: onOriginalBranch,
+							flow: spec.name, phase: phase.id, next, task: baseTask, output: result.output, inheritedNotes, signal, canOpen: command || tracked?.background === true, isCurrent: onOriginalBranch,
 						}));
 						const pick = await inGateLine(signal, undefined, () =>
 							ctx.ui.select(gateReviewText({ flow: spec.name, phase: phase.id, next, output: result.output }), ["Reject", "Approve"], { signal, blockedKind: "permission" }),

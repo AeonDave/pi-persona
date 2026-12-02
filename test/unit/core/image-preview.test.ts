@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resizeRgba, renderImageCells, useNativeImagePreview } from "../../../src/core/image-preview.ts";
+import { boundedBase64ByteLength, resizeRgba, renderImageCells, useNativeImagePreview } from "../../../src/core/image-preview.ts";
+
+test("base64 admission counts padded bytes and checks the budget before scanning", () => {
+	assert.equal(boundedBase64ByteLength("AA==", 1), 1);
+	assert.equal(boundedBase64ByteLength("AAA=", 2), 2);
+	assert.equal(boundedBase64ByteLength("AAAA", 3), 3);
+	assert.equal(boundedBase64ByteLength("!!==", 0), "too-large");
+	assert.equal(boundedBase64ByteLength("AAA\n", 3), "invalid");
+	assert.equal(boundedBase64ByteLength("AB==", 1), "invalid");
+	assert.equal(boundedBase64ByteLength("AAB=", 2), "invalid");
+});
 
 test("native preview needs explicit graphics selection inside Herdr's opaque outer terminal", () => {
 	assert.equal(useNativeImagePreview("kitty", "herdr"), false);

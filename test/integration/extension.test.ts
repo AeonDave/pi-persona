@@ -8,7 +8,7 @@ import * as path from "node:path";
 
 import { fileURLToPath } from "node:url";
 
-import { createEventBus, SessionManager, initTheme, type ExtensionAPI, type ExtensionUIContext, type Theme } from "@earendil-works/pi-coding-agent";
+import { createEventBus, SessionManager, initTheme, type ExtensionAPI, type ExtensionUIContext, type Theme, type ToolRendererResolver } from "@earendil-works/pi-coding-agent";
 
 initTheme("dark", false);
 import { KeybindingsManager, TUI_KEYBINDINGS, visibleWidth } from "@earendil-works/pi-tui";
@@ -100,6 +100,7 @@ function makeMockPi(storage?: SessionManager, messageSent?: (message: unknown) =
 	const toolSources = new Map<string, { path: string; source: string }>();
 	const sentMessages: Array<{ message: unknown; options: unknown }> = [];
 	let activeTools = ["read", "grep", "write", "delegate", "web_search"];
+	const toolRenderers: ToolRendererResolver[] = [];
 	const pi = {
 		events: createEventBus(),
 		// These text snapshots explicitly use Pi's supported unpadded mode; UI tests cover 0/1.
@@ -110,6 +111,7 @@ function makeMockPi(storage?: SessionManager, messageSent?: (message: unknown) =
 		registerTool: (def: { name: string }) => {
 			tools[def.name] = def;
 		},
+		registerToolRenderer: (resolver: ToolRendererResolver) => toolRenderers.push(resolver),
 		registerMessageRenderer: (customType: string, renderer: AnyFn) => {
 			messageRenderers[customType] = renderer;
 		},
@@ -150,6 +152,7 @@ function makeMockPi(storage?: SessionManager, messageSent?: (message: unknown) =
 	};
 	return {
 		pi: pi as unknown as ExtensionAPI,
+		toolRenderers,
 		toolNames: () => Object.keys(tools),
 		activeToolNames: () => [...activeTools],
 		setToolSourceInfo: (name: string, source: { path: string; source: string }) => { toolSources.set(name, source); },
@@ -560,6 +563,8 @@ test("piPersona registers the delegate tool, f8/f9 shortcuts, and agents/doctor/
 	assert.ok(m.toolNames().includes("intercom"));
 	assert.ok(m.toolNames().includes("models"));
 	assert.ok(m.toolNames().includes("show_image"));
+	const native = { renderResult: () => ({ render: () => [], invalidate() {} }) };
+	assert.ok(m.toolRenderers.some(resolve => resolve("read", () => native)?.renderResult !== native.renderResult), "read attaches the terminal preview renderer");
 	assert.deepEqual(m.commandNames().sort(), ["agents", "doctor", "exocom", "flow", "models", "orchestrate", "peek", "persona", "persona-settings", "plans"]);
 	assert.equal(m.shortcutCount(), 2); // f8 (cycle persona) + f9 (agent overlay)
 });
@@ -1661,7 +1666,7 @@ test("flow checkpoints fail closed in headless mode and when the TUI chooser is 
 });
 
 test("plan gates preserve the displayed objective and full report, release only on local approval, and park without a wake", async () => {
-	for (const mode of ["later", "fresh", "busy", "continue", "reject", "shutdown", "headless", "save-error", "mandatory"] as const) {
+	for (const mode of ["later", "fresh", "busy", "continue", "reject", "shutdown", "headless", "save-error", "mandatory", "note-later", "note-continue", "note-cancel", "note-error"] as const) {
 		const cwd = tempDir("pi-persona-approved-flow-");
 		const directory = path.join(cwd, ".pi", "flows");
 		fs.mkdirSync(directory, { recursive: true });
@@ -1685,6 +1690,8 @@ test("plan gates preserve the displayed objective and full report, release only 
 		const m = makeMockPi(manager);
 		const { ctx: base, notes } = makeCtx(cwd);
 		const pages: string[] = [];
+		const operatorNote = "Check trailing empty columns.";
+		let noteInputs = 0;
 		let dialogSignal: AbortSignal | undefined;
 		let lateAnswer: ((answer: string) => void) | undefined;
 		let missingWorkspace = false;
@@ -1695,7 +1702,14 @@ test("plan gates preserve the displayed objective and full report, release only 
 				pages.push(title);
 				if (mode === "shutdown") return new Promise<string>(resolve => { lateAnswer = resolve; });
 				if (options.includes("Next page")) return "Next page";
+				if (mode.startsWith("note-") && noteInputs === 0) {
+					assert.ok(options.includes("Add operator note"));
+					return "Add operator note";
+				}
 				switch (mode) {
+					case "note-later": case "note-continue":
+						assert.ok(title.includes(operatorNote));
+						return mode === "note-later" ? "Save for later" : "Approve and continue here";
 					case "fresh": case "busy": return "Save and open in a clean session";
 					case "save-error": missingWorkspace = true; return "Save for later";
 					case "mandatory": assert.ok(!options.includes("Save and open in a clean session")); return "Save for later";
@@ -1703,6 +1717,11 @@ test("plan gates preserve the displayed objective and full report, release only 
 					case "continue": return "Approve and continue here";
 					default: return "Reject";
 				}
+			}, async input(_title: string, _placeholder: string, opts: { signal: AbortSignal }) {
+				noteInputs++;
+				assert.equal(opts.signal, dialogSignal);
+				if (mode === "note-error") throw new Error("dialog failed");
+				return mode === "note-cancel" ? undefined : operatorNote;
 			} },
 		};
 		const dispatches: string[] = [];
@@ -1733,14 +1752,17 @@ test("plan gates preserve the displayed objective and full report, release only 
 				await new Promise(resolve => setImmediate(resolve));
 			} else if (mode !== "headless") await waitUntil(() => m.sentMessages().length > 0, "settlement of the plan gate");
 			const saved = listApprovedPlans(cwd);
-			const parks = mode === "fresh" || mode === "later" || mode === "busy" || mode === "mandatory";
+			const parks = mode === "fresh" || mode === "later" || mode === "busy" || mode === "mandatory" || mode === "note-later";
 			assert.equal(saved.length, parks ? 1 : 0, mode);
-			assert.equal(calls.some(task => task.includes('phase "build"')), mode === "continue", mode);
+			assert.equal(noteInputs, mode.startsWith("note-") ? 1 : 0, mode);
+			assert.equal(calls.some(task => task.includes('phase "build"')), mode === "continue" || mode === "note-continue", mode);
+			if (mode === "note-continue") assert.ok(calls.filter(task => task.includes('phase "build"')).every(task => task.includes("Operator note:\n" + operatorNote)));
 			assert.deepEqual(dispatches, mode === "fresh" ? ["/plans " + saved[0]!.id] : [], mode);
 			if (parks) {
+				assert.equal(saved[0]!.operatorNote, mode === "note-later" ? operatorNote : undefined);
 				assert.match(saved[0]!.text, /^Objective\nPreserve all constraints 🧪\n\nPlan\n/);
 				assert.ok(saved[0]!.text.endsWith(tail));
-				assert.ok(pages.at(-1)?.includes(tail));
+				assert.ok(pages.some(page => page.includes(tail)));
 				assert.equal(m.sentMessages().length, 1);
 				assert.deepEqual(m.sentMessages()[0]?.options, mode === "mandatory" ? { deliverAs: "nextTurn" } : { triggerTurn: false });
 			}

@@ -164,7 +164,7 @@ test("resume restores a done phase's body from the real archive and grants its r
 	const calls: FlowPhaseRun[] = [];
 	const outcome = await runFlow(spec, "same task", {
 		hash,
-		resume: parseJournal(journalText, hash),
+		resume: parseJournal(journalText, hash, spec.phases),
 		readArchivedResult: (r) => readArchivedBody(archive, r),
 		runPhase: async (run) => {
 			calls.push(run);
@@ -186,7 +186,7 @@ test("a missing/unreadable historical ref blocks the dependent phase honestly â€
 	const calls: FlowPhaseRun[] = [];
 	const outcome = await runFlow(spec, "same task", {
 		hash,
-		resume: parseJournal(journalText, hash),
+		resume: parseJournal(journalText, hash, spec.phases),
 		readArchivedResult: (r) => readArchivedBody(realArchive().archive, r),
 		runPhase: async (run) => {
 			calls.push(run);
@@ -230,7 +230,7 @@ test("unknown or missing reference journal versions block resume without reads o
 		const spec: FlowSpec = { name: "single", handoff: "reference", phases: [{ id: "one", strategy: "fanout" }] };
 		const outcome = await runFlow(spec, "t", {
 			hash: "h",
-			resume: parseJournal(JSON.stringify({ phase: "one", hash: "h", ok: true, output: "", resultRef: REF_A, resultVersion }), "h"),
+			resume: parseJournal(JSON.stringify({ phase: "one", hash: "h", ok: true, output: "", resultRef: REF_A, resultVersion }), "h", spec.phases),
 			readArchivedResult: () => { reads++; return { ok: true, body: "unverified", status: "done" }; },
 			runPhase: async () => { runs++; return okWithRef("one", "unexpected", REF_B); },
 		});
@@ -246,7 +246,7 @@ test("a reference to failed or stopped archived work cannot resume as a successf
 		let runs = 0;
 		const outcome = await runFlow(referenceFlow(), "t", {
 			hash: "h",
-			resume: parseJournal(JSON.stringify({ phase: "one", hash: "h", ok: true, output: "", resultRef: REF_A, resultVersion: 1 }), "h"),
+			resume: parseJournal(JSON.stringify({ phase: "one", hash: "h", ok: true, output: "", resultRef: REF_A, resultVersion: 1 }), "h", referenceFlow().phases),
 			readArchivedResult: () => ({ ok: true, body: "partial", status }),
 			runPhase: async () => { runs++; return okWithRef("two", "unexpected", REF_B); },
 		});
@@ -262,7 +262,7 @@ test("invalid reference evidence cannot respawn an unapproved saved checkpoint",
 		const spec: FlowSpec = { name: "gated", handoff: "reference", phases: [{ id: "one", strategy: "fanout", gate: true }] };
 		const outcome = await runFlow(spec, "t", {
 			hash: "h",
-			resume: parseJournal(JSON.stringify({ phase: "one", hash: "h", ok: true, output: "", resultRef: REF_A, resultVersion: version }), "h"),
+			resume: parseJournal(JSON.stringify({ phase: "one", hash: "h", ok: true, output: "", resultRef: REF_A, resultVersion: version }), "h", spec.phases),
 			readArchivedResult: () => ({ ok: false, error: "missing archive" }),
 			runPhase: async () => { runs++; return okWithRef("one", "unexpected", REF_B); },
 		});
@@ -272,7 +272,7 @@ test("invalid reference evidence cannot respawn an unapproved saved checkpoint",
 });
 
 test("resumed archive truncation stays visible in downstream previews and terminal reports", async () => {
-	const resume = parseJournal(JSON.stringify({ phase: "one", hash: "h", ok: true, output: "", resultRef: REF_A, resultVersion: 1 }), "h");
+	const resume = parseJournal(JSON.stringify({ phase: "one", hash: "h", ok: true, output: "", resultRef: REF_A, resultVersion: 1 }), "h", referenceFlow().phases);
 	const calls: FlowPhaseRun[] = [];
 	const deps = {
 		hash: "h", resume,

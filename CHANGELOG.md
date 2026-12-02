@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows the version scheme
 used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
+## Unreleased
+
+- Show image attachments from `read` as ANSI or ASCII in Herdr and basic terminals, including
+  when reopening a session. The preview uses the image already returned to Pi.
+- Add an optional operator note when approving a plan. The note follows the plan into dependent
+  work or a fresh session opened with `/plans`.
+- Start a flow phase when its own inputs are ready. Independent work can overlap between approval
+  checkpoints, and reports keep the phase order from the flow file. On resume, downstream results
+  are reused only when the journal also records the prerequisites and approvals that produced them.
+- Read a saved delegate's conversation in F9 after a reload, including retained turns from before
+  a continuation.
+- Use `nextOffset` from `read_result` and `exocom_list` in codemode scripts. Each returns a
+  structured page, with quoted report text or qualified peer addresses respectively.
+
 ## [1.20.5](https://github.com/AeonDave/pi-persona/releases/tag/v1.20.5) - 2026-12-02
 
 - Pass process-fixture data as arguments rather than interpolating it into executable test code (CodeQL alerts #17–20).

@@ -58,6 +58,17 @@ phase, but every phase draws on the same run budget (`createRunBudget`, `run-bud
 inside that one ceiling. A journal resume is a new invocation with a fresh budget (resumed phases cost
 nothing). `timeoutMs` stays a per-leg idle window.
 
+Between checkpoints, each phase starts as soon as its own `needs` have settled successfully.
+For example, a test phase that needs only the build can start while an independent audit is
+running. A release phase that needs both tests and audit waits for both. Reports follow the
+flow's declaration order even when phases finish in a different order.
+
+A checkpoint holds all later dependency levels for operator review. Phases at the checkpoint's
+level can finish on independent branches. The runner presents checkpoints at that level in
+declaration order. Saving a plan ends the invocation before any later level starts. Declining a
+checkpoint blocks its descendants and allows independent branches to continue. A resume reuses
+completed phases and their approvals at the dependency levels defined by the original flow.
+
 Every `agent()` call of one run shares the budget's concurrency semaphore, including direct
 `Promise.all` calls and overlapping `parallel()` batches. A requested batch concurrency may lower
 the ceiling, never raise it. Cancellation removes queued legs before they reach an engine.

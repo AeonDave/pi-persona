@@ -58,7 +58,7 @@ const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 const STOPPED: FlowOutcome = {
 	ok: false,
 	results: {},
-	output: "the plan\n\n- flow stopped at checkpoint \"plan\": not approved (declined, dismissed, or no interactive session). Later phases did not run.",
+	output: "the plan\n\n- flow stopped at checkpoint \"plan\": not approved (declined, dismissed, or no interactive session). Dependent phases were blocked.",
 	failedPhase: "build",
 	error: "blocked: a checkpoint gate was not approved",
 	stoppedAtGate: "plan",

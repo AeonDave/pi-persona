@@ -126,7 +126,9 @@ These are the guardrails a contributor must not violate. They are enforced in co
   from disk with no re-spend. A resume matches only the same flow, the same task and the same project
   (`flowRunHash` = flow + task + cwd). One invocation owns that identity until all phase writers settle,
   including late results after a cancellation. A second matching invocation reports the conflict before
-  starting workers. Different tasks run concurrently and serialize appends and cleanup in the shared
+  starting workers. Between checkpoints, a phase waits for its own dependencies. A checkpoint holds
+  all later dependency levels until the operator decision. Results retain declaration order.
+  Different tasks run concurrently and serialize appends and cleanup in the shared
   journal file. Checkpoint approval belongs to the latest recorded result for its phase.
   A `gate: true` phase shows its
   output and its dependents to the operator; a rejection returns `stoppedAtGate` (not a failure, though
@@ -180,6 +182,11 @@ contracts: they remain only while serving stored user data, not to support an ol
 The `code_outline` boundary follows the same direction: `src/tools/code-outline.ts` owns bounded file I/O, the computed-from-read-bytes digest, fencing and formatting; `src/tools/code-outline-parser.ts` lazily resolves the installed WASM package entry and loads only the selected grammar on first execution. It disposes each parser/tree after synchronous extraction and retains no source/project cache. `src/core/code-outline.ts` is a pure AST walker over an already-parsed root and runtime metadata; it imports neither Pi nor the parser package at runtime and performs no filesystem access. Parser syntax errors fail closed. Extraction additionally enforces depth, shared traversal/helper-work and aggregate symbol-metadata budgets before materializing excessive state, irrespective of query or row limit. Accepted results retain exact match counts while storing only requested rows; a budget overrun fails explicitly and still disposes the parser/tree. These are extraction guards, not a synchronous-parser wall-clock timeout. C-family `.c` and ambiguous `.h` are explicitly labeled and use the C++ grammar, so this is not strict-C/compiler validation.
 
 `show_image` keeps path admission in `src/image/local-image.ts`; it shares regular-file reads, cancellation and byte caps with `code_outline` through `src/io/read-bounded-file.ts`. Header parsing, preview resizing and presentation remain separate. Pi's public `convertToPng` handles JPEG/GIF/WebP, while `pngjs@7` decodes the normalized PNG. It has no runtime dependencies; because its interlaced decoder inflates internally without a byte ceiling, `src/image/png.ts` first validates the zlib stream against the calculated scanline budget with Node's bounded inflater, then checks decoded dimensions and RGBA size. Keep that guard if changing the decoder. The dependency is pinned, with a maintenance tradeoff: one npm maintainer and a release dating to 2023. The host converter has no cancellation parameter; cancelled results are discarded when it returns.
+
+The supervisor decorates Pi's `read` result renderer for terminals that need image cells.
+It decodes the returned attachment on first paint using the same bounds and cell renderer as
+`show_image`. Restored rows share one conversion slot and each row retains its own thumbnail
+in memory. Pi owns the stored attachment, the model's input and native graphics.
 
 Domain dependencies point toward the kernel: `core ← all`; the bus and Exocom transport/ledger
 do not import presentation or the composition root. Orchestration composes engine, bus and core
@@ -1036,8 +1043,10 @@ for the supervisor and for explicit retrieval; the default TUI projection is del
   reaches `AgentNode.chat` without entering `AgentResult`, completion messages, tool telemetry or
   stall accounting. Tool lifecycle `ToolEvent` remains payload-free. A snapshot has at most 128
   blocks / 96,000 text characters, with explicit truncation and no image bytes. Existing async
-  retention owns completed snapshots; the F9-only recent group adds neither a store nor runtime
-  tree nodes. There is no JSONL replay or session reopening for viewing;
+  retention owns completed snapshots. F9 also lists eligible saved delegates on the active branch.
+  Selecting one reads its existing native transcript under the lineage lock, verifies the saved
+  digest and follows the worker's active branch into the same bounded chat projection. It does
+  not reopen a Pi session or create a second archive;
 - `ui/worker-chat.ts` caches rendered blocks by identity, width and expansion; `ui/chat-viewport.ts`
   anchors reading to a block rather than distance from the moving tail. Search and visible-row
   slicing use the bounded snapshot. Tool data is literal and only captured diffs are displayed:
@@ -1412,6 +1421,10 @@ There is no `sync`/`async` switch on `delegate` and no `intercom wait`; the mode
   A saved plan checkpoint stops all downstream phases. The operator receives its workspace-scoped
   receipt and can start a new session once the current one has no other work. The original session
   retains the flow result without waking its supervisor to carry out the saved plan.
+  A plan approval can include a separate operator note. Its receipt binds the note to the
+  reviewed plan. Continuing in the same flow carries that note to dependent phases, including
+  after a journal resume. In a fresh session the worker's plan and the operator's note retain
+  their respective attribution.
   [Approved plans](REFERENCE.md#approved-plans)
   A persona's `council:` defaults resolve unchanged when the call omits strategy, roster and params. The
   mandated `orchestration:` path stays PRE-turn and inline (its result is the supervisor's first answer),

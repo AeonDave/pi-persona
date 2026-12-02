@@ -36,6 +36,7 @@ import { cumulativeUsageLine, groupLegBrief, groupLegMetadata, groupLegStatus, i
 import { visibleWindow } from "./model-picker.ts";
 import { compactInlineText, OPEN_SEQUENCE_TAIL, sanitizeTerminalText } from "./presentation.ts";
 import { foldedRows, isFoldableRow, projectPeers, projectResourceGroups, RECENT_WORKERS_GROUP_ID, type PeerPresence } from "./resource-groups.ts";
+import type { WorkerChatSnapshot } from "../core/worker-chat.ts";
 import { WorkerChatView } from "./worker-chat.ts";
 import { fieldPrefix, keyLabel, legendRows, navigationKeys, TITLED_FIELD_MIN_WIDTH, titledField, windowRule, type LabelledAction } from "./window-chrome.ts";
 
@@ -115,9 +116,15 @@ export interface AgentOverlayActions {
 	onPeersChanged?: (listener: () => void) => () => void;
 	/** Existing tracker retention, projected here only; settled workers never regain controls. */
 	recentWorkers?: () => readonly AgentNode[];
+	/** Metadata captured on opening F9. The selected native transcript is read on demand. */
+	savedWorkers?: readonly SavedWorkerRow[];
 	keybindings?: KeybindingsManager;
 	/** Same row allocation used by the host's overlay options. */
 	viewportHeight?: () => number;
+}
+
+export interface SavedWorkerRow extends AgentNode {
+	loadChat(signal: AbortSignal): Promise<WorkerChatSnapshot | undefined>;
 }
 
 export class AgentOverlay extends Container implements Focusable {
@@ -167,6 +174,8 @@ export class AgentOverlay extends Container implements Focusable {
 	private mouseChatStart = -1;
 	private mouseChatRows = 0;
 	private chatInfo = false;
+	private readonly savedWorkers: Map<string, SavedWorkerRow>;
+	private savedRead: { id: string; abort: AbortController; chat?: WorkerChatSnapshot; unavailable?: boolean } | undefined;
 
 	constructor(tree: AgentTree, tui: TUI, theme: Theme, done: () => void, actions: AgentOverlayActions = {}) {
 		super();
@@ -175,6 +184,7 @@ export class AgentOverlay extends Container implements Focusable {
 		this.theme = theme;
 		this.done = done;
 		this.actions = actions;
+		this.savedWorkers = new Map(actions.savedWorkers?.map((node) => [node.id, node]));
 		this.keybindings = actions.keybindings ?? getKeybindings();
 		this.resetSteerInput();
 		this.collapsedGroups = actions.collapsedGroups ?? new Set();
@@ -183,11 +193,17 @@ export class AgentOverlay extends Container implements Focusable {
 		this.clock = new LiveClock({ intervalMs: 1_000, isLive: () => tree.hasRunning(), onTick: () => this.refresh() });
 		this.unsubscribe = tree.onChange((change) => {
 			if (change.type === "cleared") {
+				this.releaseSavedRead();
+				this.savedWorkers.clear();
 				this.workerChats.clear();
 				this.displayCache = undefined;
 			} else {
 				const changed = change.type === "removed" ? change.nodes : [change.node];
 				for (const node of changed) {
+					if (change.type !== "removed" && node.status === "running") {
+						this.savedWorkers.delete(node.id);
+						if (this.savedRead?.id === node.id) this.releaseSavedRead();
+					}
 					// A reused row is a new attempt. Retiring its prior reader also clears search,
 					// expansion and scroll state before identically named blocks arrive again.
 					if (change.type === "added" || !node.chat) this.workerChats.delete(node.id);
@@ -325,12 +341,16 @@ export class AgentOverlay extends Container implements Focusable {
 	private viewNodes(): AgentNode[] {
 		const nodes = projectResourceGroups(this.tree.snapshot());
 		const ids = new Set(nodes.map((node) => node.id));
-		const recent = (this.actions.recentWorkers?.() ?? []).filter((node) => node.status !== "running" && node.chat && !ids.has(node.id));
+		const recent: AgentNode[] = [];
+		// Keep runtime metadata and the available single-attempt chat when both sources own a row.
+		for (const node of [...(this.actions.recentWorkers?.() ?? []), ...this.savedWorkers.values()]) {
+			if (ids.has(node.id) || node.status === "running" || (!node.chat && !this.savedWorkers.has(node.id))) continue;
+			ids.add(node.id);
+			recent.push(node);
+		}
 		if (recent.length) {
 			nodes.push({ id: RECENT_WORKERS_GROUP_ID, label: "Recent workers", kind: "resource-group", status: "done", parentId: undefined, detail: `${recent.length} retained` });
 			for (const node of recent) {
-				if (ids.has(node.id)) continue;
-				ids.add(node.id);
 				nodes.push({ ...node, parentId: RECENT_WORKERS_GROUP_ID });
 			}
 		}
@@ -564,6 +584,17 @@ export class AgentOverlay extends Container implements Focusable {
 			if (this.groupId) this.renderGroup(); else this.renderList();
 			return;
 		}
+		if (this.savedRead?.id === node.id) {
+			const saved = this.savedRead;
+			if (saved.chat) this.renderChatDetail({ ...node, chat: saved.chat }, nodes, true);
+			else if (saved.unavailable && node.chat) this.renderChatDetail(node, nodes, true);
+			else {
+				this.addLine(t.fg("accent", t.bold(safeInline(node.label))));
+				this.addLine(t.fg("dim", saved.unavailable ? "Saved conversation unavailable" : "Loading saved conversation…"));
+				this.addLine(t.fg("dim", `${this.keyLabel("tui.select.cancel")} back · F9 close`));
+			}
+			return;
+		}
 		if (node.chat && !isNonAgentNode(node)) { this.renderChatDetail(node, nodes, true); return; }
 		const live = node.status === "running";
 		const wake = isWakeSource(node);
@@ -620,6 +651,28 @@ export class AgentOverlay extends Container implements Focusable {
 		for (const text of footer) this.addLine(text);
 	}
 
+	private releaseSavedRead(): void {
+		if (!this.savedRead) return;
+		this.savedRead.abort.abort();
+		this.workerChats.delete(this.savedRead.id);
+		this.savedRead = undefined;
+	}
+
+	private openDetail(node: AgentNode): void {
+		this.detailId = node.id;
+		this.releaseSavedRead();
+		const saved = this.savedWorkers.get(node.id);
+		if (node.status !== "done" || !saved) return;
+		const abort = new AbortController();
+		this.savedRead = { id: node.id, abort };
+		void saved.loadChat(abort.signal).catch(() => undefined).then((chat) => {
+			if (this.savedRead?.abort !== abort) return;
+			if (chat) this.savedRead.chat = chat;
+			else this.savedRead.unavailable = true;
+			this.refresh();
+		});
+	}
+
 	private chatFor(node: AgentNode): WorkerChatView {
 		let chat = this.workerChats.get(node.id);
 		if (!chat) {
@@ -646,6 +699,7 @@ export class AgentOverlay extends Container implements Focusable {
 
 	private detailChat(): WorkerChatView | undefined {
 		if (!this.detailId) return undefined;
+		if (this.savedRead?.id === this.detailId) return this.workerChats.get(this.detailId)?.view;
 		const node = this.viewNodes().find((candidate) => candidate.id === this.detailId);
 		return node ? node.chat && !isNonAgentNode(node) ? this.chatFor(node) : undefined : this.workerChats.get(this.detailId)?.view;
 	}
@@ -657,7 +711,9 @@ export class AgentOverlay extends Container implements Focusable {
 		const stoppable = present && this.canStopNode(node, nodes);
 		if (this.steering && !steerable) { this.steering = false; this.resetSteerInput(); }
 		const effort = effortTag(node.thinking, node.thinkingEffective);
-		const header = [`${nodeGlyph(node)} ${t.fg("accent", t.bold(safeInline(node.label)))}${effort ? t.fg("muted", effort) : ""} · ${present ? node.status : "retained view · no live controls"}`];
+		const origin = this.savedRead?.chat ? "saved conversation" : this.savedRead?.unavailable ? "this run · saved conversation unavailable"
+			: present ? node.status : "retained view · no live controls";
+		const header = [`${nodeGlyph(node)} ${t.fg("accent", t.bold(safeInline(node.label)))}${effort ? t.fg("muted", effort) : ""} · ${origin}`];
 		// Engine-level aborts/timeouts can settle without emitting a chat error event.
 		// Preserve their recorded cause without manufacturing conversation content.
 		const terminalFailure = node.status === "failed" || node.status === "stopped";
@@ -762,6 +818,7 @@ export class AgentOverlay extends Container implements Focusable {
 				this.detailScroll = Math.max(0, this.detailScroll - 1);
 				this.refresh();
 			} else if (kb.matches(keyData, "tui.select.cancel")) {
+				this.releaseSavedRead();
 				this.detailId = undefined;
 				this.refresh();
 			} else if (hadNotice) this.refresh(); // unhandled key: still repaint so a cleared notice disappears
@@ -800,7 +857,7 @@ export class AgentOverlay extends Container implements Focusable {
 					this.groupSelectedId = undefined;
 					this.groupAimLost = false;
 					this.groupScroll = 0;
-				} else this.detailId = leaf.node.id;
+				} else this.openDetail(leaf.node);
 				this.detailScroll = 0; // open at the latest output (auto-scroll to bottom)
 				this.aimLost = false; // reading a row is harmless, and it re-takes aim on it
 				this.refresh();
@@ -885,7 +942,7 @@ export class AgentOverlay extends Container implements Focusable {
 			this.groupAimLost = false;
 			this.refresh();
 		} else if ((kb.matches(keyData, "tui.select.confirm") || keyData === "\n") && selected) {
-			this.detailId = selected.id;
+			this.openDetail(selected);
 			this.detailScroll = 0;
 			this.groupAimLost = false;
 			this.refresh();
@@ -971,6 +1028,8 @@ export class AgentOverlay extends Container implements Focusable {
 	}
 
 	dispose(): void {
+		this.releaseSavedRead();
+		this.savedWorkers.clear();
 		this.clock.stop();
 		this.unsubscribe();
 		this.unsubscribePeers();

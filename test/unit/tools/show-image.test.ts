@@ -129,7 +129,9 @@ test("auto show_image renders saved color pixels in Herdr without an outer graph
 			image.data.set(x >= 32 && x < 96 && y >= 32 && y < 96 ? [255, 208, 0, 255] : [0, 0, 0, 255], (y * 128 + x) * 4);
 		}
 		await writeFile(join(dir, "sample.png"), PNG.sync.write(image));
-		const tool = makeShowImageTool();
+		let selected: "kitty" | undefined;
+		let settingsReads = 0;
+		const tool = makeShowImageTool({ configuredProtocol: () => { settingsReads++; return selected; } });
 		const result = await tool.execute("preview", { path: "sample.png" }, undefined, undefined, { cwd: dir, hasUI: true } as ExtensionToolContext);
 		assert.equal(result.isError, false);
 		const component = new ToolExecutionComponent("show_image", "preview", { path: "sample.png" }, { showImages: true }, tool, { requestRender() {} } as unknown as TUI, dir);
@@ -138,6 +140,15 @@ test("auto show_image renders saved color pixels in Herdr without an outer graph
 		assert.equal(rows.filter(line => line.includes("▀")).length, 8);
 		assert.match(rows.join(""), /\x1b\[38;2;255;208;0m/);
 		assert.doesNotMatch(rows.join(""), /\x1b_G|\x1b\]1337;File=/);
+		selected = "kitty";
+		component.invalidate();
+		assert.match(component.render(80).join(""), /\x1b_G/, "Pi's terminal.images setting also opts into native graphics");
+		const before = settingsReads;
+		component.render(60);
+		component.render(80);
+		assert.equal(settingsReads, before, "painting another frame does not snapshot Pi's settings again");
+		selected = undefined;
+		component.invalidate();
 		// The documented Pi override opts a known-compatible outer terminal back in.
 		for (const [protocol, sequence] of [["kitty", "\x1b_G"], ["iterm2", "\x1b]1337;File="]] as const) {
 			process.env.PI_IMAGE_PROTOCOL = protocol;

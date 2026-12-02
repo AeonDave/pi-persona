@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { ConversationStore } from "../conversations/store.ts";
-import { ConversationHistory } from "../conversations/history.ts";
+import { CONVERSATION_ENTRY, ConversationHistory } from "../conversations/history.ts";
 import type { ConversationLease, ConversationRecord, ConversationResult } from "../conversations/types.ts";
+import type { WorkerChatSnapshot } from "../core/worker-chat.ts";
 import type { AgentRunSpec } from "../orchestration/sdk.ts";
 import type { AgentResult } from "../orchestration/types.ts";
 import type { DelegateParams, DelegationBrief } from "../tools/delegate.ts";
@@ -70,6 +71,32 @@ export class WorkerConversations {
 	list(ctx: ExtensionContext): ConversationRecord[] {
 		try { return this.store(ctx).list(ctx.sessionManager.getBranch()).filter((r) => this.valid(ctx, r) === undefined); }
 		catch { return []; }
+	}
+
+	chatCandidates(ctx: ExtensionContext): ConversationRecord[] {
+		try {
+			const branch = ctx.sessionManager.getBranch();
+			if (!branch.some((entry) => entry.type === "custom" && entry.customType === CONVERSATION_ENTRY)) return [];
+			return this.store(ctx).chatCandidates(branch).filter((record) => this.valid(ctx, record) === undefined);
+		} catch { return []; }
+	}
+
+	async readChat(ctx: ExtensionContext, expected: ConversationRecord, signal: AbortSignal): Promise<WorkerChatSnapshot | undefined> {
+		try {
+			const manager = ctx.sessionManager;
+			const sessionId = manager.getSessionId(), sessionFile = manager.getSessionFile();
+			const result = await this.store(ctx).readChat(expected.runId, manager.getBranch(), (record) => {
+				const current = this.deps.currentContext();
+				return !!current && record.owner === expected.owner && record.key === expected.key && record.transcriptHash === expected.transcriptHash
+					&& current.sessionManager.getSessionId() === sessionId && current.sessionManager.getSessionFile() === sessionFile
+					&& this.valid(current, record) === undefined && current.sessionManager.getBranch().some((entry) => {
+						if (entry.type !== "custom" || entry.customType !== CONVERSATION_ENTRY) return false;
+						const data = entry.data as Partial<ConversationRecord> | undefined;
+						return data?.owner === record.owner && data.key === record.key && data.runId === expected.runId;
+					});
+			}, signal);
+			return result.ok ? result.value : undefined;
+		} catch { return undefined; }
 	}
 
 	entries(ctx: ExtensionContext): { id: string; label: string; available: boolean; reason?: string }[] {

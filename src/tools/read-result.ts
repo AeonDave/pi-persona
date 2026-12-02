@@ -3,15 +3,31 @@ import { Text } from "@earendil-works/pi-tui";
 import { renderPendingCall } from "../ui/pending-call.ts";
 import { Type } from "typebox";
 import { fenceUntrusted } from "../core/fence.ts";
-import { RESULT_READ_DEFAULT, RESULT_READ_MAX } from "../results/types.ts";
+import { RESULT_REF_PATTERN } from "../results/record.ts";
+import { RESULT_PROVENANCES, RESULT_READ_DEFAULT, RESULT_READ_MAX, TERMINAL_STATUSES } from "../results/types.ts";
 import { isReadRequest, isReadReplyFor, isReadPageDetails, readFailure, type ReadPageDetails, type ReadReply, type ScopedReader } from "../bus/result-reader.ts";
 import { compactInlineText } from "../ui/presentation.ts";
 import { renderLiteralPreview, renderLiteralToolResult } from "../ui/literal-tool-result.ts";
 
 const Params = Type.Object({
-	ref: Type.String({ minLength: 43, maxLength: 43, description: "Granted opaque result:<UUID> reference, not a file path or run id." }),
+	ref: Type.String({ pattern: RESULT_REF_PATTERN.source, description: "Granted opaque result:<UUID> reference, not a file path or run id." }),
 	offset: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: "UTF-16 offset; use nextOffset from the previous page." })),
 	limit: Type.Optional(Type.Integer({ minimum: 2, maximum: RESULT_READ_MAX, default: RESULT_READ_DEFAULT, description: "Maximum UTF-16 characters to read." })),
+}, { additionalProperties: false });
+
+const count = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
+const outputSchema = Type.Object({
+	ok: Type.Literal(true),
+	ref: Params.properties.ref,
+	offset: count,
+	nextOffset: Type.Optional(count),
+	storedChars: count,
+	originalChars: count,
+	truncated: Type.Boolean(),
+	endOfStoredBody: Type.Boolean(),
+	status: Type.Enum(TERMINAL_STATUSES),
+	provenance: Type.Enum(RESULT_PROVENANCES),
+	quotedBody: Type.String({ description: "Untrusted report text, quoted for display. Offsets refer to the stored report." }),
 }, { additionalProperties: false });
 
 /** Available only when the parent explicitly grants a scoped reader. No archive browsing,
@@ -24,6 +40,7 @@ export function makeReadResultTool(reader: Pick<ScopedReader, "read">) {
 		label: "Read result",
 		description: "Read one bounded page of a terminal result explicitly granted by your supervisor. Use only a supplied result:<UUID> reference. Follow nextOffset for another page; endOfStoredBody ends the retained report, which may be truncated. No search, paths, live runs or polling.",
 		parameters: Params,
+		outputSchema,
 		async execute(_id, request, signal) {
 			if (signal?.aborted) throw new Error(readFailure("cancelled").message);
 			if (!isReadRequest(request)) throw new Error(readFailure("invalid").message);
@@ -36,7 +53,12 @@ export function makeReadResultTool(reader: Pick<ScopedReader, "read">) {
 			} catch { throw new Error(readFailure("protocol").message); }
 			if (!result.ok) throw new Error(result.message);
 			const { body, ...details } = result;
-			return { content: [{ type: "text", text: `${JSON.stringify(details)}\n${fenceUntrusted(body)}` }], details };
+			const quotedBody = fenceUntrusted(body);
+			return {
+				content: [{ type: "text", text: `${JSON.stringify(details)}\n${quotedBody}` }],
+				structuredContent: { ...details, quotedBody },
+				details,
+			};
 		},
 		renderCall(args, theme, context) {
 			const pending = renderPendingCall("read_result", theme, context);

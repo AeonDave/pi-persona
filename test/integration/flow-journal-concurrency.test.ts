@@ -34,10 +34,11 @@ test("journal cleanup in one process keeps every checkpoint appended by another"
 		])));
 		for (const child of children) child.send("start");
 		assert.deepEqual((await Promise.all(exits)).map(([code]) => code), [0, 0]);
-		const resumed = readJournal(file, "pending");
+		const phases = Array.from({ length: count }, (_, i) => ({ id: `phase-${i}`, strategy: "fanout" }));
+		const resumed = readJournal(file, "pending", phases);
 		assert.deepEqual(Object.values(resumed).map((phase) => phase.output),
 			Array.from({ length: count }, (_, i) => `pending${i}`));
-		assert.deepEqual(readJournal(file, "finished"), {});
+		assert.deepEqual(readJournal(file, "finished", phases), {});
 	} finally {
 		for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill();
 		await Promise.allSettled(exits);

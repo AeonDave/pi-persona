@@ -11,9 +11,10 @@ import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import { basename, dirname } from "node:path";
 
+import { operatorNoteIssue } from "../core/plan-approval.ts";
 import { emptyUsage } from "../engine/stream.ts";
 import { tryFileClaim, waitForFileClaim } from "../io/file-claim.ts";
-import { flowHash, type FlowSpec } from "./flow.ts";
+import { flowHash, type FlowPhase, type FlowSpec } from "./flow.ts";
 import type { FlowJournalEntry, ResumedResult } from "./flow-run.ts";
 
 /** What no filename component can carry on both OSes: separators (which would write outside the
@@ -57,8 +58,8 @@ function encodeFlowName(name: string): string {
 /** Fold a JSONL journal into a resume map for the given run hash. Later lines win, so a
  *  phase that failed then succeeded ends up resumed; a phase still failed is left to re-run.
  *  A `gateApproved` line marks a checkpoint already approved so a resume doesn't re-prompt. */
-export function parseJournal(content: string, hash: string): Record<string, ResumedResult> {
-	const out: Record<string, ResumedResult> = {};
+export function parseJournal(content: string, hash: string, phases: readonly FlowPhase[]): Record<string, ResumedResult> {
+	const out = new Map<string, ResumedResult>();
 	for (const line of content.split("\n")) {
 		if (!line.trim()) continue;
 		let e: FlowJournalEntry;
@@ -71,24 +72,36 @@ export function parseJournal(content: string, hash: string): Record<string, Resu
 		// would abort the whole fold, and readJournal's blanket catch would drop every phase.
 		if (!e || typeof e !== "object") continue;
 		if (e.hash !== hash || typeof e.phase !== "string") continue;
-		if (e.ok) {
-			out[e.phase] = {
-				agent: e.phase, output: e.output ?? "", usage: emptyUsage(), ok: true,
-				...(e.gateApproved === true ? { gateApproved: true } : {}),
+		// Insertion order now reflects the latest write for each phase, including approvals.
+		out.delete(e.phase);
+		if (e.ok === true && typeof e.output === "string") {
+			out.set(e.phase, {
+				agent: e.phase, output: e.output, usage: emptyUsage(), ok: true,
+				...(e.gateApproved === true && (e.operatorNote === undefined || !operatorNoteIssue(e.operatorNote))
+					? { gateApproved: true, ...(e.operatorNote !== undefined ? { operatorNote: e.operatorNote } : {}) } : {}),
 				...(typeof e.resultRef === "string" ? { resultRef: e.resultRef } : {}),
 				...(e.resultVersion === 1 ? { resultVersion: 1 as const } :
 					e.resultRef !== undefined || e.resultVersion !== undefined
 						? { refUnavailable: "unsupported or missing archived result journal version" } : {}),
-			};
-		} else delete out[e.phase];
+			});
+		}
 	}
-	return out;
+	const byId = new Map(phases.map(p => [p.id, p]));
+	const ready = new Set<string>();
+	// A persisted result can only derive from prerequisites settled before its own
+	// last write. Missing appends or a newer approval invalidate just that branch.
+	for (const [id, result] of out) {
+		const phase = byId.get(id);
+		if (!phase || phase.needs?.some(need => !ready.has(need))) out.delete(id);
+		else if (!phase.gate || result.gateApproved) ready.add(id);
+	}
+	return Object.fromEntries(out);
 }
 
 /** Read a journal file into a resume map, or `{}` if it's absent/unreadable. */
-export function readJournal(path: string, hash: string): Record<string, ResumedResult> {
+export function readJournal(path: string, hash: string, phases: readonly FlowPhase[]): Record<string, ResumedResult> {
 	try {
-		return parseJournal(fs.readFileSync(path, "utf8"), hash);
+		return parseJournal(fs.readFileSync(path, "utf8"), hash, phases);
 	} catch {
 		return {};
 	}

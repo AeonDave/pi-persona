@@ -7,7 +7,7 @@ import type { ImagePreviewMode } from "../core/image-preview.ts";
 import type { ImagePreviewData } from "../image/local-image.ts";
 import { expandDetailHint } from "../extension/shared.ts";
 import { createCardFrame } from "../ui/card-frame.ts";
-import { createImagePreview, isImagePreviewData } from "../ui/image-preview.ts";
+import { createImagePreview, isImagePreviewData, type ConfiguredImageProtocol } from "../ui/image-preview.ts";
 import { compactInlineText, compactVisibleText, sanitizeTerminalText } from "../ui/presentation.ts";
 
 const parameters = Type.Object({
@@ -22,14 +22,15 @@ export interface ShowImageDetails {
 
 export interface ShowImageToolOptions {
 	authorize?: () => boolean | Promise<boolean>;
+	configuredProtocol?: ConfiguredImageProtocol;
 }
 
 export function makeShowImageTool(options: ShowImageToolOptions = {}): ToolDefinition<typeof parameters, ShowImageDetails> {
 	return {
 		name: "show_image",
 		label: "Show image",
-		description: "Display a local PNG, JPEG, GIF or WebP to the user using native graphics or ANSI/ASCII cells. Call this even if the image was already read when the user wants to see it. Returns metadata to the model. For a request to both show and analyze an image, also use read. First frame only, up to 8 MiB and 16 million pixels.",
-		promptSnippet: "Show an image in the terminal, including one already read for analysis",
+		description: "Display a local PNG, JPEG, GIF or WebP to the user using native graphics or ANSI/ASCII cells. Returns metadata to the model. For visual analysis, read the image; its attachment also appears in the interactive terminal. Use show_image for display-only requests, to show it again, or to force a display mode. First frame only, up to 8 MiB and 16 million pixels.",
+		promptSnippet: "Display a local image in the terminal or force an ANSI/ASCII preview",
 		parameters,
 		annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
 		outputSchema: Type.Object({
@@ -66,7 +67,7 @@ export function makeShowImageTool(options: ShowImageToolOptions = {}): ToolDefin
 			const image = result.details?.image;
 			const valid = !failed && isImagePreviewData(image);
 			const mode = result.details?.mode ?? "auto";
-			if (valid) return createImagePreview(image, { theme, expanded, showImages: context?.showImages ?? true, mode });
+			if (valid) return createImagePreview(image, { theme, expanded, showImages: context?.showImages ?? true, mode }, options.configuredProtocol);
 			if (!failed) return new Text("Image preview unavailable", context?.outputPad ?? 0, 0);
 			const full = result.content.filter((part) => part.type === "text").map((part) => part.text).join("\n");
 			return createCardFrame({

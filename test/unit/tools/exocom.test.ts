@@ -4,6 +4,7 @@ import { stripVTControlCharacters } from "node:util";
 
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
+import { Check } from "typebox/value";
 import { ExocomPeerRejection } from "../../../src/exocom/plane.ts";
 import { MAX_BROADCAST_DETAIL_ITEMS, registerExocomTools } from "../../../src/tools/exocom.ts";
 
@@ -377,6 +378,15 @@ test("exocom_list renderer identifies the requested page and its next offset", a
 	registerExocomTools(m.pi, () => stubPlane({ listPeers: () => peers }) as never);
 	const tool = m.tools.get("exocom_list");
 	const result = await tool.execute("c", { offset: 2, limit: 2 }, undefined, undefined, {});
+	assert.ok(tool.outputSchema);
+	assert.ok(Check(tool.outputSchema, result.structuredContent));
+	assert.deepEqual(result.structuredContent, result.details);
+	assert.equal(result.structuredContent.nextOffset, 4);
+	assert.equal(result.structuredContent.peers[0].target, peers[2]!.target);
+	const [first, ...rest] = result.structuredContent.peers;
+	assert.equal(Check(tool.outputSchema, { ...result.structuredContent,
+		peers: [{ ...first, profile: { capabilities: ["x".repeat(49)] } }, ...rest],
+	}), false);
 	const rendered = tool.renderResult(result, { expanded: true }, plainTheme).render(200).join("\n");
 	assert.match(rendered, /showing 3[–-]4 of 5/, "the card must not look like page one");
 	assert.match(rendered, /next offset: 4/i, "the operator can continue from the current page");

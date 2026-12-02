@@ -366,8 +366,10 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   Steering uses native Pi Input with focus limited to composition; directed-target guards still apply.
   Worker chats use `core/worker-chat.ts` snapshots owned by each engine's `StreamState`, projected
   through progress into the tree; never put them in model-facing results or telemetry. The view is
-  current-run-only and bounded to 128 blocks / 96,000 text characters, with explicit trimming.
-  F9's recent group derives from existing async retention, not another store. `ui/worker-chat.ts`
+  bounded to 128 blocks / 96,000 text characters, with explicit trimming. Live chat covers the
+  current run. F9's recent group also lists saved delegates on the active branch. Read a selected
+  transcript under its lineage lock, check grants and digest, and reuse the same projection across
+  its saved turns. F9 never opens a worker session to read history. `ui/worker-chat.ts`
   and `ui/chat-viewport.ts` own cached block rendering, search and anchored reading; rendering
   never reads files or executes child tool renderers. `/agents send` reuses exact live steering
   handles; display IDs and aliases are not reconstructed into routing addresses, and unavailable
@@ -463,7 +465,9 @@ of a service other Pi sessions are using. Skill Optimizer remains independent.
 4. **Team**: one line in `teams.yaml` (`name: [agent, ...]`), or per-member `- { agent, role, model?, skills? }` to build an ensemble of perspectives from ONE agent (e.g. `review` is one `reviewer` × 4 lens roles; `design` pairs `architect` + `reviewer` for `critic-loop`). Same-agent members are disambiguated in the live tree by a role hint (`reviewer · SECURITY`) via `rosterNodeKeys`/`roleHint` (`roster.ts`) + the SDK's per-run key (`sdk.ts`), so four lenses show as four steerable nodes — keep the seeding loops and the SDK key derivation in lockstep if you touch either.
 5. **Flow**: `flows/<name>.flow.json` — phases + `needs`, optional `gate: true` (checkpoint)
    or `gate: "plan"` (review and transfer an approved plan). Keep the saved receipt bound to
-   the displayed content and the workspace. A parked flow must never release its old dependents.
+   the displayed content and the workspace. Keep operator notes separate from worker prose,
+   deliver each checkpoint's note once to its descendants, and retain inherited notes when
+   parking a later plan. A parked flow must never release its old dependents.
 6. **Contract**: `contracts/<name>.contract.json` (request via `outputContract`). **Preset**: `presets/<name>.preset.json`.
 
 ## Boundaries / deferred (do NOT rebuild as "missing")

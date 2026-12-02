@@ -26,13 +26,13 @@ import { fencePeer } from "../core/fence.ts";
 import { inventedExocomNameHint } from "../core/naming.ts";
 import { MAX_IDENTITY_NAME_CHARS } from "../core/session-identity.ts";
 import { ExocomPeerRejection, type DisplayPeer, type ExocomPlane } from "../exocom/plane.ts";
-import { normalizeExocomProfile, type ExocomProfile } from "../exocom/profile.ts";
+import { EXOCOM_AVAILABILITIES, MAX_PROFILE_CAPABILITIES, MAX_PROFILE_CAPABILITY_CHARS, normalizeExocomProfile } from "../exocom/profile.ts";
 import { normalizeMetadataText, normalizePeerName } from "../exocom/registry.ts";
 import type { ExocomScope } from "../exocom/scope.ts";
 import { compactInlineText } from "../ui/presentation.ts";
 import { renderOutgoingMessageReceipt } from "../ui/outgoing-message.ts";
 import { modelEffortText } from "../ui/model-effort.ts";
-import { isThinkingLevel } from "../core/types.ts";
+import { isThinkingLevel, THINKING_LEVELS } from "../core/types.ts";
 
 const COLLAPSED_PEER_LIMIT = 8;
 /** Model-facing presence is a sample, not a dump. Keep the count and a refresh action below. */
@@ -86,13 +86,25 @@ type ExocomSendDetails =
 		omittedFailures: number;
 	};
 
-type ExocomPeerSummary = Pick<DisplayPeer, "displayName" | "persona" | "model" | "thinking" | "context_pct" | "target"> & {
-	workspace_id?: string;
-	workspace_code?: string;
-	workspace_label?: string;
-	sameWorkspace?: boolean;
-	profile?: ExocomProfile;
-};
+const PeerSummary = Type.Object({
+	displayName: Type.String(), target: Type.String(), persona: Type.String(), model: Type.String(),
+	thinking: Type.Optional(Type.Enum(THINKING_LEVELS)), context_pct: Type.Number({ minimum: 0, maximum: 100 }),
+	workspace_id: Type.Optional(Type.String()), workspace_code: Type.Optional(Type.String()),
+	workspace_label: Type.Optional(Type.String()), sameWorkspace: Type.Optional(Type.Boolean()),
+	profile: Type.Optional(Type.Object({
+		capabilities: Type.Array(Type.String({ minLength: 1, maxLength: MAX_PROFILE_CAPABILITY_CHARS }), { maxItems: MAX_PROFILE_CAPABILITIES }),
+		availability: Type.Optional(Type.Enum(EXOCOM_AVAILABILITIES)),
+	}, { additionalProperties: false, description: "Self-reported peer profile." })),
+}, { additionalProperties: false });
+type ExocomPeerSummary = Static<typeof PeerSummary>;
+
+const pageCount = Type.Integer({ minimum: 0 });
+const PresencePage = Type.Object({
+	peers: Type.Array(PeerSummary, { maxItems: MAX_MODEL_PEER_ROWS }), total: pageCount, offset: pageCount,
+	limit: Type.Integer({ minimum: 1, maximum: MAX_MODEL_PEER_ROWS }), omitted: pageCount, nextOffset: Type.Optional(pageCount),
+	scopeCode: Type.Optional(Type.String()),
+	homeWorkspace: Type.Optional(Type.Object({ label: Type.String(), code: Type.String(), sameAsScope: Type.Boolean() }, { additionalProperties: false })),
+}, { additionalProperties: false });
 
 function peerWord(count: number): string {
 	return `${count} peer${count === 1 ? "" : "s"}`;
@@ -130,28 +142,27 @@ function peerRows(peer: ExocomPeerSummary, expanded: boolean): string[] {
  *  different session by the time the model sends. The TUI row above stays human-sized. */
 function modelPeerRow(peer: ExocomPeerSummary): string {
 	const workspace = peer.workspace_code && peer.workspace_label
-		? ` · workspace: ${normalizeMetadataText(peer.workspace_label, 80, "workspace")} [${peer.workspace_code}] · ${peer.sameWorkspace === false ? "external workspace" : "same workspace"}`
+		? ` · workspace: ${peer.workspace_label} [${peer.workspace_code}] · ${peer.sameWorkspace === false ? "external workspace" : "same workspace"}`
 		: "";
 	const availability = peer.profile?.availability ?? "unknown";
 	const capabilities = peer.profile?.capabilities.length
 		? peer.profile.capabilities.join(", ")
 		: "not reported";
-	return `- ${normalizeMetadataText(peer.displayName, 80, "peer")} · ${normalizeMetadataText(peer.persona, 64, "unknown")} · ${normalizeMetadataText(peer.model, 160, "unknown")} · ctx ${Math.max(0, Math.min(100, Number(peer.context_pct) || 0))}% · target: ${normalizeMetadataText(peer.target, 80, "peer")} · self-reported availability: ${availability} · capabilities: ${capabilities}${workspace}`;
+	return `- ${peer.displayName} · ${peer.persona} · ${peer.model} · ctx ${peer.context_pct}% · target: ${peer.target} · self-reported availability: ${availability} · capabilities: ${capabilities}${workspace}`;
 }
 
 function summarizePeer(peer: DisplayPeer, scope: ExocomScope | undefined): ExocomPeerSummary {
 	const profile = normalizeExocomProfile(peer.profile);
-	if (!scope) {
-		return {
-			displayName: normalizeMetadataText(peer.displayName, 80, "peer"),
-			target: normalizeMetadataText(peer.target, 80, "peer"),
-			persona: normalizeMetadataText(peer.persona, 64, "unknown"),
-			model: normalizeMetadataText(peer.model, 160, "unknown"),
-			...(isThinkingLevel(peer.thinking) ? { thinking: peer.thinking } : {}),
-			context_pct: Math.max(0, Math.min(100, Number(peer.context_pct) || 0)),
-			...(profile ? { profile } : {}),
-		};
-	}
+	const summary: ExocomPeerSummary = {
+		displayName: normalizeMetadataText(peer.displayName, 80, "peer"),
+		target: normalizeMetadataText(peer.target, 80, "peer"),
+		persona: normalizeMetadataText(peer.persona, 64, "unknown"),
+		model: normalizeMetadataText(peer.model, 160, "unknown"),
+		...(isThinkingLevel(peer.thinking) ? { thinking: peer.thinking } : {}),
+		context_pct: Math.max(0, Math.min(100, Number(peer.context_pct) || 0)),
+		...(profile ? { profile: { ...profile, capabilities: [...profile.capabilities] } } : {}),
+	};
+	if (!scope) return summary;
 	// Legacy peers predate workspace metadata. Their registry location still proves they belong
 	// to the selected scope; infer that identity, but never invent an absolute path or label.
 	const workspaceId = peer.workspace_id ?? scope.scopeWorkspaceId;
@@ -159,40 +170,33 @@ function summarizePeer(peer: DisplayPeer, scope: ExocomScope | undefined): Exoco
 	const workspaceLabel = peer.workspace_label
 		?? (workspaceId === scope.homeWorkspaceId ? scope.homeWorkspaceLabel : "workspace");
 	return {
-		displayName: normalizeMetadataText(peer.displayName, 80, "peer"),
-		target: normalizeMetadataText(peer.target, 80, "peer"),
-		persona: normalizeMetadataText(peer.persona, 64, "unknown"),
-		model: normalizeMetadataText(peer.model, 160, "unknown"),
-		...(isThinkingLevel(peer.thinking) ? { thinking: peer.thinking } : {}),
-		context_pct: Math.max(0, Math.min(100, Number(peer.context_pct) || 0)),
+		...summary,
 		workspace_id: workspaceId,
 		...(workspaceCode ? { workspace_code: workspaceCode } : {}),
 		workspace_label: normalizeMetadataText(workspaceLabel, 80, "workspace"),
 		sameWorkspace: workspaceId === scope.homeWorkspaceId,
-		...(profile ? { profile } : {}),
 	};
 }
 
 /** One readable line per live peer: `displayName` (not the possibly-shared `.name`) disambiguates
  *  two peers registered under the same persona name — see plane.ts's `dedupeDisplayNames` — and
  *  `target` is what the model must actually address with. */
-function formatPeers(peers: DisplayPeer[], offset = 0, limit = MAX_MODEL_PEER_ROWS, scope?: ExocomScope): string {
+function formatPeers(page: Static<typeof PresencePage>, scope?: ExocomScope): string {
+	const { peers, offset, total, limit, omitted, nextOffset } = page;
 	const scopeHead = scope
 		? scope.joined
 			? `Exocom joined scope [${scope.scopeCode}] from workspace ${scope.homeWorkspaceLabel} [${scope.homeWorkspaceCode}]`
 			: `Exocom workspace ${scope.homeWorkspaceLabel} [${scope.scopeCode}]`
 		: "Exocom";
-	const head = `${scopeHead} presence only (${peerWord(peers.length)}; ${peers.length === 0 ? "no reachable peers" : "not a message inbox"})`;
-	if (peers.length === 0) return head;
-	const shown = peers.slice(offset, offset + limit).map((peer) => summarizePeer(peer, scope));
-	const paged = offset > 0 || peers.length > limit;
+	const head = `${scopeHead} presence only (${peerWord(total)}; ${total === 0 ? "no reachable peers" : "not a message inbox"})`;
+	if (total === 0) return head;
+	const paged = offset > 0 || total > limit;
 	const pageHead = paged
-		? `${scopeHead} presence only (${peerWord(peers.length)}; showing ${shown.length === 0 ? "none" : `${offset + 1}–${offset + shown.length}`} of ${peers.length}; not a message inbox)`
+		? `${scopeHead} presence only (${peerWord(total)}; showing ${peers.length === 0 ? "none" : `${offset + 1}–${offset + peers.length}`} of ${total}; not a message inbox)`
 		: head;
-	const omitted = peers.length - shown.length;
-	const lines = [pageHead, shown.map(modelPeerRow).join("\n")];
+	const lines = [pageHead, peers.map(modelPeerRow).join("\n")];
 	if (omitted > 0) {
-		const next = offset + shown.length < peers.length ? `call exocom_list with offset: ${offset + shown.length} to continue` : "call exocom_list with offset: 0 to return to the first page";
+		const next = nextOffset !== undefined ? `call exocom_list with offset: ${nextOffset} to continue` : "call exocom_list with offset: 0 to return to the first page";
 		lines.push(`…and ${omitted} peers omitted from this bounded page; ${next}.`);
 	}
 	lines.push("Use each peer's qualified target as shown. Its session suffix stays routable if the peer later renames; display names alone can be reassigned.");
@@ -286,6 +290,7 @@ export function registerExocomTools(
 		label: "exocom list",
 		description: "List current exocom peer presence only; this is not a message inbox and replies arrive automatically.",
 		parameters: ExocomListParams,
+		outputSchema: PresencePage,
 		async execute(_toolCallId, params: Static<typeof ExocomListParams>) {
 			const plane = getPlane();
 			if (!plane) throw new Error("exocom is not active for this persona");
@@ -294,25 +299,23 @@ export function registerExocomTools(
 			const offset = Math.min(peers.length, Math.max(0, Math.floor(params?.offset ?? 0)));
 			const limit = Math.max(1, Math.min(MAX_MODEL_PEER_ROWS, Math.floor(params?.limit ?? MAX_MODEL_PEER_ROWS)));
 			const shown = peers.slice(offset, offset + limit).map((peer) => summarizePeer(peer, scope));
-			return {
-				content: [{ type: "text", text: formatPeers(peers, offset, limit, scope) }],
-				details: {
-					peers: shown,
-					total: peers.length,
-					offset,
-					limit,
-					omitted: peers.length - shown.length,
-					...(scope ? {
-						scopeCode: scope.scopeCode,
-						homeWorkspace: {
-							label: scope.homeWorkspaceLabel,
-							code: scope.homeWorkspaceCode,
-							sameAsScope: !scope.joined,
-						},
-					} : {}),
-					...(offset + shown.length < peers.length ? { nextOffset: offset + shown.length } : {}),
-				},
+			const page: Static<typeof PresencePage> = {
+				peers: shown,
+				total: peers.length,
+				offset,
+				limit,
+				omitted: peers.length - shown.length,
+				...(scope ? {
+					scopeCode: scope.scopeCode,
+					homeWorkspace: {
+						label: scope.homeWorkspaceLabel,
+						code: scope.homeWorkspaceCode,
+						sameAsScope: !scope.joined,
+					},
+				} : {}),
+				...(offset + shown.length < peers.length ? { nextOffset: offset + shown.length } : {}),
 			};
+			return { content: [{ type: "text", text: formatPeers(page, scope) }], details: page, structuredContent: page };
 		},
 		renderCall(_args, theme, context) {
 			const pending = renderPendingCall("exocom list", theme, context);

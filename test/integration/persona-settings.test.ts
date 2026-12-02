@@ -42,6 +42,7 @@ function boot(t: TestContext, prepare?: (dir: string, file: string) => void) {
 		on: (event: string, handler: Handler) => { hooks.set(event, [...hooks.get(event) ?? [], handler]); },
 		registerCommand: (name: string, def: { handler: Handler }) => commands.set(name, def),
 		registerTool: (def: { name: string }) => tools.set(def.name, def),
+		registerToolRenderer() {},
 		registerMessageRenderer: () => {}, registerEntryRenderer: () => {}, appendEntry: () => {},
 		registerShortcut: (key: unknown) => shortcuts.push(key),
 		registerFlag: (name: string, def: { default?: boolean | string }) => flags.set(name, def.default ?? false),

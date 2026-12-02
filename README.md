@@ -19,9 +19,9 @@ collects the reports and integrates the results.
 | Feature | What you can do |
 |---|---|
 | Parallel workers | Assign each worker a role, tools, skills, model and effort. In the TUI, results arrive when Pi is idle. Headless `pi -p` returns them inline. [Delegation](docs/REFERENCE.md#multi-agent-quick-start) |
-| Live supervision | Press **F9** to search a worker’s chat, inspect tool calls, send instructions or stop a run. [Worker controls](docs/REFERENCE.md#reading-and-messaging-workers) |
-| Personas and councils | Switch personas, gather independent reviews, run a MAGI vote or pause a workflow for approval. [Strategies and flows](docs/STRATEGIES.md) |
-| Start fresh from an approved plan | “The plan looks good. Tomorrow, open it in a fresh session and start there.” Save it at a checkpoint and reopen it with `/plans`. The new session gets the approved objective, decisions, constraints and checks. The exploratory discussion stays in the original session. [Approved plans](docs/REFERENCE.md#approved-plans) |
+| Worker chat and controls | Press **F9** to inspect tool calls, search a conversation, steer a live worker or stop it. After a reload, open **recent workers** to read an eligible saved conversation. [Worker controls](docs/REFERENCE.md#reading-and-messaging-workers) |
+| Personas, councils and workflows | Switch personas, gather independent reviews or run a MAGI vote. A flow can start tests as soon as the build finishes, while an unrelated review continues. Add a checkpoint where you want operator approval. [Strategies and flows](docs/STRATEGIES.md) |
+| Start fresh from an approved plan | “The plan looks good. Tomorrow, open it in a fresh session and start there.” Add an optional note such as “Run the Windows tests first.” Save the plan at the checkpoint and reopen it with `/plans`. Your note travels with the approved decisions, constraints and checks. [Approved plans](docs/REFERENCE.md#approved-plans) |
 | Reviewable edits | Isolate changes in a Git worktree and run a verification command there. A nonzero exit fails the run and preserves the worktree for inspection. [Verification and recovery](docs/REFERENCE.md#verifying-isolated-changes) |
 | Directory-specific instructions | In a trusted workspace with project guidance loaded, Pi requires the model to read applicable nested `AGENTS.md` files before native edits or writes. The same check applies to supervised workers and codemode. [Scope and setup](docs/REFERENCE.md#nested-project-instructions) |
 | Reports and follow-ups | Retrieve a retained report after reload or continue a saved worker’s conversation. After compaction the supervisor gets worker status and pending question IDs. [Report retention](docs/REFERENCE.md#data-retention-and-cleanup) · [Worker continuation](docs/REFERENCE.md#continuing-a-worker-conversation) |
@@ -29,7 +29,7 @@ collects the reports and integrates the results.
 | Background jobs | Run scripts, watch for events and set timers. Track them alongside workers in F9. [Jobs and timers](docs/MONITORS.md) |
 | Structured findings | Collect findings with file, line, severity and evidence, or validate results against your own format. [Result contracts](docs/REFERENCE.md#structured-results) |
 | Source navigation | Find functions, types and line ranges with `code_outline`. The extension enables Pi’s native `grep`, `find` and `ls` for implicit default toolsets, plus `powershell` on Windows. [Code outline](#explore-source-code) · [Native tools](docs/REFERENCE.md#native-ossearch-tools) |
-| Terminal images | Preview local images with `show_image` using terminal graphics, ANSI or ASCII. [Image preview](#display-an-image) |
+| Terminal images | See the screenshot Pi is analyzing directly in its `read` row, or display a local image with `show_image`. [Image preview](#display-an-image) |
 
 ## Quick start
 
@@ -164,8 +164,10 @@ With Pi’s `codemode` enabled, a script can look up the function and read those
 
 ## Display an image
 
-Ask Pi to show a local PNG, JPEG, GIF or WebP with `show_image`. Click the preview or press **Ctrl+O**
-to enlarge it. If you also ask Pi to explain the image, it uses its native `read` tool for visual analysis.
+Ask Pi to show a local PNG, JPEG, GIF or WebP with `show_image`. If you ask it to analyze a screenshot,
+`read` sends the image to the model and shows it in the same tool row. Herdr and basic terminals
+can display it using colored cells or plain ASCII. Click the cell preview or press **Ctrl+O** to
+enlarge it. If Herdr leaves blank rows below the preview, start Pi with `PI_IMAGE_PROTOCOL=none`.
 [Display modes and limits](docs/REFERENCE.md#terminal-image-preview)
 
 ## Optional memory companion

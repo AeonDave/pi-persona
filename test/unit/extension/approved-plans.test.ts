@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { SessionManager, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { SessionManager, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { listApprovedPlans, openApprovedPlan, saveApprovedPlan } from "../../../src/extension/approved-plans.ts";
+import { workspaceHash } from "../../../src/exocom/paths.ts";
+import { reviewPlanCheckpoint } from "../../../src/extension/plan-checkpoint.ts";
 import { waitForFileClaim } from "../../../src/io/file-claim.ts";
 import { tempDir } from "../../setup/temp-dir.ts";
 
@@ -52,6 +54,76 @@ test("archive byte quota evicts complete older snapshots, with one entire large 
 	const body = "\\".repeat(128 * 1024 - 1); // Large JSON escape expansion.
 	for (const ending of "ABCDEFGHI") saveApprovedPlan(cwd, body + ending);
 	assert.deepEqual(listApprovedPlans(cwd).map((p) => p.text.at(-1)), [..."IHGFEDC"]);
+});
+
+test("leaving the branch or stopping while entering a note ignores the late dialog reply", async () => {
+	for (const action of ["branch", "stop"]) {
+		const cwd = tempDir("late-plan-note-");
+		const controller = new AbortController();
+		let current = true, selects = 0, inputs = 0;
+		const ctx = { cwd, hasUI: true, ui: {
+			select: async () => { selects++; return "Add operator note"; },
+			input: async () => { inputs++; if (action === "branch") current = false; else controller.abort(); return "Too late"; },
+		} } as unknown as ExtensionContext;
+		const decision = await reviewPlanCheckpoint(ctx, {
+			flow: "check", phase: "plan", next: [], output: "Draft", task: "Review", inheritedNotes: "",
+			canOpen: true, signal: controller.signal, isCurrent: () => current,
+		});
+		assert.equal(selects, 1);
+		assert.equal(inputs, 1);
+		assert.equal(decision, false);
+		assert.deepEqual(listApprovedPlans(cwd), []);
+	}
+});
+
+test("an invalid or dismissed replacement preserves the reviewed note until the operator removes it", async () => {
+	const cwd = tempDir("edit-plan-note-");
+	const actions = ["Add operator note", "Replace operator note", "Replace operator note", "Remove operator note", "Save for later"];
+	const drafts = ["Original note", "λ".repeat(2049), undefined];
+	const warnings: string[] = [];
+	const ctx = { cwd, hasUI: true, ui: {
+		select: async (title: string, options: string[]) => {
+			const action = actions.shift()!;
+			assert.ok(options.includes(action));
+			assert.equal(title.includes("Original note"), action === "Replace operator note" || action === "Remove operator note");
+			return action;
+		}, input: async () => drafts.shift(), notify: (msg: string, kind: string) => { if (kind === "warning") warnings.push(msg); },
+	} } as unknown as ExtensionContext;
+	await reviewPlanCheckpoint(ctx, {
+		flow: "check", phase: "plan", next: [], output: "Draft", task: "Review", inheritedNotes: "",
+		canOpen: true, signal: new AbortController().signal, isCurrent: () => true,
+	});
+	assert.deepEqual(actions, []);
+	assert.match(warnings.join(" "), /4 KiB/);
+	const [plan] = listApprovedPlans(cwd);
+	assert.ok(plan);
+	assert.equal(plan.operatorNote, undefined);
+});
+
+test("operator notes bind the receipt to the exact note and plan and survive archive reopening", () => {
+	const cwd = tempDir("approved-note-");
+	const plan = "Use the current parser.";
+	const note = "Keep the quoted λ column.";
+	const plain = saveApprovedPlan(cwd, plan);
+	const annotated = saveApprovedPlan(cwd, plan, { operatorNote: note });
+	assert.notEqual(plain.id, annotated.id);
+	assert.equal(saveApprovedPlan(cwd, plan, { operatorNote: note }).id, annotated.id);
+	assert.notEqual(saveApprovedPlan(cwd, plan, { operatorNote: note + " " }).id, annotated.id);
+	assert.equal(saveApprovedPlan(cwd, plan, { operatorNote: "λ".repeat(2048) }).operatorNote?.length, 2048);
+	assert.notEqual(saveApprovedPlan(cwd, plan, { inheritedNotes: note }).id, annotated.id);
+	assert.throws(() => saveApprovedPlan(cwd, "x".repeat(128 * 1024), { inheritedNotes: note }), /128 KiB/);
+	for (const invalid of ["λ".repeat(2049), "\ud800", "\x1b[31m", " \t"]) {
+		assert.throws(() => saveApprovedPlan(cwd, plan, { operatorNote: invalid }), /operator note/i);
+	}
+	const records = listApprovedPlans(cwd);
+	assert.equal(records.length, 5);
+	const reopened = records.find(p => p.id === annotated.id);
+	assert.equal(reopened?.text, plan);
+	assert.equal(reopened.operatorNote, note);
+	const dir = join(process.env.PI_CODING_AGENT_DIR!, "persona", "approved-plans");
+	const file = join(dir, workspaceHash(realpathSync(cwd)) + ".json");
+	writeFileSync(file, readFileSync(file, "utf8").replaceAll(note, "Tampered"));
+	assert.throws(() => listApprovedPlans(cwd), /integrity/);
 });
 
 test("retains the most recent 32 distinct approvals and rejects empty and oversized plans without truncation", () => {
