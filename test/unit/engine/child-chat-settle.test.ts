@@ -7,10 +7,10 @@ test("child engine settles a tool call the worker named but never started once t
 	// The assistant message carries a toolCall, but the worker exits before tool_execution_start:
 	// openToolCalls never sees it, so only the chat's own settle step can close the block.
 	const event = { type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", id: "never-ran", name: "bash", arguments: { command: "ls" } }], stopReason: "toolUse" } };
-	const worker = `process.stdout.write(${JSON.stringify(`${JSON.stringify(event)}\n`)}); process.exitCode = 1;`;
+	const payload = JSON.stringify(event) + "\n";
 	let last: ProgressSnapshot | undefined;
 	const result = await runChildAgent({ task: "t" }, undefined, {
-		resolveInvocation: () => ({ command: process.execPath, args: ["-e", worker] }),
+		resolveInvocation: () => ({ command: process.execPath, args: ["-e", "process.stdout.write(process.argv[1]); process.exitCode = 1;", "--", payload] }),
 		onProgress: (snapshot) => { last = snapshot; },
 	});
 	assert.equal(result.ok, false);

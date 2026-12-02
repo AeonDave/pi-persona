@@ -21,7 +21,8 @@ test("findWriteSetOverlaps allows distinct siblings", () => {
 
 test("writeSetPathError rejects ownership outside the repository", () => {
 	for (const path of ["../outside", "/absolute/path", "C:\\absolute\\path"]) {
-		assert.match(writeSetPathError(path) ?? "", /repository-relative|outside|absolute/i);
+		assert.match(writeSetPathError(path) ?? "", /repository-relative/);
+		assert.match(writeSetPathError(path) ?? "", /temp-only.*omit writeSet.*alone/i);
 	}
 	assert.equal(writeSetPathError("src/a.ts"), undefined);
 	assert.equal(writeSetPathError("."), undefined);

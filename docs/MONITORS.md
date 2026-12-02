@@ -109,7 +109,7 @@ to the screen.
 
 `monitor { action: "result" }` lists retained captures, including completed jobs; add `id` to read one.
 The default read shows a short tail; `full: true` reads the complete **retained** capture, not bytes
-already discarded by the capture limit. This is retrieval, not a wait: do not poll it for completion.
+already discarded by the capture limit. Reading a `monitor` or `script` result does not consume a queued wake. Let the completion arrive instead of polling the archive.
 `list` still lists only active watches. IDs are activation-unique so reload cannot confuse an old log
 with a newly launched process.
 

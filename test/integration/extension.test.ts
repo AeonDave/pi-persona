@@ -7727,6 +7727,36 @@ test("direct-first work and unreachable delegates suppress sweep reminders while
 	} finally { await m.fire("session_shutdown", {}, ctx); }
 });
 
+test("active delegated work suppresses routine checkpoints without banking direct work", async () => {
+	let release!: () => void;
+	let started = false;
+	const gate = new Promise<void>(resolve => { release = resolve; });
+	const engine: StrategyEngine = { run: async spec => { started = true; await gate; return { agent: spec.agent, output: "done", usage: emptyUsage(), ok: true }; } };
+	const m = makeMockPi();
+	piPersona(m.pi, { engineFactories: { makeEngine: () => engine, makeInProcessEngine: () => engine } });
+	const ctx = makeCtx(tempDir("pi-persona-active-nudge-"), { hasUI: true }).ctx;
+	try {
+		await m.fire("session_start", undefined, ctx);
+		await m.cmd("persona", "dev", ctx);
+		const delegate = m.tool("delegate") as { execute: AnyFn };
+		const launched = await delegate.execute("active-nudge", { agent: "scout", task: "work", brief: HANDOFF_BRIEF }, undefined, undefined, ctx);
+		assert.ok(launched.details.runId, launched.content[0]?.text);
+		await waitUntil(() => started, "delegate to start");
+		const read = { toolName: "read", content: [{ type: "text", text: "x".repeat(41_000) }] };
+		for (let i = 0; i < 3; i++) assert.equal(m.fire("tool_result", read, ctx), undefined, "active work suppresses dumps and sweeps");
+		const failed = m.fire("tool_result", { toolName: "delegate", isError: true, content: [{ type: "text", text: "failed launch" }] }, ctx);
+		assert.match(failed.content.at(-1).text, /hand-off repair/);
+		const surrender = m.fire("tool_result", { toolName: "delegate", isError: true, content: [{ type: "text", text: "[BLOCKED] need access" }] }, ctx);
+		assert.match(surrender.content.at(-1).text, /delegated result needs verification/);
+		release();
+		await waitUntil(() => m.sentMessages().length > 0, "delegate settlement");
+		const small = { toolName: "read", content: [{ type: "text", text: "x".repeat(2_000) }] };
+		assert.equal(m.fire("tool_result", small, ctx), undefined, "suppressed work was not banked");
+		assert.equal(m.fire("tool_result", small, ctx), undefined);
+		assert.match(m.fire("tool_result", small, ctx).content.at(-1).text, /delegation checkpoint/);
+	} finally { release(); await m.fire("session_shutdown", {}, ctx); }
+});
+
 test("a delegation checkpoint stays in model context and gets a durable visible TUI card", async () => {
 	const m = makeMockPi();
 	piPersona(m.pi);

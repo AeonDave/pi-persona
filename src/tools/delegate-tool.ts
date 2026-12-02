@@ -287,7 +287,7 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 		stopConditions: BriefListSchema,
 	});
 	const WriteSetSchema = Type.Array(Type.String(), {
-		description: "Repository-relative files/directories this leg alone may modify. Required for each parallel writer when the persona requires disjoint writes. bash/powershell/script/monitor, MCP and unknown tools may write even if the task says read-only; restrict a reader's tools or use concurrency: 1. Parallel overlaps are rejected.",
+		description: "Repository-relative files/directories this leg alone may modify. Required for each parallel writer when the persona requires disjoint writes. bash/powershell/script/monitor, MCP and unknown tools may write even if the task says read-only. For temp-only shell work, omit writeSet and run without other writers. Parallel overlaps are rejected.",
 	});
 	const VerificationSchema = Type.Object({
 		command: Type.String({ minLength: 1, maxLength: VERIFICATION_MAX_COMMAND_CHARS }),

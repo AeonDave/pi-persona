@@ -35,7 +35,7 @@ export const HANDOFF_TOOL_NAMES: ReadonlySet<string> = new Set(["delegate", "cou
  *  `timer`/`monitor` is neither hands-on work nor a hand-off. Their payloads are large by nature, so
  *  counting them would punish the exact behavior the nudge exists to encourage. They neither
  *  advance nor reset the run, and never nudge. */
-const GLUE_TOOLS = new Set(["intercom", "timer", "monitor"]);
+const GLUE_TOOLS = new Set(["intercom", "timer", "monitor", "script"]);
 /** Mutation tools often return only a terse acknowledgement. Their output size is not a useful
  * proxy for the amount of direct coding work, so every call counts as substantive. */
 const MUTATING_TOOLS = new Set(["edit", "write", "apply_patch"]);
@@ -240,7 +240,7 @@ export class DelegationNudge {
 	 * The text is fingerprinted immediately and never retained. Returns the reminder text to append to
 	 * that result, or undefined to leave the result untouched.
 	 */
-	observe(toolName: string, size: number, handoffSucceeded = true, failureText?: string, preferDirect = false): string | undefined {
+	observe(toolName: string, size: number, handoffSucceeded = true, failureText?: string, skipRoutine = false): string | undefined {
 		if (GLUE_TOOLS.has(toolName)) return undefined;
 		if (HANDOFF_TOOL_NAMES.has(toolName)) {
 			if (!handoffSucceeded) {
@@ -270,7 +270,7 @@ export class DelegationNudge {
 		// direct work starts a fresh repair sequence.
 		this.failedHandoffKey = undefined;
 		this.failedHandoffRepeats = 0;
-		if (preferDirect) return undefined;
+		if (skipRoutine) return undefined;
 		const step = Math.max(0, size);
 		this.burn += step;
 		// Only a substantive step advances the run; a trivial call is orchestration glue, not a sweep

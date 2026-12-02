@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows the version scheme
 used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
+## [1.20.5](https://github.com/AeonDave/pi-persona/releases/tag/v1.20.5) - 2026-12-02
+
+- Pass process-fixture data as arguments rather than interpolating it into executable test code (CodeQL alerts #17–20).
+- Script and monitor result reads no longer repeat the captured diagnostic tail. Reading a log does not consume its queued completion.
+- Routine delegation reminders pause while supervised workers are active; temp-only shell jobs can run alone without invented repository write sets.
+- Critic-loop reports whether the last review requested revision or rejected the draft. Failure reports retain partial output without prescribing a model switch.
+- Update vulnerable transitive dependencies in the Pi 1.7.0 development environment. This does not patch the user's installed Pi host.
+
 ## [1.20.4](https://github.com/AeonDave/pi-persona/releases/tag/v1.20.4) - 2026-11-30
 
 - Fix native edits getting stuck in worktrees with a nested `AGENTS.md` larger than 8 KiB.

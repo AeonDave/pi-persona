@@ -177,7 +177,8 @@ export const criticLoop: Strategy = {
 			result.error = protocolError;
 			result.failureKind = "contract";
 		} else if (!approved) {
-			result.error = `critic-loop exhausted ${rounds} review round${rounds === 1 ? "" : "s"} without approval`;
+			const verdict = lastCritique?.structured?.stance === "revise" ? "revision requested" : "draft rejected";
+			result.error = `${verdict} at round ${rounds} of ${maxRounds}; see the unresolved critique`;
 			result.failureKind = "agent";
 		}
 		return result;
