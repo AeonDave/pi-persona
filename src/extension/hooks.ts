@@ -858,8 +858,10 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		// Grinding-by-hand reminder: a RUN of substantive hands-on commands on the supervisor's own
 		// tools (delegate/council/flow reset the run). `size` classifies substantive vs glue + fat dump.
 		const size = text.length;
+		// Active supervision isn't a by-hand streak. Handoffs still reach observe for repair/reset.
+		const skipRoutine = h.controller.activePersona?.delegation?.preferDirect || h.tracker.running().some(run => run.delivery !== "companion");
 		const sweepNote = hasDelegateTarget()
-			? h.delegationNudge.observe(event.toolName, size, !errorPatch && event.isError !== true, text, h.controller.activePersona?.delegation?.preferDirect)
+			? h.delegationNudge.observe(event.toolName, size, !errorPatch && event.isError !== true, text, skipRoutine)
 			: undefined;
 		if (sweepNote) notes.push(sweepNote);
 		// Premature-surrender reminder: a delegated leg that came back BLOCKED/UNKNOWN (delegate/council/flow

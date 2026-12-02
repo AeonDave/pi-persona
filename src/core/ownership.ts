@@ -106,7 +106,7 @@ export function writeSetPathError(path: string): string | undefined {
 	// A drive-relative path (C:foo or C:) is not absolute, but resolves against a drive's
 	// current directory on Windows and cannot name repository-relative ownership.
 	if (/^[A-Za-z]:/.test(raw) || posix.isAbsolute(slash) || win32.isAbsolute(raw) || normalized === ".." || normalized.startsWith("../")) {
-		return 'outside the repository-relative ownership namespace; use "." for the repository root';
+		return 'outside the repository-relative ownership namespace; name actual repository paths ("." only for the whole repository). For temp-only work omit writeSet and run the writer alone';
 	}
 	// Overlap is literal segment comparison, so `src/*.ts` would look disjoint from `src/index.ts`.
 	// Only `*` and `?`: brackets and braces are legitimate file names (`app/[id]/page.tsx`).

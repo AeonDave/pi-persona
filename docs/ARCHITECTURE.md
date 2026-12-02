@@ -1479,7 +1479,7 @@ a persona directive lives at the TOP of the prompt and its pull decays as recent
     that command's result for the model and mirrors it into a durable, expandable
     `pi-persona-nudge` custom entry for the operator. The entry is TUI-only (no duplicate model
     context or turn) and guarantees visibility even when a built-in/custom tool renderer suppresses
-    result `content`. A successful hand-off resets the streak; a failed one keeps it and returns the
+    result `content`. Direct work while a supervisor-owned background run is live does not count toward another routine reminder. Companion maintenance and standalone scripts do not qualify as delegation. A successful hand-off resets the streak; a failed one keeps it and returns the
     same visible re-dispatch checkpoint.
   - `flow` is a hand-off beside `delegate`/`council`: a successful flow resets the by-hand streak and a
     failed one gets no re-dispatch checkpoint (its failure text is self-describing).

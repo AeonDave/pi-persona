@@ -14,6 +14,20 @@ import { parseAgent } from "../../../src/agents/agent.ts";
 
 const FAKE = fileURLToPath(new URL("../../fixtures/fake-pi.mjs", import.meta.url));
 const resolveFake = (args: string[]) => ({ command: process.execPath, args: [FAKE, ...args] });
+const JSON_STREAM = fileURLToPath(new URL("../../fixtures/child-json-stream.mjs", import.meta.url));
+
+function resolveJsonEvent(event: unknown, mode: "exit" | "hang" = "exit") {
+	const payload = JSON.stringify(event) + "\n";
+	return (args: string[]) => ({ command: process.execPath, args: [JSON_STREAM, mode, "0", payload, ...args] });
+}
+
+function resolveStderrExit(...chunks: string[]) {
+	const script = `
+		for (const chunk of JSON.parse(process.argv[1])) process.stderr.write(chunk);
+		process.exitCode = 1;
+	`;
+	return (args: string[]) => ({ command: process.execPath, args: ["-e", script, "--", JSON.stringify(chunks), ...args] });
+}
 
 const agents: Record<string, AgentConfig> = {
 	a: { name: "a", systemPrompt: "You are a.", source: "x" },
@@ -479,9 +493,8 @@ test("child keeps diagnostics preceding a model registry warning and treats its 
 		"json error: Provider \"private-provider\": private value\n\nError: private second line\n",
 		"File: private-file\nWarning: private or subsequent warning\u001b[39m\n",
 	];
-	const script = writes.map((chunk) => `process.stderr.write(${JSON.stringify(chunk)})`).join(";") + ";process.exitCode=1";
 	const engine = makeEngine({ resolveAgent, childOptions: {
-		resolveInvocation: () => ({ command: process.execPath, args: ["-e", script] }),
+		resolveInvocation: resolveStderrExit(...writes),
 	} });
 	const result = await engine.run({ agent: "a", task: "probe" });
 	assert.equal(result.failureKind, "provider", "a genuine provider failure preceding the private warning still qualifies");
@@ -492,9 +505,10 @@ test("child keeps diagnostics preceding a model registry warning and treats its 
 
 test("a JSON error remains actionable after a private model registry warning on stderr", async () => {
 	const event = { type: "message_end", message: { role: "assistant", content: [], stopReason: "error", errorMessage: "provider rejected the request" } };
-	const script = `process.stderr.write("Warning: models.json error: Availability refresh: PRIVATE\\n");process.stdout.write(${JSON.stringify(JSON.stringify(event) + "\n")});`;
+	const warning = "Warning: models.json error: Availability refresh: PRIVATE\n";
+	const script = "process.stderr.write(process.argv[1]); process.stdout.write(process.argv[2]);";
 	const engine = makeEngine({ resolveAgent, childOptions: {
-		resolveInvocation: () => ({ command: process.execPath, args: ["-e", script] }),
+		resolveInvocation: () => ({ command: process.execPath, args: ["-e", script, "--", warning, JSON.stringify(event) + "\n"] }),
 	} });
 	const result = await engine.run({ agent: "a", task: "probe" });
 	assert.equal(result.failureKind, "provider");
@@ -514,13 +528,11 @@ test("an MCP worker that times out after a configuration warning keeps the timeo
 });
 
 test("child adapter classifies Pi's missing-provider-key diagnostic as provider", async () => {
-	const diagnostic = "No API key found for openai-codex";
-	const script = `process.stderr.write(${JSON.stringify(diagnostic + "\n")}); process.exit(1);`;
 	const engine = makeEngine({
 		resolveAgent,
 		contracts,
 		childOptions: {
-			resolveInvocation: (args) => ({ command: process.execPath, args: ["-e", script, "--", ...args] }),
+			resolveInvocation: resolveStderrExit("No API key found for openai-codex\n"),
 		},
 	});
 	const r = await engine.run({ agent: "a", task: "probe", model: "openai-codex/gpt-5.6-luna" });
@@ -533,12 +545,11 @@ for (const mode of ["stream", "stderr"] as const) {
 	test(`child adapter keeps a missing Pi host bundle chunk terminal with an actionable diagnostic (${mode})`, async () => {
 		const original = HOST_MODULE_ERROR;
 		const event = { type: "message_end", message: { role: "assistant", content: [], stopReason: "error", errorMessage: original } };
-		const script = mode === "stream"
-			? `process.stdout.write(${JSON.stringify(JSON.stringify(event) + "\n")});`
-			: `process.stderr.write(${JSON.stringify(original + "\n")}); process.exit(1);`;
 		const engine = makeEngine({
 			resolveAgent,
-			childOptions: { resolveInvocation: (args) => ({ command: process.execPath, args: ["-e", script, "--", ...args] }) },
+			childOptions: {
+				resolveInvocation: mode === "stream" ? resolveJsonEvent(event) : resolveStderrExit(original + "\n"),
+			},
 		});
 		const result = await engine.run({ agent: "a", task: "probe", model: "stub/m", mcp: true });
 		assert.equal(result.ok, false);
@@ -557,7 +568,6 @@ for (const cause of ["abort", "timeout"] as const) {
 	test(`child adapter ${cause} takes precedence over a missing Pi host bundle chunk`, async () => {
 		const ac = new AbortController();
 		const event = { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: HOST_MODULE_ERROR }], stopReason: "error", errorMessage: HOST_MODULE_ERROR } };
-		const script = `process.stdout.write(${JSON.stringify(JSON.stringify(event) + "\n")}); setInterval(() => {}, 1000);`;
 		let sawError = false;
 		const engine = makeEngine({
 			resolveAgent,
@@ -568,7 +578,7 @@ for (const cause of ["abort", "timeout"] as const) {
 				isBlocked: () => !sawError,
 				hardTimeoutMs: 10_000,
 				killGraceMs: 20,
-				resolveInvocation: (args) => ({ command: process.execPath, args: ["-e", script, "--", ...args] }),
+				resolveInvocation: resolveJsonEvent(event, "hang"),
 			},
 		});
 		const result = await engine.run({ agent: "a", task: "probe" }, (progress) => {
@@ -701,8 +711,18 @@ const fullBroker = (log: string[], token = "a".repeat(64), revoked: { count: num
 });
 
 const envDump = (marker: string) => {
-	const script = `const NL=String.fromCharCode(10);const t=process.env.PI_PERSONA_RESULT_READER_TOKEN??'unset';process.stdout.write(JSON.stringify({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'${marker} token='+t+' busTools='+(process.env.PI_PERSONA_BUS_TOOLS??'unset')+' bus='+(process.env.PI_PERSONA_BUS??'unset')+' busToken='+(process.env.PI_PERSONA_BUS_TOKEN??'unset')}],stopReason:'stop'}})+NL);`;
-	return (args: string[]) => ({ command: process.execPath, args: ["-e", script, "--", ...args] });
+	const script = `
+		const marker = process.argv[1];
+		const fields = [
+			"token=" + (process.env.PI_PERSONA_RESULT_READER_TOKEN ?? "unset"),
+			"busTools=" + (process.env.PI_PERSONA_BUS_TOOLS ?? "unset"),
+			"bus=" + (process.env.PI_PERSONA_BUS ?? "unset"),
+			"busToken=" + (process.env.PI_PERSONA_BUS_TOKEN ?? "unset"),
+		];
+		const message = { role: "assistant", content: [{ type: "text", text: [marker, ...fields].join(" ") }], stopReason: "stop" };
+		process.stdout.write(JSON.stringify({ type: "message_end", message }) + "\\n");
+	`;
+	return (args: string[]) => ({ command: process.execPath, args: ["-e", script, "--", marker, ...args] });
 };
 
 test("child broker admits granted communication tools into a nonempty plain allowlist", async () => {
@@ -743,8 +763,11 @@ test("child adapter retains the pinned provider only for an exact same-id observ
 		["known/model", "foreign/model", "foreign/model"],
 		["known/model", "Model", "Model"],
 	] as const) {
-		const script = `process.stdout.write(JSON.stringify({type:'message_end',message:{role:'assistant',model:${JSON.stringify(observed)},content:[{type:'text',text:'done'}],stopReason:'stop'}})+'\\n');`;
-		const engine = makeEngine({ resolveAgent, childOptions: { resolveInvocation: () => ({ command: process.execPath, args: ["-e", script] }) } });
+		const event = {
+			type: "message_end",
+			message: { role: "assistant", model: observed, content: [{ type: "text", text: "done" }], stopReason: "stop" },
+		};
+		const engine = makeEngine({ resolveAgent, childOptions: { resolveInvocation: resolveJsonEvent(event) } });
 		const result = await engine.run({ agent: "a", task: "inspect", model: requested });
 		assert.equal(result.ok, true);
 		assert.equal(result.modelUsed, expected, `${requested} observed as ${observed}`);

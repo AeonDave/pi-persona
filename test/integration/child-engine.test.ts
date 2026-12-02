@@ -7,11 +7,15 @@ import { runChildAgent } from "../../src/engine/child.ts";
 
 const FAKE = fileURLToPath(new URL("../fixtures/fake-pi.mjs", import.meta.url));
 const resolveFake = (args: string[]) => ({ command: process.execPath, args: [FAKE, ...args] });
+const JSON_STREAM = fileURLToPath(new URL("../fixtures/child-json-stream.mjs", import.meta.url));
 
-function resolveJsonBurst(events: unknown[]): () => { command: string; args: string[] } {
+function resolveJsonStream(payload: string, mode: "exit" | "hang" | "ignore-sigterm" = "exit", delayMs = 0) {
+	return () => ({ command: process.execPath, args: [JSON_STREAM, mode, String(delayMs), payload] });
+}
+
+function resolveJsonBurst(events: unknown[]) {
 	const payload = `${events.map((event) => JSON.stringify(event)).join("\n")}\n`;
-	const script = `process.stdout.write(${JSON.stringify(payload)})`;
-	return () => ({ command: process.execPath, args: ["-e", script] });
+	return resolveJsonStream(payload);
 }
 
 test("runChildAgent spawns a child, parses output + usage, and reports success", async () => {
@@ -157,11 +161,10 @@ for (const deadline of ["timeoutMs", "hardTimeoutMs", "startupTimeoutMs"] as con
 		// becomes an event in finish(), after the watchdog has initiated termination.
 		const prior = deadline === "startupTimeoutMs" ? "" : report("preexisting failure") + "\n";
 		const payload = prior + report("This operation was aborted");
-		const script = `process.stdout.write(${JSON.stringify(payload)});setInterval(() => {}, 1000)`;
 		let observed!: () => void;
 		const firstChunk = new Promise<void>((resolve) => { observed = resolve; });
 		const run = runChildAgent({ task: "deadline evidence" }, undefined, {
-			resolveInvocation: () => ({ command: process.execPath, args: ["-e", script] }),
+			resolveInvocation: resolveJsonStream(payload, "hang"),
 			[deadline]: 1000, killGraceMs: 150, onProgress: observed,
 		});
 		await firstChunk;
@@ -193,9 +196,8 @@ test(
 		let handlerReady = false;
 		// A signal sent before the handler is installed would kill the child without any escalation.
 		const ready = JSON.stringify({ type: "turn_start" }) + "\n";
-		const script = `setTimeout(() => { process.on("SIGTERM", () => {}); process.stdout.write(${JSON.stringify(ready)}); setInterval(() => {}, 1_000); }, 300)`;
 		const r = await runChildAgent({ task: "stubborn" }, t.signal, {
-			resolveInvocation: () => ({ command: process.execPath, args: ["-e", script] }),
+			resolveInvocation: resolveJsonStream(ready, "ignore-sigterm", 300),
 			timeoutMs: 120,
 			killGraceMs: 120,
 			isBlocked: () => !handlerReady,
@@ -405,12 +407,11 @@ test("runChildAgent closes every still-running tool when the child is killed mid
 		{ type: "tool_execution_start", toolCallId: "call-2", toolName: "bash", args: { cmd: "build" } },
 		{ type: "tool_execution_end", toolCallId: "call-1", toolName: "read", result: { output: "secret" }, isError: false },
 	].map((event) => `${JSON.stringify(event)}\n`).join("");
-	// Simulate slow process startup before the tool burst, then hang inside the tool.
-	const script = `setTimeout(() => { process.stdout.write(${JSON.stringify(payload)}); setInterval(() => {}, 1000); }, 500)`;
 	const snaps: Array<{ toolEvent?: unknown }> = [];
 	let sawToolBurst = false;
 	const r = await runChildAgent({ task: "hang mid-tool" }, t.signal, {
-		resolveInvocation: () => ({ command: process.execPath, args: ["-e", script] }),
+		// Simulate slow process startup before the tool burst, then hang inside the tool.
+		resolveInvocation: resolveJsonStream(payload, "hang", 500),
 		killGraceMs: 200,
 		timeoutMs: 250,
 		// Release the idle watchdog when the last fixture event has reached the engine.

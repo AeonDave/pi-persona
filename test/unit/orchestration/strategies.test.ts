@@ -330,12 +330,12 @@ test("critic-loop keeps operator + verifier defaults when no roster is provided"
 	assert.deepEqual(seen, ["operator", "verifier"]);
 });
 
-test("critic-loop stops at maxRounds even if the critic keeps rejecting", async () => {
+for (const stance of ["reject", "revise"] as const) test(`critic-loop stops at maxRounds with the final verdict: ${stance}`, async () => {
 	let genCalls = 0;
 	const engine: StrategyEngine = {
 		run: async (spec: AgentRunSpec): Promise<AgentResult> => {
 			if (spec.agent === "skeptic") {
-				return { agent: "skeptic", output: "crit", structured: { stance: "reject" }, usage: usage(), ok: true };
+				return { agent: "skeptic", output: "crit", structured: { stance }, usage: usage(), ok: true };
 			}
 			genCalls++;
 			return { agent: spec.agent, output: `gen#${genCalls}`, usage: usage(), ok: true };
@@ -346,7 +346,9 @@ test("critic-loop stops at maxRounds even if the critic keeps rejecting", async 
 	assert.equal(genCalls, 2, "the last rejection is returned without producing an unreviewed revision");
 	assert.equal(r.ok, false, "exhausting every review round without approval is not a verified success");
 	assert.equal(r.structured?.criticOk, false);
-	assert.match(r.error ?? "", /exhausted 2 review rounds without approval/i);
+	assert.match(r.error ?? "", stance === "revise" ? /revision requested/i : /draft rejected/i);
+	assert.match(r.error ?? "", /round 2 of 2/i);
+	assert.equal(r.failureKind, "agent");
 	assert.match(r.output, /gen#2/, "the last reviewed draft remains available");
 	assert.match(r.output, /crit/, "the unresolved critique is returned as actionable evidence");
 });

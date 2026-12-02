@@ -369,6 +369,7 @@ test("ownership advice follows recognized tool grants rather than read-only task
 	assert.match(brief, /recognized read-only tools/);
 	assert.doesNotMatch(brief, /Read-only scout.*without writeSet/, "agent names do not establish read-only capability");
 	assert.match(brief, /Do not invent.*writeSet.*or.*restrict.*tools.*to pass/i);
+	assert.match(brief, /temp-only.*omit.*writeSet.*no other writer/i);
 });
 
 test("generic write ownership and fresh-verification policies are advertised without persona names", () => {
@@ -421,6 +422,8 @@ test("background phrases the push model; headless phrases the blocking call", ()
 	const sync = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing: true, background: false });
 	assert.match(bg ?? "", /background/i);
 	assert.match(bg ?? "", /end your turn/i);
+	assert.match(bg ?? "", /without an interim summary/i);
+	assert.doesNotMatch(sync ?? "", /interim summary/i);
 	assert.ok((bg ?? "").includes(END_TURN_NOTE), "the brief carries the SAME never-wait rule every launch receipt does");
 	assert.match(bg ?? "", /a fan-out's once, when its last leg settles/, "a fan-out is one wake, not one per result");
 	assert.equal(/never sleep/i.test(sync ?? ""), false);

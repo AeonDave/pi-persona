@@ -105,7 +105,7 @@ export const MONITOR_MAX_LABEL_CHARS = 120;
 /** Bound, measured once from process exit, for already-buffered stdout/stderr to be read. It is never
  *  re-armed, so a chatty descendant that inherited the pipes cannot postpone settlement. */
 export const MONITOR_EXIT_DRAIN_MS = 250;
-const MONITOR_LINGERING_NOTE = "a background process still holds its output; output after exit is not captured";
+export const MONITOR_LINGERING_NOTE = "a background process still holds its output; output after exit is not captured";
 export const MONITOR_TRUNCATION_MARKER = "…[truncated]";
 
 /** Run passive UI/archive observation without letting it change monitor lifecycle behavior. */
@@ -134,7 +134,7 @@ interface ActiveMonitor {
 	lineLength: number;
 }
 
-function appendTail(current: string, chunk: string, limit: number): string {
+export function appendTail(current: string, chunk: string, limit: number): string {
 	if (!chunk) return current;
 	if (current.length + chunk.length <= limit) return current + chunk;
 	const keep = Math.max(0, limit - MONITOR_TRUNCATION_MARKER.length);
@@ -143,7 +143,7 @@ function appendTail(current: string, chunk: string, limit: number): string {
 	return `${MONITOR_TRUNCATION_MARKER}${current.length > room ? current.slice(-room) : current}${chunk}`;
 }
 
-function appendBoundedLine(current: string, chunk: string): string {
+export function appendBoundedLine(current: string, chunk: string): string {
 	if (chunk.length === 0) return current;
 	if (current.length + chunk.length <= MONITOR_MAX_LINE_CHARS) return current + chunk;
 	const keep = MONITOR_MAX_LINE_CHARS - MONITOR_TRUNCATION_MARKER.length;

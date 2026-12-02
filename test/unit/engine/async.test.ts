@@ -960,7 +960,8 @@ test("buildCompletionReport reports an ALL-FAILED batch too — the supervisor m
 test("buildCompletionReport includes anti-loop guidance on mixed batches (some done, some failed)", () => {
 	const mixed = buildCompletionReport([doneRun("run-1", "scout", "ok"), failedRun("run-2", "operator", "boom")], (t) => t);
 	assert.match(mixed, /Do not re-issue the same failing delegation repeatedly/);
-	assert.match(mixed, /retry ONCE with a different model/);
+	assert.match(mixed, /partial output/i);
+	assert.doesNotMatch(mixed, /retry ONCE with a different model/i, "a failed status alone does not diagnose a model failure");
 });
 
 test("buildCompletionReport reports a stopped leg separately, salvages output, and does not suggest retry", () => {

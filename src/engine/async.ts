@@ -771,8 +771,7 @@ export function buildCompletionReport(runs: AsyncRun[], fence: (text: string) =>
 		const reasons = failed.map((r) => `• ${r.id} (${runDisplayName(r)})${durationSuffix(r, "after")}: ${clipRunOutput(r.error ?? "(no detail)", r.id, failureChars, "failure detail")}`).join("\n");
 		blocks.push(
 			`\n❌ ${failed.length} failed:\n${fence(reasons)}\n\n` +
-				"Handle each failure deliberately: retry ONCE with a different model or approach, or report it to the user. " +
-				"If a failed/aborted leg left partial output below, salvage what's usable instead of re-running from scratch. " +
+				"Handle each failure deliberately: check its cause and reuse any partial output. " +
 				"Do not re-issue the same failing delegation repeatedly.",
 		);
 		// Salvage: a failed leg's partial output (its last progress snapshot) is NOT lost — surface it

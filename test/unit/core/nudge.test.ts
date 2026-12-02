@@ -198,6 +198,7 @@ test("intercom/timer/monitor results are orchestration glue: they neither advanc
 	n.observe("intercom", 50_000);
 	n.observe("intercom", 50_000);
 	n.observe("timer", 50_000);
+	assert.equal(n.observe("script", 120_000), undefined, "a retained job log is not a direct-work dump");
 	n.observe("monitor", 205); // a realistic arm acknowledgement straddles minStepChars (200) by label length
 	assert.equal(n.observe("intercom", 50_000), undefined, "seven fat glue results never nudge");
 	// And they didn't advance the run either: a sweep still needs 4 REAL steps.

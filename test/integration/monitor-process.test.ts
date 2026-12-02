@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { startMonitorProcess } from "../../src/monitor/process.ts";
 import { MonitorManager, type MonitorEvent, type MonitorProcessHandlers, type MonitorSpec } from "../../src/core/monitor.ts";
@@ -150,16 +150,17 @@ function pidIsAlive(pid: number): boolean {
 	}
 }
 
-/** A launcher that starts a detached descendant inheriting its stdout/stderr, prints the descendant pid, and exits.
- *  Detached, because Windows ends a plain child together with its launcher, which would close the pipes. */
-function launcherSpec(descendantSource: string, mode: MonitorSpec["mode"] = "exit"): MonitorSpec {
-	return nodeSpec(
-		`const { spawn } = require('node:child_process'); const child = spawn(process.execPath, ['-e', ${JSON.stringify(descendantSource)}], { stdio: ['ignore', 'inherit', 'inherit'], detached: true, windowsHide: true }); child.unref(); console.log('pid:' + child.pid);`,
-		mode,
-	);
-}
+const monitorFixture = fileURLToPath(new URL("../fixtures/monitor-process.mjs", import.meta.url));
 
-const HOLD_OPEN = "setInterval(() => {}, 1000)";
+function launcherSpec(marker?: string): MonitorSpec {
+	return {
+		command: process.execPath,
+		args: [monitorFixture, "launcher", "exit", ...(marker === undefined ? [] : [marker])],
+		cwd: process.cwd(),
+		label: "integration",
+		mode: "exit",
+	};
+}
 
 function pidFrom(output: string): number | undefined {
 	const match = /pid:(\d+)/.exec(output);
@@ -219,7 +220,7 @@ test("the adapter settles on exit while a descendant holds the output pipes, and
 	try {
 		const settled = new Promise<{ code: number | null; lingering: boolean | undefined; stdout: string }>((resolve) => {
 			let stdout = "";
-			startMonitorProcess(launcherSpec(HOLD_OPEN), {
+			startMonitorProcess(launcherSpec(), {
 				onStdout: (chunk) => { stdout += chunk; },
 				onStderr: () => {},
 				onExit: (code, _signal, lingering) => resolve({ code, lingering, stdout }),
@@ -239,14 +240,13 @@ test("the adapter settles on exit while a descendant holds the output pipes, and
 
 test("nothing is delivered after the drain bound, even while the descendant keeps writing", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "monitor-drain-"));
-	const marker = join(dir, "wrote-late");
+	const marker = join(dir, "wrote late's marker");
 	let descendant: number | undefined;
 	try {
 		const order: string[] = [];
 		let stdout = "";
-		const descendantSource = `const fs = require('node:fs'); process.stdout.on('error', () => {}); setTimeout(() => { fs.writeFileSync(${JSON.stringify(marker)}, 'x'); process.stdout.write('late-output'); }, 1500); setInterval(() => {}, 1000)`;
 		const settled = new Promise<void>((resolve) => {
-			startMonitorProcess(launcherSpec(descendantSource), {
+			startMonitorProcess(launcherSpec(marker), {
 				onStdout: (chunk) => { stdout += chunk; order.push("stdout"); },
 				onStderr: () => order.push("stderr"),
 				onExit: () => { order.push("exit"); resolve(); },
@@ -278,38 +278,30 @@ test("an ordinary exit is not lingering", async () => {
 	assert.ok(!lingering);
 });
 
-test("a lingering exit releases the pipes so the owning process can end by itself", async () => {
-	const processUrl = pathToFileURL(join(process.cwd(), "src/monitor/process.ts")).href;
-	const launcher = launcherSpec(HOLD_OPEN);
-	const program = `const { startMonitorProcess } = await import(${JSON.stringify(processUrl)}); let out = ''; startMonitorProcess(${JSON.stringify(launcher)}, { onStdout: (c) => { out += c; }, onStderr: () => {}, onError: (e) => { console.error(e.message); process.exit(2); }, onExit: () => { console.log(out); } });`;
-	const run = await new Promise<{ stdout: string; error: Error | null }>((resolve) => {
-		execFile(process.execPath, ["--import", "tsx", "--input-type=module", "-e", program], { timeout: 20_000, cwd: process.cwd() }, (error, stdout) => resolve({ stdout: String(stdout), error }));
+/** The host has no independent work: it can only exit once the adapter releases its pipes and timers. */
+function runHost(lifetime: "exit" | "hold", stopDelayMs?: number): Promise<{ stdout: string; error: Error | null }> {
+	const args = ["--import", "tsx", monitorFixture, "host", lifetime];
+	if (stopDelayMs !== undefined) args.push(String(stopDelayMs));
+	return new Promise((resolve) => {
+		execFile(process.execPath, args, { timeout: 20_000 }, (error, stdout) => resolve({ stdout, error }));
 	});
+}
+
+test("a lingering exit releases the pipes so the owning process can end by itself", async () => {
+	const run = await runHost("exit");
 	killQuietly(pidFrom(run.stdout));
 	assert.equal(run.error, null, `the process kept running after a lingering exit: ${run.error?.message}`);
 	assert.ok(pidFrom(run.stdout) !== undefined, run.stdout);
 });
 
-/** Runs a host process that arms `launcher`, stops it `stopDelayMs` after the descendant pid line arrives, and
- *  does nothing else: it can only end by itself when stop() released every pipe and timer. */
-async function runStoppedHost(launcher: MonitorSpec, stopDelayMs: number): Promise<{ stdout: string; error: Error | null; lateCallbacks: number | undefined }> {
-	const processUrl = pathToFileURL(join(process.cwd(), "src/monitor/process.ts")).href;
-	const program = `const fs = await import('node:fs'); const { startMonitorProcess } = await import(${JSON.stringify(processUrl)}); let out = ''; let stopped = false; let late = 0; const note = () => { if (stopped) late++; }; const handle = startMonitorProcess(${JSON.stringify(launcher)}, { onStdout: (c) => { note(); out += c; if (!stopped && /pid:\\d+/.test(out)) { fs.writeSync(1, out); setTimeout(() => { handle.stop(); stopped = true; }, ${stopDelayMs}); } }, onStderr: note, onError: (e) => { note(); fs.writeSync(2, e.message); }, onExit: note }); process.on('exit', () => fs.writeSync(1, '\\nlate:' + late));`;
-	const run = await new Promise<{ stdout: string; error: Error | null }>((resolve) => {
-		execFile(process.execPath, ["--import", "tsx", "--input-type=module", "-e", program], { timeout: 20_000, cwd: process.cwd() }, (error, stdout) => resolve({ stdout: String(stdout), error }));
-	});
-	const late = /late:(\d+)/.exec(run.stdout);
-	return { ...run, lateCallbacks: late?.[1] === undefined ? undefined : Number(late[1]) };
-}
-
 test("stop() inside the drain window releases the pipes so the owning process can end by itself", async () => {
 	let descendant: number | undefined;
 	try {
-		const run = await runStoppedHost(launcherSpec(HOLD_OPEN), 100);
+		const run = await runHost("exit", 100);
 		descendant = pidFrom(run.stdout);
 		assert.equal(run.error, null, `the process kept running after stop(): ${run.error?.message}`);
 		assert.ok(descendant !== undefined, run.stdout);
-		assert.equal(run.lateCallbacks, 0, "no callback may fire after stop()");
+		assert.match(run.stdout, /\nlate:0$/, "no callback may fire after stop()");
 	} finally {
 		killQuietly(descendant);
 	}
@@ -318,15 +310,11 @@ test("stop() inside the drain window releases the pipes so the owning process ca
 test("stop() while the launcher is alive and a descendant holds the pipes lets the owning process end by itself", async () => {
 	let descendant: number | undefined;
 	try {
-		const launcher = nodeSpec(
-			`const { spawn } = require('node:child_process'); const child = spawn(process.execPath, ['-e', ${JSON.stringify(HOLD_OPEN)}], { stdio: ['ignore', 'inherit', 'inherit'], detached: true, windowsHide: true }); child.unref(); console.log('pid:' + child.pid); setInterval(() => {}, 1000)`,
-			"exit",
-		);
-		const run = await runStoppedHost(launcher, 0);
+		const run = await runHost("hold", 0);
 		descendant = pidFrom(run.stdout);
 		assert.equal(run.error, null, `the process kept running after stop(): ${run.error?.message}`);
 		assert.ok(descendant !== undefined, run.stdout);
-		assert.equal(run.lateCallbacks, 0, "no callback may fire after stop()");
+		assert.match(run.stdout, /\nlate:0$/, "no callback may fire after stop()");
 	} finally {
 		killQuietly(descendant);
 	}
