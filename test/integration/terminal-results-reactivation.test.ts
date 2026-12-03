@@ -30,6 +30,7 @@ test("same extension and tracker retain delegate receipts and Intercom history a
 		registerToolRenderer() {},
 		registerMessageRenderer: () => {}, registerEntryRenderer: () => {},
 		registerCommand: () => {}, registerShortcut: () => {}, registerFlag: () => {}, getFlag: () => false,
+		getSettings: () => ({}),
 		appendEntry: (type: string, data: unknown) => { manager.appendCustomEntry(type, data); },
 		sendMessage: (message: { content?: unknown }) => { if (typeof message.content === "string") notifications.push(message.content); },
 		getActiveTools: () => activeTools,
@@ -52,7 +53,7 @@ test("same extension and tracker retain delegate receipts and Intercom history a
 	// Exactly one factory invocation: both activations therefore use its original AsyncRunTracker.
 	piPersona(pi as unknown as ExtensionAPI, { engineFactories: { makeEngine: () => engine, makeInProcessEngine: () => engine }, shutdownDrainMs: 20 });
 	const context = () => ({
-		cwd, hasUI: false, sessionManager: manager,
+		cwd, hasUI: false, sessionManager: manager, isProjectTrusted: () => true,
 		modelRegistry: { getAll: () => [], getAvailable: () => [], getRegisteredProviderIds: () => [],
 			getRegisteredNativeProvider: () => undefined, getRegisteredProviderConfig: () => undefined, getProvider: () => undefined },
 		isIdle: () => true, hasPendingMessages: () => false, getContextUsage: () => undefined,

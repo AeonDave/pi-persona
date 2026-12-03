@@ -43,7 +43,7 @@ const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;
 /** The one registry used by settings UI, validation, and environment precedence. */
 export const PERSONA_SETTINGS: readonly PersonaSetting[] = [
 	{ id: "extraDirs", group: "Discovery", label: "Extra persona directories", description: "Additional directories searched for persona and agent definitions.", kind: "string-list", env: "PI_PERSONA_DIRS", applyWhen: APPLY_WHEN },
-	{ id: "defaultPersona", group: "Startup", label: "Default persona", description: "Persona selected unless --persona is explicit; takes precedence over the remembered persona.", kind: "string", env: "PI_PERSONA_DEFAULT", applyWhen: APPLY_WHEN },
+	{ id: "defaultPersona", group: "Startup", label: "Default persona", description: "Used after launch pins and Pi's piPersona.defaultPersona setting, before the remembered persona.", kind: "string", env: "PI_PERSONA_DEFAULT", applyWhen: APPLY_WHEN },
 	{ id: "keybinding", group: "Interface", label: "Persona cycle key", description: "Key used to cycle through installed personas.", kind: "string", env: "PI_PERSONA_KEY", applyWhen: APPLY_WHEN },
 	{ id: "persist", group: "Startup", label: "Remember last persona", description: "Restore the last explicitly selected persona in a later session.", kind: "boolean", env: "PI_PERSONA_PERSIST", applyWhen: APPLY_WHEN },
 	{ id: "delegateDefaultAllow", group: "Delegation", label: "Allow delegation by default", description: "Fallback for delegate targets when the persona declares neither an allow nor a deny list; explicit rules take precedence.", kind: "boolean", env: "PI_PERSONA_DELEGATE_DEFAULT", applyWhen: APPLY_WHEN },
@@ -103,6 +103,18 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
 	const prototype = Object.getPrototypeOf(value) as unknown;
 	return prototype === Object.prototype || prototype === null;
+}
+
+/** Read the extension's section of Pi's effective settings. Undefined means absent; null means invalid. */
+export function parseNativePersonaDefault(settings: object): string | null | undefined {
+	if (!Object.hasOwn(settings, "piPersona")) return undefined;
+	const { piPersona } = settings as { piPersona: unknown };
+	if (!isPlainObject(piPersona)) return null;
+	const keys = Object.keys(piPersona);
+	if (keys.length === 0) return undefined;
+	if (keys.length !== 1 || keys[0] !== "defaultPersona") return null;
+	const { defaultPersona } = piPersona;
+	return typeof defaultPersona === "string" ? defaultPersona.trim() || null : null;
 }
 
 function validateValue(setting: PersonaSetting, value: unknown): unknown {

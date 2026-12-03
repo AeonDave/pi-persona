@@ -50,6 +50,7 @@ function makeMockPi() {
 		registerCommand: (name: string, def: { handler: AnyFn }) => { commands[name] = def; },
 		registerShortcut: () => {},
 		registerFlag: () => {},
+		getSettings: () => ({}),
 		getFlag: () => false,
 		sendMessage: (message: unknown, options: unknown) => { sent.push({ message, options }); },
 		getAllTools: () => Object.keys(tools).map((n) => ({ name: n })),
@@ -81,6 +82,7 @@ function makeCtx(cwd: string, opts: { hasUI?: boolean; onSelect?: AnyFn } = {}) 
 	const ctx = {
 		cwd,
 		sessionManager: SessionManager.inMemory(cwd),
+		isProjectTrusted: () => true,
 		hasUI: opts.hasUI ?? false,
 		mode: opts.hasUI ? "rpc" : "print",
 		model: opts.hasUI ? { provider: "alpha", id: "one" } : undefined,

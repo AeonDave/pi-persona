@@ -49,8 +49,10 @@ Start Pi and enter these commands to install the bundled definitions and select 
 
 > Fix the cancellation bug. Have workers investigate the failure and the test coverage in parallel, then make the fix and run the relevant checks.
 
-Press **F9** to follow the work. In later sessions, start with `pi --persona dev`. Seeding preserves
-existing files.
+Press **F9** to follow the work. Start later sessions with `pi --persona dev`, or add
+`"piPersona": { "defaultPersona": "dev" }` to the project's `.pi/settings.json`. Pi applies the
+project setting when it trusts the workspace. Seeding preserves existing files.
+[Initial persona settings](docs/REFERENCE.md#initial-persona)
 
 <details>
 <summary>Using codemode with native search or PowerShell</summary>
@@ -143,7 +145,7 @@ In an interactive session, `/flow gated-build` previews a plan, an approval chec
 and a separate verification. Run it with `/flow gated-build Add a regression test for cancellation`.
 [Strategies and flows](docs/STRATEGIES.md)
 
-Edit definitions in `~/.pi/agent/persona/agents/` or add a project override in `.pi/agents/`.
+Edit definitions in `~/.pi/agent/persona/agents/` or add an override in a trusted project's `.pi/agents/`.
 Use `/persona reload` to refresh definitions. **`/persona restore` replaces installed bundled
 defaults, including your edits to them.** [Configuration and profiles](docs/REFERENCE.md#configuration-and-data)
 

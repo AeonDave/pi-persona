@@ -419,6 +419,7 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   `personas/*.md`, `agents/*.md` (personas+agents share a folder, split by `persona: true` — a
   persona and an agent must NOT share a name; e.g. `researcher` is the persona, `research` the agent),
   `teams.yaml`, `flows/*.flow.json`, `contracts/*.contract.json`, `presets/*.preset.json`.
+  When Pi declines project trust, omit the workspace layer and keep the remaining catalog sources.
 - Personas/agents load ONLY from the user dir (`~/.pi/agent/persona/agents`) and project `.pi/agents` —
   the bundled `personas/`+`agents/` are a **seed source, not a live discovery layer**, so a fresh
   install shows NO personas until the user installs them. `/persona seed` copies missing defaults
@@ -432,15 +433,21 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
 ## Adding a new X (data-driven — usually no core change)
 
 Settings use `/persona-settings`, a registry-driven page in the shared window frame, independent of Pi's `/settings`.
-The only active preferences file is `<agentDir>/persona/settings.json` (version, sparse preferences,
+Persona's preferences file is `<agentDir>/persona/settings.json` (version, sparse preferences,
 per-persona model assignments, last selection). `src/core/settings.ts` owns row metadata and validation;
 add/remove public preferences there rather than special-casing UI fields. Route every write through
 `patchPersonaSettings`; exact null patches remove overrides without erasing concurrent edits.
 The retired `config.json` and `state.json` are migration inputs only, archived as `.migrated` after
 the canonical file commits. Malformed files remain untouched; never add a truncating fallback writer.
-Scalar preferences apply after a Pi restart or native `/reload`, not `/new` (never auto-reload live workers).
-Model edits apply to future runs through the existing participant resolver. `/persona reload` only
-refreshes resources, not startup preferences. Native Pi settings and compaction are not owned here.
+Scalar preferences load when the extension activates. Pi's native `/reload` reactivates the
+extension, and native session replacement starts a fresh activation. The editor never auto-reloads
+live workers. Model edits apply to future runs through the existing participant resolver.
+`/persona reload` refreshes definitions. Pi owns native settings and compaction.
+Initial persona selection runs at `session_start` in order: nonblank `--persona`, nonblank activation
+`PI_PERSONA_DEFAULT`, effective native `piPersona.defaultPersona`, Persona profile
+`preferences.defaultPersona`, and `lastPersona` when persistence is enabled. Read the native key
+through `pi.getSettings()` so Pi owns the project trust decision and the user/project merge. Startup
+selection does not persist; explicit selection gestures use the existing persistence path.
 Idle-compaction code is deliberately retained at the user's request behind a hard host-qualification
 gate: no scheduler or lifecycle/input hooks while blocked, including with saved/environment opt-ins.
 Context settings must report unavailability. Do not unlock by guessed future version, hide the block,

@@ -13,6 +13,7 @@ import type { PiPersonaConfig } from "../core/config.ts";
 import { fenceUntrusted } from "../core/fence.ts";
 import { HANDOFF_TOOL_NAMES, longWaitSeconds, type DelegationNudge, type PersistenceNudge, type PollGuard } from "../core/nudge.ts";
 import { highestIssuedRun, makeRunsEntry, restoreNotice, RUNS_ENTRY_CUSTOM_TYPE } from "../core/session-runs.ts";
+import { parseNativePersonaDefault } from "../core/settings.ts";
 import { withCurrentRunHistory } from "./run-history.ts";
 import { nativeRunOrdinals } from "./run-ordinals.ts";
 import { buildSessionAnchor } from "../core/time.ts";
@@ -111,11 +112,12 @@ export interface HookHost {
 	delegationBrief(ctx: ExtensionContext): string | undefined;
 	get agents(): AgentConfig[];
 	get personas(): Persona[];
-	reload(cwd: string): void;
+	reload(ctx: ExtensionContext): void;
 	readConfigStore(): PersonaConfigStore;
 	get personaConfigs(): PersonaConfigStore;
 	set personaConfigs(value: PersonaConfigStore);
 	readRememberedPersona(): string | undefined;
+	readonly envDefaultPersona: string | undefined;
 	runSeed(force: boolean): { copied: unknown[] };
 	seedMarker(): string;
 	personaDataDir(): string;
@@ -253,14 +255,23 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		h.reportSeedMigration(ctx, h.seedMigration);
 		h.reportDataRootMigration(ctx); // the one-time storage-root move ran at activation; this is its voice
 		h.reportSpineWarning(ctx);
-		h.reload(ctx.cwd);
+		h.reload(ctx);
 		h.identity.start(ctx); // restore session identity before persona activation can join Exocom
 		h.reportDefinitionCollisions(ctx);
 		h.personaConfigs = h.readConfigStore();
-		// Restore order: --persona flag > env pin (PI_PERSONA_DEFAULT) > remembered-on-disk. Read-only.
-		const flagPersona = ((pi.getFlag("persona") as string) || "").trim();
-		const remembered = flagPersona || h.config.defaultPersona || h.readRememberedPersona();
-		const target = remembered ? h.personas.find((p) => p.name === remembered) : undefined;
+		const flag = pi.getFlag("persona");
+		const flagPersona = typeof flag === "string" ? flag.trim() : "";
+		const envPersona = h.envDefaultPersona;
+		// Pi has already applied trust and merged its own global and project settings.
+		const nativePersona = flagPersona || envPersona ? undefined : parseNativePersonaDefault(pi.getSettings());
+		if (nativePersona === null) {
+			const message = "pi-persona: invalid Pi setting piPersona; expected only a nonblank defaultPersona string.";
+			if (ctx.hasUI) ctx.ui.notify(message, "warning");
+			else process.stderr.write(`${message}\n`);
+		}
+		const savedDefault = h.config.defaultPersona;
+		const selected = flagPersona || envPersona || nativePersona || savedDefault || h.readRememberedPersona();
+		const target = selected ? h.personas.find((p) => p.name === selected) : undefined;
 		if (target) await h.controller.activate(target);
 		else {
 			// A name that doesn't resolve leaves the session with NO persona at all, whichever source it
@@ -271,10 +282,11 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 			// h.personas are discovered per-cwd, so a name that is missing here may be present in the
 			// project the user came from. The model (`--model`) and effort (`--thinking`) are pi's own
 			// flags — pi validates those.
-			if (remembered) {
+			if (selected) {
 				const names = compactNameList(h.personas.map((p) => p.name), 12) || "(none installed — run /persona seed)";
-				const source = flagPersona ? "--persona" : h.config.defaultPersona ? "PI_PERSONA_DEFAULT" : "remembered persona";
-				const msg = `pi-persona: ${source} "${remembered}" is not an installed persona. Available: ${names}`;
+				const source = flagPersona ? "--persona" : envPersona ? "PI_PERSONA_DEFAULT" : nativePersona ? "Pi setting piPersona.defaultPersona" : savedDefault ? "global default persona" : "remembered persona";
+				const name = compactInlineText(selected, { maxChars: 160 });
+				const msg = `pi-persona: ${source} "${name}" is not an installed persona. Available: ${names}`;
 				if (ctx.hasUI) ctx.ui.notify(msg, flagPersona ? "error" : "warning");
 				else process.stderr.write(`${msg}\n`);
 			}

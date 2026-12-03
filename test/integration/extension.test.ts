@@ -417,6 +417,7 @@ function makeCtx(cwd: string, opts: { hasUI?: boolean } = {}) {
 		cwd,
 		sessionManager: nativeSessionManager(cwd, cwd),
 		hasUI: opts.hasUI === true,
+		isProjectTrusted: () => true,
 		model: undefined,
 		modelRegistry: { ...registryDefaults, getAll: () => [], getAvailable: () => [] },
 		isIdle: () => true,
@@ -2471,6 +2472,109 @@ test("a pinned persona that does not resolve is reported, not silently ignored",
 	} finally {
 		if (previous === undefined) delete process.env.PI_PERSONA_DEFAULT;
 		else process.env.PI_PERSONA_DEFAULT = previous;
+	}
+});
+
+test("startup resolves Persona defaults from Pi's effective settings with the existing pin and persistence rules", async () => {
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	const previousDefault = process.env.PI_PERSONA_DEFAULT;
+	const previousPersist = process.env.PI_PERSONA_PERSIST;
+	const agentDir = tempDir("pi-persona-native-default-profile-");
+	const personaDir = path.join(agentDir, "persona");
+	seedDefaults(REPO_ROOT, personaDir, true);
+	process.env.PI_CODING_AGENT_DIR = agentDir;
+	delete process.env.PI_PERSONA_PERSIST;
+	const settingsFile = path.join(personaDir, "settings.json");
+	try {
+		for (const scenario of [
+			{ label: "effective native default before saved or remembered", native: { defaultPersona: "  dev  " }, global: "planner", expected: "dev" },
+			{ label: "effective native default with project denied", native: { defaultPersona: "dev" }, trusted: false, expected: "dev" },
+			{ label: "effective native default with persistence disabled", native: { defaultPersona: "dev" }, persist: false, expected: "dev" },
+			{ label: "CLI pin skips the native field", flag: "magi", env: "dev", native: false, expected: "magi", bypass: true },
+			{ label: "activation environment pin skips the native field", env: "magi", nextEnv: "planner", native: false, expected: "magi", bypass: true },
+			{ label: "blank environment allows native default", flag: "  ", env: "  ", native: { defaultPersona: "dev" }, global: "planner", expected: "dev" },
+			{ label: "blank environment still suppresses saved default", env: "  ", global: "planner", expected: "magi" },
+			{ label: "absent native setting uses saved default", global: "planner", expected: "planner" },
+			{ label: "empty native section declares no selection", native: {}, global: "planner", expected: "planner" },
+			{ label: "invalid native section uses saved default", native: null, global: "planner", expected: "planner", warning: /invalid .*piPersona/ },
+			{ label: "blank native selection uses saved default", native: { defaultPersona: "  " }, global: "planner", expected: "planner", warning: /invalid .*piPersona/ },
+			{ label: "invalid native setting uses saved default", native: { defaultPersona: "dev", model: "wrong" }, global: "planner", expected: "planner", warning: /invalid .*piPersona/ },
+			{ label: "unknown native selection leaves Persona off", native: { defaultPersona: `ghost\n\x1b[31m${"x".repeat(200)}` }, global: "planner", expected: null, warning: /piPersona\.defaultPersona "ghost .* is not an installed persona/ },
+			{ label: "no default or persistence leaves Persona off", persist: false, expected: null },
+		]) {
+			if (scenario.env === undefined) delete process.env.PI_PERSONA_DEFAULT;
+			else process.env.PI_PERSONA_DEFAULT = scenario.env;
+			const before = JSON.stringify({ version: 1, preferences: { persist: scenario.persist ?? true, ...(scenario.global ? { defaultPersona: scenario.global } : {}) }, personas: {}, lastPersona: "magi" });
+			fs.writeFileSync(settingsFile, before);
+			const m = makeMockPi();
+			let nativeReads = 0;
+			const nativeSettings = { outputPad: 0 as const };
+			if (scenario.native !== undefined) Object.defineProperty(nativeSettings, "piPersona", { enumerable: true, get: () => { nativeReads++; return scenario.native; } });
+			m.pi.getSettings = () => nativeSettings;
+			piPersona(m.pi);
+			if (scenario.nextEnv) process.env.PI_PERSONA_DEFAULT = scenario.nextEnv;
+			if (scenario.flag !== undefined) m.pi.getFlag = (name) => name === "persona" ? scenario.flag : undefined;
+			const { ctx: base, notes } = makeCtx(tempDir("pi-persona-native-default-workspace-"), { hasUI: true });
+			const ctx = { ...base, isProjectTrusted: () => scenario.trusted !== false };
+			try {
+				await m.fire("session_start", { reason: "startup" }, ctx);
+				let owner: CompanionMemoryOwner | undefined;
+				m.pi.events.emit(MEMORY_OWNER_EVENT, { version: 1, sessionId: ctx.sessionManager.getSessionId(), respond: (value: CompanionMemoryOwner) => { owner = value; } });
+				assert.equal(owner?.persona, scenario.expected, scenario.label);
+				assert.equal(nativeReads, scenario.bypass || scenario.native === undefined ? 0 : 1, scenario.label);
+				assert.equal(fs.readFileSync(settingsFile, "utf8"), before, scenario.label);
+				const nativeWarning = notes.find((note) => /piPersona/.test(note));
+				if (scenario.warning) {
+					assert.match(nativeWarning ?? "", scenario.warning, scenario.label);
+					assert.doesNotMatch(nativeWarning ?? "", /[\n\x1b]|x{161}/, scenario.label);
+				} else assert.equal(nativeWarning, undefined, scenario.label);
+			} finally {
+				await m.fire("session_shutdown", { reason: "quit" }, ctx);
+			}
+		}
+	} finally {
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+		if (previousDefault === undefined) delete process.env.PI_PERSONA_DEFAULT;
+		else process.env.PI_PERSONA_DEFAULT = previousDefault;
+		if (previousPersist === undefined) delete process.env.PI_PERSONA_PERSIST;
+		else process.env.PI_PERSONA_PERSIST = previousPersist;
+	}
+});
+
+test("workspace flow and worker discovery honors an explicit project decline on startup and /persona reload", async () => {
+	const cwd = tempDir("pi-persona-declined-catalog-");
+	const agents = path.join(cwd, ".pi", "agents");
+	const flows = path.join(cwd, ".pi", "flows");
+	fs.mkdirSync(agents, { recursive: true });
+	fs.mkdirSync(flows, { recursive: true });
+	fs.writeFileSync(path.join(agents, "workspace-only-worker.md"), "---\nname: workspace-only-worker\n---\nA workspace-only worker.\n");
+	fs.writeFileSync(path.join(flows, "workspace-only-flow.flow.json"), JSON.stringify({
+		name: "workspace-only-flow",
+		phases: [{ id: "local", strategy: "fanout", task: "Use the local worker" }],
+	}));
+	for (const trusted of [false, true]) {
+		const m = makeMockPi();
+		piPersona(m.pi);
+		const { ctx: base, notes } = makeCtx(cwd, { hasUI: true });
+		const ctx = { ...base, isProjectTrusted: () => trusted };
+		try {
+			await m.fire("session_start", { reason: "startup" }, ctx);
+			for (const stage of ["startup", "reload"]) {
+				if (stage === "reload") await m.cmd("persona", "reload", ctx);
+				notes.length = 0;
+				await m.cmd("flow", "", ctx);
+				assert.equal(notes.join("\n").includes("workspace-only-flow"), trusted, `${stage} flow discovery`);
+				notes.length = 0;
+				await m.cmd("flow", "workspace-only-flow", ctx);
+				assert.match(notes.join("\n"), trusted ? /local · fanout/ : /no flow named "workspace-only-flow"/, `${stage} flow lookup`);
+				notes.length = 0;
+				await m.cmd("doctor", "", ctx);
+				assert.equal(/^agents \(\d+\): .*workspace-only-worker/m.test(notes.join("\n")), trusted, `${stage} worker discovery`);
+			}
+		} finally {
+			await m.fire("session_shutdown", { reason: "quit" }, ctx);
+		}
 	}
 });
 

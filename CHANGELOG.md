@@ -6,6 +6,11 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## Unreleased
 
+- Set a project's initial persona with `piPersona.defaultPersona` in Pi's `.pi/settings.json`.
+  Pi applies its project trust and settings precedence. `--persona` and `PI_PERSONA_DEFAULT`
+  still take priority.
+- Keep user and bundled definitions available when Pi declines project trust. Persona skips
+  that workspace's personas, agents, teams, flows, contracts and presets.
 - Show image attachments from `read` as ANSI or ASCII in Herdr and basic terminals, including
   when reopening a session. The preview uses the image already returned to Pi.
 - Add an optional operator note when approving a plan. The note follows the plan into dependent

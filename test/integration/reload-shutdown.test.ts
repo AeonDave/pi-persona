@@ -72,6 +72,7 @@ function makeCtx(label: string) {
 		ctx: {
 			cwd,
 			hasUI: true,
+			isProjectTrusted: () => true,
 			mode: "rpc",
 			model: stubModel,
 			modelRegistry: {

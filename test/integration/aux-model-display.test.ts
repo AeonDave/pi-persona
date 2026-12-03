@@ -41,6 +41,7 @@ function makeMockPi() {
 		registerCommand: (name: string, command: { handler: AnyFn }) => { commands[name] = command; },
 		registerShortcut: () => {},
 		registerFlag: () => {},
+		getSettings: () => ({}),
 		getFlag: () => false,
 		sendMessage: (message: unknown, options: unknown) => { sent.push({ message, options }); },
 		getAllTools: () => Object.keys(tools).map((name) => ({ name })),
@@ -108,6 +109,7 @@ async function boot(selectModel: (title: string, options: string[]) => string): 
 	const ctx = {
 		cwd: projectDir(),
 		hasUI: true,
+		isProjectTrusted: () => true,
 		mode: "rpc",
 		model: { provider: "gamma", id: "main" },
 		modelRegistry: {

@@ -4,12 +4,22 @@ import assert from "node:assert/strict";
 import { resolveConfig } from "../../../src/core/config.ts";
 import {
 	PERSONA_SETTINGS,
+	parseNativePersonaDefault,
 	parseSettingInput,
 	resolvePersonaConfig,
 	resolveSettingsValues,
 	settingHasEnvironmentOverride,
 	validatePreferences,
 } from "../../../src/core/settings.ts";
+
+test("Pi's effective Persona section accepts only its startup selection", () => {
+	assert.equal(parseNativePersonaDefault({ outputPad: 0 }), undefined);
+	assert.equal(parseNativePersonaDefault({ piPersona: {} }), undefined);
+	assert.equal(parseNativePersonaDefault({ piPersona: { defaultPersona: " dev " }, outputPad: 0 }), "dev");
+	for (const piPersona of [null, [], "dev", { defaultPersona: 1 }, { defaultPersona: " " }, { model: "some-model" }, { defaultPersona: "dev", persist: false }]) {
+		assert.equal(parseNativePersonaDefault({ piPersona }), null);
+	}
+});
 
 test("the settings registry covers every public config value except process and state-file controls", () => {
 	const expected = [

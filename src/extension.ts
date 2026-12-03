@@ -16,7 +16,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 
-import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { CONFIG_DIR_NAME, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createProgramWakeIndex, registerSessionCards, type RunFailureEntry } from "./ui/session-cards.ts";
 
 import type { AgentConfig } from "./agents/agent.ts";
@@ -443,6 +443,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	} catch (error) {
 		settingsWarnings.push(`could not load settings: ${error instanceof Error ? error.message : String(error)}`);
 	}
+	const envDefaultPersona = config.defaultPersona;
 	config = resolvePersonaConfig(savedSettings.preferences, process.env);
 	function reportSettingsWarning(ctx: ExtensionContext | undefined, message: string): void {
 		if (reportedSettingsWarnings.has(message)) return;
@@ -590,7 +591,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	// `--persona <name>` — start with a persona active for this run, the CLI equivalent of
 	// PI_PERSONA_DEFAULT (which it overrides). e.g. `pi --persona my-supervisor`.
 	pi.registerFlag("persona", {
-		description: "Start with this persona active for the run (e.g. `--persona my-supervisor`) — overrides PI_PERSONA_DEFAULT and the remembered persona.",
+		description: "Start with this persona active for the run (e.g. `--persona my-supervisor`) — overrides PI_PERSONA_DEFAULT, settings defaults and the remembered persona.",
 		type: "string",
 		default: "",
 	});
@@ -1046,30 +1047,21 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	// so a fresh install shows no personas until the user opts in — if you don't want them, or want
 	// only your own, they simply aren't there. (Contracts/presets/teams keep a builtin layer below:
 	// they aren't "personas" and are needed by strategies once personas are installed.)
-	const defDirs = (cwd: string): ScopedDir[] => [
-		{ path: join(personaDataDir(), "agents"), scope: "user" },
-		{ path: join(cwd, ".pi", "agents"), scope: "project" },
-		...config.extraDirs.map((p) => ({ path: p, scope: "env" })),
-	];
-	const teamFiles = (cwd: string): string[] => [
-		join(BUNDLED_DIR, "teams.yaml"),
-		join(personaDataDir(), "teams.yaml"),
-		join(cwd, ".pi", "teams.yaml"),
-	];
-	const contractDirs = (cwd: string): ScopedDir[] => [
-		{ path: join(BUNDLED_DIR, "contracts"), scope: "builtin" },
-		{ path: join(personaDataDir(), "contracts"), scope: "user" },
-		{ path: join(cwd, ".pi", "contracts"), scope: "project" },
-	];
-	const presetDirs = (cwd: string): ScopedDir[] => [
-		{ path: join(BUNDLED_DIR, "presets"), scope: "builtin" },
-		{ path: join(personaDataDir(), "presets"), scope: "user" },
-		{ path: join(cwd, ".pi", "presets"), scope: "project" },
-	];
-	function reload(cwd: string): void {
-		const result = loadDefinitions(defDirs(cwd));
+	let trustedCatalogCwd: string | undefined;
+	// Loaded definitions and lazily discovered flows share the host decision for this catalog.
+	function catalogLayers(cwd: string, resource: string): ScopedDir[] {
+		const layers: ScopedDir[] = [];
+		if (resource !== "agents") layers.push({ path: join(BUNDLED_DIR, resource), scope: "builtin" });
+		layers.push({ path: join(personaDataDir(), resource), scope: "user" });
+		if (cwd === trustedCatalogCwd) layers.push({ path: join(cwd, CONFIG_DIR_NAME, resource), scope: "project" });
+		return layers;
+	}
+	function reload(ctx: ExtensionContext): void {
+		const { cwd } = ctx;
+		trustedCatalogCwd = ctx.isProjectTrusted?.() === true ? cwd : undefined;
+		const result = loadDefinitions([...catalogLayers(cwd, "agents"), ...config.extraDirs.map(path => ({ path, scope: "env" }))]);
 		// Expand each persona's council `preset` into concrete strategy/roster/params.
-		const presetsLoad = loadPresets(presetDirs(cwd));
+		const presetsLoad = loadPresets(catalogLayers(cwd, "presets"));
 		const presets = presetsLoad.presets;
 		// `expandCouncilPreset` drops an unknown preset silently; say so here.
 		const presetWarnings = result.personas.flatMap((p) =>
@@ -1081,9 +1073,9 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		agents = result.agents;
 		shadowed = result.shadowed.map((f) => ({ name: f.name, scope: f.scope, path: f.path }));
 		definitionCollisions = result.collisions;
-		const teamsLoad = loadTeams(teamFiles(cwd));
+		const teamsLoad = loadTeams(catalogLayers(cwd, "teams.yaml").map(layer => layer.path));
 		teams = teamsLoad.teams;
-		const contractsLoad = loadContracts(contractDirs(cwd));
+		const contractsLoad = loadContracts(catalogLayers(cwd, "contracts"));
 		contractDefs = contractsLoad.contracts;
 		definitionWarnings = [...result.warnings, ...contractsLoad.warnings, ...presetsLoad.warnings, ...teamsLoad.warnings, ...presetWarnings];
 	}
@@ -2057,11 +2049,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	}
 
 	// ── flows (v0.5): a DAG over strategies, discovered as *.flow.json ────────────
-	const flowDirs = (cwd: string): string[] => [
-		join(BUNDLED_DIR, "flows"),
-		join(personaDataDir(), "flows"),
-		join(cwd, ".pi", "flows"),
-	];
+	const flowDirs = (cwd: string): string[] => catalogLayers(cwd, "flows").map(layer => layer.path);
 	// A flow name comes from the model, the operator or a persona file: only a bare file stem may select
 	// a flow, so `..`, separators or a drive prefix can never reach a *.flow.json outside these dirs.
 	// The catalog applies the same rule, so it never lists a name the loader refuses.
@@ -2659,6 +2647,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		get personaConfigs() { return personaConfigs; },
 		set personaConfigs(value) { personaConfigs = value; },
 		readRememberedPersona,
+		envDefaultPersona,
 		runSeed,
 		seedMarker,
 		personaDataDir,
@@ -3016,7 +3005,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 				const changed = await transitionPersona(ctx, () => {
 					const activeName = controller.activePersona?.name;
 					const migration = refreshSeedMigration();
-					reload(ctx.cwd);
+					reload(ctx);
 					// Explicit reload refreshes the spine and definitions together for the next turn.
 					inspectEnabledLegacySpines();
 					reportSpineWarning(ctx);
@@ -3041,7 +3030,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 					refreshSpineAfterSeed();
 					reportSpineWarning(ctx);
 					reportSeedMigration(ctx, migration);
-					reload(ctx.cwd);
+					reload(ctx);
 					reportDefinitionCollisions(ctx);
 					return personas.find((p) => p.name === controller.activePersona?.name);
 				}, false);

@@ -27,6 +27,7 @@ function makeMockPi(initialActive: string[]) {
 		registerCommand: (name: string, definition: { handler: AnyFn }) => { commands[name] = definition; },
 		registerShortcut: () => {},
 		registerFlag: (name: string, options: { default?: boolean | string }) => { flags[name] = options.default ?? false; },
+		getSettings: () => ({}),
 		getFlag: (name: string) => flags[name],
 		sendMessage: () => {},
 		getAllTools: () => [...new Set([...activeTools, ...Object.keys(tools)])].map((name) => ({ name })),
@@ -74,6 +75,7 @@ async function delegationPrompt(options: {
 	const ctx = {
 		cwd,
 		hasUI: false,
+		isProjectTrusted: () => true,
 		model: undefined,
 		modelRegistry: {
 			getAll: () => [],

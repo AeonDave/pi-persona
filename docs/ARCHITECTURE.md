@@ -534,8 +534,8 @@ its unsaved choices and removes only prompt markers created by that attempt, so 
 **Unified settings.** `/persona-settings` is independent of Pi's `/settings`: a TUI page in the shared window frame, native
 RPC dialogs, and a read-only `show` report. `core/settings.ts` is the public preference registry and
 validator; the UI and environment precedence consume it rather than maintaining duplicate field lists.
-All persistent Persona preferences live in `<agentDir>/persona/settings.json`, version 1: sparse
-`preferences`, `personas` model maps and `lastPersona`. `settings-store.ts` owns bounded validated reads,
+`<agentDir>/persona/settings.json` holds Persona's version 1 profile, with sparse `preferences`,
+`personas` model maps and `lastPersona`. `settings-store.ts` owns bounded validated reads,
 cross-process locked field patches and atomic replacement. Null removes an exact override; unknown
 top-level and per-persona fields survive unrelated edits. Malformed/unsupported files are never
 overwritten: activation warns and falls back, while editing fails closed. Fresh read-only inspection
@@ -552,8 +552,19 @@ source. No active legacy writer remains. Explicit public environment values reta
 internal child/bus guards are not preferences. Definitions, credentials and native Pi settings remain
 with their existing owners.
 
-Scalar preferences are activation-scoped: saving marks differences pending until a Pi restart or
-Pi's native `/reload`, not `/new`; the panel never reloads automatically. `/persona reload` only refreshes resources.
+Initial persona selection runs at `session_start`, after persona discovery. Nonblank `--persona`
+and activation-time `PI_PERSONA_DEFAULT` take priority over the effective native
+`piPersona.defaultPersona` from `pi.getSettings()`. Persona then checks the profile's resolved
+`preferences.defaultPersona` and, with persistence enabled, `lastPersona`. Pi resolves project trust
+and merges its native project and user settings before exposing them through the API. The native
+key selects an existing definition through the usual activation path and its capability checks.
+Only explicit selection gestures update the profile's remembered selection and selection revision.
+The disabled and bridge guards precede startup selection.
+[Initial persona settings](REFERENCE.md#initial-persona)
+
+Scalar preferences are activation-scoped. The panel marks saved differences pending and never
+reloads automatically. Restart Pi or run its native `/reload` to apply them in the current session.
+Native session replacement creates a fresh activation. `/persona reload` refreshes definitions.
 The Models section selects the assignment owner independently of the viewed council/orchestration
 profile, supports exact-key resets and keeps inline pins immutable. It patches the same file and updates
 the resolver cache for future runs, never changing an already-running worker.
@@ -1515,11 +1526,11 @@ a persona directive lives at the TOP of the prompt and its pull decays as recent
 
 ## Discovery & seeding
 
-- **Precedence (all file kinds):** `builtin < user (~/.pi/agent/persona/…) < project (<root>/.pi/…)`; project
-  wins collisions. Personas and agents **share a folder**, split by the `persona: true` marker (a
-  persona and an agent must not share a name). The loader reports a same-name collision and omits
-  both ambiguous definitions from the effective registries, so a malformed install fails closed
-  instead of silently routing persona selection and delegation to different files.
+- **Discovery precedence.** `builtin < user (~/.pi/agent/persona/…) < trusted project (<cwd>/.pi/…)`.
+  When Pi declines project trust, personas, agents, teams, flows, contracts and presets are resolved
+  from the remaining catalog sources. Personas and agents **share a folder**, split by the
+  `persona: true` marker. The loader reports a collision if a persona and an agent share a name and
+  omits both definitions from the effective registries.
 - **Personas/agents load ONLY from the user and project dirs.** The bundled `personas/`+`agents/` are a
   **seed source, not a live discovery layer** — a fresh install shows NO personas until installed.
   `/persona seed` copies missing defaults, `/persona restore` force-restores originals (`core/seed.ts`);

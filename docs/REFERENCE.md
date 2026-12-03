@@ -768,9 +768,10 @@ bounded examples.
 ## Configuration and data
 
 Personas and agents are Markdown files with YAML frontmatter. Teams, flows, contracts, and presets
-are data files. Discovery precedence is builtin < user `~/.pi/agent/persona` < project `.pi/`.
-Personas and agents are loaded from the user and project agent folders; bundled persona and agent
-files are seed sources. Frontmatter is a single-line YAML subset: a block scalar (`key: |` or `key: >`)
+are data files. Discovery precedence is builtin < user `~/.pi/agent/persona` < trusted project
+`.pi/`. When Pi declines project trust, these workspace definitions are skipped and discovery uses
+the remaining catalog sources. Personas and agents load from the user and project agent folders.
+Bundled persona and agent files are seed sources. Frontmatter is a single-line YAML subset: a block scalar (`key: |` or `key: >`)
 is not supported, and a file that uses one is skipped with a warning naming it. An `orchestration.mode`
 that is not `solo`, `parallel`, `pipeline`, `strategy` or `flow` skips the persona the same way instead of
 running it as `solo`. At load, names and labels lose terminal control sequences, are folded to one
@@ -793,6 +794,51 @@ a malformed `teams.yaml`, preset or contract, and a persona `council.preset` nam
 are each reported in the startup notice and `/doctor`; the rest of the layers still load, so a broken
 project `teams.yaml` leaves the builtin and user teams in place.
 
+### Initial persona
+
+Add `piPersona.defaultPersona` to the project's `.pi/settings.json` to select an installed persona
+at startup. Keep any other keys already in that file.
+
+```json
+{
+  "piPersona": { "defaultPersona": "dev" }
+}
+```
+
+Pi applies its project trust rules to `.pi/settings.json` and merges trusted project settings over
+native user settings in `<agentDir>/settings.json`. With `--no-approve`, Pi ignores project settings
+and the native user value can still apply. The session's working directory selects the project,
+including when you resume a session from another workspace.
+
+Pi 1.7 treats `.pi/settings.json` as a resource that requires a trust decision. A directory such
+as `.pi/agents` on its own does not trigger a prompt. In that case Pi can consider the workspace
+trusted, and a workspace definition with the same name as a globally selected persona can take
+precedence. Use `--no-approve` to exclude the workspace catalog for a run.
+
+Pi Persona checks these sources in order.
+
+1. A nonblank `--persona <name>`.
+2. A nonblank `PI_PERSONA_DEFAULT` from the activation environment.
+3. The effective native `piPersona.defaultPersona` supplied by Pi.
+4. `preferences.defaultPersona` in `<agentDir>/persona/settings.json`, editable via `/persona-settings`.
+5. `lastPersona` in that profile when persistence is enabled.
+
+The merged `piPersona` section may be absent, empty, or contain only a nonblank string
+`defaultPersona`. Persona trims surrounding whitespace. An absent or empty section supplies no
+selection. An invalid section warns and falls through when Persona reaches it. An unavailable
+persona name leaves Persona off and reports the available names. An unknown CLI name is reported
+as an error. Pi handles diagnostics for unreadable or malformed native settings files.
+
+A defined but blank `PI_PERSONA_DEFAULT` supplies no name and still overrides the saved Persona
+profile default. Unset the variable to use that saved preference again.
+
+Selection runs on startup, native `/new`, `/resume`, and `/reload`, using the settings Pi supplied
+for that session. `/persona reload` refreshes definitions. Use F8 or `/persona <name>` to switch
+immediately. Automatic selection never writes `lastPersona`. With persistence enabled, a manual
+switch updates the remembered name and a configured default still takes precedence at startup.
+Set `persist` to `false` in `/persona-settings` to keep manual switches session-local. The selected
+persona uses its usual tool grants and model settings.
+
 ### Unified pi-persona settings
 
 `/persona-settings` opens pi-persona's own settings editor in the TUI or RPC UI. It is a separate
@@ -803,7 +849,7 @@ saved override, `m` for model assignments, `d` for diagnostics); the RPC UI offe
 settings, model, and diagnostics flows. `/persona-settings show` emits a read-only report and is
 available in headless sessions.
 
-The sole active settings file is `<agentDir>/persona/settings.json` (normally
+Persona stores its profile in `<agentDir>/persona/settings.json` (normally
 `~/.pi/agent/persona/settings.json`). Its version-1 top-level shape is:
 
 ```json
@@ -834,14 +880,14 @@ Context group is currently unavailable pending host qualification:
 
 `disabled` and the storage path are not editable preferences. Model assignments remain scoped by
 persona owner, rather than being promoted into global preferences.
+See [initial persona](#initial-persona) for the selection order across Pi and Persona settings.
 `selectionRevision` is internal metadata in the same file: explicit persona-selection gestures
 increment it, while model/preference edits leave it unchanged. Companion readers can therefore
 distinguish a re-selection from an unrelated settings save without following whole-file timestamps.
-The editor never reloads Pi automatically. Scalar preferences load after a Pi restart or Pi's native
-`/reload`; `/new` alone does not reactivate Persona's extension factory. `/persona reload` reloads
-persona definitions and does not apply preference changes. The panel shows when a saved value is
-pending reload. Model assignments are read by the
-existing resolver for future runs, so they do not alter workers already running.
+The editor never reloads Pi automatically. Scalar preferences load on extension activation, including
+a Pi restart, native `/reload` or native session replacement. `/persona reload` reloads persona
+definitions. The panel shows when a saved value is pending reload. The existing resolver reads model
+assignments for future runs and leaves running workers with their original assignments.
 
 **Idle compaction is blocked on the current Pi host.** The Context group retains its configuration
 and reports why it cannot be activated. Its agreed defaults are off, 15 minutes idle and known
@@ -1298,7 +1344,7 @@ session automatically can restore its Pi profile. Reapply any launch-only `--per
 | `PI_PERSONA_SPINE_LEGS` | follows `PI_PERSONA_SPINE` | selector for delegated legs, allowing all four spine measurement arms |
 | `PI_PERSONA_DISABLE` | unset | any non-empty value disables the whole extension for this process (also set internally as the fork-bomb guard on delegated legs) |
 | `PI_PERSONA_DIRS` | none | extra discovery directories (`;`/`,`-separated), searched alongside the user and project agent folders |
-| `PI_PERSONA_DEFAULT` | none | persona activated automatically when no persona is otherwise selected |
+| `PI_PERSONA_DEFAULT` | none | activation-time initial persona, below `--persona` and above native settings, the Persona profile default, and the remembered selection |
 | `PI_PERSONA_KEY` | `f8` | keybinding that cycles installed personas |
 | `PI_PERSONA_PERSIST` | on | `off` stops remembering the last-selected persona across sessions |
 | `PI_PERSONA_DELEGATE_DEFAULT` | allow | `deny` (or an off-word) makes an unlisted delegate target default-deny instead of default-allow |
