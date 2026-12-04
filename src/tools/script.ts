@@ -1,6 +1,6 @@
 /** Async one-shot execution. Scripts share bounded process mechanics with monitors,
  * while keeping separate capabilities, identities, history and operator rows. */
-import { getShellConfig, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { getShellConfig, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { renderWakeToolCall, wakeCallBody } from "../ui/wake-tool-call.ts";
 import type { MonitorArchive } from "../monitor/archive.ts";
@@ -9,6 +9,8 @@ import { armWakeAdvice, failureDetails } from "../extension/shared.ts";
 import { compactInlineText } from "../ui/presentation.ts";
 import { renderProcessStartResult } from "../ui/process-start-result.ts";
 import { renderProcessLog } from "../monitor/log.ts";
+import { resolveShellCommand } from "../monitor/process.ts";
+import type { MonitorCommand } from "../core/monitor.ts";
 
 export interface ScriptToolDeps {
 	get lastCtx(): ExtensionContext | undefined;
@@ -16,7 +18,7 @@ export interface ScriptToolDeps {
 	canRun(): boolean;
 	scripts: Pick<ScriptSession, "arm" | "list" | "cancel">;
 	archive?: Pick<MonitorArchive, "result" | "list">;
-	/** Host-owned shell resolution; injectable to prove argv/stdin transport contracts. */
+	/** Host-owned shell resolution. */
 	resolveShell?: typeof getShellConfig;
 }
 
@@ -63,20 +65,17 @@ export function registerScriptTool(pi: ExtensionAPI, d: ScriptToolDeps): void {
 			if ((params.command === undefined) === (params.code === undefined) || (params.code !== undefined && params.args !== undefined)) return fail("script run needs either command plus optional args, or code; these forms are mutually exclusive.");
 			if (params.args !== undefined && (!Array.isArray(params.args) || !params.args.every((v) => typeof v === "string"))) return fail("script args must be literal strings.");
 			if (params.timeoutSeconds !== undefined && (!Number.isFinite(params.timeoutSeconds) || params.timeoutSeconds < 1 || params.timeoutSeconds > 86400)) return fail("script timeoutSeconds must be between 1 and 86400.");
-			let command = params.command;
-			let args = params.args;
-			let stdin: string | undefined;
+			let invocation: MonitorCommand;
 			if (params.code !== undefined) {
 				if (typeof params.code !== "string" || !params.code.trim() || params.code.length > 8192 || params.code.includes("\0")) return fail("script code must be non-empty shell source without NUL bytes, at most 8192 characters.");
 				try {
-					const shell = (d.resolveShell ?? getShellConfig)(pi.getSettings().shellPath);
-					command = shell.shell;
-					args = shell.commandTransport === "stdin" ? shell.args : [...shell.args, params.code];
-					if (shell.commandTransport === "stdin") stdin = params.code;
+					invocation = resolveShellCommand(params.code, pi.getSettings().shellPath, d.resolveShell);
 				} catch (error) { return fail(`Could not resolve script shell: ${error instanceof Error ? error.message : String(error)}`); }
+			} else {
+				if (typeof params.command !== "string" || !params.command.trim()) return fail("script command must be a non-empty executable name.");
+				invocation = { command: params.command, ...(params.args === undefined ? {} : { args: params.args }) };
 			}
-			if (typeof command !== "string" || !command.trim()) return fail("script command must be a non-empty executable name.");
-			const result = d.scripts.arm({ command, label: params.label, cwd: ctx.cwd, mode: "exit", ...(args === undefined ? {} : { args }), ...(stdin === undefined ? {} : { stdin }), ...(params.timeoutSeconds === undefined ? {} : { timeoutMs: Math.round(params.timeoutSeconds * 1000) }) });
+			const result = d.scripts.arm({ ...invocation, label: params.label, cwd: ctx.cwd, mode: "exit", ...(params.timeoutSeconds === undefined ? {} : { timeoutMs: Math.round(params.timeoutSeconds * 1000) }) });
 			if (!result.ok) return fail(result.error);
 			const completion = ctx.hasUI === false ? "completion is retained while this session stays open" : "completion wakes you when the script exits";
 			return { content: [{ type: "text" as const, text: `Started ${result.entry.id} (${compactInlineText(result.entry.label)}); ${completion}. Deadline ${new Date(result.entry.expiresAtEpochMs).toISOString()}. ${armWakeAdvice(ctx, "script", "completion", "Keep this session open. Continue independent work, or end your turn; it wakes you by itself. Never sleep or poll to wait for it.")}` }], details: { ok: true, id: result.entry.id, label: compactInlineText(result.entry.label), expiresAtEpochMs: result.entry.expiresAtEpochMs } };

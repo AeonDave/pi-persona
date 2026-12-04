@@ -4,11 +4,36 @@ import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "@earendil-works/pi-coding-agent";
+import { runWorktreeVerification } from "../../src/engine/worktree-verification.ts";
 import { createBuildEngine, type BuildEngineDeps } from "../../src/extension/engine.ts";
 import { defaultGitExec } from "../../src/engine/worktree.ts";
 import { emptyUsage } from "../../src/engine/stream.ts";
 import { createTerminalResultRecord, readStoredBodyPage } from "../../src/results/record.ts";
 import { RESULT_MAX_BODY_CHARS } from "../../src/results/types.ts";
+
+test("concurrent shell commands preserve the parent environment and execute their own source", async () => {
+	const previous = process.env[SHELL_COMMAND_ENV_VAR];
+	const marker = getShellConfig().commandTransport === "env" ? "parent-environment-marker" : undefined;
+	if (marker === undefined) delete process.env[SHELL_COMMAND_ENV_VAR];
+	else process.env[SHELL_COMMAND_ENV_VAR] = marker;
+	try {
+		const labels = ["first", "second"];
+		const runs = labels.map((label) => runWorktreeVerification({
+			command: `node -e "console.log(JSON.stringify(['${label}', process.env.${SHELL_COMMAND_ENV_VAR} ?? null]))"`,
+		}, process.cwd()));
+		assert.equal(process.env[SHELL_COMMAND_ENV_VAR], marker);
+		const results = await Promise.all(runs);
+		for (const [i, { report }] of results.entries()) {
+			assert.equal(report.status, "passed", report.output);
+			assert.deepEqual(JSON.parse(report.output.trim()), [labels[i], null]);
+		}
+		assert.equal(process.env[SHELL_COMMAND_ENV_VAR], marker);
+	} finally {
+		if (previous === undefined) delete process.env[SHELL_COMMAND_ENV_VAR];
+		else process.env[SHELL_COMMAND_ENV_VAR] = previous;
+	}
+});
 
 async function fixture() {
 	const temp = await mkdtemp(join(tmpdir(), "persona-verify-git-"));

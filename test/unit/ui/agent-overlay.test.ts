@@ -797,6 +797,26 @@ function stopAllOverlay(tree: AgentTree, stopped: string[], canStop?: (id: strin
 	});
 }
 
+test("encoded F9 controls distinguish two deliberate Shift-X presses from stops, repeats and releases", (t) => {
+	const tree = new AgentTree(() => 0);
+	for (const id of ["a", "b"]) tree.add({ id, label: id });
+	const stopped: string[] = [];
+	const overlay = stopAllOverlay(tree, stopped);
+	t.after(() => overlay.dispose());
+	overlay.handleInput("\x1b[27;1;106~"); // xterm j selects b
+	for (const key of ["\x1b[120;5u", "\x1b[27;3;120~", "\x1b[120;1:2u", "\x1b[120;1:3u", "\x1b[200~X\x1b[201~"]) overlay.handleInput(key);
+	assert.deepEqual(stopped, []);
+	overlay.handleInput("\x1b[120u");
+	assert.deepEqual(stopped.splice(0), ["b"]);
+	overlay.handleInput("\x1b[120;2u"); // Kitty omits the optional shifted codepoint
+	assert.match(overlay.render(80).join("\n"), /press X again/);
+	overlay.handleInput("\x1b[120:88;2:2u");
+	overlay.handleInput("\x1b[120:88;2:3u");
+	assert.deepEqual(stopped, []);
+	overlay.handleInput("\x1b[27;2;88~"); // distinct xterm Shift-X press
+	assert.deepEqual(stopped, ["a", "b"]);
+});
+
 test("X asks for confirmation, then stops every running agent at once", () => {
 	const tree = new AgentTree(() => 0);
 	for (const id of ["a", "b", "c"]) tree.add({ id, label: id });

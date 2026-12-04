@@ -316,7 +316,7 @@ from `show_image`. This works for saved reads even if the original file has move
 a PNG and sends it as JPEG, the preview uses the returned JPEG. `terminal.showImages`
 controls both previews. Use `show_image` to display an image again or select a specific display mode.
 
-On automatic detection, Pi 1.7 also reserves rows for Kitty output in Herdr. If those rows appear
+On automatic detection, Pi also reserves rows for Kitty output in Herdr. If those rows appear
 blank below the cell preview, start Pi in that pane with `PI_IMAGE_PROTOCOL=none`
 (PowerShell: `$env:PI_IMAGE_PROTOCOL = 'none'`, then `pi`). For a persistent profile setting,
 set `terminal.images` to `false` and keep `terminal.showImages` enabled. Either choice gives one
@@ -810,7 +810,7 @@ native user settings in `<agentDir>/settings.json`. With `--no-approve`, Pi igno
 and the native user value can still apply. The session's working directory selects the project,
 including when you resume a session from another workspace.
 
-Pi 1.7 treats `.pi/settings.json` as a resource that requires a trust decision. A directory such
+Pi treats `.pi/settings.json` as a resource that requires a trust decision. A directory such
 as `.pi/agents` on its own does not trigger a prompt. In that case Pi can consider the workspace
 trusted, and a workspace definition with the same name as a globally selected persona can take
 precedence. Use `--no-approve` to exclude the workspace catalog for a run.
@@ -1306,7 +1306,7 @@ build retries. A connected broker child's status shows `⇄ <handle>`; if that c
 status flips to `⇄ offline` and a fresh ask on it fails fast instead of hanging.
 
 `/doctor` also reports the installed host's version against this extension's floor: `pi: <version>
-(requires ≥ 1.7.0)`, with a trailing `— BELOW FLOOR` marker once an installed version fails the
+(requires ≥ 1.8.0)`, with a trailing `— BELOW FLOOR` marker once an installed version fails the
 check (`src/core/pi-compat.ts`). `pi: unknown` means the host's own `package.json` could not be
 resolved (a non-standard install layout) — not a failed check.
 

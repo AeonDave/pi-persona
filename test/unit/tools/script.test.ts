@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ShellConfig } from "@earendil-works/pi-coding-agent";
 import { registerScriptTool } from "../../../src/tools/script.ts";
 
-function harness(allowed = true, shell = { shell: "bash", args: ["-c"] as string[], commandTransport: "argv" as "argv" | "stdin" }) {
+function harness(allowed = true, shell: ShellConfig = { shell: "bash", args: ["-c"], commandTransport: "argv" }) {
 	let tool: any;
 	const specs: any[] = [];
 	const stopped: string[] = [];
@@ -35,6 +35,14 @@ test("script respects the host shell stdin transport", async () => {
 	await h.run({ action: "run", code: "npm test", label: "test" });
 	assert.deepEqual(h.specs[0].args, ["-s"]);
 	assert.equal(h.specs[0].stdin, "npm test");
+});
+
+test("script keeps environment-transport source out of argv and stdin", async () => {
+	const h = harness(true, { shell: "bash.exe", args: ["-c", "host runner"], commandTransport: "env" });
+	await h.run({ action: "run", code: "npm test", label: "test" });
+	assert.deepEqual(h.specs[0].args, ["-c", "host runner"]);
+	assert.equal(h.specs[0].stdin, undefined);
+	assert.equal(h.specs[0].envCommand, "npm test");
 });
 
 test("headless script receipts describe shutdown honestly instead of promising a later wake", async () => {
@@ -71,6 +79,7 @@ test("script validates ambiguous commands and checks permission and cancellation
 		{ action: "run", code: "npm test", args: ["arg"], label: "bad" },
 		{ action: "run", label: "bad" },
 		{ action: "run", code: " ", label: "bad" },
+		{ action: "run", code: "x".repeat(8193), label: "bad" },
 		{ action: "run", command: "node", label: "bad", timeoutSeconds: NaN },
 	]) assert.equal((await h.run(params)).details.ok, false);
 	assert.equal((await h.run({ action: "run", code: "npm test", label: "bad" }, AbortSignal.abort())).details.ok, false);

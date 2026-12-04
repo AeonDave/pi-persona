@@ -51,7 +51,7 @@ function onlyKeys(value: Record<string, unknown>, keys: readonly string[]): bool
 }
 
 function validEntry(value: unknown): value is MonitorEntry {
-	if (!object(value) || !onlyKeys(value, ["id", "label", "command", "args", "stdin", "cwd", "mode", "startedAtEpochMs", "expiresAtEpochMs", "maxEvents"])) return false;
+	if (!object(value) || !onlyKeys(value, ["id", "label", "command", "args", "stdin", "envCommand", "cwd", "mode", "startedAtEpochMs", "expiresAtEpochMs", "maxEvents"])) return false;
 	return nonempty(value.id, 512)
 		&& nonempty(value.label, MONITOR_MAX_LABEL_CHARS)
 		&& nonempty(value.command, MONITOR_MAX_COMMAND_CHARS)
@@ -60,7 +60,7 @@ function validEntry(value: unknown): value is MonitorEntry {
 		&& Array.isArray(value.args) && value.args.length <= MONITOR_MAX_ARGS
 		&& Array.from(value.args).every((arg: unknown) => typeof arg === "string" && arg.length <= MONITOR_MAX_ARG_CHARS && !arg.includes("\0"))
 		&& value.args.reduce((sum: number, arg: string) => sum + arg.length, 0) <= MONITOR_MAX_ARGV_CHARS
-		&& (value.stdin === undefined || (typeof value.stdin === "string" && value.stdin.length <= MONITOR_MAX_ARG_CHARS && !value.stdin.includes("\0")))
+		&& [value.stdin, value.envCommand].every((input) => input === undefined || (typeof input === "string" && input.length <= MONITOR_MAX_ARG_CHARS && !input.includes("\0")))
 		&& typeof value.startedAtEpochMs === "number" && Number.isFinite(value.startedAtEpochMs) && value.startedAtEpochMs >= 0
 		&& typeof value.expiresAtEpochMs === "number" && Number.isFinite(value.expiresAtEpochMs) && value.expiresAtEpochMs >= value.startedAtEpochMs
 		&& typeof value.maxEvents === "number" && Number.isInteger(value.maxEvents) && value.maxEvents >= 1 && value.maxEvents <= MONITOR_MAX_EVENTS;
@@ -71,6 +71,7 @@ function copyEntry(entry: MonitorEntry): MonitorEntry {
 		id: entry.id, label: entry.label, command: entry.command, args: [...entry.args],
 		cwd: entry.cwd, mode: entry.mode, startedAtEpochMs: entry.startedAtEpochMs,
 		...(entry.stdin === undefined ? {} : { stdin: entry.stdin }),
+		...(entry.envCommand === undefined ? {} : { envCommand: entry.envCommand }),
 		expiresAtEpochMs: entry.expiresAtEpochMs, maxEvents: entry.maxEvents,
 	};
 }

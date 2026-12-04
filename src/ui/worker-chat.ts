@@ -1,6 +1,6 @@
 /** Read-only worker conversation: no session handle, filesystem, tool execution or renderer loading. */
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { Input, getKeybindings, setKeybindings, matchesKey, truncateToWidth, wrapTextWithAnsi,
+import { Input, decodePrintableKey, getKeybindings, isKeyRelease, parseKey, setKeybindings, matchesKey, truncateToWidth, wrapTextWithAnsi,
 	type Component, type KeybindingsManager, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import type { WorkerChatBlock, WorkerChatSnapshot } from "../core/worker-chat.ts";
 import { ChatViewport, type ChatRows } from "./chat-viewport.ts";
@@ -8,6 +8,14 @@ import { compactInlineText, compactLiteralText, sanitizeTerminalText } from "./p
 import { createReportBody } from "./report-body.ts";
 
 interface CachedBlock { block: WorkerChatBlock; width: number; expanded: boolean; markdown: boolean; lines: string[]; component?: Component }
+
+/** Decode literal F9 shortcuts only. Keybindings and text inputs use the original event. */
+export function inspectorShortcut(data: string): string | undefined {
+	if (data.length === 1) return data;
+	const text = decodePrintableKey(data);
+	// Kitty may supply the base letter plus Shift without its optional shifted codepoint.
+	return text && /^[a-z]$/.test(text) && parseKey(data)?.startsWith("shift+") ? text.toUpperCase() : text;
+}
 
 /** Find across word/hard wraps without restarting the reader at a long tool's header. */
 function matchingRow(lines: readonly string[], query: string): number {
@@ -88,21 +96,23 @@ export class WorkerChatView {
 			} finally { if (current !== this.keys) setKeybindings(current); }
 			return true;
 		}
-		if (data === "/" || this.keys.matches(data, "tui.altScreen.search")) {
+		if (isKeyRelease(data)) return true;
+		const key = inspectorShortcut(data);
+		if (key === "/" || this.keys.matches(data, "tui.altScreen.search")) {
 			this.resetInput();
 			this.input.setValue(this.query);
 			this.searchOpen = true;
 			this.input.focused = this.focus;
-		} else if (data === "n" || this.keys.matches(data, "tui.altScreen.searchNext")) this.nextMatch(1);
-		else if (data === "N" || this.keys.matches(data, "tui.altScreen.searchPrevious")) this.nextMatch(-1);
-		else if (this.keys.matches(data, "app.tools.expand") || data === "e") this.toggleExpanded();
-		else if (data === "m") this.markdown = !this.markdown;
+		} else if (key === "n" || this.keys.matches(data, "tui.altScreen.searchNext")) this.nextMatch(1);
+		else if (key === "N" || this.keys.matches(data, "tui.altScreen.searchPrevious")) this.nextMatch(-1);
+		else if (this.keys.matches(data, "app.tools.expand") || key === "e") this.toggleExpanded();
+		else if (key === "m") this.markdown = !this.markdown;
 		else if (matchesKey(data, "home") || this.keys.matches(data, "tui.altScreen.top")) this.viewport.start();
 		else if (matchesKey(data, "end") || this.keys.matches(data, "tui.altScreen.bottom")) this.viewport.end();
 		else if (this.keys.matches(data, "tui.select.pageUp") || this.keys.matches(data, "tui.altScreen.pageUp")) this.viewport.scrollBy(-Math.max(1, this.pageRows - 1));
 		else if (this.keys.matches(data, "tui.select.pageDown") || this.keys.matches(data, "tui.altScreen.pageDown")) this.viewport.scrollBy(Math.max(1, this.pageRows - 1));
-		else if (this.keys.matches(data, "tui.select.up") || data === "k") this.viewport.scrollBy(-1);
-		else if (this.keys.matches(data, "tui.select.down") || data === "j") this.viewport.scrollBy(1);
+		else if (this.keys.matches(data, "tui.select.up") || key === "k") this.viewport.scrollBy(-1);
+		else if (this.keys.matches(data, "tui.select.down") || key === "j") this.viewport.scrollBy(1);
 		else return false;
 		return true;
 	}

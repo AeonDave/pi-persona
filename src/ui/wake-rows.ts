@@ -147,6 +147,7 @@ export class WakeRows {
 	monitorArmed(entry: MonitorEntry): AddNodeInput {
 		const counted = entry.mode === "output";
 		const displayId = clamp(oneLine(entry.id), SUMMARY_MAX);
+		const inlineSource = entry.envCommand ?? entry.stdin;
 		const state: MonitorState = {
 			displayId,
 			mode: entry.mode,
@@ -159,7 +160,7 @@ export class WakeRows {
 				`${displayId} · ${entry.mode} mode`,
 				clamp(oneLine(`command: ${[entry.command, ...entry.args].join(" ")}`), COMMAND_LINE_MAX),
 				clamp(oneLine(`cwd: ${entry.cwd}`), COMMAND_LINE_MAX),
-				...(entry.stdin === undefined ? [] : [`inline source: ${clamp(oneLine(entry.stdin), COMMAND_LINE_MAX)}`]),
+				...(inlineSource === undefined ? [] : [`inline source: ${clamp(oneLine(inlineSource), COMMAND_LINE_MAX)}`]),
 				`armed ${iso(entry.startedAtEpochMs)} · deadline ${iso(entry.expiresAtEpochMs)}`,
 			],
 			maxEvents: entry.maxEvents,

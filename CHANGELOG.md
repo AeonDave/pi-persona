@@ -4,8 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows the version scheme
 used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
-## Unreleased
+## [1.20.6](https://github.com/AeonDave/pi-persona/releases/tag/v1.20.6) - 2026-12-04
 
+- Update to Pi 1.8.0. Inline scripts and worktree verification now execute the complete command
+  on Windows Git Bash, including quoted and multiline commands.
+- F9 recognizes xterm and Kitty keyboard shortcuts in the worker list and conversation viewer.
+  Holding or releasing a stop key cannot confirm a group stop when the terminal reports those events.
 - Set a project's initial persona with `piPersona.defaultPersona` in Pi's `.pi/settings.json`.
   Pi applies its project trust and settings precedence. `--persona` and `PI_PERSONA_DEFAULT`
   still take priority.

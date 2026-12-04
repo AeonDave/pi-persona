@@ -15,6 +15,8 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 import {
 	Container,
 	getKeybindings,
+	isKeyRelease,
+	isKeyRepeat,
 	setKeybindings,
 	Input,
 	matchesKey,
@@ -37,7 +39,7 @@ import { visibleWindow } from "./model-picker.ts";
 import { compactInlineText, OPEN_SEQUENCE_TAIL, sanitizeTerminalText } from "./presentation.ts";
 import { foldedRows, isFoldableRow, projectPeers, projectResourceGroups, RECENT_WORKERS_GROUP_ID, type PeerPresence } from "./resource-groups.ts";
 import type { WorkerChatSnapshot } from "../core/worker-chat.ts";
-import { WorkerChatView } from "./worker-chat.ts";
+import { inspectorShortcut, WorkerChatView } from "./worker-chat.ts";
 import { fieldPrefix, keyLabel, legendRows, navigationKeys, TITLED_FIELD_MIN_WIDTH, titledField, windowRule, type LabelledAction } from "./window-chrome.ts";
 
 function safeInline(value: string, maxChars = 96): string {
@@ -766,6 +768,11 @@ export class AgentOverlay extends Container implements Focusable {
 	}
 
 	handleInput(keyData: string): void {
+		const key = inspectorShortcut(keyData);
+		// Native editors own their raw input. Outside them a held or released stop key is
+		// never a second deliberate press and must leave the pending confirmation alone.
+		if ((isKeyRelease(keyData) || ((key === "x" || key === "X") && isKeyRepeat(keyData)))
+			&& !this.steering && !this.detailChat()?.searching) return;
 		// F9 is an unconditional close from every overlay mode; handle it before steering,
 		// navigation or stop-all confirmation can interpret the same sequence.
 		if (matchesKey(keyData, "f9")) {
@@ -798,23 +805,23 @@ export class AgentOverlay extends Container implements Focusable {
 			}
 			const chat = this.detailChat();
 			if (chat?.handleInput(keyData)) { this.refresh(); return; }
-			if (chat && keyData === "i") { this.chatInfo = !this.chatInfo; this.refresh(); return; }
+			if (chat && key === "i") { this.chatInfo = !this.chatInfo; this.refresh(); return; }
 			const detailNode = this.tree.snapshot().find((node) => node.id === this.detailId);
 			const page = this.pageDelta(keyData, this.detailCapacity);
-			if (keyData === "s" && detailNode && this.canSteerNode(detailNode, this.tree.snapshot())) {
+			if (key === "s" && detailNode && this.canSteerNode(detailNode, this.tree.snapshot())) {
 				this.steering = true;
 				this.resetSteerInput();
 				this.syncFocus();
 				this.refresh();
-			} else if (keyData === "x") this.tryStop(this.detailId);
+			} else if (key === "x") this.tryStop(this.detailId);
 			else if (page !== undefined) {
 				this.detailScroll = Math.max(0, this.detailScroll - page);
 				this.refresh();
 			}
-			else if (kb.matches(keyData, "tui.select.up") || keyData === "k") {
+			else if (kb.matches(keyData, "tui.select.up") || key === "k") {
 				this.detailScroll += 1;
 				this.refresh();
-			} else if (kb.matches(keyData, "tui.select.down") || keyData === "j") {
+			} else if (kb.matches(keyData, "tui.select.down") || key === "j") {
 				this.detailScroll = Math.max(0, this.detailScroll - 1);
 				this.refresh();
 			} else if (kb.matches(keyData, "tui.select.cancel")) {
@@ -825,7 +832,7 @@ export class AgentOverlay extends Container implements Focusable {
 			return;
 		}
 		if (this.groupId) {
-			this.handleGroupInput(keyData, hadNotice);
+			this.handleGroupInput(keyData, key, hadNotice);
 			return;
 		}
 		const nodes = this.viewNodes();
@@ -834,17 +841,17 @@ export class AgentOverlay extends Container implements Focusable {
 		if (page !== undefined) {
 			this.moveSelection(leaves, page);
 			this.refresh();
-		} else if (kb.matches(keyData, "tui.select.up") || keyData === "k") {
+		} else if (kb.matches(keyData, "tui.select.up") || key === "k") {
 			this.moveSelection(leaves, -1);
 			this.refresh();
-		} else if (kb.matches(keyData, "tui.select.down") || keyData === "j") {
+		} else if (kb.matches(keyData, "tui.select.down") || key === "j") {
 			this.moveSelection(leaves, 1);
 			this.refresh();
-		} else if (keyData === " " || keyData === "\x1b[D" || keyData === "\x1b[C") {
+		} else if (key === " " || keyData === "\x1b[D" || keyData === "\x1b[C") {
 			const leaf = this.selectedLeaf(leaves);
 			if (leaf && isFoldableRow(leaf.node, nodes)) {
 				const id = leaf.node.id;
-				if (keyData === "\x1b[D" || (keyData === " " && !this.collapsedGroups.has(id))) this.collapsedGroups.add(id);
+				if (keyData === "\x1b[D" || (key === " " && !this.collapsedGroups.has(id))) this.collapsedGroups.add(id);
 				else this.collapsedGroups.delete(id);
 				this.actions.onGroupToggle?.();
 				this.refresh();
@@ -862,7 +869,7 @@ export class AgentOverlay extends Container implements Focusable {
 				this.aimLost = false; // reading a row is harmless, and it re-takes aim on it
 				this.refresh();
 			}
-		} else if (keyData === "s") {
+		} else if (key === "s") {
 			// Steer straight from the list: drill into the selected agent with the
 			// compose line already open (same gate as the detail view's `s`).
 			const leaf = this.aimedLeaf(leaves);
@@ -874,10 +881,10 @@ export class AgentOverlay extends Container implements Focusable {
 				this.syncFocus();
 				this.refresh();
 			}
-		} else if (keyData === "x") {
+		} else if (key === "x") {
 			const leaf = this.aimedLeaf(leaves);
 			if (leaf) this.tryStop(leaf.node.id);
-		} else if (keyData === "X") {
+		} else if (key === "X") {
 			this.stopAll(armed);
 		} else if (kb.matches(keyData, "tui.select.cancel")) {
 			this.close();
@@ -920,7 +927,7 @@ export class AgentOverlay extends Container implements Focusable {
 		return undefined;
 	}
 
-	private handleGroupInput(keyData: string, hadNotice: boolean): void {
+	private handleGroupInput(keyData: string, key: string | undefined, hadNotice: boolean): void {
 		const nodes = this.viewNodes();
 		const group = this.groupId ? projectAgentGroup(nodes, this.groupId) : undefined;
 		if (!group) {
@@ -935,8 +942,8 @@ export class AgentOverlay extends Container implements Focusable {
 		if (kb.matches(keyData, "tui.select.cancel")) {
 			this.groupId = undefined;
 			this.refresh();
-		} else if (page !== undefined || kb.matches(keyData, "tui.select.up") || keyData === "k" || kb.matches(keyData, "tui.select.down") || keyData === "j") {
-			const delta = page ?? (kb.matches(keyData, "tui.select.up") || keyData === "k" ? -1 : 1);
+		} else if (page !== undefined || kb.matches(keyData, "tui.select.up") || key === "k" || kb.matches(keyData, "tui.select.down") || key === "j") {
+			const delta = page ?? (kb.matches(keyData, "tui.select.up") || key === "k" ? -1 : 1);
 			const index = group.legs.findIndex((node) => node.id === selected?.id);
 			this.groupSelectedId = group.legs[Math.max(0, Math.min(group.legs.length - 1, index + delta))]?.id;
 			this.groupAimLost = false;
@@ -946,13 +953,13 @@ export class AgentOverlay extends Container implements Focusable {
 			this.detailScroll = 0;
 			this.groupAimLost = false;
 			this.refresh();
-		} else if (keyData === "x" || keyData === "s") {
+		} else if (key === "x" || key === "s") {
 			if (this.groupAimLost) {
 				this.groupAimLost = false;
 				this.refresh();
 				return;
 			}
-			if (selected && keyData === "x") this.tryStop(selected.id);
+			if (selected && key === "x") this.tryStop(selected.id);
 			else if (selected && this.canSteerNode(selected, nodes)) {
 				this.detailId = selected.id;
 				this.detailScroll = 0;

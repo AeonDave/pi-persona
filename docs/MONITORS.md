@@ -20,7 +20,8 @@ shell source are supported:
 {"action":"run","command":"python","args":["-u","-c","print('ready')"],"label":"Python job"}
 ```
 
-`code` uses Pi's configured Bash shell, including its stdin transport where required. `command`
+Inline `code` uses Pi's configured shell and its command transport (arguments, stdin or the child
+environment). Windows Git Bash receives the complete script through the environment. `command`
 and `args` execute an installed program with literal arguments. Choose exactly one form; inline
 PowerShell or another interpreter can use its executable and arguments. On Windows, `.cmd` launchers
 such as npm use the `code` form or an explicit shell. Programs resolve through the inherited PATH;

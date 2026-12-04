@@ -45,12 +45,16 @@ test("inline script source uses the real host shell and gets one automatic compl
 	let tool: any;
 	registerScriptTool({ registerTool: (value: any) => { tool = value; }, getSettings: () => ({}) } as ExtensionAPI, { lastCtx: undefined, scripts: h.session, archive: h.archive, canRun: () => true });
 	try {
-		const result = await tool.execute("call", { action: "run", code: "printf 'inline source finished'", label: "inline" }, undefined, undefined, { cwd: process.cwd(), hasUI: true });
+		// Exceed Git Bash's former 8 KiB argv cutoff within the tool's 8,192-character source limit.
+		const code = ["# " + "é".repeat(7900), "value='a \"quoted\" string'", "printf '%s\\n' \"$value\"", "printf 'inline source finished'"].join("\n");
+		const result = await tool.execute("call", { action: "run", code, label: "inline" }, undefined, undefined, { cwd: process.cwd(), hasUI: true });
 		assert.equal(result.details.ok, true, result.content[0].text);
 		await h.terminal;
 		await h.session.flush();
 		assert.equal(h.messages.length, 1);
-		assert.equal(h.archive.result(result.details.id)?.stdout, "inline source finished");
+		const record = h.archive.result(result.details.id);
+		assert.equal(record?.stdout, 'a "quoted" string\ninline source finished', record?.stderr.slice(-500));
+		assert.ok(record?.entry.args.includes(code) || record?.entry.stdin === code || record?.entry.envCommand === code, "the archived invocation keeps the original inline source");
 	} finally { h.session.cancelAll(); }
 });
 

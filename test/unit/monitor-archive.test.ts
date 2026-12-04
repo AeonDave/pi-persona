@@ -26,13 +26,16 @@ function harness(initial: unknown[] = []) {
 	return { archive, entries, writes };
 }
 
-test("explicit stdin source round-trips through bounded archive validation", () => {
-	const h = harness();
-	const source = { ...entry(), stdin: "npm test\nprintf done" };
-	h.archive.armed(source); h.archive.removed(source, { kind: "cancelled" });
-	assert.equal(h.archive.result(source.id)?.entry.stdin, source.stdin);
-	assert.equal(parseMonitorLogRecord(h.writes[0]?.data)?.entry.stdin, source.stdin);
-	assert.equal(parseMonitorLogRecord({ ...record(), entry: { ...source, stdin: "x".repeat(8193) } }), undefined);
+test("inline source round-trips through bounded archive validation for stdin and env transports", () => {
+	for (const field of ["stdin", "envCommand"] as const) {
+		const h = harness();
+		const code = "npm test\nprintf done";
+		const source = { ...entry(), [field]: code };
+		h.archive.armed(source); h.archive.removed(source, { kind: "cancelled" });
+		assert.equal(h.archive.result(source.id)?.entry[field], code);
+		assert.equal(parseMonitorLogRecord(h.writes[0]?.data)?.entry[field], code);
+		assert.equal(parseMonitorLogRecord({ ...record(), entry: { ...source, [field]: "x".repeat(8193) } }), undefined);
+	}
 });
 
 test("unreadable own historical formats still consume the append-only archive budget", () => {

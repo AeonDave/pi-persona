@@ -7,10 +7,12 @@
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
+import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "@earendil-works/pi-coding-agent";
 
 import { killProcessTree } from "../engine/child.ts";
 import {
 	MONITOR_EXIT_DRAIN_MS,
+	type MonitorCommand,
 	type MonitorProcess,
 	type MonitorProcessHandlers,
 	type MonitorSpec,
@@ -19,6 +21,17 @@ import {
 interface ProcessState {
 	stopped: boolean;
 	ended: boolean;
+}
+
+/** Preserve Pi's runner arguments when it carries the source outside argv. */
+export function resolveShellCommand(code: string, shellPath?: string, resolveShell = getShellConfig): MonitorCommand {
+	const { shell: command, args, commandTransport } = resolveShell(shellPath);
+	const transport = commandTransport ?? "argv";
+	switch (transport) {
+		case "env": return { command, args, envCommand: code };
+		case "stdin": return { command, args, stdin: code };
+		case "argv": return { command, args: [...args, code] };
+	}
 }
 
 /** Start one explicit executable with literal argv; no shell interpolation is performed.
@@ -97,6 +110,7 @@ export function startMonitorProcess(spec: MonitorSpec, handlers: MonitorProcessH
 	try {
 		child = spawn(spec.command, [...(spec.args ?? [])], {
 			cwd: spec.cwd,
+			...(spec.envCommand === undefined ? {} : { env: { ...process.env, [SHELL_COMMAND_ENV_VAR]: spec.envCommand } }),
 			shell: false,
 			stdio: [spec.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
 			windowsHide: true,

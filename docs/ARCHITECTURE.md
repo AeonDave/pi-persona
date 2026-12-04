@@ -173,7 +173,7 @@ These are the guardrails a contributor must not violate. They are enforced in co
 
 ## Module layout
 
-The supported host is the latest stable Pi (currently 1.7.0). Runtime code uses its public APIs
+The supported host is the latest stable Pi (currently 1.8.0). Runtime code uses its public APIs
 directly; obsolete host facades, ignored SDK options and compatibility-only aliases are removed
 with their callers. Genuine host failures remain explicit rather than fabricating session identity
 or model availability. One-way user-data migrations and retained-history readers are separate data
@@ -577,7 +577,7 @@ supplies the final system prompt. The checkpoint belongs to the compaction entry
 branch. A retry observes the tracker again and the first successful assistant response consumes
 the checkpoint. Session storage, tool results and wake delivery retain their normal contracts.
 
-Idle compaction is retained behind a hard host-qualification gate. Pi 1.4.0 through 1.7.0 have a reproduced
+Idle compaction is retained behind a hard host-qualification gate. Pi 1.4.0 through 1.8.0 have a reproduced
 controller-cleanup race between overlapping manual compactions; a public hook veto cannot prevent
 it. The entry point must return before constructing its scheduler or registering any lifecycle/input
 hooks, regardless of saved preferences or environment overrides. Context settings expose this block

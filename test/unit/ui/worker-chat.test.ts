@@ -70,6 +70,19 @@ test("chat searches collapsed arguments and errors, expands the match, and keeps
 	assert.equal(view.handleInput("\x1b"), false, "second escape belongs to overlay back");
 });
 
+test("encoded worker chat shortcuts expand tools and keep search input under native control", () => {
+	const view = new WorkerChatView(theme, keys);
+	view.update({ truncated: false, blocks: [{ kind: "tool", id: "t", name: "read", arguments: "raw args", output: "found", status: "done" }] });
+	assert.equal(view.handleInput("\x1b[27;1;101~"), true); // xterm e
+	assert.match(view.render(80, 10).join("\n"), /raw args/);
+	assert.equal(view.handleInput("\x1b[47u"), true); // Kitty slash
+	assert.equal(view.searching, true);
+	view.handleInput("\x1b[200~xx\x1b[201~");
+	assert.match(view.render(80, 10).join("\n"), /xx/);
+	assert.equal(view.handleInput("\r"), true);
+	assert.equal(view.searching, false);
+});
+
 test("chat wheel and click use local coordinates; unchanged blocks reuse rendered lines", () => {
 	const view = new WorkerChatView(theme, keys);
 	const initial = snapshot(20);

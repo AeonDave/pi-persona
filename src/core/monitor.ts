@@ -7,11 +7,15 @@
 
 export type MonitorMode = "output" | "exit";
 
-export interface MonitorSpec {
+export interface MonitorCommand {
 	command: string;
 	args?: string[];
-	/** Internal explicit input transport, used for host shells which accept source on stdin. */
+	/** Internal input transports for shell source. Neither is a public monitor parameter. */
 	stdin?: string;
+	envCommand?: string;
+}
+
+export interface MonitorSpec extends MonitorCommand {
 	cwd: string;
 	label: string;
 	mode: MonitorMode;
@@ -19,12 +23,10 @@ export interface MonitorSpec {
 	maxEvents?: number;
 }
 
-export interface MonitorEntry {
+export interface MonitorEntry extends MonitorCommand {
 	id: string;
 	label: string;
-	command: string;
 	args: string[];
-	stdin?: string;
 	cwd: string;
 	mode: MonitorMode;
 	startedAtEpochMs: number;
@@ -193,6 +195,7 @@ export class MonitorManager {
 			command: request.command,
 			args: [...(request.args ?? [])],
 			...(request.stdin === undefined ? {} : { stdin: request.stdin }),
+			...(request.envCommand === undefined ? {} : { envCommand: request.envCommand }),
 			cwd: request.cwd,
 			mode: request.mode,
 			startedAtEpochMs: now,
@@ -296,7 +299,10 @@ export class MonitorManager {
 		if (request.args !== undefined && request.args.length > MONITOR_MAX_ARGS) return `${this.source} args exceeds the maximum ${MONITOR_MAX_ARGS} items.`;
 		if (request.args?.some((arg) => arg.includes("\0"))) return `${this.source} args cannot contain NUL bytes.`;
 		if (request.args?.some((arg) => arg.length > MONITOR_MAX_ARG_CHARS)) return `a ${this.source} argument exceeds the maximum ${MONITOR_MAX_ARG_CHARS} characters.`;
-		if (request.stdin !== undefined && (typeof request.stdin !== "string" || request.stdin.includes("\0") || request.stdin.length > MONITOR_MAX_ARG_CHARS)) return `${this.source} stdin must be a string without NUL bytes, at most ${MONITOR_MAX_ARG_CHARS} characters.`;
+		for (const field of ["stdin", "envCommand"] as const) {
+			const input = request[field];
+			if (input !== undefined && (typeof input !== "string" || input.includes("\0") || input.length > MONITOR_MAX_ARG_CHARS)) return `${this.source} ${field} must be a string without NUL bytes, at most ${MONITOR_MAX_ARG_CHARS} characters.`;
+		}
 		const argvChars = (request.args ?? []).reduce((total, arg) => total + arg.length, 0);
 		if (argvChars > MONITOR_MAX_ARGV_CHARS) return `${this.source} arguments exceed the maximum ${MONITOR_MAX_ARGV_CHARS} characters combined.`;
 

@@ -1,10 +1,10 @@
 /** One bounded shell command, reusing the existing process-tree lifecycle adapter. */
-import { getShellConfig } from "@earendil-works/pi-coding-agent";
+import type { getShellConfig } from "@earendil-works/pi-coding-agent";
 import { lstat } from "node:fs/promises";
-import type { MonitorProcess } from "../core/monitor.ts";
+import type { MonitorCommand, MonitorProcess } from "../core/monitor.ts";
 import type { ConversationWorktree } from "../core/worktree-recovery.ts";
 import { renderWorktreeVerification, VERIFICATION_DEFAULT_TIMEOUT_MS, VERIFICATION_MAX_OUTPUT_CHARS, type WorktreeVerificationResult, type WorktreeVerificationSpec } from "../core/worktree-verification.ts";
-import { startMonitorProcess } from "../monitor/process.ts";
+import { resolveShellCommand, startMonitorProcess } from "../monitor/process.ts";
 import { verifyConversationWorktree } from "./conversation-worktree.ts";
 import type { AgentResult } from "../orchestration/types.ts";
 
@@ -77,8 +77,8 @@ export async function runWorktreeVerification(spec: WorktreeVerificationSpec, cw
 		...(reason === undefined ? {} : { reason: reason.slice(0, 1000) }), ...(exitCode === undefined ? {} : { exitCode }),
 	});
 	if (deps.signal?.aborted) return { report: report("aborted", "Cancelled before verification started"), quiescent: true };
-	let shell: ReturnType<typeof getShellConfig>;
-	try { shell = (deps.resolveShell ?? getShellConfig)(deps.shellPath); }
+	let command: MonitorCommand;
+	try { command = resolveShellCommand(spec.command, deps.shellPath, deps.resolveShell); }
 	catch (error) { return { report: report("error", `Could not resolve verification shell: ${String(error)}`), quiescent: true }; }
 	return new Promise((resolve) => {
 		let settled = false;
@@ -107,8 +107,7 @@ export async function runWorktreeVerification(spec: WorktreeVerificationSpec, cw
 		if (deps.signal?.aborted) { finish("aborted", true, "Cancelled before verification started"); return; }
 		try {
 			process = (deps.start ?? startMonitorProcess)({
-				command: shell.shell, args: shell.commandTransport === "stdin" ? shell.args : [...shell.args, spec.command],
-				...(shell.commandTransport === "stdin" ? { stdin: spec.command } : {}),
+				...command,
 				cwd, label: "Worktree verification", mode: "exit",
 			}, {
 				onStdout: append, onStderr: append,

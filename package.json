@@ -1,6 +1,6 @@
 {
   "name": "@aeondave/pi-persona",
-  "version": "1.20.5",
+  "version": "1.20.6",
   "private": false,
   "type": "module",
   "description": "Supervised multi-agent orchestration for Pi — async workers, live steering, cross-session collaboration, and switchable personas.",
@@ -98,20 +98,11 @@
   "engines": {
     "node": ">=22.19.0"
   },
-  "overrides": {
-    "@earendil-works/pi-coding-agent@1.7.0": {
-      "cross-spawn": "7.1.2",
-      "minimatch": "11.0.10"
-    },
-    "@earendil-works/pi-mcp@1.7.0": {
-      "cross-spawn": "7.1.2"
-    }
-  },
   "devDependencies": {
-    "@earendil-works/pi-agent-core": "1.7.0",
-    "@earendil-works/pi-ai": "1.7.0",
-    "@earendil-works/pi-coding-agent": "1.7.0",
-    "@earendil-works/pi-tui": "1.7.0",
+    "@earendil-works/pi-agent-core": "1.8.0",
+    "@earendil-works/pi-ai": "1.8.0",
+    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@earendil-works/pi-tui": "1.8.0",
     "@types/node": "^22.20.4",
     "@types/pngjs": "6.0.5",
     "fast-check": "^4.10.2",
@@ -120,8 +111,8 @@
     "typescript": "^7.0.2"
   },
   "pi": {
-    "image": "https://raw.githubusercontent.com/AeonDave/pi-persona/v1.20.5/assets/banner.png",
-    "video": "https://cdn.jsdelivr.net/gh/AeonDave/pi-persona@v1.20.5/assets/demo.mp4",
+    "image": "https://raw.githubusercontent.com/AeonDave/pi-persona/v1.20.6/assets/banner.png",
+    "video": "https://cdn.jsdelivr.net/gh/AeonDave/pi-persona@v1.20.6/assets/demo.mp4",
     "extensions": [
       "./src/extension.ts",
       "./src/project-instructions.ts"
