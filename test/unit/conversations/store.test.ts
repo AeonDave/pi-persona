@@ -506,7 +506,8 @@ test("admission reads the session file once however many orphans it reclaims", (
 	try {
 		h.commit();
 		const orphans = [h.orphan(DEAD), h.orphan(DEAD), h.orphan(DEAD), h.orphan(undefined)];
-		const sessionFile = join(h.dir, "parent");
+		// The store reads the canonical path; a temp directory can be an alias (a short name, a link).
+		const sessionFile = fs.realpathSync.native(join(h.dir, "parent"));
 		const realRead = fs.readFileSync;
 		let reads = 0;
 		fs.readFileSync = ((target: unknown, ...rest: unknown[]) => {
