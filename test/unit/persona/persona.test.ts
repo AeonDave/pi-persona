@@ -479,7 +479,8 @@ test("a present-but-unknown orchestration mode is an error; an absent mode stays
 	const withMode = (mode?: string) =>
 		parsePersona(`---\nname: m\npersona: true\norchestration:\n${mode === undefined ? "  roster: x" : `  mode: ${mode}`}\n---\nbody`, "/p/m.md");
 	assert.equal(withMode()?.orchestration?.mode, "solo");
-	assert.equal(withMode("flow")?.orchestration?.mode, "flow");
+	// `mode: flow` named a removed declarative flow file: it fails loudly instead of running as solo.
+	assert.throws(() => withMode("flow"), /"mode: flow" is not a known mode \(expected: solo, parallel, pipeline, strategy\)/);
 	for (const bad of ["Flow", "pipline", "strategy2"]) {
 		assert.throws(() => withMode(bad), new RegExp(`mode: ${bad}".*not a known mode`));
 	}

@@ -65,7 +65,7 @@ export function strategyCatalog(): string {
 		.join("\n");
 }
 
-/** Diagnose absent required params or malformed required actors before council or flow setup.
+/** Diagnose absent required params or malformed required actors before council setup.
  *  Required actors use the same parser as strategy execution. Strategy lookup and optional
  *  parameters belong to the caller and the strategy respectively. */
 export function validateRequiredParams(name: string, params: Record<string, unknown>): string | undefined {

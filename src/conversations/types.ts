@@ -5,7 +5,7 @@ import type { DelegationBrief } from "../tools/delegate.ts";
 import type { ConversationHistory } from "./history.ts";
 import type { WorkerSession } from "../engine/worker-session.ts";
 
-export type ConversationSpec = Omit<AgentRunSpec, "peers" | "resultRefs" | "session">;
+export type ConversationSpec = Omit<AgentRunSpec, "peers" | "session">;
 export interface ConversationCommit {
 	rootRunId: string;
 	runId: string;

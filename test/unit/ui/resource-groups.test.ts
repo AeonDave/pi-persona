@@ -54,7 +54,7 @@ test("summary collapse and mouse clicks target the category, never a child", () 
 test("delegate header click folds all descendants and retains waiting and failure signals", () => {
 	const tree = new AgentTree(() => 0);
 	tree.add({ id: "batch", label: "delegate · 2 legs", kind: "delegate" });
-	tree.add({ id: "phase", label: "phase", kind: "phase", parentId: "batch" });
+	tree.add({ id: "phase", label: "phase", kind: "delegate", parentId: "batch" });
 	tree.add({ id: "waiter", label: "waiting worker", kind: "subagent", parentId: "phase" });
 	tree.add({ id: "failed", label: "failed worker", kind: "subagent", parentId: "batch", status: "failed" });
 	tree.add({ id: "stalled", label: "stalled worker", kind: "subagent", parentId: "batch", startedAt: 1, lastAdvanceAt: 1 });

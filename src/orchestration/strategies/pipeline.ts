@@ -12,7 +12,7 @@ import { rosterSpec } from "../roster.ts";
 import type { Strategy } from "../sdk.ts";
 import type { AgentResult } from "../types.ts";
 
-/** A chain the run cancelled — distinct from one a step failed, so a journal or supervisor
+/** A chain the run cancelled — distinct from one a step failed, so the supervisor
  *  records it as cancelled rather than as a broken step. The work already produced rides
  *  along: it cost real tokens and is still the best thing to show. */
 function cancelled(results: AgentResult[], upstream: string): AgentResult {
@@ -44,7 +44,7 @@ function failed(results: AgentResult[], upstream: string, step: AgentResult): Ag
 
 export const pipeline: Strategy = {
 	name: "pipeline",
-	when: "ad-hoc ordered stages you name (no installed flow needed): each member refines the previous output; the last answer is the result",
+	when: "ad-hoc ordered stages you name: each member refines the previous output; the last answer is the result",
 	roster: "stages, in order",
 	async run(input, sdk) {
 		const team = input.roster ? sdk.roster.team(input.roster) : [];

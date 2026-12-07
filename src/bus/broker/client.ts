@@ -11,21 +11,18 @@
  * Per-session children use capped exponential backoff (250ms–5s) on the INITIAL
  * connection only. An unexpected disconnect (host died
  * mid-run) is NOT auto-reconnected: sends resolve false, while in-flight asks/lists
- * reject promptly and clean up their timers. Authenticated result readers are stricter:
- * one connect attempt, bounded handshake/reads, closed failure replies, never mute success.
+ * reject promptly and clean up their timers.
  *
  * Pure over an injected socket factory (`net`), mirroring `host.ts`'s `net` param — same
  * transport-injection seam, opposite side of the same fake in tests.
  */
 
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import nodeNet from "node:net";
 import type net from "node:net";
 
 import { createFrameReader, encodeFrame } from "./framing.ts";
-import { type Frame, isFrame, isToken } from "./messages.ts";
-import { isReadRequest, isReadReplyFor, readFailure, RESULT_READ_MAX_PENDING, RESULT_READ_TIMEOUT_MS,
-	type ReadReply, type ResultReadRequest } from "../result-reader.ts";
+import { type Frame, isFrame } from "./messages.ts";
 import type { MsgKind } from "../inproc.ts";
 
 export interface DeliverEvent {
@@ -38,10 +35,8 @@ export interface DeliverEvent {
 }
 
 export interface BrokerClient {
-	/** Register once. Ordinary comms back off on initial connect; reader grants never retry. */
+	/** Register once, backing off on the initial connect. */
 	register(): Promise<void>;
-	/** Authenticated bounded read. Failures are fixed closed replies; never a mute success. */
-	read(request: ResultReadRequest, signal?: AbortSignal): Promise<ReadReply>;
 	/** One-way message; true only after host bus admission, never a recipient answer.
 	 * Missing receipt, cancellation, saturation or disconnect resolve false without replay. */
 	send(to: string, kind: MsgKind, text: string, signal?: AbortSignal): Promise<boolean>;
@@ -62,8 +57,6 @@ export interface MakeBrokerClientDeps {
 	handle: string;
 	/** Private, one-shot registration token the supervisor minted for this spawn. */
 	token: string;
-	/** Private, one-shot parent grant. Never log this or pass it to a model. */
-	readerToken?: string;
 	/** Injected transport (tests use a paired in-memory fake); defaults to real `node:net`. */
 	net?: typeof import("node:net");
 }
@@ -89,7 +82,6 @@ export function makeBrokerClient(deps: MakeBrokerClientDeps): BrokerClient {
 	let registered = false;
 	let cancelConnect: (() => void) | undefined;
 	let cancelBackoff: (() => void) | undefined;
-	const pendingReads = new Map<string, { request: ResultReadRequest; resolve: (result: ReadReply) => void }>();
 	const pendingSends = new Map<string, (delivered: boolean) => void>();
 	let registerSettle: { resolve: () => void; reject: (err: Error) => void } | undefined;
 
@@ -127,20 +119,16 @@ export function makeBrokerClient(deps: MakeBrokerClientDeps): BrokerClient {
 				return;
 			case "registered":
 				if (!registerSettle) return;
-				if (frame.handle !== deps.handle || (deps.readerToken !== undefined && (!frame.readerToken
-					|| !timingSafeEqual(Buffer.from(deps.readerToken, "hex"), Buffer.from(frame.readerToken, "hex"))))) {
-					failReaderProtocol();
+				if (frame.handle !== deps.handle) {
+					registerSettle.reject(new Error("Broker protocol failure."));
+					registerSettle = undefined;
+					socket?.destroy();
 					return;
 				}
 				registered = true;
 				registerSettle.resolve();
 				registerSettle = undefined;
 				return;
-			case "result_read_reply": {
-				const pending = pendingReads.get(frame.reqId);
-				if (pending) pending.resolve(isReadReplyFor(frame.result, pending.request) ? frame.result : readFailure("protocol"));
-				return;
-			}
 			case "error":
 				// A correlated error belongs to one request on this connection. Do not let an
 				// unknown/stale correlation id affect the register handshake or another ask.
@@ -149,8 +137,8 @@ export function makeBrokerClient(deps: MakeBrokerClientDeps): BrokerClient {
 					pendingAsks.get(frame.msgId)?.reject(new Error(frame.reason));
 					return;
 				}
-				// A bare error belongs to the register handshake, not an outstanding read.
-				registerSettle?.reject(new Error(deps.readerToken !== undefined ? "Result reader authentication failed." : frame.reason));
+				// A bare error belongs to the register handshake.
+				registerSettle?.reject(new Error(frame.reason));
 				registerSettle = undefined;
 				return;
 			case "deliver": {
@@ -183,19 +171,11 @@ export function makeBrokerClient(deps: MakeBrokerClientDeps): BrokerClient {
 		}
 	}
 
-	function failReaderProtocol(): void {
-		registerSettle?.reject(new Error("Result reader protocol failure."));
-		registerSettle = undefined;
-		for (const pending of pendingReads.values()) pending.resolve(readFailure("protocol"));
-		socket?.destroy();
-	}
-
 	function connectOnce(): Promise<net.Socket> {
 		return new Promise((resolve, reject) => {
 			const s = netImpl.connect(deps.endpoint);
 			let settled = false;
-			let timer: ReturnType<typeof setTimeout> | undefined;
-			const finish = (): void => { clearTimeout(timer); cancelConnect = undefined; };
+			const finish = (): void => { cancelConnect = undefined; };
 			const onConnect = (): void => {
 				if (settled) return;
 				settled = true;
@@ -216,10 +196,6 @@ export function makeBrokerClient(deps: MakeBrokerClientDeps): BrokerClient {
 			// Permanent sink also covers cancellation before the eventual connect event.
 			s.on("error", () => {});
 			cancelConnect = () => onError(new Error("broker client closed"));
-			if (deps.readerToken !== undefined) {
-				timer = setTimeout(() => onError(new Error("Result reader connection deadline exceeded.")), RESULT_READ_TIMEOUT_MS);
-				timer.unref?.();
-			}
 		});
 	}
 
@@ -254,7 +230,6 @@ export function makeBrokerClient(deps: MakeBrokerClientDeps): BrokerClient {
 
 	function rejectAllPending(reason: string): void {
 		for (const settle of pendingSends.values()) settle(false);
-		for (const p of pendingReads.values()) p.resolve(readFailure("unavailable"));
 		for (const p of pendingAsks.values()) p.reject(new Error(reason));
 		pendingAsks.clear();
 		for (const p of pendingLists.values()) p.reject(new Error(reason));
@@ -264,9 +239,7 @@ export function makeBrokerClient(deps: MakeBrokerClientDeps): BrokerClient {
 	async function register(): Promise<void> {
 		if (registerStarted || closed) throw new Error("broker register is one-shot or closed");
 		registerStarted = true;
-		if (deps.readerToken !== undefined && !isToken(deps.readerToken)) throw new Error("Result reader protocol failure.");
-		// Ordinary comms retain initial-connect backoff. A result grant never reconnects/replays.
-		const s = await (deps.readerToken !== undefined ? connectOnce() : connectWithBackoff());
+		const s = await connectWithBackoff();
 		if (closed) {
 			s.destroy();
 			throw new Error("broker client closed");
@@ -277,13 +250,11 @@ export function makeBrokerClient(deps: MakeBrokerClientDeps): BrokerClient {
 			createFrameReader(
 				(raw) => {
 					if (isFrame(raw)) handleFrame(raw);
-					else if (deps.readerToken !== undefined) failReaderProtocol();
 				},
-				() => { if (deps.readerToken !== undefined) failReaderProtocol(); else s.destroy(); },
+				() => s.destroy(),
 			),
 		);
 		s.on("error", () => {
-			if (deps.readerToken !== undefined) s.destroy();
 			/* The close event rejects in-flight requests; this listener only prevents an
 			 * unhandled socket error from taking down the child. */
 		});
@@ -302,54 +273,17 @@ export function makeBrokerClient(deps: MakeBrokerClientDeps): BrokerClient {
 		});
 
 		return new Promise<void>((resolve, reject) => {
-			const reader = deps.readerToken !== undefined;
 			const timer = setTimeout(() => {
-				registerSettle?.reject(new Error(reader ? "Result reader handshake deadline exceeded." : "Broker handshake deadline exceeded."));
+				registerSettle?.reject(new Error("Broker handshake deadline exceeded."));
 				registerSettle = undefined;
 				s.destroy();
-			}, reader ? RESULT_READ_TIMEOUT_MS : REGISTER_TIMEOUT_MS);
+			}, REGISTER_TIMEOUT_MS);
 			timer.unref?.();
 			registerSettle = {
 				resolve: () => { clearTimeout(timer); resolve(); },
 				reject: (error) => { clearTimeout(timer); reject(error); },
 			};
-			write({
-				t: "register",
-				handle: deps.handle,
-				token: deps.token,
-				...(deps.readerToken !== undefined ? { readerToken: deps.readerToken } : {}),
-			});
-		});
-	}
-
-	function read(request: ResultReadRequest, signal?: AbortSignal): Promise<ReadReply> {
-		if (signal?.aborted) return Promise.resolve(readFailure("cancelled"));
-		if (!isReadRequest(request)) return Promise.resolve(readFailure("invalid"));
-		if (deps.readerToken === undefined) return Promise.resolve(readFailure("denied"));
-		if (closed || disconnected || !registered || !socket) return Promise.resolve(readFailure("unavailable"));
-		if (pendingReads.size >= RESULT_READ_MAX_PENDING) return Promise.resolve(readFailure("busy"));
-		const reqId = randomUUID();
-		// Snapshot caller data so mutation after dispatch cannot alter correlation checks.
-		const snapshot = { ...request };
-		return new Promise((resolve) => {
-			const finish = (result: ReadReply): void => {
-				if (!pendingReads.delete(reqId)) return;
-				clearTimeout(timer);
-				signal?.removeEventListener("abort", onAbort);
-				resolve(result);
-			};
-			const cancel = (result: ReadReply): void => {
-				finish(result);
-				write({ t: "result_read_cancel", reqId });
-			};
-			const onAbort = (): void => cancel(readFailure("cancelled"));
-			const timer = setTimeout(() => cancel(readFailure("timeout")), RESULT_READ_TIMEOUT_MS);
-			timer.unref?.();
-			pendingReads.set(reqId, { request: snapshot, resolve: finish });
-			signal?.addEventListener("abort", onAbort, { once: true });
-			try {
-				socket!.write(encodeFrame({ t: "result_read", reqId, ...snapshot }));
-			} catch { finish(readFailure("unavailable")); socket?.destroy(); }
+			write({ t: "register", handle: deps.handle, token: deps.token });
 		});
 	}
 
@@ -484,5 +418,5 @@ export function makeBrokerClient(deps: MakeBrokerClientDeps): BrokerClient {
 		rejectAllPending("broker client closed");
 	}
 
-	return { register, read, send, ask, list, onDeliver, onSteer, onClose, close };
+	return { register, send, ask, list, onDeliver, onSteer, onClose, close };
 }

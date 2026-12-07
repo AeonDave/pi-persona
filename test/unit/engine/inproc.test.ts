@@ -16,13 +16,11 @@ import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
 import type { AgentConfig } from "../../../src/agents/agent.ts";
 import { InProcessBus } from "../../../src/bus/inproc.ts";
 import { MAX_TIMER_DELAY_MS } from "../../../src/core/config.ts";
-import { TerminalResultArchive } from "../../../src/results/archive.ts";
 import { EVIDENCE_GUIDANCE } from "../../../src/core/evidence.ts";
 import { DEFAULT_CONTRACT } from "../../../src/core/contract.ts";
 import {
 	type CreateInProcSession,
 	type CreateSessionOptions,
-	type InProcessDeps,
 	type InProcSession,
 	makeInProcessEngine,
 	ORCHESTRATION_TOOLS,
@@ -2397,112 +2395,6 @@ test("inproc keeps the cause of death when a contract-bearing leg times out with
 	assert.equal(r.failureKind, "timeout");
 	assert.match(r.error ?? "", /timed out/, "the cause of death survives contract validation");
 	assert.doesNotMatch(r.error ?? "", /contract default failed/);
-});
-
-// ── reference-mode handoff (frozen contract): preflight, injection, scoping, revoke ──
-
-const REF_OK = "result:00000000-0000-4000-8000-0000000000aa";
-const REF_OTHER = "result:00000000-0000-4000-8000-0000000000bb";
-
-/** A real persistent archive fixture: one durable saved report under REF_OK. */
-function referenceArchiveFixture() {
-	const entries: unknown[] = [];
-	const archive = new TerminalResultArchive({
-		entries: () => entries,
-		persistent: true,
-		makeRef: () => REF_OK,
-		append: (type, data) => { entries.push({ type: "custom", customType: type, data: structuredClone(data) }); },
-	});
-	const outcome = archive.save({ originKey: "origin:one", status: "done", agent: "reviewer", body: "ARCHIVED REPORT BODY", provenance: "result-output" });
-	assert.equal(outcome.ok, true, JSON.stringify(outcome));
-	assert.equal(outcome.storage, "session-entry");
-	return archive;
-}
-
-test("inproc reference preflight makes ZERO factory calls when storage, refs or admission are missing", async () => {
-	const cases: Array<{ label: string; deps: Partial<InProcessDeps>; spec: AgentRunSpec; match: RegExp }> = [
-		{ label: "no archive owner", deps: {}, spec: { agent: "a", task: "t", resultRefs: [REF_OK] }, match: /archive/ },
-		{ label: "ref unavailable in the archive", deps: { resultArchive: () => referenceArchiveFixture() }, spec: { agent: "a", task: "t", resultRefs: [REF_OTHER] }, match: new RegExp(REF_OTHER) },
-		{ label: "parent bus capability denied", deps: { resultArchive: () => referenceArchiveFixture(), canUseBus: false }, spec: { agent: "a", task: "t", resultRefs: [REF_OK] }, match: /bus/ },
-		{ label: "explicit empty tool allowlist", deps: { resultArchive: () => referenceArchiveFixture() }, spec: { agent: "a", task: "t", tools: [], resultRefs: [REF_OK] }, match: /read/ },
-	];
-	for (const { label, deps, spec, match } of cases) {
-		let created = false;
-		const engine = makeInProcessEngine({
-			resolveAgent, modelRegistry: fakeRegistry, cwd: ".",
-			...deps,
-			createSession: async () => {
-				created = true;
-				return fakeSession([]);
-			},
-		});
-		const r = await engine.run(spec);
-		assert.equal(r.ok, false, label);
-		assert.equal(r.failureKind, "contract", label);
-		assert.deepEqual(r.usage, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 }, `${label}: zero usage`);
-		assert.match(r.error ?? "", match, label);
-		assert.equal(created, false, `${label}: the session factory must never run`);
-	}
-});
-
-test("inproc reference grant injects a scoped read_result and admits the literal name into a nonempty allowlist", async () => {
-	const seen: CreateSessionOptions[] = [];
-	const makeEngineFor = (cfgTools: string[] | undefined) =>
-		makeInProcessEngine({
-			resolveAgent: () => ({ name: "a", model: "stub/m", systemPrompt: "", source: "x", ...(cfgTools ? { tools: cfgTools } : {}) }),
-			modelRegistry: fakeRegistry,
-			cwd: ".",
-			resultArchive: () => referenceArchiveFixture(),
-			createSession: async (opts) => {
-				seen.push(opts);
-				return fakeSession([msgEnd("done")]);
-			},
-		});
-	await makeEngineFor(undefined).run({ agent: "a", task: "t", resultRefs: [REF_OK] });
-	await makeEngineFor(["read"]).run({ agent: "a", task: "t", resultRefs: [REF_OK] });
-	const [absent, nonempty] = seen;
-	assert.ok(absent && nonempty);
-	assert.equal(absent.tools, undefined, "an absent allowlist stays absent — injection only");
-	assert.ok((absent.customTools ?? []).some((t) => t.name === "read_result"), "the scoped tool is injected");
-	assert.deepEqual(nonempty.tools, ["read", "read_result"], "the literal read_result joins a nonempty allowlist");
-	assert.ok((nonempty.customTools ?? []).some((t) => t.name === "read_result"));
-});
-
-test("inproc scoped read_result serves only its granted ref and is revoked when the leg settles", async () => {
-	const probes: Array<{ ref: string; ok: boolean; error?: string }> = [];
-	let probeAfter: ((ref: string) => Promise<{ ok: boolean; error?: string }>) | undefined;
-	const engine = makeInProcessEngine({
-		resolveAgent, modelRegistry: fakeRegistry, cwd: ".",
-		resultArchive: () => referenceArchiveFixture(),
-		createSession: async (opts) => {
-			const tool = (opts.customTools ?? []).find((t) => t.name === "read_result");
-			const call = async (ref: string): Promise<{ ok: boolean; error?: string }> => {
-				try {
-					await tool!.execute("c", { ref }, undefined, undefined, undefined as never);
-					return { ok: true };
-				} catch (e) {
-					return { ok: false, error: e instanceof Error ? e.message : String(e) };
-				}
-			};
-			probeAfter = call;
-			const session = fakeSession([msgEnd("done")]);
-			return {
-				...session,
-				prompt: async (text: string) => {
-					// Probe while the leg is LIVE (before settle revokes the reader).
-					for (const ref of [REF_OK, REF_OTHER]) probes.push({ ref, ...(await call(ref)) });
-					await session.prompt(text);
-				},
-			};
-		},
-	});
-	const r = await engine.run({ agent: "a", task: "t", resultRefs: [REF_OK] });
-	assert.equal(r.ok, true);
-	assert.deepEqual(probes.map((p) => [p.ref, p.ok]), [[REF_OK, true], [REF_OTHER, false]], "only the granted ref is served");
-	assert.match(probes[1]!.error ?? "", /not authorized/);
-	const after = await probeAfter!(REF_OK);
-	assert.equal(after.ok, false, "the reader is revoked once the leg settles");
-	assert.match(after.error ?? "", /revoked/);
 });
 
 test("inproc pre-start failures of a session-less leg report a quiescent writer (nothing was started)", async () => {

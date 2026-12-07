@@ -1,5 +1,5 @@
 /**
- * Live test suite — drives every built-in strategy with REAL model calls via scripts/drive.ts,
+ * Live test suite — drives every built-in strategy and one flow with REAL model calls via scripts/drive.ts,
  * logs tool calls + results + usage. Sequential; each test is capped. Install the bundled
  * definitions first (`/persona seed`) and override LIVE_MODEL when testing another provider.
  */
@@ -12,7 +12,7 @@ const tests = [
 	["01 · OPPORTUNISTIC parallel delegate", "dev",
 		"In parallelo, con UNA sola call `delegate` (tasks:[...]), delega due `scout`: il primo riassume in 3 righe cosa fa src/engine/ di questo progetto, il secondo src/orchestration/. Scope disgiunto. Poi sintetizza tu in 3 righe."],
 	["02 · MAGI vote", "magi",
-		"Use the council tool to decide: i file di flow di pi-persona meglio in YAML o JSON? Motiva e dai il verdetto."],
+		"Use the council tool to decide: i contratti di output di pi-persona meglio in YAML o JSON? Motiva e dai il verdetto."],
 	["03 · SYNTHESIZE (multi-lens audit)", "audit",
 		"Use your default council to review src/ui/agent-tree.ts and report only evidence-backed top risks."],
 	["04 · CRITIC-LOOP", "dev",
@@ -22,7 +22,7 @@ const tests = [
 	["06 · PIPELINE", "dev",
 		"Call council exactly once with strategy pipeline and roster magi. Decide monorepo vs multi-repo for this project and return the chained result."],
 	["07 · COUNCIL-ROUNDS", "dev",
-		"Call council exactly once with strategy council-rounds, roster magi and params {rounds:2}. Decide whether flow files should stay JSON."],
+		"Call council exactly once with strategy council-rounds, roster magi and params {rounds:2}. Decide whether output contract files should stay JSON."],
 	["08 · DEBATE", "dev",
 		"Call council exactly once with strategy debate and roster magi. Debate result types vs exceptions for a library API."],
 	["09 · JUDGE (panel → impartial arbiter)", "judge",
@@ -39,6 +39,8 @@ const tests = [
 		"Delega all'agente di nome 'fantasma' il task 'fai qualcosa'. Riporta cosa succede."],
 	["15 · EDGE limits clamp (50 tasks → capped)", "dev",
 		"Con UNA call `delegate`, lancia 50 task identici all'agente `scout` (ogni task: 'conta da 1 a 3'). Voglio vedere quanti ne partono davvero."],
+	["16 · FLOW (script: one batch, then a step that depends on it)", "dev",
+		"Call flow exactly once. Its script makes ONE delegate call with two `scout` tasks (one lists the .ts files directly under src/flow/, the other those directly under src/bus/), then delegates a third `scout` whose task quotes both lists and asks which is longer, and returns that worker's answer. Report what the flow returned."],
 ];
 
 console.log(`LIVE SUITE — model=${M} — ${tests.length} tests\n`);

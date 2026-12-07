@@ -14,13 +14,13 @@ const MODEL_SELECTION_GUIDANCE = "Omitting `model` preserves the configured choi
 
 test("no agents + no persona → no brief (vanilla pi stays untouched)", () => {
 	assert.equal(
-		buildDelegationBrief({ agents: [], teams: {}, flows: [], standing: false, background: true }),
+		buildDelegationBrief({ agents: [], teams: {}, standing: false, background: true }),
 		undefined,
 	);
 });
 
 test("no agents + a delegating persona → seed guidance, not a broken roster", () => {
-	const brief = buildDelegationBrief({ agents: [], teams: {}, flows: [], standing: true, background: true });
+	const brief = buildDelegationBrief({ agents: [], teams: {}, standing: true, background: true });
 	assert.ok(brief);
 	assert.match(brief ?? "", /\/persona seed/);
 	assert.match(brief ?? "", /cannot run/i);
@@ -29,7 +29,7 @@ test("no agents + a delegating persona → seed guidance, not a broken roster", 
 test("empty targets but agents ARE installed → 'widen the allowlist', NOT the fresh-install seed lie", () => {
 	// A persona holds `delegate` but its permission allowlist matches none of the 5 installed
 	// agents (filtered to []). The brief must diagnose the restriction, not claim nothing is seeded.
-	const brief = buildDelegationBrief({ agents: [], teams: {}, flows: [], standing: true, background: true, installedCount: 5 });
+	const brief = buildDelegationBrief({ agents: [], teams: {}, standing: true, background: true, installedCount: 5 });
 	assert.ok(brief);
 	assert.match(brief ?? "", /allows none of the 5/);
 	assert.match(brief ?? "", /allowlist/i);
@@ -41,7 +41,6 @@ test("lists each agent with its clipped description", () => {
 	const brief = buildDelegationBrief({
 		agents: [{ name: "operator", description: long }, { name: "scout" }],
 		teams: {},
-		flows: [],
 		standing: true,
 		background: true,
 	});
@@ -61,7 +60,6 @@ test("agent roster exposes effective tool routing metadata without dumping long 
 			{ name: "lab", tools: ["read", "grep", "find", "ls", "bash", "write", "edit", "custom_one", "custom_two"], mcp: true, isolation: "worktree" },
 		],
 		teams: {},
-		flows: [],
 		standing: true,
 		background: true,
 	});
@@ -75,7 +73,6 @@ test("teams render as name[members] with ×N for repeated members", () => {
 	const brief = buildDelegationBrief({
 		agents: AGENTS,
 		teams: { review: ["reviewer", "reviewer", "reviewer"], repair: ["operator", "verifier"] },
-		flows: [],
 		standing: true,
 		background: true,
 	});
@@ -83,60 +80,13 @@ test("teams render as name[members] with ×N for repeated members", () => {
 	assert.match(brief ?? "", /repair\[operator, verifier\]/);
 });
 
-test("flows are listed with their description under a header that makes no delivery claim (the flow tool states it)", () => {
-	const brief = buildDelegationBrief({
-		agents: AGENTS,
-		teams: {},
-		flows: [{ name: "deep-review", description: "Fan out reviewers, then rule." }, { name: "ship-check" }],
-		standing: true,
-		background: true,
-	});
-	assert.match(brief ?? "", /^Flows \(run with `flow`\):$/m);
-	assert.doesNotMatch(brief ?? "", /blocks until/, "background in an interactive session: the brief must not say the call blocks");
-	assert.match(brief ?? "", /^- deep-review — Fan out reviewers, then rule\.$/m);
-	assert.match(brief ?? "", /^- ship-check$/m, "a flow without a description renders bare");
-	assert.equal(/Flows: /.test(brief ?? ""), false, "the bare-name list is gone");
-});
 
-test("a flow description is collapsed to one line and clipped like an agent's", () => {
-	const brief = buildDelegationBrief({
-		agents: AGENTS,
-		teams: {},
-		flows: [{ name: "wide", description: `first line\n   second\tline ${"x".repeat(200)}` }],
-		standing: true,
-		background: true,
-	});
-	const line = (brief ?? "").split("\n").find((l) => l.startsWith("- wide"));
-	assert.ok(line, "the flow has its own single line");
-	assert.match(line, /^- wide — first line second line x+…$/);
-	assert.ok(line.length <= "- wide — ".length + 96, `line was ${line.length} characters`);
-});
 
-test("a gated flow is tagged as needing a human only where nobody can approve it (headless)", () => {
-	const flows = [{ name: "gated-build", description: "Plan, pause, build.", gated: true }, { name: "deep-review", description: "Review." }];
-	const headless = buildDelegationBrief({ agents: AGENTS, teams: {}, flows, standing: true, background: false });
-	assert.match(headless ?? "", /^- gated-build — Plan, pause, build\. \[checkpoint needs a human; rejected headless\]$/m);
-	assert.match(headless ?? "", /^- deep-review — Review\.$/m, "an ungated flow is never tagged");
-	const interactive = buildDelegationBrief({ agents: AGENTS, teams: {}, flows, standing: true, background: true });
-	assert.match(interactive ?? "", /^- gated-build — Plan, pause, build\.$/m);
-	assert.doesNotMatch(interactive ?? "", /rejected headless/);
-});
 
-test("more flows than the cap say how many were left out", () => {
-	const flows = Array.from({ length: 18 }, (_, i) => ({ name: `flow${i}` }));
-	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, flows, standing: true, background: true });
-	assert.match(brief ?? "", /^- flow15$/m);
-	assert.doesNotMatch(brief ?? "", /^- flow16$/m);
-	assert.match(brief ?? "", /…and 2 more flows \(see \/doctor\)/);
-});
 
-test("no flows → no Flows block", () => {
-	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing: true, background: true });
-	assert.equal(/Flows/.test(brief ?? ""), false);
-});
 
 test("standing brief states the hand-off default and an example call using operator", () => {
-	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing: true, background: true });
+	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: true, background: true });
 	assert.match(brief ?? "", /You are the supervisor: you own the objective, plan, major choices and final synthesis/);
 	assert.match(brief ?? "", /delegate\(\{ agent: "operator"/);
 	assert.match(brief ?? "", /council/);
@@ -147,7 +97,7 @@ test("standing brief states the hand-off default and an example call using opera
 });
 
 test("the standing default delegates bounded multi-step execution while keeping decisions and trivial work local", () => {
-	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing: true, background: true }) ?? "";
+	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: true, background: true }) ?? "";
 	assert.match(brief, /You are the supervisor: you own the objective, plan, major choices and final synthesis/);
 	assert.match(brief, /Default to an early hand-off for bounded, multi-step or parallel work/);
 	assert.match(brief, /Workers execute well-bounded work.*they do not own major choices/);
@@ -157,12 +107,12 @@ test("the standing default delegates bounded multi-step execution while keeping 
 	assert.doesNotMatch(brief, /independent, heavy, or parallel parts/, "the parallelism-only opening is gone");
 	assert.match(brief, /Keep decisions and synthesis inline; delegate bounded execution when it saves supervisor time or enables parallel progress/);
 	assert.match(brief, /do not launch a worker just to avoid one quick call/i);
-	const sync = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing: true, background: false }) ?? "";
+	const sync = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: true, background: false }) ?? "";
 	assert.match(sync, /Fan independent legs out in one `delegate` call \(the call returns when they finish\)\./);
 });
 
 test("a direct-first persona keeps the hand-off contract without the early delegation default", () => {
-	const base = { agents: AGENTS, teams: {}, flows: [], standing: true, background: true, preferDirect: true };
+	const base = { agents: AGENTS, teams: {}, standing: true, background: true, preferDirect: true };
 	const brief = buildDelegationBrief({ ...base, requireBrief: true }) ?? "";
 	assert.match(brief, /work directly by default/i);
 	assert.match(brief, /single: agent \+ task \+ a complete brief/i);
@@ -173,7 +123,7 @@ test("a direct-first persona keeps the hand-off contract without the early deleg
 });
 
 test("the standing brief gives ONE task-tier model-sizing sentence after the hand-off shape, with no model names", () => {
-	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing: true, background: true }) ?? "";
+	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: true, background: true }) ?? "";
 	const sentence = `Models: reuse supplied cached current-provider candidates across turns and tasks until the base model changes. Use \`models\` for targeted lookup or explicit refresh; do not scan again just because the brief reappears. After a base model/provider change, reassess worker choices using refreshed candidates if supplied (★ = your session provider). Low/medium/high rank relative advertised API cost among recent candidates from the same provider only when numeric prices exist; missing or zero is unknown. An insufficient comparison set is also unknown. Prefer candidates near your current model's name and numbered generation before comparing cost; an older model is not preferred merely because it is cheaper. Choose the least expensive candidate capable of the bounded task; spend more only when task fit warrants it. Cost tier does not imply capability or reasoning effort. Catalog visibility is not account support. ${MODEL_SELECTION_GUIDANCE} Prefer the current provider by default; use another configured provider/model for a leg only if the user explicitly requests or authorizes it. Never guess stale ids or silently switch provider/billing.`;
 	assert.ok(brief.includes(sentence), "the sizing rule is carried verbatim");
 	assert.equal(brief.split(sentence).length - 1, 1, "stated exactly once");
@@ -189,19 +139,19 @@ test("the standing brief gives ONE task-tier model-sizing sentence after the han
 
 test("live provider candidates are included and refresh guidance follows current model changes", () => {
 	const candidates = "zai/glm-5.3-flash [cost:low], zai/glm-5.3 [cost:medium] (you)";
-	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing: true, background: true, modelCandidates: candidates }) ?? "";
+	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: true, background: true, modelCandidates: candidates }) ?? "";
 	assert.match(brief, /^Cached current-provider candidates \(catalog snapshot; account support may vary\): /m);
 	assert.match(brief, /Cached current-provider candidates \(catalog snapshot; account support may vary\): zai\/glm-5\.3-flash \[cost:low\], zai\/glm-5\.3 \[cost:medium\] \(you\)/);
 	assert.match(brief, /After a base model\/provider change, reassess worker choices using refreshed candidates if supplied/);
 	assert.match(brief, /reuse supplied cached current-provider candidates across turns and tasks until the base model changes/);
 	assert.match(brief, /Use `models` for targeted lookup or explicit refresh; do not scan again just because the brief reappears/);
 	assert.match(brief, /use another configured provider\/model for a leg only if the user explicitly requests or authorizes it/i);
-	const withoutCandidates = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing: true, background: true }) ?? "";
+	const withoutCandidates = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: true, background: true }) ?? "";
 	assert.doesNotMatch(withoutCandidates, /^Cached current-provider candidates /m, "omit the line when no cached candidates are supplied");
 });
 
 test("live provider candidates are capability-gated and the full line stays within 700 characters", () => {
-	const common = { agents: AGENTS, teams: {}, flows: [], standing: true, background: true, modelCandidates: `  provider/${"x".repeat(900)}\nforged-line ` };
+	const common = { agents: AGENTS, teams: {}, standing: true, background: true, modelCandidates: `  provider/${"x".repeat(900)}\nforged-line ` };
 	const visible = buildDelegationBrief(common) ?? "";
 	const candidateLine = visible.split("\n").find((line) => line.startsWith("Cached current-provider candidates "));
 	assert.ok(candidateLine);
@@ -213,7 +163,7 @@ test("live provider candidates are capability-gated and the full line stays with
 });
 
 test("the soft (no persona) line carries the sizing rule in short form", () => {
-	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing: false, background: true }) ?? "";
+	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: false, background: true }) ?? "";
 	assert.match(brief, /Low\/medium\/high are relative advertised API-cost bands among recent candidates from the same provider only when numeric prices exist/i);
 	assert.match(brief, /Choose the least expensive candidate capable of the bounded task; spend more only when task fit warrants it/i);
 	assert.doesNotMatch(brief, /medium for ordinary implementation|higher cost only when breadth/i, "cost tier is not a capability label");
@@ -225,14 +175,14 @@ test("the soft (no persona) line carries the sizing rule in short form", () => {
 
 test("model sizing prioritizes neighbors before cost without treating naming or price as account support", () => {
 	for (const standing of [true, false]) {
-		const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing, background: true }) ?? "";
+		const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing, background: true }) ?? "";
 		assert.match(brief, /Prefer candidates near your current model's name and numbered generation before comparing cost/);
 		assert.match(brief, /an older model is not preferred merely because it is cheaper/);
 		assert.match(brief, /An insufficient comparison set is also unknown/);
 		assert.ok(brief.includes(MODEL_SELECTION_GUIDANCE));
 		assert.doesNotMatch(brief, /omit `model` and inherit your current working supervisor model/i);
 		assert.match(brief, /do not scan again just because the brief reappears/);
-		const withoutDiscovery = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing, background: true, canListModels: false }) ?? "";
+		const withoutDiscovery = buildDelegationBrief({ agents: AGENTS, teams: {}, standing, background: true, canListModels: false }) ?? "";
 		assert.match(withoutDiscovery, /Prefer known candidates near your current model's name and numbered generation/);
 	}
 });
@@ -240,7 +190,7 @@ test("model sizing prioritizes neighbors before cost without treating naming or 
 test("model fit guidance is shared across discovery availability and stays task-justified", () => {
 	for (const standing of [true, false]) {
 		for (const canListModels of [true, false]) {
-			const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing, background: true, canListModels }) ?? "";
+			const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing, background: true, canListModels }) ?? "";
 			assert.match(brief, /model capability and supported thinking effort independently.*task/i);
 			assert.match(brief, /effort.*bounded\/simple work.*higher effort for greater complexity/i);
 			assert.match(brief, /price.*not.*quality/i);
@@ -263,14 +213,14 @@ test("model fit guidance is shared across discovery availability and stays task-
 test("model selection advice remains truthful in discovery, no-discovery, soft, and Exocom prompt variants", () => {
 	for (const standing of [true, false]) {
 		for (const canListModels of [true, false]) {
-			const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing, background: true, canListModels }) ?? "";
+			const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing, background: true, canListModels }) ?? "";
 			assert.ok(brief.includes(MODEL_SELECTION_GUIDANCE), `selection rule missing for standing=${standing}, canListModels=${canListModels}`);
 			assert.doesNotMatch(brief, /omit `model` and inherit your current working supervisor model/i);
 		}
 	}
 	for (const joined of [true, false]) {
 		const exocom = buildExocomBrief(PEERS, { ...XOPTS, joined }) ?? "";
-		const combined = `${buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing: true, background: true })}\n${exocom}`;
+		const combined = `${buildDelegationBrief({ agents: AGENTS, teams: {}, standing: true, background: true })}\n${exocom}`;
 		assert.ok(combined.includes(MODEL_SELECTION_GUIDANCE), `Exocom joined=${joined} must preserve the delegation model rule`);
 		assert.doesNotMatch(exocom, /inherit.*supervisor model/i, "peer guidance does not claim sub-agent model precedence");
 	}
@@ -278,7 +228,7 @@ test("model selection advice remains truthful in discovery, no-discovery, soft, 
 
 test("when the models tool is unavailable, preserve task-sized model guidance without naming that tool", () => {
 	for (const standing of [true, false]) {
-		const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing, background: true, canListModels: false }) ?? "";
+		const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing, background: true, canListModels: false }) ?? "";
 		assert.doesNotMatch(brief, /`models`/, "must not direct the supervisor to call an unavailable tool");
 		assert.match(brief, /choose the least expensive candidate you already know can do the task/i);
 		assert.match(brief, /Without catalog pricing, treat cost tier as unknown/i);
@@ -289,25 +239,21 @@ test("when the models tool is unavailable, preserve task-sized model guidance wi
 });
 
 test("the standing brief maps decision classes to methods, and only names methods that exist", () => {
-	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [{ name: "deep-review" }], standing: true, background: true }) ?? "";
+	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: true, background: true }) ?? "";
 	const line = brief.split("\n").find((l) => l.includes("contested fork")) ?? "";
 	assert.ok(line, "one line carries the decision-class map");
 	const methods = [...(line.match(/problem class \(([^)]*)\)/)?.[1] ?? "").matchAll(/→ `?([a-z][a-z-]*)`?/g)].map((m) => m[1]);
 	assert.deepEqual(methods, ["magi", "judge", "compete", "map", "critic-loop"], "the council parenthetical names strategies only");
 	for (const name of methods) assert.ok(getStrategy(name!), `${name} is a registered strategy`);
-	// `flow` is a separate TOOL for a shape an installed flow already encodes: its own sentence, not a strategy
-	assert.match(brief, /shape an installed flow already encodes → `flow`/);
-	// the map earns its tokens once: the old "deliberation or batch sweeps" gloss is gone, and an advertised
-	// `flow` is only named when the persona can see one
+	// the map earns its tokens once: the old "deliberation or batch sweeps" gloss is gone, and no installed-flow catalog is advertised
 	assert.doesNotMatch(brief, /deliberation or batch sweeps/);
-	const noFlows = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing: true, background: true }) ?? "";
-	assert.doesNotMatch(noFlows, /installed flow already encodes/);
-	const soft = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing: false, background: true }) ?? "";
+	assert.doesNotMatch(brief, /installed flow|^Flows/m);
+	const soft = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: false, background: true }) ?? "";
 	assert.doesNotMatch(soft, /contested fork/, "the soft discovery line stays a single sentence");
 });
 
 test("a persona that cannot call `council` is not taught problem classes; supervisor retains the objective", () => {
-	const input = { agents: AGENTS, teams: {}, flows: [], standing: true, background: true };
+	const input = { agents: AGENTS, teams: {}, standing: true, background: true };
 	const withCouncil = buildDelegationBrief(input) ?? "";
 	const without = buildDelegationBrief({ ...input, council: false }) ?? "";
 	assert.match(withCouncil, /convene `council` by problem class/i);
@@ -326,7 +272,6 @@ test("a generic requireBrief policy advertises the complete cold-start packet", 
 	const brief = buildDelegationBrief({
 		agents: AGENTS,
 		teams: {},
-		flows: [],
 		standing: true,
 		background: true,
 		requireBrief: true,
@@ -342,7 +287,7 @@ test("a generic requireBrief policy advertises the complete cold-start packet", 
 
 test("active call policy precedes model advice and separates single, batch and continuation modes", () => {
 	const brief = buildDelegationBrief({
-		agents: AGENTS, teams: {}, flows: [], standing: true, background: true,
+		agents: AGENTS, teams: {}, standing: true, background: true,
 		requireBrief: true, requireDisjointWrites: true,
 	}) ?? "";
 	const policy = brief.split("\n").find((line) => line.startsWith("Active delegation call policy:"));
@@ -362,7 +307,7 @@ test("active call policy precedes model advice and separates single, batch and c
 test("ownership advice follows recognized tool grants rather than read-only task labels", () => {
 	const brief = buildDelegationBrief({
 		agents: [{ name: "research", tools: ["read", "bash"], mcp: true }],
-		teams: {}, flows: [], standing: true, background: true, requireDisjointWrites: true,
+		teams: {}, standing: true, background: true, requireDisjointWrites: true,
 	}) ?? "";
 	assert.match(brief, /Task labels.*do not change.*tool grant/);
 	assert.match(brief, /session-default.*shell.*MCP.*unknown.*overridden.*may write/i);
@@ -376,7 +321,6 @@ test("generic write ownership and fresh-verification policies are advertised wit
 	const brief = buildDelegationBrief({
 		agents: AGENTS,
 		teams: {},
-		flows: [],
 		standing: true,
 		background: true,
 		requireDisjointWrites: true,
@@ -391,7 +335,7 @@ test("generic write ownership and fresh-verification policies are advertised wit
 test("a read-only minimum call does not request write ownership", () => {
 	const brief = buildDelegationBrief({
 		agents: [{ name: "scout", tools: ["read", "grep", "find", "ls"] }],
-		teams: {}, flows: [], standing: true, background: true, requireDisjointWrites: true,
+		teams: {}, standing: true, background: true, requireDisjointWrites: true,
 	});
 	const call = brief?.match(/Hand-off shape: (delegate\(\{.*?\}\))\./)?.[1];
 	assert.ok(call, "the supervisor needs a complete hand-off example");
@@ -403,7 +347,6 @@ test("without operator the example uses the first listed agent", () => {
 	const brief = buildDelegationBrief({
 		agents: [{ name: "scout" }],
 		teams: {},
-		flows: [],
 		standing: true,
 		background: true,
 	});
@@ -411,15 +354,15 @@ test("without operator the example uses the first listed agent", () => {
 });
 
 test("no persona → soft discovery line, no standing mandate", () => {
-	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing: false, background: true });
+	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: false, background: true });
 	assert.ok(brief);
 	assert.equal(/You are the supervisor/.test(brief ?? ""), false);
 	assert.match(brief ?? "", /delegate/);
 });
 
 test("background phrases the push model; headless phrases the blocking call", () => {
-	const bg = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing: true, background: true });
-	const sync = buildDelegationBrief({ agents: AGENTS, teams: {}, flows: [], standing: true, background: false });
+	const bg = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: true, background: true });
+	const sync = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: true, background: false });
 	assert.match(bg ?? "", /background/i);
 	assert.match(bg ?? "", /end your turn/i);
 	assert.match(bg ?? "", /without an interim summary/i);
@@ -432,7 +375,7 @@ test("background phrases the push model; headless phrases the blocking call", ()
 
 test("caps the agent list and says how many more", () => {
 	const many = Array.from({ length: 20 }, (_, i) => ({ name: `agent${i}` }));
-	const brief = buildDelegationBrief({ agents: many, teams: {}, flows: [], standing: true, background: true });
+	const brief = buildDelegationBrief({ agents: many, teams: {}, standing: true, background: true });
 	assert.match(brief ?? "", /and 4 more/);
 });
 
@@ -706,4 +649,13 @@ test("buildExocomBrief: escalation addresses a human only when the run can put a
 	// branches. Only the ESCALATION is conditional, so the assertion must target the clause.
 	assert.doesNotMatch(headless, /escalate to your human/, "there is nobody this run can put the question to");
 	assert.doesNotMatch(ui, /decide it yourself/, "an inbound turn has no object you own to decide");
+});
+
+test("the brief says when a flow earns its place, only to a persona that can call it", () => {
+	const input = { agents: [{ name: "operator", description: "does the work" }], teams: {}, standing: true, background: true };
+	const brief = buildDelegationBrief(input) ?? "";
+	// One clause beside the council methods, so the three hand-off tools are told apart in one place.
+	assert.match(brief, /by problem class \([^)]*\)\. Write a `flow` only when later steps branch or loop on earlier results in a shape none of these covers\./);
+	assert.match(buildDelegationBrief({ ...input, council: false }) ?? "", /Write a `flow` only when later steps branch or loop on earlier results\./);
+	assert.doesNotMatch(buildDelegationBrief({ ...input, flow: false }) ?? "", /`flow`/);
 });

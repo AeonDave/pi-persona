@@ -1,7 +1,7 @@
 # pi-persona technical reference
 
 This is the canonical technical guide for the runtime surfaces that users configure through
-personas, agents, teams, flows, contracts, presets, and environment variables. The design contract
+personas, agents, teams, contracts, presets, and environment variables. The design contract
 lives in [`ARCHITECTURE.md`](./ARCHITECTURE.md); strategy shapes and their complete parameter table
 live in [`STRATEGIES.md`](./STRATEGIES.md). User-oriented orientation and operating examples start
 in the root [`README.md`](../README.md) and [`EXPERIENCE.md`](./EXPERIENCE.md).
@@ -17,11 +17,11 @@ Which tools a model can call depends on the session, the active persona and the 
 | Pi sessions with optional host tools enabled | `codemode`, `tool_search` | Combine calls in JavaScript or discover deferred tools. [Calling tools from codemode](#native-codemode) |
 | Pi sessions connected to an MCP server with resources | `list_mcp_resources`, `list_mcp_resource_templates`, `read_mcp_resource` | List and read shared resources. Each server can also supply its own tools. |
 | Supervisor | `agent_name`, `models` | Name the session and find eligible models. |
-| Supervisor | `delegate`, `intercom`, `council`, `flow` | Assign work, contact a worker, run a strategy such as MAGI, or run a saved workflow. |
+| Supervisor | `delegate`, `intercom`, `council`, `flow` | Assign work, contact a worker, run a strategy such as MAGI, or run a multi-step script. |
 | Supervisor | `script`, `monitor`, `timer` | Run a background command, react to its output or exit, or schedule a wake. [Jobs and timers](./MONITORS.md) |
 | Supervisor | `code_outline`, `show_image` | Find named declarations and their line ranges, or display a local image in the terminal. Workers can also receive `code_outline`. |
 | Sessions joined to Exocom | [15 Exocom tools](#exocom-collaboration-tools) | Find peers, exchange messages, coordinate tasks and share evidence across independent Pi sessions. |
-| Workers with the corresponding grant | `contact_supervisor`, `contact_peer`, `read_result` | Contact the supervisor, send a one-way message to an eligible sibling, or page through a report the supervisor explicitly shared. |
+| Workers with the corresponding grant | `contact_supervisor`, `contact_peer` | Contact the supervisor, or send a one-way message to an eligible sibling. |
 
 ## Core API
 
@@ -53,13 +53,13 @@ hard-fail.
 |---|---|
 | `delegate` tool | spawn one or more sub-agents; interactive sessions always run it in the background (results return as completion follow-ups); headless `pi -p` always blocks and returns results inline. There is no `sync`/`async` parameter. A leg whose tool is silent longer than the idle window (180 s) fails with a message telling you to raise that leg's `timeoutMs`. A `tasks` fan-out's receipt pairs each run id with its call-sign, and one wake covers the whole batch. An optional `thinking` picks that leg's effort level (off…max); omission keeps the agent's own setting and the configured/inherited child default, and results distinguish requested from observed effort |
 | `council` tool | select any installed strategy over a named roster or temporary inline `members`; voting strategies preserve tally and dissent. Interactive sessions run a council in the background, like `delegate`: a receipt with a run id now, ONE completion follow-up with the ruling (`intercom result { to: runId }` for the full payload); headless `pi -p` returns it inline. Use it when the method adds value (vote, arbiter's pick, critique loop, per-item sweep, rival builds), not for plain independent parallel work, which is `delegate`. The strategy list in the tool description is generated from the registry (`when`, positional `roster`, `*` for a required param); a call missing a required param (`judge` and `compete` need `params.judge`) fails at once with `council failed: "<strategy>" requires params.<key> — …` and launches nothing, while an unknown strategy or roster is reported by the run itself, in the completion follow-up. A persona's declared `council:` still resolves when strategy, roster and params are omitted. Per-strategy behaviour (section labels, MAGI reflection fallbacks) is in [`STRATEGIES.md`](./STRATEGIES.md) |
-| `intercom` tool | observe and control internal runs with `peek`, `result`, `steer`, and `stop`; `list`, `inbox`, `message`, `reply`, and `send` drive the coaching bus. There is no `wait`: a finished child wakes the supervisor through the completion follow-up |
+| `intercom` tool | observe and control internal runs with `peek`, `result`, `steer`, and `stop`; `results` lists saved reports, `conversations` and `forget` manage saved workers; `list`, `inbox`, `message`, `reply`, and `send` drive the coaching bus. There is no `wait`: a finished child wakes the supervisor through the completion follow-up |
 | `timer` tool | read the fresh clock with `now`, or schedule an idle wake with `arm`, `cancel`, and `list`; alarms are one-shot and in-memory per session; an armed alarm shows as a row in the agent widget and F9 until it fires or is cancelled |
 | `monitor` tool | run a bounded job (`mode: exit`) or event-producing program (`mode: output`) and wake the supervisor; an active monitor shows as a row in the agent widget and F9 until it ends or is cancelled; see [`MONITORS.md`](./MONITORS.md) |
 | `script` tool | run an asynchronous command with executable/args or inline shell code; `list`, `stop` and `result` expose active jobs, process-tree cancellation and retained logs; shown under Scripts in the widget and F9 |
-| `flow` tool and `/flow` | run a journaled DAG of strategies, resumable only for the same flow, task and project; `gate: true` creates an approval checkpoint, shown with the gated output and what runs next (Reject is the default). The `flow` tool runs in the background interactively (receipt, then ONE follow-up when it ends; a checkpoint waits for the operator, peek reads `waiting for operator at checkpoint <id>`, and no wake happens there) and inline headless, where every checkpoint is rejected. A rejected checkpoint is a stop (`stopped · checkpoint <id>` under the `flow <name>` call line, the gated plan is kept), not a failure. `/flow` and `/orchestrate` stay inline and operator-driven, and their results also reach the supervisor's next turn. `/flow` lists flows with descriptions. `/flow <name>` previews phases, strategies, teams, dependencies, checkpoints and the handoff mode. Both preview and execution check the installed strategies, named teams and required strategy parameters before model selection. The supervisor brief tags gated flows as needing a human in headless sessions |
+| `flow` tool | run a script the model writes: it calls the session's tools, waits for workers, branches and loops on their results. One background run and one follow-up when it ends (inline headless). See [Flows](#flows) |
 | `models` tool | current-first model shortlist with relative cost bands; a query searches the full eligible catalog in `provider/id` form |
-| persona `mode:` | choose `solo`, `parallel`, `pipeline`, `strategy:<name>`, or `flow:<name>` |
+| persona `mode:` | choose `solo`, `parallel`, `pipeline`, or `strategy` (with a `strategy: <name>` key) |
 | persona `coaching:` | give children `contact_supervisor` for progress and blocking decisions |
 | persona `delegation:` | require briefs, set an output contract, schedule disjoint writes, and order fresh verification |
 | `isolation: worktree` | run in a clean temporary Git worktree and return an exported diff; invalid/dirty repositories fail before launch; failed export retains the worktree for recovery |
@@ -119,7 +119,7 @@ exact bus handle and sent message; the saved receipt preserves that identity aft
 Delegate launch receipts retain the requested effort selected at launch, including agent defaults
 and the configured or inherited child setting. Every known level, `off` included, appears in full
 beside the model through one shared `model · effort` formatter (also used by the live tree, F9,
-council/flow launch rows and Exocom peer rows); an unknown effort is omitted. The live tree row
+council launch rows and Exocom peer rows); an unknown effort is omitted. The live tree row
 shows the same resolved effort as the card, and `requested→observed` once Pi reports a different
 level. Long model names cannot consume the effort's reserved space. History uses the saved
 selection, not current settings. This launch snapshot is separate from Pi's observed runtime effort
@@ -361,11 +361,6 @@ Each symbol has a name, kind, optional container and inclusive 1-based line rang
 includes `language`, `grammar` and the SHA-256 of the bytes read. Direct tool calls still return
 the formatted text to the model. Pi extensions can access the same rows in `details.symbols`.
 
-A worker granted `read_result` can follow a shared report across pages. If `page.endOfStoredBody`
-is false, pass `page.nextOffset` as the next call's `offset`. Offsets count UTF-16 units in the
-stored report. `page.quotedBody` contains the quoted worker text, and `page.truncated` tells you
-whether the archive retained the whole original report. The grant is checked on every page.
-
 With Exocom active, `tools.exocom_list({ limit: 8 })` returns a page of peers. Read
 `page.peers[i].target` for the qualified address and `page.nextOffset` for the next page, when
 present. Scripts that previously parsed the display strings from these two tools can now use
@@ -400,7 +395,7 @@ on that single delegation or on the specific `tasks[]` entry. The extra minute a
 The other workers keep their own windows. Review partial results and the state of any external job
 before deciding whether a failed delegation needs another attempt.
 
-`council` and `flow` legs take the same window from their roster member: write the member as
+`council` legs take the same window from their roster member: write the member as
 `{ agent: verifier, timeoutMs: 900000 }` in `teams.yaml`, or pass it in a council call's `members`
 or inline actor param. A bare agent name keeps the 180-second default.
 
@@ -603,7 +598,7 @@ automatic completion follow-ups; never sleep, poll, or arm a `timer` to wait for
 Async runs report failures to the supervisor, and a repeated identical failed delegation is stopped by
 the runtime ledger before another child is spawned. A run whose model's provider fails at call time (auth,
 outage, 5xx) may retry the same model id through a compatible fallback provider when its selection
-is unpinned; explicit delegate provider pins remain strict. Strategies and flows instead recover a
+is unpinned; explicit delegate provider pins remain strict. Strategies instead recover a
 model/provider failure once on the current main model, including unavailable saved or pinned choices.
 They never substitute a peer's model or search arbitrary providers. Each recovery is visible and both
 attempts consume usage/child budget; stop, timeout, contract and infrastructure failures do not retry.
@@ -704,8 +699,8 @@ turn where `agent_name` is callable, the runtime context asks the model to inven
 short handle and call `agent_name` before other work. The chosen handle is separate from the active
 persona and role, is persisted in the session identity entry, and remains across later turns and
 persona changes. Once chosen, it is not re-injected into every provider request; the runtime and
-session entry remain authoritative. `agent_name` is unavailable while Exocom is active; its call-time capability check
-also rejects empty, unsafe, generic, or reserved persona/agent names.
+session entry remain authoritative. A session joined to Exocom is named with `exocom_name`: `agent_name` is not
+offered there and refuses a call. Its call-time capability check also rejects empty, unsafe, generic, or reserved persona/agent names.
 
 Naming needs one tool action, not a recurring prose confirmation. A stable system-level runtime rule
 distinguishes skill-prefetch bookkeeping from new user requests; it neither hides updates nor rewrites
@@ -775,13 +770,13 @@ bounded examples.
 
 ## Configuration and data
 
-Personas and agents are Markdown files with YAML frontmatter. Teams, flows, contracts, and presets
+Personas and agents are Markdown files with YAML frontmatter. Teams, contracts, and presets
 are data files. Discovery precedence is builtin < user `~/.pi/agent/persona` < trusted project
 `.pi/`. When Pi declines project trust, these workspace definitions are skipped and discovery uses
 the remaining catalog sources. Personas and agents load from the user and project agent folders.
 Bundled persona and agent files are seed sources. Frontmatter is a single-line YAML subset: a block scalar (`key: |` or `key: >`)
 is not supported, and a file that uses one is skipped with a warning naming it. An `orchestration.mode`
-that is not `solo`, `parallel`, `pipeline`, `strategy` or `flow` skips the persona the same way instead of
+that is not `solo`, `parallel`, `pipeline` or `strategy` skips the persona the same way instead of
 running it as `solo`. At load, names and labels lose terminal control sequences, are folded to one
 line with compatibility characters normalized, and are cut at 80 characters.
 A fresh install has no installed personas until `/persona seed`,
@@ -793,7 +788,6 @@ A fresh install has no installed personas until `/persona seed`,
 | Persona | `personas/*.md` or installed `agents/*.md` with `persona: true` | supervisor prompt, capabilities, delegation, council, orchestration, and coaching |
 | Agent | `agents/*.md` or project `.pi/agents/*.md` | worker prompt, optional tools/model/isolation/MCP/writeSet |
 | Team | `teams.yaml` | named roster of bare agent names or inline `{ agent, role, model, skills, timeoutMs }` members |
-| Flow | `flows/*.flow.json` | strategy phases connected by `needs`, optionally gated |
 | Contract | `contracts/*.contract.json` | structured output fields requested by name and pinned per run |
 | Preset | `presets/*.preset.json` | reusable council strategy, roster, and parameter bundle |
 
@@ -1121,8 +1115,8 @@ overlapping or missing ownership for parallel writers, and refuses a declared ve
 start before or beside a material writer in the same call or while a mutating background run is in
 flight. Ownership holds across calls too: a `delegate` writer requested while earlier writers still run
 must declare a valid `writeSet` disjoint from theirs, and none starts beside a running writer that declared
-none (a tracked `council`/`flow` run counts as such a writer). The check runs when `delegate` launches a
-writer: launching a `council` or `flow` is not itself checked against live writers. `isolation: worktree`
+none (a tracked `council` run counts as such a writer). The check runs when `delegate` launches a
+writer, from the model or from a flow's script: launching a `council` or `flow` is not itself checked against live writers. `isolation: worktree`
 does not relax ownership: an isolated leg is still classed as a writer, since its exported changes target the same tree. The rejection names
 the conflicting run ids; readers are never blocked. Only `read`, `grep`, `find`, `ls`, and the source-read-only `code_outline` count as read-only; shell-capable, MCP-enabled, and
 unknown toolsets fail closed as writers. `writeSet` is a scheduling contract, not an OS sandbox.
@@ -1199,48 +1193,66 @@ You are the Hardener. Given a diff or area, find and FIX authz/access-control ga
 unsafe-sink risks, secrets/token mishandling, and missing input validation. Cite `file:line`.
 ```
 
-### Approved plans
+### Flows
 
-Run `/flow gated-build <task>` to draft a plan with the architect and reviewer. At the plan
-checkpoint, review the objective and the plan, then choose whether to continue the flow here,
-open a fresh session for implementation, or save it for later. Reject is the default.
+A flow is a short JavaScript script that the model writes and `flow` runs in the background. Use
+one when later steps branch or loop on earlier results in a shape no council strategy already
+names: find problems, fix them, and repeat until none are left. For one worker or one plain batch,
+`delegate` is simpler and remains the right tool; items found and then each verified is `map`, and
+one draft revised under critique is `critic-loop`. The supervisor starts a flow on its own
+judgement, or when you ask for one.
 
-To add an instruction of your own, choose **Add operator note** before approving.
-For example, enter “Run the Windows tests first.” The checkpoint shows the note on its own
-review page, where you can replace or remove it. The original plan keeps its wording.
-Work that depends on the approved plan receives the note as an instruction from you. If it
-reaches another plan checkpoint, that checkpoint shows the inherited notes before you approve.
-A note on the flow's final checkpoint reaches the supervisor as your instruction, apart from the workers' report.
-
-The two handoff choices save the approved text and stop the old flow before the build phase.
-In the same workspace and Pi profile, use `/plans` to pick a saved plan or `/plans <receipt>`
-to open a specific one. The picker previews the note added at approval. Pi gives the new session
-a descriptive title. It receives the approved plan, its notes, constraints and verification steps,
-and uses its own available tools.
-The original conversation remains available in Pi's session history.
-
-The SHA-256 receipt identifies the approved text and its optional note. Approving the same plan
-with two different notes produces two receipts. Each workspace retains up to 32 distinct plans
-within a 2 MiB archive. The plan and inherited notes together can be up to 128 KiB. A new note
-can add up to 4 KiB of UTF-8 text.
-
-Use `"gate": "plan"` on a phase that produces a transferable plan. For other approvals,
-`"gate": true` offers the usual continue-or-stop checkpoint. Headless sessions reject both.
-Terminals that support Pi's program status display the checkpoint as a permission request.
-
-```json
-{
-  "name": "gated-build",
-  "phases": [
-    { "id": "plan",   "strategy": "critic-loop", "roster": "design", "gate": "plan" },
-    { "id": "build",  "strategy": "critic-loop", "roster": "repair", "needs": ["plan"] },
-    { "id": "verify", "strategy": "fanout",      "roster": "review", "needs": ["build"] }
-  ]
+```js
+for (let round = 1; round <= args.rounds; round++) {
+  const found = await tools.delegate({ agent: "scout", brief: args.brief,
+    task: `List the defects left in ${args.target} as a JSON array of {file, issue}; [] when clean.` });
+  if (!found.ok) return { failed: found.output };
+  if (found.data.length === 0) return { clean: true, round };
+  log(`round ${round}: ${found.data.length} to fix`);
+  const fixed = await tools.delegate({ tasks: found.data.map((d) => (
+    { agent: "operator", brief: args.brief, task: `Fix ${d.file}: ${d.issue}` })) });
+  if (!fixed.ok) return { failed: fixed.output };
 }
+return { clean: false };
 ```
 
-Use `/flow gated-build` to inspect these three phases. Add the task after the name when you are
-ready to run them. In a flow file, write `"needs": ["plan"]` for a dependency.
+A refused call is a value, not an exception: check `ok`, or a delegation the active persona
+refused (a missing `brief`, for example) reads as an empty result.
+
+| In a script | Meaning |
+|---|---|
+| `await tools.<name>(args)` | Calls a tool the persona can call, with the same arguments, hooks and permission checks as a call from the model. Resolves to `{ ok, output, data }`; a failed or blocked call is `ok: false`, never an exception. `data` is the parsed value when `output` is JSON. |
+| `tools.delegate`, `tools.council` | Wait for their workers. `output` is the worker's own answer, with `runId`, and `error` and `failureKind` on failure. `results` has one entry per worker, at any count. Every delegation rule applies, including required briefs and write ownership. |
+| `log(text)` | Shows a progress line on the flow's row. |
+| `args` | The `args` value of the `flow` call. |
+| `return value` | The flow's report. The supervisor receives it quoted as untrusted worker output; the full body stays in the result archive. |
+
+Use `Promise.all` for parallel calls. The script runs in a sandbox with no files, network, timers
+or imports, so everything it does goes through a tool.
+
+| Limit | Value |
+|---|---|
+| Tool calls per flow | 256; the next call ends the flow as failed |
+| Computation between two awaits | 2 seconds |
+| Memory | 64 MiB |
+| Script size | 64 KiB |
+| Returned value | 1 MiB as JSON |
+
+A script that waits for something no tool call will settle is ended as failed.
+
+An interactive session gets a run id at once and one follow-up when the script ends. Headless
+`pi -p` blocks and returns the value inline. Stopping the flow (`x` on its row, or `intercom stop`)
+interrupts the script and stops the workers it started; workers that already finished keep their
+archived reports. A reload ends the flow.
+
+Workers started by a script appear under the flow's row and can be read, steered and stopped like
+any other. They are not saved for continuation; start a worker with `delegate` when you plan to
+resume it. A script can call `bash` or `edit` if the persona can, and it does so in the background
+while you keep working.
+
+A flow has no approval step. When a decision is yours, the script returns, the supervisor asks
+you, and a second flow continues. A flow cannot start another flow, cannot be resumed after a
+failure, and is not saved under a name.
 
 **A structured-return contract** — save as `.pi/contracts/ship-verdict.contract.json` so votes and
 judges can tally fields mechanically:
@@ -1293,11 +1305,11 @@ executable and literal arguments, or inline script. Failed workers show their ca
 and F9. Expand the failure card for the original diagnostic.
 
 **Commands** — `/persona [name|off|list|reload|seed|restore|models [council-persona]]` ·
-`/persona-settings [show]` · `/models [query]` · `/orchestrate <task>` · `/flow [<name> [<task>]]` ·
+`/persona-settings [show]` · `/models [query]` · `/orchestrate <task>` ·
 `/peek [id]` · `/exocom` · `/doctor`.
 
 `/persona off` is the deactivation command. `/persona restore` force-restores every bundled resource
-into the user persona directory: personas and agents, flows, contracts, presets, `teams.yaml`, and
+into the user persona directory: personas and agents, contracts, presets, `teams.yaml`, and
 the shared prompt pair. Existing bundled destinations are overwritten; additional user files are
 not pruned. For example, custom `agents/pippo.md` (a persona) and `agents/pluto.md` (an agent) survive
 unchanged. Reusing a bundled destination filename means opting into its replacement. This is not a
@@ -1358,6 +1370,7 @@ session automatically can restore its Pi profile. Reapply any launch-only `--per
 | `PI_PERSONA_DELEGATE_DEFAULT` | allow | `deny` (or an off-word) makes an unlisted delegate target default-deny instead of default-allow |
 | `PI_PERSONA_ASYNC_RETAIN` | 64 | how many settled-but-uncollected async runs are retained before FIFO-evicting the oldest (equals the `tasks` cap, so one call can never evict itself) |
 | `PI_PERSONA_LEDGER_V2` | off | `on` widens the delegation-ledger retry-veto key to also include role/tools/isolation, not just agent+model+task |
+| `PI_PERSONA_DEBUG` | off | any value writes `[pi-persona]` diagnostics (engine choice, swallowed notifier and bridge errors) to stderr |
 | `PI_PERSONA_LEG_CHANGE_REPORT` | on | `off` disables the non-worktree files-changed report (two `git status` spawns per leg) |
 
 `PI_PERSONA_STATE_FILE` is only a migration input for the retired standalone state file; it no

@@ -461,16 +461,13 @@ test("a magi dissent line names the agent, never a run-key suffix, for same-agen
 	assert.doesNotMatch(r.output, /#\d/);
 });
 
-test("magi plans reflection from the run's shared remaining budget, not from its own round", async () => {
-	const { createRunBudget } = await import("../../../src/orchestration/run-budget.ts");
-	const budget = createRunBudget({ ...LIMITS, budgetTokens: 10 });
-	budget.charge({ input: 5, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 1 }); // a sibling phase spent 5
+test("magi plans reflection from the run's remaining budget, not from its own round", async () => {
 	let calls = 0;
 	const engine: StrategyEngine = { run: async (spec) => {
 		calls++;
 		return { agent: spec.agent, output: "x", structured: { result: "yes", vote: "yes", confidence: 0.5 }, usage: { input: 1, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 1 }, ok: true };
 	} };
-	const r = await magi.run({ task: "decide", roster: "magi", params: {} }, makeSDK({ engine, roster: { team: () => ["a", "b", "c"] }, budget }));
+	const r = await magi.run({ task: "decide", roster: "magi", params: {} }, makeSDK({ engine, roster: { team: () => ["a", "b", "c"] }, limits: { ...LIMITS, budgetTokens: 5 } }));
 	assert.equal(calls, 3, "2 tokens left cannot fund a 3-core reflection");
 	assert.equal(r.ok, true);
 	assert.match(r.output, /reflection skipped \(token budget\)/);

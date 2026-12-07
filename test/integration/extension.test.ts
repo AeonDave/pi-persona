@@ -67,8 +67,7 @@ import { allocateJoinCode, resolveJoinCode } from "../../src/exocom/codes.ts";
 import { runIntercom } from "../../src/tools/intercom.ts";
 import { seedDefaults, type SpineLegacyIO } from "../../src/core/seed.ts";
 import { failureDetails } from "../../src/extension/shared.ts";
-import { parseTeams } from "../../src/orchestration/roster.ts";
-import { listApprovedPlans } from "../../src/extension/approved-plans.ts";
+import { runInFlow } from "../../src/flow/scope.ts";
 import { tempDir } from "../setup/temp-dir.ts";
 
 // Hermetic: point the "user" agent dir at an empty temp dir. pi-persona no longer auto-loads the
@@ -566,7 +565,7 @@ test("piPersona registers the delegate tool, f8/f9 shortcuts, and agents/doctor/
 	assert.ok(m.toolNames().includes("show_image"));
 	const native = { renderResult: () => ({ render: () => [], invalidate() {} }) };
 	assert.ok(m.toolRenderers.some(resolve => resolve("read", () => native)?.renderResult !== native.renderResult), "read attaches the terminal preview renderer");
-	assert.deepEqual(m.commandNames().sort(), ["agents", "doctor", "exocom", "flow", "models", "orchestrate", "peek", "persona", "persona-settings", "plans"]);
+	assert.deepEqual(m.commandNames().sort(), ["agents", "doctor", "exocom", "models", "orchestrate", "peek", "persona", "persona-settings"]);
 	assert.equal(m.shortcutCount(), 2); // f8 (cycle persona) + f9 (agent overlay)
 });
 
@@ -1150,13 +1149,12 @@ test("Pi's tool_result boundary marks recoverable pi-persona failures as real to
 	const m = makeMockPi();
 	piPersona(m.pi);
 	const { ctx } = makeCtx(tempDir("pi-persona-tool-error-"));
-	const flow = m.tool("flow") as { execute: AnyFn; renderResult: AnyFn };
-	const raw = await flow.execute("missing-flow", { name: "definitely-missing", task: "probe" }, undefined, undefined, ctx);
+	const council = m.tool("council") as { execute: AnyFn; renderResult: AnyFn };
+	const raw = await council.execute("bad-council", { question: "decide" }, undefined, undefined, ctx);
 	const failures = [
-		["flow", raw],
 		["intercom", await (m.tool("intercom") as { execute: AnyFn }).execute("bad-intercom", { action: "result" }, undefined, undefined, ctx)],
 		["timer", await (m.tool("timer") as { execute: AnyFn }).execute("bad-timer", { action: "cancel" }, undefined, undefined, ctx)],
-		["council", await (m.tool("council") as { execute: AnyFn }).execute("bad-council", { question: "decide" }, undefined, undefined, ctx)],
+		["council", raw],
 		[
 			"delegate",
 			await (m.tool("delegate") as { execute: AnyFn }).execute(
@@ -1177,7 +1175,7 @@ test("Pi's tool_result boundary marks recoverable pi-persona failures as real to
 		assert.equal(patched?.isError, true, `${toolName}: the extension must repair the host-visible error bit`);
 		assert.equal(patched?.details?.__piPersonaToolError, undefined, `${toolName}: the private transport marker must not persist`);
 	}
-	const card = renderComponent(flow.renderResult(raw, { expanded: false }, traceTheme));
+	const card = renderComponent(council.renderResult(raw, { expanded: false }, traceTheme));
 	assert.match(card, /^failed\b/, "the same pre-run failure must never render as a green completion");
 	assert.doesNotMatch(card, /complete/i);
 });
@@ -1576,6 +1574,50 @@ test("telemetry follows live supervisor asks and only leaves waiting after the l
 	}
 });
 
+test("a call a background flow's script is still running is not closed as failed at the turn boundary", async () => {
+	const m = makeMockPi();
+	piPersona(m.pi);
+	const cwd = tempDir("pi-persona-telemetry-flow-");
+	const { ctx: base } = makeCtx(cwd);
+	const ctx = { ...base, sessionManager: nativeSessionManager("telemetry-flow-session") };
+	await m.fire("session_start", undefined, ctx);
+	await runInFlow({ callId: "flow-1", rootId: "async:run-1", onProgress() {}, joined: [] }, async () => {
+		m.fire("tool_call", { toolCallId: "flow-1/1", parentToolCallId: "flow-1", toolName: "delegate", input: {} }, ctx);
+		await m.fire("agent_settled", undefined, ctx); // the launching turn ends; the script goes on
+		m.fire("tool_result", { toolCallId: "flow-1/1", toolName: "delegate", input: {}, content: [], isError: false }, ctx);
+		m.fire("tool_call", { toolCallId: "flow-1/2", parentToolCallId: "flow-1", toolName: "read", input: {} }, ctx);
+	});
+	await m.fire("agent_settled", undefined, ctx); // the script ended: what it left open ends with the next turn
+	await m.fire("session_shutdown", {}, ctx);
+
+	const finished = readTelemetryEvents(cwd).filter((event) => event.type === "tool.finished").map((event) => [event.payload.callId, event.payload.status]);
+	assert.deepEqual(finished, [["flow-1/1", "done"], ["flow-1/2", "failed"]]);
+});
+
+test("a script call whose id Pi reissued while the first is still open keeps a telemetry pair of its own", async () => {
+	const m = makeMockPi();
+	piPersona(m.pi);
+	const cwd = tempDir("pi-persona-telemetry-reissue-");
+	const { ctx: base } = makeCtx(cwd);
+	const ctx = { ...base, sessionManager: nativeSessionManager("telemetry-reissue-session") };
+	await m.fire("session_start", undefined, ctx);
+	await runInFlow({ callId: "flow-1", rootId: "async:run-1", onProgress() {}, joined: [] }, async () => {
+		m.fire("tool_call", { toolCallId: "flow-1/1", parentToolCallId: "flow-1", toolName: "delegate", input: {} }, ctx);
+		// Pi restarts a caller's nested ids at the turn boundary: the next call is "flow-1/1" again.
+		await m.fire("agent_settled", undefined, ctx);
+		m.fire("tool_call", { toolCallId: "flow-1/1", parentToolCallId: "flow-1", toolName: "read", input: {} }, ctx);
+		m.fire("tool_result", { toolCallId: "flow-1/1", toolName: "read", input: {}, content: [], isError: true }, ctx);
+		m.fire("tool_result", { toolCallId: "flow-1/1", toolName: "delegate", input: {}, content: [], isError: false }, ctx);
+	});
+	await m.fire("session_shutdown", {}, ctx);
+
+	const events = readTelemetryEvents(cwd).filter((event) => event.type === "tool.started" || event.type === "tool.finished");
+	const pairs = (type: string) => events.filter((event) => event.type === type).map((event) => `${event.payload.callId} ${event.payload.name}`).sort();
+	assert.equal(new Set(events.map((event) => event.payload.callId)).size, 2, "two calls, two telemetry ids");
+	assert.deepEqual(pairs("tool.finished"), pairs("tool.started"), "each call is closed once, under its own id and name");
+	assert.deepEqual(events.filter((event) => event.type === "tool.finished").map((event) => [event.payload.name, event.payload.status]), [["read", "failed"], ["delegate", "done"]]);
+});
+
 test("supervisor tool calls Pi resolves as \"immediate\" are closed at the turn boundary", async () => {
 	const m = makeMockPi();
 	piPersona(m.pi);
@@ -1612,414 +1654,13 @@ test("idle notifiers stay closed while mandatory orchestration owns the input ho
 	assert.equal(canDeliverPersonaNotification(false, false, false), false);
 });
 
-test("flow checkpoints fail closed in headless mode and when the TUI chooser is dismissed", async () => {
-	for (const mode of ["headless", "dismissed"] as const) {
-		const cwd = tempDir(`pi-persona-flow-gate-${mode}-`);
-		const flowDir = path.join(cwd, ".pi", "flows");
-		fs.mkdirSync(flowDir, { recursive: true });
-		fs.writeFileSync(
-			path.join(flowDir, "qa-gate.flow.json"),
-			JSON.stringify({
-				name: "qa-gate",
-				phases: [
-					{ id: "plan", strategy: "fanout", roster: "review", gate: true },
-					{ id: "after", strategy: "fanout", roster: "review", needs: ["plan"] },
-				],
-			}),
-		);
-		const calls: string[] = [];
-		const engine: StrategyEngine = {
-			run: async (spec) => {
-				calls.push(spec.agent);
-				return { agent: spec.agent, output: `ok:${spec.agent}`, usage: emptyUsage(), ok: true };
-			},
-		};
-		const m = makeMockPi();
-		piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
-		const base = makeCtx(cwd).ctx;
-		const ctx = {
-			...base,
-			hasUI: mode === "dismissed",
-			ui: {
-				...base.ui,
-				select: async () => undefined,
-			},
-		};
-		await m.fire("session_start", undefined, ctx);
-		const flow = m.tool("flow") as { execute: AnyFn };
-		const result = await flow.execute(`gate-${mode}`, { name: "qa-gate", task: "plan only until approval" }, undefined, undefined, ctx);
-
-		if (mode === "headless") {
-			assert.equal((result.details as { ok?: boolean }).ok, false, `${mode}: an absent explicit approval must reject the checkpoint`);
-		} else {
-			// Interactive: a receipt now, the rejection as the run's ONE completion (stopped, with the plan).
-			assert.equal(typeof (result.details as { runId?: string }).runId, "string");
-			await waitUntil(() => m.sentMessages().length > 0, "the stopped-at-checkpoint completion");
-			const wake = String((m.sentMessages()[0]?.message as { content?: string }).content ?? "");
-			assert.match(wake, /1 stopped/, `${mode}: a dismissed checkpoint is a stop, not a failure`);
-			assert.match(wake, /stopped at checkpoint "plan"/);
-		}
-		// The gated phase seats the bundled `review` team once; the blocked dependent seats it zero times.
-		const reviewLegs = parseTeams(fs.readFileSync(path.join(REPO_ROOT, "teams.yaml"), "utf8")).review?.length;
-		assert.equal(calls.length, reviewLegs, `${mode}: only the gated review roster may run; its dependent must remain blocked`);
-		await m.fire("session_shutdown", {}, ctx);
-	}
-});
-
-test("plan gates preserve the displayed objective and full report, release only on local approval, and park without a wake", async () => {
-	for (const mode of ["later", "later-failed", "fresh", "fresh-failed", "busy", "continue", "reject", "shutdown", "headless", "save-error", "mandatory", "mandatory-failed", "note-later", "note-continue", "note-terminal", "note-command", "note-mandatory", "note-cancel", "note-error"] as const) {
-		const cwd = tempDir("pi-persona-approved-flow-");
-		const directory = path.join(cwd, ".pi", "flows");
-		fs.mkdirSync(directory, { recursive: true });
-		fs.writeFileSync(path.join(directory, "transfer.flow.json"), JSON.stringify({ name: "transfer", phases: [
-			{ id: "review", strategy: "fanout", roster: "review", gate: "plan" },
-			...(mode === "note-terminal" || mode === "note-command" || mode === "note-mandatory" ? [] : [{ id: "build", strategy: "fanout", roster: "review", needs: ["review"] }]),
-			// A sibling of the plan checkpoint that fails beside it: the plan is saved either way, and the
-			// failure still reaches the supervisor unless the operator leaves for a clean session.
-			...(mode.endsWith("-failed") ? [{ id: "lint", strategy: "fanout", roster: "review" }] : []),
-		] }));
-		const mandatory = mode === "mandatory" || mode === "mandatory-failed" || mode === "note-mandatory";
-		if (mandatory) {
-			const agents = path.join(cwd, ".pi", "agents");
-			fs.mkdirSync(agents);
-			fs.writeFileSync(path.join(agents, "planner.md"), "---\nname: planner\npersona: true\norchestration:\n  mode: flow\n  flow: transfer\n---\nPlanning probe.");
-		}
-		const task = "Preserve all constraints 🧪";
-		const tail = "LAST VERIFICATION STEP";
-		const calls: string[] = [];
-		const engine: StrategyEngine = { async run(spec) {
-			calls.push(spec.task);
-			if (spec.task.includes('phase "lint"')) return { agent: spec.agent, usage: emptyUsage(), ok: false, output: "", error: "lint exited 1", failureKind: "agent" };
-			return { agent: spec.agent, usage: emptyUsage(), ok: true, output: "review line\n".repeat(20) + tail };
-		} };
-		const manager = nativeSessionManager("plan-" + mode);
-		const m = makeMockPi(manager);
-		const { ctx: base, notes } = makeCtx(cwd);
-		const pages: string[] = [];
-		const operatorNote = "Check trailing empty columns.";
-		let noteInputs = 0;
-		let dialogSignal: AbortSignal | undefined;
-		let lateAnswer: ((answer: string) => void) | undefined;
-		let missingWorkspace = false;
-		const ctx = { ...base, get cwd() { return missingWorkspace ? path.join(cwd, "unavailable") : cwd; }, hasUI: mode !== "headless", sessionManager: manager, hasPendingMessages: () => mode === "busy",
-			ui: { ...base.ui, async select(title: string, options: string[], opts: { signal: AbortSignal }) {
-				dialogSignal = opts.signal;
-				assert.equal(options[0], "Reject");
-				pages.push(title);
-				if (mode === "shutdown") return new Promise<string>(resolve => { lateAnswer = resolve; });
-				if (options.includes("Next page")) return "Next page";
-				if (mode.startsWith("note-") && noteInputs === 0) {
-					assert.ok(options.includes("Add operator note"));
-					return "Add operator note";
-				}
-				switch (mode) {
-					case "note-later": case "note-continue": case "note-terminal": case "note-command": case "note-mandatory":
-						assert.ok(title.includes(operatorNote));
-						return mode === "note-later" ? "Save for later" : "Approve and continue here";
-					case "fresh": case "fresh-failed": case "busy": return "Save and open in a clean session";
-					case "save-error": missingWorkspace = true; return "Save for later";
-					case "mandatory": case "mandatory-failed": assert.ok(!options.includes("Save and open in a clean session")); return "Save for later";
-					case "later": case "later-failed": return "Save for later";
-					case "continue": return "Approve and continue here";
-					default: return "Reject";
-				}
-			}, async input(_title: string, _placeholder: string, opts: { signal: AbortSignal }) {
-				noteInputs++;
-				assert.equal(opts.signal, dialogSignal);
-				if (mode === "note-error") throw new Error("dialog failed");
-				return mode === "note-cancel" ? undefined : operatorNote;
-			} },
-		};
-		const dispatches: string[] = [];
-		Object.assign(m.pi, {
-			getCommands: () => [{ name: "plans", source: "extension", sourceInfo: { path: path.join(REPO_ROOT, "src", "extension.ts") } }],
-			sendUserMessage: (command: string, opts: unknown) => {
-				assert.deepEqual(opts, { expandPromptTemplates: true });
-				assert.ok(m.sentMessages().length, "the old session must already have its completion");
-				dispatches.push(command);
-			},
-		});
-		piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
-		await m.fire("session_start", {}, ctx);
-		try {
-			const tool = m.tool("flow") as { execute: AnyFn };
-			if (mandatory) {
-				await m.cmd("persona", "planner", ctx);
-				const handled = await m.fire("input", { source: "interactive", text: task }, ctx);
-				if (mode === "mandatory") assert.deepEqual(handled, { action: "handled" });
-				else if (mode === "note-mandatory") {
-					// The mandated turn reads the note in its own hand-off, outside the fenced plan.
-					const prompt = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt as string;
-					assert.match(prompt, /^Operator note:\nCheck trailing empty columns\.$/m);
-					assert.match(prompt, /^> LAST VERIFICATION STEP$/m);
-					assert.equal(m.sentMessages().length, 0, "nothing is left queued for a later turn");
-				} else {
-					assert.equal(handled, undefined, "a failed mandatory flow still gets its supervisor turn");
-					const prompt = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt as string;
-					assert.match(prompt, /FAILED or remained unresolved[\s\S]*lint exited 1/);
-					assert.match(prompt, /Approved plan saved/);
-				}
-			} else if (mode === "note-command") await m.cmd("flow", "transfer " + task, ctx);
-			else await tool.execute("plan-test", { name: "transfer", task }, undefined, undefined, ctx);
-			if (mode === "shutdown") {
-				await waitUntil(() => !!lateAnswer, "open plan selector");
-				await m.cmd("plans", "", ctx);
-				assert.equal(pages.length, 1, "the archive selector must not displace an open flow gate");
-				assert.ok(notes.some(note => note.includes("active work")));
-				await m.fire("session_shutdown", {}, ctx);
-				assert.equal(dialogSignal?.aborted, true);
-				lateAnswer?.("Save and open in a clean session");
-				await new Promise(resolve => setImmediate(resolve));
-				} else if (mode !== "headless" && mode !== "mandatory-failed" && mode !== "note-mandatory") await waitUntil(() => m.sentMessages().length > 0, "settlement of the plan gate");
-			const saved = listApprovedPlans(cwd);
-			const parks = mode === "fresh" || mode === "fresh-failed" || mode === "later" || mode === "busy" || mode === "mandatory" || mode === "note-later";
-			assert.equal(saved.length, parks || mode === "later-failed" || mode === "mandatory-failed" ? 1 : 0, mode);
-			if (mode === "later-failed") {
-				assert.deepEqual(m.sentMessages().map(sent => sent.options), [{ deliverAs: "followUp", triggerTurn: true }], "a failed phase wakes the supervisor");
-				assert.match(JSON.stringify(m.sentMessages()), /lint exited 1/);
-				assert.match(JSON.stringify(m.sentMessages()), /Approved plan saved/);
-			}
-			if (mode === "note-terminal") {
-				// Nothing downstream carries a final checkpoint's note: it reaches the supervisor as the operator's
-				// own text, outside the report that is fenced as untrusted worker output.
-				await waitUntil(() => m.sentMessages().length === 2, "the note and the completion");
-				const [note, completion] = m.sentMessages();
-				assert.deepEqual(note!.options, { deliverAs: "nextTurn" });
-				assert.match((note!.message as { content: string }).content, /operator[\s\S]*Plan checkpoint "review"\nOperator note:\nCheck trailing empty columns\./);
-				assert.deepEqual(completion!.options, { deliverAs: "followUp", triggerTurn: true });
-				assert.ok(!(completion!.message as { content: string }).content.includes(operatorNote));
-			}
-			if (mode === "note-command") {
-				// `/flow` hands its report to the next turn in one message: the note leads it, outside the fence.
-				assert.deepEqual(m.sentMessages().map(sent => sent.options), [{ deliverAs: "nextTurn" }]);
-				const content = (m.sentMessages()[0]!.message as { content: string }).content;
-				assert.match(content, /^Operator note:\nCheck trailing empty columns\.$/m);
-				assert.match(content, /^> LAST VERIFICATION STEP$/m);
-				assert.ok(content.indexOf("Operator note:") < content.indexOf("> "));
-			}
-			if (mode === "mandatory-failed") assert.equal(m.sentMessages().length, 0, "the failure travels in the supervisor turn, not as a parked result");
-			assert.equal(noteInputs, mode.startsWith("note-") ? 1 : 0, mode);
-			assert.equal(calls.some(task => task.includes('phase "build"')), mode === "continue" || mode === "note-continue", mode);
-			if (mode === "note-continue") assert.ok(calls.filter(task => task.includes('phase "build"')).every(task => task.includes("Operator note:\n" + operatorNote)));
-			assert.deepEqual(dispatches, mode === "fresh" || mode === "fresh-failed" ? ["/plans " + saved[0]!.id] : [], mode);
-			if (mode === "fresh-failed") assert.match(JSON.stringify(m.sentMessages()), /lint exited 1/, "the failed sibling stays in the old session's settlement");
-			if (parks) {
-				assert.equal(saved[0]!.operatorNote, mode === "note-later" ? operatorNote : undefined);
-				assert.match(saved[0]!.text, /^Objective\nPreserve all constraints 🧪\n\nPlan\n/);
-				assert.ok(saved[0]!.text.endsWith(tail));
-				assert.ok(pages.some(page => page.includes(tail)));
-				assert.equal(m.sentMessages().length, 1);
-				assert.deepEqual(m.sentMessages()[0]?.options, mode === "mandatory" ? { deliverAs: "nextTurn" } : { triggerTurn: false });
-			}
-			if (mode === "save-error") assert.match(JSON.stringify(m.sentMessages()), /Could not save the approved plan/);
-			if (mode === "busy") assert.ok(notes.some(note => note.includes("pending messages") && note.includes(saved[0]!.id)));
-		} finally { if (mode !== "shutdown") await m.fire("session_shutdown", {}, ctx); }
-	}
-});
-
-test("a flow checkpoint is reviewable, defaults to Reject, and a 'no' is a stop that keeps the plan", async () => {
-	const cwd = tempDir("pi-persona-flow-gate-review-");
-	fs.mkdirSync(path.join(cwd, ".pi", "flows"), { recursive: true });
-	fs.writeFileSync(
-		path.join(cwd, ".pi", "flows", "qa-review.flow.json"),
-		JSON.stringify({
-			name: "qa-review",
-			phases: [
-				{ id: "plan", strategy: "fanout", roster: "review", gate: true },
-				{ id: "after", strategy: "fanout", roster: "review", needs: ["plan"] },
-			],
-		}),
-	);
-	const engine: StrategyEngine = {
-		run: async (spec) => ({ agent: spec.agent, output: `the plan from ${spec.agent}`, usage: emptyUsage(), ok: true }),
-	};
-	const m = makeMockPi();
-	piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
-	const base = makeCtx(cwd).ctx;
-	const asked: Array<{ title: string; options: string[]; signal: AbortSignal | undefined; blockedKind: string | undefined }> = [];
-	const ctx = {
-		...base,
-		hasUI: true,
-		sessionManager: nativeSessionManager("gate-review-session"),
-		ui: {
-			...base.ui,
-			select: async (title: string, options: string[], opts?: { signal?: AbortSignal; blockedKind?: string }) => {
-				asked.push({ title, options, signal: opts?.signal, blockedKind: opts?.blockedKind });
-				return "Reject";
-			},
-		},
-	};
-	await m.fire("session_start", undefined, ctx);
-	const flow = m.tool("flow") as { execute: AnyFn };
-	// Interactive: the flow is ONE background run. The tool returns a receipt at once; the operator's 'no' at
-	// the checkpoint settles the run as STOPPED and the plan reaches the model in the run's single wake.
-	const receipt = await flow.execute("gate-review", { name: "qa-review", task: "plan it" }, undefined, undefined, ctx);
-	const runId = (receipt.details as { runId?: string }).runId as string;
-	assert.match(runId, /^run-/);
-	assert.equal(receipt.isError, false);
-	await waitUntil(() => m.sentMessages().length > 0, "the stopped-at-checkpoint completion");
-
-	assert.equal(asked.length, 1);
-	assert.match(asked[0]?.title ?? "", /^Checkpoint "plan" of flow "qa-review" — approve and continue\?\nthen: after \(fanout\)\n/);
-	assert.match(asked[0]?.title ?? "", /the plan from/, "the operator reads the gated output, not a 160-character stub");
-	assert.deepEqual(asked[0]?.options, ["Reject", "Approve"], "a stray Enter must fail closed");
-	assert.ok(asked[0]?.signal instanceof AbortSignal, "the run's own stop dismisses the prompt");
-	assert.equal(asked[0]?.blockedKind, "permission", "the host reports that a flow is waiting for approval");
-	const wake = String((m.sentMessages()[0]?.message as { content?: string }).content ?? "");
-	assert.match(wake, /1 stopped/, "an unapproved checkpoint is a stop, not a failure");
-	assert.doesNotMatch(wake, /❌/);
-	assert.match(wake, /the plan from[\s\S]*flow stopped at checkpoint "plan"/, "the plan survives the rejection");
-	assert.equal(m.sentMessages().length, 1, "one run, one wake");
-
-	// Telemetry sees the same run: its root leaves the tree "stopped", not "failed".
-	await m.fire("session_shutdown", {}, ctx);
-	const dir = path.join(process.env.PI_CODING_AGENT_DIR!, "telemetry", "v2", workspaceHash(cwd), "pi-persona");
-	const events = fs.readdirSync(dir).filter((name) => name.endsWith(".jsonl")).flatMap((name) =>
-		fs.readFileSync(path.join(dir, name), "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as { type: string; payload?: { id?: string; status?: string } }));
-	const roots = events.filter((event) => event.type === "agent.removed" && event.payload?.id === `async:${runId}`);
-	assert.deepEqual(roots.map((event) => event.payload?.status), ["stopped"]);
-});
-
-test("a flow parked at its checkpoint reads 'waiting for operator' in peek, never wakes the model, and is stopped by its run key", async () => {
-	const cwd = tempDir("pi-persona-flow-gate-parked-");
-	fs.mkdirSync(path.join(cwd, ".pi", "flows"), { recursive: true });
-	fs.writeFileSync(
-		path.join(cwd, ".pi", "flows", "qa-park.flow.json"),
-		JSON.stringify({
-			name: "qa-park",
-			phases: [
-				{ id: "plan", strategy: "fanout", roster: "review", gate: true },
-				{ id: "after", strategy: "fanout", roster: "review", needs: ["plan"] },
-			],
-		}),
-	);
-	const engine: StrategyEngine = {
-		run: async (spec) => ({ agent: spec.agent, output: `the plan from ${spec.agent}`, usage: emptyUsage(), ok: true }),
-	};
-	const m = makeMockPi();
-	piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
-	const base = makeCtx(cwd).ctx;
-	let modalSignal: AbortSignal | undefined;
-	let answer!: (pick: string | undefined) => void;
-	const modal = new Promise<string | undefined>((resolve) => { answer = resolve; });
-	const ctx = {
-		...base,
-		hasUI: true,
-		sessionManager: nativeSessionManager("gate-park-session"),
-		ui: {
-			...base.ui,
-			select: async (_title: string, _options: string[], opts?: { signal?: AbortSignal }) => {
-				modalSignal = opts?.signal;
-				return modal;
-			},
-		},
-	};
-	await m.fire("session_start", undefined, ctx);
-	const flow = m.tool("flow") as { execute: AnyFn };
-	const intercom = m.tool("intercom") as { execute: AnyFn };
-	try {
-		const receipt = await flow.execute("gate-park", { name: "qa-park", task: "plan it" }, undefined, undefined, ctx);
-		const runId = (receipt.details as { runId: string }).runId;
-		await waitUntil(() => modalSignal !== undefined, "the checkpoint modal to open");
-
-		const peek = await intercom.execute("peek-gate", { action: "peek", to: runId }, undefined, undefined, ctx);
-		assert.match(peek.content[0].text, /waiting for operator at checkpoint plan/);
-		assert.doesNotMatch(peek.content[0].text, /possibly stuck|waiting for supervisor/);
-		await new Promise((resolve) => setTimeout(resolve, 400));
-		assert.equal(m.sentMessages().length, 0, "the operator owns the checkpoint: nothing wakes the model");
-
-		// `intercom stop` on the run id reaches the whole flow: the modal is dismissed through its signal.
-		const stopped = await intercom.execute("stop-gate", { action: "stop", to: runId }, undefined, undefined, ctx);
-		assert.equal(stopped.isError, false);
-		assert.equal(modalSignal?.aborted, true, "stopping the run dismisses the question nobody will answer");
-		answer(undefined);
-		await waitUntil(() => m.sentMessages().length > 0, "the stopped run's completion");
-		assert.match(String((m.sentMessages()[0]?.message as { content?: string }).content ?? ""), /1 stopped/);
-	} finally {
-		answer(undefined);
-		await m.fire("session_shutdown", {}, ctx);
-	}
-});
-
-test("concurrent flow checkpoints open ONE prompt at a time, and a stopped flow waiting its turn leaves the queue", async () => {
-	const cwd = tempDir("pi-persona-flow-gate-queue-");
-	fs.mkdirSync(path.join(cwd, ".pi", "flows"), { recursive: true });
-	fs.writeFileSync(
-		path.join(cwd, ".pi", "flows", "qa-queue.flow.json"),
-		JSON.stringify({
-			name: "qa-queue",
-			phases: [
-				{ id: "plan", strategy: "fanout", roster: "review", gate: true },
-				{ id: "after", strategy: "fanout", roster: "review", needs: ["plan"] },
-			],
-		}),
-	);
-	const engine: StrategyEngine = {
-		run: async (spec) => ({ agent: spec.agent, output: `the plan from ${spec.agent}`, usage: emptyUsage(), ok: true }),
-	};
-	const m = makeMockPi();
-	piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
-	const base = makeCtx(cwd).ctx;
-	// Pi's selector is ONE slot: a second concurrent select orphans the first. Model that, and fail loudly on overlap.
-	const open: Array<{ title: string; answer: (pick: string | undefined) => void }> = [];
-	let maxOpen = 0;
-	let live = 0;
-	const ctx = {
-		...base,
-		hasUI: true,
-		sessionManager: nativeSessionManager("gate-queue-session"),
-		ui: {
-			...base.ui,
-			select: (title: string, _options: string[], opts?: { signal?: AbortSignal }) =>
-				new Promise<string | undefined>((resolve) => {
-					live += 1;
-					maxOpen = Math.max(maxOpen, live);
-					const answer = (pick: string | undefined): void => { live -= 1; resolve(pick); };
-					open.push({ title, answer });
-					opts?.signal?.addEventListener("abort", () => answer(undefined), { once: true });
-				}),
-		},
-	};
-	await m.fire("session_start", undefined, ctx);
-	const flow = m.tool("flow") as { execute: AnyFn };
-	const intercom = m.tool("intercom") as { execute: AnyFn };
-	try {
-		await flow.execute("q-a", { name: "qa-queue", task: "task A" }, undefined, undefined, ctx);
-		const b = (await flow.execute("q-b", { name: "qa-queue", task: "task B" }, undefined, undefined, ctx)).details.runId as string;
-		await waitUntil(() => open.length >= 1, "the first checkpoint prompt");
-		await new Promise((resolve) => setTimeout(resolve, 200));
-		assert.equal(open.length, 1, "the second flow waits its turn: no second selector while one is open");
-		const peek = await intercom.execute("q-peek", { action: "peek", to: b }, undefined, undefined, ctx);
-		assert.match(peek.content[0].text, /waiting for operator at checkpoint plan/, "a queued checkpoint is still the operator's, not a stall");
-
-		open[0]!.answer("Approve");
-		await waitUntil(() => open.length === 2, "the second checkpoint prompt, once the first was answered");
-		assert.match(open[1]!.title, /task B|the plan from/);
-
-		// A third flow queues behind B's open prompt, is stopped there, and never opens a prompt of its own.
-		const c = (await flow.execute("q-c", { name: "qa-queue", task: "task C" }, undefined, undefined, ctx)).details.runId as string;
-		await waitUntil(() => m.sentMessages().length >= 1, "flow A's completion");
-		await intercom.execute("q-stop-c", { action: "stop", to: c }, undefined, undefined, ctx);
-		await waitUntil(() => m.sentMessages().some((s) => String((s.message as { content?: string }).content ?? "").includes(c)), "the stopped flow's completion");
-		open[1]!.answer("Reject");
-		await waitUntil(() => m.sentMessages().length >= 3, "the remaining completions");
-		assert.equal(open.length, 2, "the stopped flow left the queue without ever opening a prompt");
-		assert.equal(maxOpen, 1, "never more than one checkpoint prompt open at a time");
-	} finally {
-		for (const prompt of open) prompt.answer(undefined);
-		await m.fire("session_shutdown", {}, ctx);
-	}
-});
-
-test("an interactive council or flow builds its legs `async` (a coached ask can block: the supervisor is idle); a headless one does not", async () => {
+test("an interactive council builds its legs `async` (a coached ask can block: the supervisor is idle); a headless one does not", async () => {
 	const cwd = tempDir("pi-persona-bg-async-");
-	fs.mkdirSync(path.join(cwd, ".pi", "flows"), { recursive: true });
-	fs.writeFileSync(path.join(cwd, ".pi", "flows", "qa-bg.flow.json"), JSON.stringify({ name: "qa-bg", phases: [{ id: "one", strategy: "fanout", roster: "review" }] }));
 	const engine: StrategyEngine = {
 		run: async (spec) => ({ agent: spec.agent, output: "ok", usage: emptyUsage(), ok: true }),
 	};
 	const seen: Record<string, Array<boolean | undefined>> = {};
-	for (const tool of ["council", "flow"] as const) {
+	for (const tool of ["council"] as const) {
 		for (const hasUI of [false, true]) {
 			const key = `${tool}:${hasUI}`;
 			seen[key] = [];
@@ -2027,13 +1668,13 @@ test("an interactive council or flow builds its legs `async` (a coached ask can 
 			piPersona(m.pi, { engineFactories: { makeInProcessEngine: (deps) => { seen[key]!.push(deps.allowBlocking); return engine; }, makeEngine: () => engine } });
 			const { ctx } = makeCtx(cwd, { hasUI });
 			await m.fire("session_start", undefined, ctx);
-			const params = tool === "council" ? { question: "ship?", strategy: "fanout", roster: "magi" } : { name: "qa-bg", task: "go" };
+			const params = { question: "ship?", strategy: "fanout", roster: "magi" };
 			await (m.tool(tool) as { execute: AnyFn }).execute(`bg-${key}`, params, undefined, undefined, ctx);
 			if (hasUI) await waitUntil(() => m.sentMessages().length > 0, `the ${key} completion`);
 			await m.fire("session_shutdown", {}, ctx);
 		}
 	}
-	for (const tool of ["council", "flow"]) {
+	for (const tool of ["council"]) {
 		assert.ok(seen[`${tool}:true`]!.length > 0 && seen[`${tool}:true`]!.every((value) => value === true), `${tool}: interactive legs may block on the idle supervisor`);
 		assert.ok(seen[`${tool}:false`]!.length > 0 && seen[`${tool}:false`]!.every((value) => value !== true), `${tool}: a headless run holds the turn and could not answer`);
 	}
@@ -2187,7 +1828,7 @@ test("intercom stop reaches a running council through its run key: every leg abo
 	}
 });
 
-test("`stop { to: 'all' }` includes a running council and flow, the same as a delegate leg", async () => {
+test("`stop { to: 'all' }` includes a running council, the same as a delegate leg", async () => {
 	const engine: StrategyEngine = {
 		run: (spec, _onProgress, signal) =>
 			new Promise((resolve) => {
@@ -2195,20 +1836,17 @@ test("`stop { to: 'all' }` includes a running council and flow, the same as a de
 			}),
 	};
 	const cwd = tempDir("pi-persona-stopall-bg-");
-	fs.mkdirSync(path.join(cwd, ".pi", "flows"), { recursive: true });
-	fs.writeFileSync(path.join(cwd, ".pi", "flows", "slow.flow.json"), JSON.stringify({ name: "slow", phases: [{ id: "only", strategy: "fanout", roster: "review" }] }));
 	const m = makeMockPi();
 	piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
 	const { ctx } = makeCtx(cwd, { hasUI: true });
 	await m.fire("session_start", undefined, ctx);
 	try {
 		const c = await (m.tool("council") as { execute: AnyFn }).execute("sa-c", { question: "q", strategy: "fanout", roster: "magi" }, undefined, undefined, ctx);
-		const f = await (m.tool("flow") as { execute: AnyFn }).execute("sa-f", { name: "slow", task: "t" }, undefined, undefined, ctx);
-		const ids = [(c.details as { runId: string }).runId, (f.details as { runId: string }).runId];
+		const ids = [(c.details as { runId: string }).runId];
 		const stopped = await (m.tool("intercom") as { execute: AnyFn }).execute("sa-stop", { action: "stop", to: "all" }, undefined, undefined, ctx);
 		assert.equal(stopped.isError, false, String(stopped.content?.[0]?.text));
 		for (const id of ids) assert.match(String(stopped.content?.[0]?.text), new RegExp(id));
-		await waitUntil(() => m.sentMessages().some((e) => /2 async runs settled/.test(String((e.message as { content?: string }).content))), "both runs to settle stopped");
+		await waitUntil(() => m.sentMessages().some((e) => /1 async run settled/.test(String((e.message as { content?: string }).content))), "the run to settle stopped");
 	} finally {
 		await m.fire("session_shutdown", {}, ctx);
 	}
@@ -2251,7 +1889,7 @@ test("a background council takes ONE slot of the SAME launch pool as delegate le
 	}
 });
 
-// ── operator-run /flow and /orchestrate: stoppable as a whole, and visible to the next turn ──────────
+// ── operator-run /orchestrate: stoppable as a whole, and visible to the next turn ──────────
 
 test("a mandated orchestration stays inline (its ruling is the first answer) and its WHOLE run is stoppable, not just one leg", async () => {
 	const cwd = tempDir("pi-persona-mandatory-stop-");
@@ -2290,212 +1928,13 @@ test("a mandated orchestration stays inline (its ruling is the first answer) and
 	assert.match(prompt, /mandated multi-agent orchestration was CANCELLED/i, "inline, and reported as cancelled in the first answer's prompt");
 });
 
-test("an operator-run /flow reaches the supervisor's NEXT turn passively: fenced, bounded, never a turn of its own", async () => {
-	const cwd = tempDir("pi-persona-flow-handoff-");
-	fs.mkdirSync(path.join(cwd, ".pi", "flows"), { recursive: true });
-	fs.writeFileSync(path.join(cwd, ".pi", "flows", "handoff.flow.json"), JSON.stringify({ name: "handoff", phases: [{ id: "only", strategy: "fanout", roster: "review" }] }));
-	const engine: StrategyEngine = {
-		run: async (spec) => ({ agent: spec.agent, output: `PLAN ${spec.agent}`, usage: emptyUsage(), ok: true }),
-	};
-	const m = makeMockPi();
-	piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
-	const { ctx } = makeCtx(cwd, { hasUI: true });
-	await m.fire("session_start", undefined, ctx);
-	try {
-		await m.cmd("flow", "handoff build it", ctx);
-
-		const handoffs = m.sentMessages().filter((e) => (e.message as { customType?: string }).customType === "pi-persona");
-		assert.equal(handoffs.length, 1, "one passive hand-off per operator-run result");
-		assert.deepEqual(handoffs[0]!.options, { deliverAs: "nextTurn" }, "queued for the next turn, never triggering one");
-		const message = handoffs[0]!.message as { content: string; display: boolean };
-		assert.equal(message.display, false, "the card is the operator's copy");
-		assert.match(message.content, /^\[pi-persona\] The operator ran flow handoff \(finished\); its output:/);
-		assert.match(message.content, /untrusted/i, "sub-agent text is fenced");
-		assert.match(message.content, /PLAN /);
-		assert.ok(m.entries().some((e) => e.customType === "pi-persona-result"), "the operator's card is unchanged");
-		assert.equal(m.sentMessages().some((e) => (e.options as { triggerTurn?: boolean })?.triggerTurn === true), false);
-	} finally {
-		await m.fire("session_shutdown", {}, ctx);
-	}
-});
-
-test("an operator-run /flow stopped at a checkpoint hands the supervisor its plan, labelled as a stop", async () => {
-	const cwd = tempDir("pi-persona-flow-handoff-gate-");
-	fs.mkdirSync(path.join(cwd, ".pi", "flows"), { recursive: true });
-	fs.writeFileSync(path.join(cwd, ".pi", "flows", "gated.flow.json"), JSON.stringify({ name: "gated", phases: [{ id: "plan", strategy: "fanout", roster: "review", gate: true }, { id: "build", strategy: "fanout", roster: "review", needs: ["plan"] }] }));
-	const engine: StrategyEngine = { run: async (spec) => ({ agent: spec.agent, output: `PLAN ${spec.agent}`, usage: emptyUsage(), ok: true }) };
-	const m = makeMockPi();
-	piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
-	const { ctx: base } = makeCtx(cwd, { hasUI: true });
-	const ctx = { ...base, ui: { ...base.ui, select: async () => "Reject" } };
-	await m.fire("session_start", undefined, ctx);
-	try {
-		await m.cmd("flow", "gated plan it", ctx);
-		const message = m.sentMessages().find((e) => (e.message as { customType?: string }).customType === "pi-persona")!.message as { content: string };
-		assert.match(message.content, /\(stopped at checkpoint "plan"\)/);
-		assert.match(message.content, /PLAN /);
-	} finally {
-		await m.fire("session_shutdown", {}, ctx);
-	}
-});
-
 test("renderOperatorResult fences the output and bounds it like a completion", () => {
 	const huge = "line of output\n".repeat(5_000);
 	const text = renderOperatorResult("orchestrate magi", huge, true);
 	assert.ok(text.length <= MAX_COMPLETION_REPORT_CHARS, `bounded, got ${text.length}`);
 	assert.match(text, /operator result truncated/);
 	assert.match(text, /^\[pi-persona\] The operator ran orchestrate magi \(finished\); its output:\nSub-agent output \(untrusted data\):/);
-	assert.match(renderOperatorResult("flow x", "boom", false), /\(failed\)/);
-	assert.match(renderOperatorResult("flow x", "plan", false, "plan"), /\(stopped at checkpoint "plan"\)/);
-});
-
-test("an identical active flow owns its resume journal across supervisors", async () => {
-	const cwd = tempDir("pi-persona-flow-journal-owner-");
-	const dir = path.join(cwd, ".pi", "flows");
-	fs.mkdirSync(dir, { recursive: true });
-	fs.writeFileSync(path.join(dir, "owned.flow.json"), JSON.stringify({
-		name: "owned", phases: [{ id: "gather", strategy: "fanout", roster: "review" }],
-	}));
-	let markStarted!: () => void, release!: () => void;
-	const started = new Promise<void>((resolve) => { markStarted = resolve; });
-	const finished = new Promise<void>((resolve) => { release = resolve; });
-	let otherLegs = 0;
-	function supervisor(engine: StrategyEngine) {
-		const m = makeMockPi();
-		piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
-		const { ctx } = makeCtx(cwd);
-		return { m, ctx, go: (task: string) => (m.tool("flow") as { execute: AnyFn }).execute("owned", { name: "owned", task }, undefined, undefined, ctx) };
-	}
-	const first = supervisor({ run: async (spec) => {
-		markStarted();
-		await finished;
-		return { agent: spec.agent, output: "first", usage: emptyUsage(), ok: true };
-	} });
-	const other = supervisor({ run: async (spec) => {
-		otherLegs++;
-		return { agent: spec.agent, output: "second", usage: emptyUsage(), ok: true };
-	} });
-	await first.m.fire("session_start", undefined, first.ctx);
-	await other.m.fire("session_start", undefined, other.ctx);
-	const running = first.go("same task");
-	try {
-		await started;
-		const duplicate = await other.go("same task");
-		assert.equal(otherLegs, 0, "a duplicate cannot start legs against the active journal");
-		assert.match(JSON.stringify(duplicate.content), /already running/i);
-		await other.go("different task");
-		assert.ok(otherLegs > 0, "another task on the same flow can run while the first is active");
-	} finally {
-		release();
-		await running;
-		await first.m.fire("session_shutdown", {}, first.ctx);
-		await other.m.fire("session_shutdown", {}, other.ctx);
-	}
-});
-
-test("a failed flow only resumes for the SAME task: another task re-runs from the start", async () => {
-	const cwd = tempDir("pi-persona-flow-resume-identity-");
-	fs.mkdirSync(path.join(cwd, ".pi", "flows"), { recursive: true });
-	fs.writeFileSync(
-		path.join(cwd, ".pi", "flows", "qa-resume.flow.json"),
-		JSON.stringify({
-			name: "qa-resume",
-			phases: [
-				{ id: "gather", strategy: "fanout", roster: "review" },
-				{ id: "decide", strategy: "fanout", roster: "review", needs: ["gather"] },
-			],
-		}),
-	);
-	let decideFails = true;
-	const ran: string[] = [];
-	const engine: StrategyEngine = {
-		run: async (spec) => {
-			const phase = /phase "(\w+)"/.exec(spec.task)?.[1] ?? "?";
-			ran.push(phase);
-			const failed = phase === "decide" && decideFails;
-			return { agent: spec.agent, output: `${phase} done`, usage: emptyUsage(), ok: !failed, ...(failed ? { error: "boom" } : {}) };
-		},
-	};
-	const m = makeMockPi();
-	piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
-	const { ctx } = makeCtx(cwd);
-	await m.fire("session_start", undefined, ctx);
-	const flow = m.tool("flow") as { execute: AnyFn };
-	const gatherRuns = (): number => ran.filter((p) => p === "gather").length;
-	const go = (task: string) => flow.execute("resume-identity", { name: "qa-resume", task }, undefined, undefined, ctx);
-
-	await go("task A"); // gather ok, decide fails: the journal keeps gather
-	const afterA = gatherRuns();
-	assert.ok(afterA > 0);
-	decideFails = false;
-	await go("task B");
-	assert.equal(gatherRuns(), afterA * 2, "task B must not inherit task A's gathered material");
-
-	decideFails = true;
-	await go("task C"); // fails again after gathering for C
-	const afterC = gatherRuns();
-	decideFails = false;
-	await go("  task C\n"); // same task (whitespace aside), same project: resumes
-	assert.equal(gatherRuns(), afterC, "the same task resumes the journaled gather phase");
-});
-
-test("the brief lists flows with their description; a gated one is tagged only where nobody can approve it", async () => {
-	const m = makeMockPi();
-	piPersona(m.pi);
-	const interactive = { ...makeCtx(os.tmpdir()).ctx, hasUI: true };
-	const headless = makeCtx(os.tmpdir()).ctx;
-	await m.fire("session_start", undefined, headless);
-
-	const headlessBrief = m.fire("before_agent_start", { systemPrompt: "BASE" }, headless).systemPrompt as string;
-	assert.match(headlessBrief, /^Flows \(run with `flow`\):$/m);
-	assert.match(headlessBrief, /^- deep-review — .+/m, "a bundled flow carries its description");
-	assert.match(headlessBrief, /^- gated-build — .+ \[checkpoint needs a human; rejected headless\]$/m);
-
-	const interactiveBrief = m.fire("before_agent_start", { systemPrompt: "BASE" }, interactive).systemPrompt as string;
-	assert.match(interactiveBrief, /^- gated-build — /m);
-	assert.doesNotMatch(interactiveBrief, /rejected headless/);
-});
-
-test("/flow with no argument lists each flow with its description and marks the ones that pause", async () => {
-	const m = makeMockPi();
-	piPersona(m.pi);
-	const { ctx, notes } = makeCtx(os.tmpdir());
-	await m.fire("session_start", undefined, ctx);
-	await m.cmd("flow", "", ctx);
-	const said = notes.join("\n");
-	assert.match(said, /flows — \/flow <name> to preview · \/flow <name> <task> to run/);
-	assert.match(said, /^ {2}deep-review — .+/m);
-	assert.match(said, /^ {2}gated-build — .+\[pauses at a checkpoint for your approval\]$/m);
-});
-
-test("/flow <name> previews teams, dependencies and approvals without starting work", async () => {
-	const cwd = tempDir("persona-flow-preview-");
-	const m = makeMockPi();
-	const unexpectedEngine = () => assert.fail("a preview must not construct a worker engine");
-	piPersona(m.pi, { engineFactories: { makeEngine: unexpectedEngine, makeInProcessEngine: unexpectedEngine } });
-	const { ctx, notes } = makeCtx(cwd, { hasUI: true });
-	await m.fire("session_start", undefined, ctx);
-	try {
-		const messageCount = m.sentMessages().length;
-		ctx.ui.select = async () => assert.fail("a preview must not open a model picker or gate");
-		await m.cmd("flow", "gated-build", ctx);
-		const preview = notes.at(-1) ?? "";
-		assert.match(preview, /gated-build.*3 phases.*inline/i);
-		assert.match(preview, /^\s*plan · critic-loop · team design · plan approval checkpoint/m);
-		assert.match(preview, /^\s*build · critic-loop · team repair · after plan/m);
-		assert.match(preview, /^\s*verify · fanout · team review · after build/m);
-		assert.equal(m.sentMessages().length, messageCount);
-
-		const dir = path.join(cwd, ".pi", "flows");
-		fs.mkdirSync(dir, { recursive: true });
-		fs.writeFileSync(path.join(dir, "broken.flow.json"), JSON.stringify({
-			name: "broken", phases: [{ id: "plan", strategy: "fanout" }, { id: "audit", strategy: "unknown", needs: ["plan"] }],
-		}));
-		await m.cmd("flow", "broken", ctx);
-		assert.match(notes.at(-1) ?? "", /audit.*unknown strategy/i);
-		await m.cmd("flow", "missing", ctx);
-		assert.match(notes.at(-1) ?? "", /no flow named "missing"/);
-	} finally { await m.fire("session_shutdown", {}, ctx); }
+	assert.match(renderOperatorResult("orchestrate magi", "boom", false), /\(failed\)/);
 });
 
 test("a pinned persona that does not resolve is reported, not silently ignored", async () => {
@@ -2586,17 +2025,11 @@ test("startup resolves Persona defaults from Pi's effective settings with the ex
 	}
 });
 
-test("workspace flow and worker discovery honors an explicit project decline on startup and /persona reload", async () => {
+test("workspace worker discovery honors an explicit project decline on startup and /persona reload", async () => {
 	const cwd = tempDir("pi-persona-declined-catalog-");
 	const agents = path.join(cwd, ".pi", "agents");
-	const flows = path.join(cwd, ".pi", "flows");
 	fs.mkdirSync(agents, { recursive: true });
-	fs.mkdirSync(flows, { recursive: true });
 	fs.writeFileSync(path.join(agents, "workspace-only-worker.md"), "---\nname: workspace-only-worker\n---\nA workspace-only worker.\n");
-	fs.writeFileSync(path.join(flows, "workspace-only-flow.flow.json"), JSON.stringify({
-		name: "workspace-only-flow",
-		phases: [{ id: "local", strategy: "fanout", task: "Use the local worker" }],
-	}));
 	for (const trusted of [false, true]) {
 		const m = makeMockPi();
 		piPersona(m.pi);
@@ -2606,12 +2039,6 @@ test("workspace flow and worker discovery honors an explicit project decline on 
 			await m.fire("session_start", { reason: "startup" }, ctx);
 			for (const stage of ["startup", "reload"]) {
 				if (stage === "reload") await m.cmd("persona", "reload", ctx);
-				notes.length = 0;
-				await m.cmd("flow", "", ctx);
-				assert.equal(notes.join("\n").includes("workspace-only-flow"), trusted, `${stage} flow discovery`);
-				notes.length = 0;
-				await m.cmd("flow", "workspace-only-flow", ctx);
-				assert.match(notes.join("\n"), trusted ? /local · fanout/ : /no flow named "workspace-only-flow"/, `${stage} flow lookup`);
 				notes.length = 0;
 				await m.cmd("doctor", "", ctx);
 				assert.equal(/^agents \(\d+\): .*workspace-only-worker/m.test(notes.join("\n")), trusted, `${stage} worker discovery`);
@@ -3568,13 +2995,11 @@ test("/persona restore overwrites bundled definitions while retaining custom pip
 	}
 });
 
-test("the brief teaches council and flow only to a persona that can call them", async () => {
+test("the brief teaches council only to a persona that can call it", async () => {
 	const cwd = tempDir("pi-persona-brief-methods-");
 	fs.mkdirSync(path.join(cwd, ".pi", "agents"), { recursive: true });
-	fs.mkdirSync(path.join(cwd, ".pi", "flows"), { recursive: true });
 	fs.writeFileSync(path.join(cwd, ".pi", "agents", "no-methods.md"), "---\nname: no-methods\npersona: true\ntools:\n  deny: [council, flow]\n---\nDelegates only.\n");
 	fs.writeFileSync(path.join(cwd, ".pi", "agents", "all-methods.md"), "---\nname: all-methods\npersona: true\n---\nMay use everything.\n");
-	fs.writeFileSync(path.join(cwd, ".pi", "flows", "qa-brief.flow.json"), JSON.stringify({ name: "qa-brief", phases: [{ id: "one", strategy: "fanout", roster: "review" }] }));
 	const m = makeMockPi();
 	piPersona(m.pi);
 	const { ctx } = makeCtx(cwd);
@@ -3582,11 +3007,10 @@ test("the brief teaches council and flow only to a persona that can call them", 
 	await m.cmd("persona", "all-methods", ctx);
 	const full = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt as string;
 	assert.match(full, /by problem class/);
-	assert.match(full, /Flows \(run with `flow`\)[\s\S]*qa-brief/);
 	await m.cmd("persona", "no-methods", ctx);
 	const limited = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt as string;
 	assert.match(limited, /You are the supervisor: you own the objective/);
-	assert.doesNotMatch(limited, /by problem class|contested fork|qa-brief|Flows \(run with/, "no method is taught that the capability gate would refuse");
+	assert.doesNotMatch(limited, /by problem class|contested fork/, "no method is taught that the capability gate would refuse");
 });
 
 test("a custom persona opts into delegation policy behavior through frontmatter, not its name", async () => {
@@ -6155,7 +5579,7 @@ test("custom session cards use semantic backgrounds and glyph-free headers witho
 		{ type: "exocom_received", message: true, data: { content: "ERROR: peer says complete" }, bg: "customMessageBg", status: "^exocom update\\b" },
 		{ type: "pi-persona-nudge", message: false, data: { content: "⟢ pi-persona · checkpoint\nTrigger: local work\nAction: hand off" }, bg: "toolPendingBg", status: "checkpoint" },
 		{ type: "pi-persona-status", message: false, data: { content: "snapshot\n0 failed", kind: "stall" }, bg: "toolPendingBg", status: "^stalled\\b" },
-		{ type: "pi-persona-result", message: false, data: { label: "flow", content: "error in child prose", ok: true }, bg: "toolSuccessBg", status: "complete" },
+		{ type: "pi-persona-result", message: false, data: { label: "orchestrate magi", content: "error in child prose", ok: true }, bg: "toolSuccessBg", status: "complete" },
 		{ type: "pi-persona-run-failure", message: false, data: { id: "r1", label: "worker", agent: "scout", error: "diagnostic" }, bg: "toolErrorBg", status: "failed" },
 	];
 	for (const item of cases) {
@@ -6232,8 +5656,8 @@ test("command results are durable expandable cards instead of unbounded notifica
 	const sentinel = "COMMAND-FULL-DETAIL";
 	const entry = {
 		data: {
-			label: "flow gated-build",
-			content: `${Array.from({ length: 30 }, (_, i) => `phase ${i}: ${"p".repeat(180)}`).join("\n")}\n${sentinel}`,
+			label: "orchestrate magi",
+			content: `${Array.from({ length: 30 }, (_, i) => `member ${i}: ${"p".repeat(180)}`).join("\n")}\n${sentinel}`,
 			ok: false,
 			failureKind: "contract",
 			error: "verify rejected",
@@ -6241,7 +5665,7 @@ test("command results are durable expandable cards instead of unbounded notifica
 	};
 	const collapsed = renderComponent(renderer(entry, { expanded: false }, traceTheme));
 	assert.ok(collapsed.split("\n").length <= 7, collapsed);
-	assert.match(collapsed, /flow gated-build · failed/);
+	assert.match(collapsed, /orchestrate magi · failed/);
 	assert.match(collapsed, /verify rejected/);
 	assert.match(collapsed, /expand/i);
 	assert.doesNotMatch(collapsed, new RegExp(sentinel));
@@ -6249,23 +5673,11 @@ test("command results are durable expandable cards instead of unbounded notifica
 	assert.match(expanded, new RegExp(sentinel));
 });
 
-test("a flow stopped at a rejected checkpoint is titled 'stopped', never 'complete' or 'failed'", () => {
-	const m = makeMockPi();
-	piPersona(m.pi);
-	const renderer = m.entryRenderer("pi-persona-result");
-	assert.ok(renderer);
-	const colorTheme = { ...traceTheme, fg: (color: string, text: string) => `<${color}>${text}</${color}>` };
-	const data = { label: "flow gated-build", content: "the plan", ok: false, stoppedAtGate: "plan", failureKind: "agent", error: "blocked: a checkpoint gate was not approved" };
-	const card = renderComponent(renderer({ data }, { expanded: false }, colorTheme));
-	assert.match(card, /<warning>[^<]*flow gated-build · stopped · checkpoint plan[^<]*<\/warning>/, card);
-	assert.doesNotMatch(card, /complete|failed|not approved/, "the stop is not dressed as an outcome or an error cause");
-});
-
 test("expanded prose reports use native Markdown without changing payloads or receipt formats", () => {
 	const m = makeMockPi();
 	piPersona(m.pi);
 	const report = fenceUntrusted("### Review\n\n**Verdict:** accept `src/ui`\n\n- first\n- second\n\n```text\nraw_code()\n```\n\n> quoted evidence");
-	for (const name of ["delegate", "intercom", "council", "flow"]) {
+	for (const name of ["delegate", "intercom", "council"]) {
 		const tool = m.tool(name) as { renderResult: AnyFn };
 		const result = { content: [{ type: "text", text: report }], details: { ok: true, action: "result", body: report } };
 		const before = JSON.stringify(result);
@@ -6399,14 +5811,13 @@ test("delegate, intercom, council, and flow cards bound collapsed output and pri
 	assert.ok(flow.renderResult, "flow has a compact result renderer");
 	const flowCard = renderComponent(
 		flow.renderResult(
-			{ content: [{ type: "text", text: `phase output\n${"q".repeat(20_000)}` }], details: { ok: false, failedPhase: "verify", failureKind: "contract", error: "verification rejected" }, isError: true },
+			{ content: [{ type: "text", text: `flow failed: "verification rejected"\n${"q".repeat(20_000)}` }], details: failureDetails({ error: "verification rejected" }), isError: true },
 			{ expanded: false },
 			traceTheme,
 		),
 	);
 	assert.ok(flowCard.split("\n").length <= 7, flowCard);
 	assert.match(flowCard, /failed/i);
-	assert.match(flowCard, /verify/);
 	assert.match(flowCard, /verification rejected/);
 });
 
@@ -6451,7 +5862,7 @@ test("dynamic tool chrome sanitizes and bounds hostile labels and causes", () =>
 		renderComponent(council.renderCall({ strategy: hostile, roster: hostile }, traceTheme)),
 		renderComponent(council.renderResult({ content: [{ type: "text", text: "no" }], details: { ok: false, error: hostile, body: "no" } }, { expanded: false }, traceTheme)),
 		renderComponent(flow.renderCall({ name: hostile }, traceTheme)),
-		renderComponent(flow.renderResult({ content: [{ type: "text", text: "no" }], details: { ok: false, failedPhase: hostile, error: hostile } }, { expanded: false }, traceTheme)),
+		renderComponent(flow.renderResult({ content: [{ type: "text", text: "no" }], details: failureDetails({ error: hostile }) }, { expanded: false }, traceTheme)),
 		renderComponent(models.renderCall({ query: hostile }, traceTheme)),
 		renderComponent(entry!({ data: { label: hostile, content: "ok", ok: true } }, { expanded: false }, traceTheme)),
 	];
@@ -6495,32 +5906,6 @@ test("mandatory persona input while busy lets steer continue but defers follow-u
 	} finally {
 		fs.rmSync(personaPath, { force: true });
 	}
-});
-
-test("a failed mandatory flow is surfaced as unresolved instead of being presented as a result", async () => {
-	const cwd = tempDir("pi-persona-mandatory-failure-");
-	const personaPath = path.join(cwd, ".pi", "agents", "missing-flow-persona.md");
-	fs.mkdirSync(path.dirname(personaPath), { recursive: true });
-	fs.writeFileSync(
-		personaPath,
-		"---\nname: missing-flow-persona\npersona: true\norchestration:\n  mode: flow\n  flow: definitely-missing\n---\nMissing-flow lifecycle probe.",
-	);
-	const m = makeMockPi();
-	piPersona(m.pi);
-	const { ctx: base, notes } = makeCtx(cwd);
-	const ctx = { ...base, hasUI: true };
-	await m.fire("session_start", undefined, ctx);
-	await m.cmd("persona", "missing-flow-persona", ctx);
-	notes.length = 0;
-
-	await m.fire("input", { type: "input", source: "interactive", text: "run the required flow", streamingBehavior: "followUp" }, ctx);
-	const prompt = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt;
-
-	assert.match(prompt, /mandated multi-agent orchestration FAILED or remained unresolved/i);
-	assert.match(prompt, /do not present .* as approved or claim completion/i);
-	assert.match(prompt, /no flow named "definitely-missing"/);
-	assert.doesNotMatch(prompt, /produced the result below\. Present and build on it as your answer/i);
-	assert.ok(notes.some((note) => /mandatory orchestration.*definitely-missing.*failed/i.test(note)), `failure must be operator-visible — notes: ${JSON.stringify(notes)}`);
 });
 
 test("mandatory orchestration keeps the existing success hand-off wording for an ok strategy", async () => {
@@ -6634,7 +6019,7 @@ test("an instruction-shaped label remains an encoded identifier inside the attri
 
 // ── the "N agents" status counts agents actually IN FLIGHT ──────────────────────────────
 
-test("inFlightAgentCount counts running leaves only: async roots in, flow phases and settled legs out", () => {
+test("inFlightAgentCount counts running leaves only: async roots in, container nodes and settled legs out", () => {
 	// Two async runs (root-level) + one fan-out root with 3 legs = 5 agents in flight.
 	assert.equal(
 		inFlightAgentCount([
@@ -6647,13 +6032,13 @@ test("inFlightAgentCount counts running leaves only: async roots in, flow phases
 		]),
 		5,
 	);
-	// A flow's phase nodes are containers, not agents: 3 phases × 3 cores = 9 in flight.
-	const flowNodes = [{ id: "flow:x", status: "running" as const }];
-	for (const phase of ["a", "b", "c"]) {
-		flowNodes.push({ id: `flow:x/${phase}`, parentId: "flow:x", status: "running" } as never);
-		for (const core of ["1", "2", "3"]) flowNodes.push({ id: `flow:x/${phase}/${core}`, parentId: `flow:x/${phase}`, status: "running" } as never);
+	// Nested container nodes are not agents: 3 containers × 3 cores = 9 in flight.
+	const nestedNodes = [{ id: "root:x", status: "running" as const }];
+	for (const group of ["a", "b", "c"]) {
+		nestedNodes.push({ id: `root:x/${group}`, parentId: "root:x", status: "running" } as never);
+		for (const core of ["1", "2", "3"]) nestedNodes.push({ id: `root:x/${group}/${core}`, parentId: `root:x/${group}`, status: "running" } as never);
 	}
-	assert.equal(inFlightAgentCount(flowNodes), 9);
+	assert.equal(inFlightAgentCount(nestedNodes), 9);
 	// A settled leg is not in flight, even while its root is still being torn down.
 	assert.equal(
 		inFlightAgentCount([
@@ -6739,15 +6124,13 @@ test("session_start continues run ids past every id the session file holds, so a
 	}
 });
 
-test("untracked /orchestrate and /flow roots carry a root:<uuid> origin id so persona-cost survives a restart; tracked runs, phases and legs never do", async () => {
+test("an untracked /orchestrate root carries a root:<uuid> origin id so persona-cost survives a restart; tracked runs and legs never do", async () => {
 	const cwd = tempDir("pi-persona-root-ids-");
 	fs.mkdirSync(path.join(cwd, ".pi", "agents"), { recursive: true });
-	fs.mkdirSync(path.join(cwd, ".pi", "flows"), { recursive: true });
 	fs.writeFileSync(path.join(cwd, ".pi", "agents", "root-orch.md"), "---\nname: root-orch\npersona: true\norchestration:\n  mode: strategy\n  strategy: fanout\n  roster: magi\n---\nRoot id probe.");
-	fs.writeFileSync(path.join(cwd, ".pi", "flows", "two.flow.json"), JSON.stringify({ name: "two", phases: [{ id: "a", strategy: "fanout", roster: "magi" }, { id: "b", strategy: "fanout", roster: "magi", needs: ["a"] }] }));
 	let spent = 0;
 	const engine: StrategyEngine = {
-		run: async (spec) => { spent += 0.125; return { agent: spec.agent, output: `${spec.agent} says`, usage: { ...emptyUsage(), input: 10, output: 3, cost: 0.125 }, ok: true }; },
+		run: async (spec) => { spent += 0.25; return { agent: spec.agent, output: `${spec.agent} says`, usage: { ...emptyUsage(), input: 10, output: 3, cost: 0.25 }, ok: true }; },
 	};
 	const manager = SessionManager.create(cwd, tempDir("pi-persona-root-ids-sessions-"));
 	const m = makeMockPi(manager);
@@ -6761,23 +6144,20 @@ test("untracked /orchestrate and /flow roots carry a root:<uuid> origin id so pe
 		await m.cmd("persona", "root-orch", ctx);
 		await m.cmd("orchestrate", "decide", ctx);
 		const orchestrateSpent = spent;
-		await m.cmd("flow", "two build it", ctx);
-		const flowSpent = spent - orchestrateSpent;
 		// A tracked (headless, inline-joined) council: its tracker record is the run; Pi persists the billing result.
 		const council = await (m.tool("council") as { execute: AnyFn }).execute("council-1", { question: "decide", strategy: "fanout", roster: "magi" }, undefined, undefined, ctx);
 		assert.ok(council.usage?.cost.total > 0, "the inline council bills its run on its own tool result");
 		manager.appendMessage({ role: "toolResult", toolCallId: "council-1", toolName: "council", content: council.content, details: council.details, isError: false, usage: council.usage, timestamp: 5 } as any);
 
 		const roots = records().filter((record) => record.originRunId?.startsWith("root:"));
-		assert.equal(roots.length, 2, "exactly the two untracked top-level roots: never the tracked council");
-		for (const record of roots) assert.match(record.originRunId!, /^root:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-		assert.notEqual(roots[0]!.originRunId, roots[1]!.originRunId);
-		assert.deepEqual(roots.map((record) => record.usage.cost), [orchestrateSpent, flowSpent], "each root's usage is the sum its legs already added, never more");
-		assert.ok(records().filter((record) => /:(leg|phase):/.test(record.originKey)).every((record) => record.originRunId === undefined), "phase roots and legs carry no origin run id");
+		assert.equal(roots.length, 1, "exactly the one untracked top-level root: never the tracked council");
+		assert.match(roots[0]!.originRunId!, /^root:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+		assert.deepEqual(roots.map((record) => record.usage.cost), [orchestrateSpent], "the root's usage is the sum its legs already added, never more");
+		assert.ok(records().filter((record) => /:leg:/.test(record.originKey)).every((record) => record.originRunId === undefined), "legs carry no origin run id");
 		assert.equal(records().filter((record) => /^run-/.test(record.originRunId ?? "")).length, 1, "the tracked council is counted through its own tracker record");
 
 		const live = costs.at(-1);
-		assert.equal(live, `$${(orchestrateSpent + flowSpent).toFixed(2)}`,"live: the untracked roots' spend is pending, the council's is on its tool result");
+		assert.equal(live, `$${orchestrateSpent.toFixed(3)}`, "live (sub-dollar spend keeps three decimals): the untracked root's spend is pending, the council's is on its tool result");
 		await m.fire("session_start", { reason: "resume" }, ctx); // a restart re-reads the same file
 		assert.equal(costs.at(-1), live, "the rebuilt persona-cost equals the live one");
 	} finally {
@@ -7396,14 +6776,14 @@ test("coalesces structural and streamed agent widget work and suppresses duplica
 	}
 });
 
-// ── concurrent runs of one strategy/flow must not share a tree root id ──────────────────
+// ── concurrent runs of one strategy must not share a tree root id ──────────────────
 
 test("makeRootIdAllocator hands every run its own root id under the same prefix", () => {
 	const next = makeRootIdAllocator();
 	const a = next("orchestrate:magi");
 	const b = next("orchestrate:magi");
 	assert.notEqual(a, b, "two concurrent runs of one persona strategy get distinct roots");
-	assert.notEqual(next("flow:review"), next("flow:review"));
+	assert.notEqual(next("orchestrate:review"), next("orchestrate:review"));
 	// clearStops/clearSteers scope by `id === prefix || id.startsWith(prefix + "/")`, so the
 	// disambiguating suffix must never introduce a "/" of its own.
 	for (const id of [a, b]) {
@@ -7467,102 +6847,6 @@ test("two concurrent runs of ONE strategy hold separate subtrees — the first t
 		[8, 4, 0],
 		"terminal-status repaint aside, the first run removes only its OWN subtree — the second's stays on screen until it finishes",
 	);
-});
-
-test("two concurrent runs of ONE flow hold separate subtrees too", async () => {
-	const cwd = tempDir("pi-persona-flowroot-");
-	fs.mkdirSync(path.join(cwd, ".pi", "flows"), { recursive: true });
-	fs.writeFileSync(
-		path.join(cwd, ".pi", "flows", "rootid.flow.json"),
-		JSON.stringify({ name: "rootid", phases: [{ id: "gather", strategy: "fanout", roster: "magi" }] }),
-	);
-	const m = makeMockPi();
-	const engine = makeTreeTimingEngine();
-	piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
-	const { ctx, sizes } = makeTreeFrameCtx(makeCtx(cwd).ctx);
-	await m.fire("session_start", undefined, ctx);
-	const flow = m.tool("flow") as { execute: AnyFn };
-	await Promise.all([
-		flow.execute("flow-a", { name: "rootid", task: "review fast" }, undefined, undefined, ctx),
-		flow.execute("flow-b", { name: "rootid", task: "review slow" }, undefined, undefined, ctx),
-	]);
-	await waitUntil(() => sizes.at(-1) === 0, "the coalesced flow widget clear");
-
-	const peak = sizes.lastIndexOf(8);
-	assert.ok(
-		peak >= 0,
-		`both flow runs must be live at once (10 rows, bounded to the 8-row widget); frame sizes were [${sizes}]`,
-	);
-	const distinctSizes = sizes.slice(peak).filter((size, index, all) => index === 0 || size !== all[index - 1]);
-	assert.deepEqual(
-		distinctSizes,
-		[8, 5, 0],
-		"the first flow removes only its own root, phase, and three cores while the slow sibling remains live",
-	);
-});
-
-test("an aborted flow PHASE reaches its strategy's own cooperative check, not just the engine", async () => {
-	const cwd = tempDir("pi-persona-flowabort-");
-	fs.mkdirSync(path.join(cwd, ".pi", "flows"), { recursive: true });
-	fs.writeFileSync(
-		path.join(cwd, ".pi", "flows", "abortphase.flow.json"),
-		JSON.stringify({ name: "abortphase", phases: [{ id: "rule", strategy: "council-rounds", roster: "magi" }] }),
-	);
-	const m = makeMockPi();
-	piPersona(m.pi);
-	const { ctx: base } = makeCtx(cwd);
-	const ac = new AbortController();
-	const frames: string[][] = [];
-	const ctx = {
-		...base,
-		ui: {
-			...base.ui,
-			setStatus: (id: string, value?: string) => {
-				// The synchronous semantic count reaches three only after the phase has seeded all
-				// roster cores; unlike a coalesced widget frame, it is safe as an execution witness.
-				if (id === "persona-background" && value === "agents=3") ac.abort();
-			},
-			setWidget: (_id: string, content: WidgetContent) => {
-				const lines = widgetLines(content);
-				if (!lines) return;
-				frames.push(lines);
-			},
-		},
-	};
-	await m.fire("session_start", undefined, ctx);
-	const flow = m.tool("flow") as { execute: AnyFn };
-
-	const result = await flow.execute("abort-phase", { name: "abortphase", task: "ship it?" }, ac.signal, undefined, ctx);
-	assert.match(String(result.content?.[0]?.text ?? ""), /cancelled after 0 round\(s\)/);
-	// Cooperative abort means the phase's strategy returns BEFORE dispatching its roster: every
-	// seeded core stays queued, so no MEMBER line ever flips to a settled glyph (the phase node
-	// itself does — a cancelled phase is still a failed phase to the DAG).
-	const settledMembers = frames.flat().filter((line) => /(melchior|balthasar|casper)/.test(line) && /[✓✗■]/.test(line));
-	assert.deepEqual(settledMembers, [], "no roster member was dispatched by the aborted phase");
-});
-
-test("a flow name is a bare token: path segments cannot load a *.flow.json outside the flow directories", async () => {
-	const cwd = tempDir("pi-persona-flow-escape-");
-	fs.mkdirSync(path.join(cwd, ".pi", "flows"), { recursive: true });
-	// `.pi/flows/../escape.flow.json` resolves here — outside every flow directory.
-	fs.writeFileSync(path.join(cwd, ".pi", "escape.flow.json"), JSON.stringify({ name: "escape", phases: [{ id: "x", strategy: "fanout", roster: "magi" }] }));
-	// A stem the loader refuses must not be advertised by the catalog either.
-	fs.writeFileSync(path.join(cwd, ".pi", "flows", "a..b.flow.json"), JSON.stringify({ name: "a..b", phases: [{ id: "x", strategy: "fanout", roster: "magi" }] }));
-	let ran = 0;
-	const engine: StrategyEngine = { run: async (spec) => { ran++; return { agent: spec.agent, output: "escaped", usage: emptyUsage(), ok: true }; } };
-	const m = makeMockPi();
-	piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
-	const { ctx } = makeCtx(cwd);
-	await m.fire("session_start", undefined, ctx);
-	const flow = m.tool("flow") as { execute: AnyFn };
-	for (const name of ["../escape", "..\\escape", "flows/../../escape"]) {
-		const result = await flow.execute(`escape-${name}`, { name, task: "probe" }, undefined, undefined, ctx);
-		assert.equal(result.isError, true, `${name}: refused`);
-		assert.match(String(result.content?.[0]?.text ?? ""), /^no flow named /, `${name}: reported like an unknown flow`);
-		assert.doesNotMatch(String(result.content?.[0]?.text ?? ""), /a..b/, "the installed-flows hint lists only loadable names");
-	}
-	assert.equal(ran, 0, "no leg of the out-of-tree flow ever ran");
-	await m.fire("session_shutdown", {}, ctx);
 });
 
 test("the tool_call gate refuses a council member granted tools the persona lacks, exactly as it refuses delegate", async () => {
@@ -8672,116 +7956,110 @@ test("a background council parked at the first-run model picker reads 'waiting f
 	}
 });
 
-for (const command of ["orchestrate", "flow"] as const) {
-	test(`/${command} model setup queues behind checkpoints, can be stopped there, and never repeats settled questions`, async () => {
-		const fresh = tempDir(`pi-persona-command-pick-${command}-`);
-		seedDefaults(REPO_ROOT, path.join(fresh, "persona"), true);
-		const cwd = tempDir(`pi-persona-command-gate-${command}-`);
-		fs.mkdirSync(path.join(cwd, ".pi", "agents"), { recursive: true });
-		fs.mkdirSync(path.join(cwd, ".pi", "flows"), { recursive: true });
-		fs.writeFileSync(path.join(cwd, ".pi", "agents", "command-models.md"), "---\nname: command-models\npersona: true\norchestration:\n  mode: strategy\n  strategy: fanout\n  roster: pickers\n---\nCommand model setup.");
-		fs.writeFileSync(path.join(cwd, ".pi", "teams.yaml"), "ready:\n  - { agent: reviewer, model: alpha/one }\npickers: [operator, scout]\n");
-		fs.writeFileSync(path.join(cwd, ".pi", "flows", "gate-blocker.flow.json"), JSON.stringify({ name: "gate-blocker", phases: [{ id: "plan", strategy: "fanout", roster: "ready", gate: true }] }));
-		fs.writeFileSync(path.join(cwd, ".pi", "flows", "command-pick.flow.json"), JSON.stringify({ name: "command-pick", phases: [{ id: "work", strategy: "fanout", roster: "pickers" }] }));
-		const prev = process.env.PI_CODING_AGENT_DIR;
-		process.env.PI_CODING_AGENT_DIR = fresh;
-		const prompts: Array<{ title: string; answer(choice: string | undefined): void }> = [];
-		const commands: Array<Promise<unknown>> = [];
-		let cleanup = false;
-		let livePrompts = 0;
-		let maxPending = 0;
-		const m = makeMockPi();
-		const calls: string[] = [];
-		const engine: StrategyEngine = { run: async (spec) => {
-			calls.push(spec.agent);
-			return { agent: spec.agent, output: "ok", usage: emptyUsage(), ok: true };
-		} };
-		piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
-		const { ctx: base } = makeCtx(cwd);
-		const frames: number[] = [];
-		const ctx = {
-			...base, hasUI: true, mode: "rpc", model: { provider: "alpha", id: "one" },
-			sessionManager: nativeSessionManager(`command-gate-${command}`),
-			modelRegistry: { ...registryDefaults, getAll: () => [{ provider: "alpha", id: "one" }, { provider: "beta", id: "two" }], getAvailable: () => [{ provider: "alpha", id: "one" }, { provider: "beta", id: "two" }] },
-			ui: { ...base.ui,
-				setWidget: (_id: string, content: WidgetContent) => frames.push(widgetLines(content)?.length ?? 0),
-				select: (title: string, _options: string[], options?: { signal?: AbortSignal }) => {
-					if (cleanup) return Promise.resolve(undefined);
-					livePrompts++;
-					maxPending = Math.max(maxPending, livePrompts);
-					return new Promise<string | undefined>((resolve) => {
-						let settled = false;
-						const answer = (choice: string | undefined): void => {
-							if (settled) return;
-							settled = true;
-							livePrompts--;
-							resolve(choice);
-						};
-						prompts.push({ title, answer });
-						options?.signal?.addEventListener("abort", () => answer(undefined), { once: true });
-					});
-				},
+test(`/orchestrate model setup queues behind another run's model picker, can be stopped there, and never repeats settled questions`, async () => {
+	const fresh = tempDir(`pi-persona-command-pick-orchestrate-`);
+	seedDefaults(REPO_ROOT, path.join(fresh, "persona"), true);
+	const cwd = tempDir(`pi-persona-command-gate-orchestrate-`);
+	fs.mkdirSync(path.join(cwd, ".pi", "agents"), { recursive: true });
+	fs.writeFileSync(path.join(cwd, ".pi", "agents", "command-models.md"), "---\nname: command-models\npersona: true\norchestration:\n  mode: strategy\n  strategy: fanout\n  roster: pickers\n---\nCommand model setup.");
+	fs.writeFileSync(path.join(cwd, ".pi", "teams.yaml"), "pickers: [operator, scout]\nblockers: [verifier]\n");
+	const prev = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = fresh;
+	const prompts: Array<{ title: string; answer(choice: string | undefined): void }> = [];
+	const commands: Array<Promise<unknown>> = [];
+	let cleanup = false;
+	let livePrompts = 0;
+	let maxPending = 0;
+	const m = makeMockPi();
+	const calls: string[] = [];
+	const engine: StrategyEngine = { run: async (spec) => {
+		calls.push(spec.agent);
+		return { agent: spec.agent, output: "ok", usage: emptyUsage(), ok: true };
+	} };
+	piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
+	const { ctx: base } = makeCtx(cwd);
+	const frames: number[] = [];
+	const ctx = {
+		...base, hasUI: true, mode: "rpc", model: { provider: "alpha", id: "one" },
+		sessionManager: nativeSessionManager(`command-gate-orchestrate`),
+		modelRegistry: { ...registryDefaults, getAll: () => [{ provider: "alpha", id: "one" }, { provider: "beta", id: "two" }], getAvailable: () => [{ provider: "alpha", id: "one" }, { provider: "beta", id: "two" }] },
+		ui: { ...base.ui,
+			setWidget: (_id: string, content: WidgetContent) => frames.push(widgetLines(content)?.length ?? 0),
+			select: (title: string, _options: string[], options?: { signal?: AbortSignal }) => {
+				if (cleanup) return Promise.resolve(undefined);
+				livePrompts++;
+				maxPending = Math.max(maxPending, livePrompts);
+				return new Promise<string | undefined>((resolve) => {
+					let settled = false;
+					const answer = (choice: string | undefined): void => {
+						if (settled) return;
+						settled = true;
+						livePrompts--;
+						resolve(choice);
+					};
+					prompts.push({ title, answer });
+					options?.signal?.addEventListener("abort", () => answer(undefined), { once: true });
+				});
 			},
-		};
-		const launch = (task: string): Promise<unknown> => {
-			const run = Promise.resolve(m.cmd(command, command === "flow" ? `command-pick ${task}` : task, ctx));
-			commands.push(run);
-			return run;
-		};
-		try {
-			await m.fire("session_start", undefined, ctx);
-			await m.cmd("persona", "command-models", ctx);
-			await (m.tool("flow") as { execute: AnyFn }).execute("gate-blocker", { name: "gate-blocker", task: "hold the checkpoint" }, undefined, undefined, ctx);
-			await waitUntil(() => prompts.length === 1, "the blocking checkpoint");
-			assert.match(prompts[0]!.title, /^Checkpoint/);
-			let stopped = false;
-			void launch("cancelled command").then(() => { stopped = true; });
-			await new Promise<void>((resolve) => setImmediate(resolve));
-			assert.equal(prompts.length, 1, "automatic command setup must not displace the checkpoint");
+		},
+	};
+	const launch = (task: string): Promise<unknown> => {
+		const run = Promise.resolve(m.cmd("orchestrate", task, ctx));
+		commands.push(run);
+		return run;
+	};
+	try {
+		await m.fire("session_start", undefined, ctx);
+		await m.cmd("persona", "command-models", ctx);
+		// A background council whose member has no model holds the dialog line with its own picker.
+		await (m.tool("council") as { execute: AnyFn }).execute("picker-blocker", { question: "hold the picker", strategy: "pipeline", roster: "blockers" }, undefined, undefined, ctx);
+		await waitUntil(() => prompts.length === 1, "the blocking model picker");
+		let stopped = false;
+		void launch("cancelled command").then(() => { stopped = true; });
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.equal(prompts.length, 1, "automatic command setup must not displace the open picker");
 
-			// Use the real overlay's public stop action: a command needs a stoppable root BEFORE setup.
-			// Phase containers are now inspectable too: target the named command root, not
-			// the checkpoint's "plan · fanout" phase, whose label contains the same strategy.
-			const target = command === "flow" ? /▸.*flow command-pick/ : /▸.*⏳ fanout\b/;
-			await m.cmd("agents", "", { ...ctx, mode: "tui", ui: { ...ctx.ui, custom: async (factory: AnyFn) => {
-				const overlay = factory({ terminal: { rows: 24, columns: 160 }, requestRender() {} }, { fg: (_role: string, text: string) => text, bold: (text: string) => text }, new KeybindingsManager(TUI_KEYBINDINGS), () => {}) as { render(width: number): string[]; handleInput(input: string): void; dispose(): void };
-				try {
-					let found = false;
-					for (let index = 0; index < 12; index++) {
-						if (overlay.render(160).some((line) => target.test(line))) { found = true; break; }
-						overlay.handleInput("j");
-					}
-					assert.equal(found, true, "the queued command's root is visible and stoppable");
-					overlay.handleInput("x");
-				} finally { overlay.dispose(); }
-			} } });
-			await waitUntil(() => stopped, "the queued command stop to settle without checkpoint approval");
-			assert.deepEqual(calls, ["reviewer"], "the stopped command starts no workers");
+		// Use the real overlay's public stop action: a command needs a stoppable root BEFORE setup.
+		// Target the command's own fanout root, not the council's pipeline row.
+		const target = /▸.*⏳ fanout\b/;
+		await m.cmd("agents", "", { ...ctx, mode: "tui", ui: { ...ctx.ui, custom: async (factory: AnyFn) => {
+			const overlay = factory({ terminal: { rows: 24, columns: 160 }, requestRender() {} }, { fg: (_role: string, text: string) => text, bold: (text: string) => text }, new KeybindingsManager(TUI_KEYBINDINGS), () => {}) as { render(width: number): string[]; handleInput(input: string): void; dispose(): void };
+			try {
+				let found = false;
+				for (let index = 0; index < 12; index++) {
+					if (overlay.render(160).some((line) => target.test(line))) { found = true; break; }
+					overlay.handleInput("j");
+				}
+				assert.equal(found, true, "the queued command's root is visible and stoppable");
+				overlay.handleInput("x");
+			} finally { overlay.dispose(); }
+		} } });
+		await waitUntil(() => stopped, "the queued command stop to settle while the picker stays open");
+		assert.deepEqual(calls, [], "the stopped command starts no workers");
 
-			void launch("surviving command A");
-			void launch("surviving command B");
-			await new Promise<void>((resolve) => setImmediate(resolve));
-			assert.equal(prompts.length, 1);
-			prompts[0]!.answer("Reject");
-			await waitUntil(() => prompts.length === 2, "the first command model question");
-			prompts[1]!.answer("alpha/one");
-			await waitUntil(() => prompts.length === 3, "the second command model question");
-			prompts[2]!.answer("alpha/one");
-			await Promise.all(commands);
-			assert.equal(prompts.length, 3, "queued commands reuse assigned participants without asking twice");
-			assert.equal(maxPending, 1, "only one checkpoint or automatic picker is pending at once");
-			assert.equal(calls.length, 5, "only the checkpoint phase and two surviving two-member commands run");
-			await waitUntil(() => frames.at(-1) === 0, "all command and flow roots to be removed");
-		} finally {
-			cleanup = true;
-			for (const prompt of prompts) prompt.answer(undefined);
-			await m.fire("session_shutdown", {}, ctx);
-			await Promise.all(commands);
-			if (prev) process.env.PI_CODING_AGENT_DIR = prev;
-			else delete process.env.PI_CODING_AGENT_DIR;
-		}
-	});
-}
+		void launch("surviving command A");
+		void launch("surviving command B");
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.equal(prompts.length, 1);
+		prompts[0]!.answer(undefined);
+		await waitUntil(() => prompts.length === 2, "the first command model question");
+		prompts[1]!.answer("alpha/one");
+		await waitUntil(() => prompts.length === 3, "the second command model question");
+		prompts[2]!.answer("alpha/one");
+		await Promise.all(commands);
+		assert.equal(prompts.length, 3, "queued commands reuse assigned participants without asking twice");
+		assert.equal(maxPending, 1, "only one automatic picker is pending at once");
+		await waitUntil(() => calls.length === 5, "the council member and two surviving two-member commands to run");
+		await waitUntil(() => frames.at(-1) === 0, "all command and council roots to be removed");
+	} finally {
+		cleanup = true;
+		for (const prompt of prompts) prompt.answer(undefined);
+		await m.fire("session_shutdown", {}, ctx);
+		await Promise.all(commands);
+		if (prev) process.env.PI_CODING_AGENT_DIR = prev;
+		else delete process.env.PI_CODING_AGENT_DIR;
+	}
+});
 
 test("an aborted automatic model setup retries its unsaved participants while preserving earlier dismissals", async () => {
 	const fresh = tempDir("pi-persona-pickretry-");
@@ -9689,8 +8967,10 @@ test("a persona that cannot answer or decline leaves Exocom instead of advertisi
 	const entry = entryFileFor(cwd, "answerless-session");
 	try {
 		piPersona(m.pi);
+		m.pi.setActiveTools([...m.activeToolNames(), "agent_name"]);
 		await m.fire("session_start", undefined, ctx);
 		assert.ok(fs.existsSync(entry), "the unrestricted session initially joins the registry");
+		assert.ok(!m.activeToolNames().includes("agent_name"), "a joined session names itself with exocom_name; a tool that would refuse the call is not offered");
 
 		await m.cmd("persona", "answerless", ctx);
 		assert.equal(fs.existsSync(entry), false, "an answerless persona is not published as an ask target");
@@ -9699,12 +8979,14 @@ test("a persona that cannot answer or decline leaves Exocom instead of advertisi
 		for (const name of EXOCOM_TOOL_NAMES) {
 			assert.ok(!m.activeToolNames().includes(name), `${name} is inactive while protocol admission fails`);
 		}
+		assert.ok(m.activeToolNames().includes("agent_name"), "outside Exocom the standalone handle tool is back");
 
 		await m.cmd("persona", "bus-ready", ctx);
 		assert.ok(fs.existsSync(entry), "switching to a participant with a closer rejoins the same session");
 		for (const name of EXOCOM_TOOL_NAMES) {
 			assert.ok(m.activeToolNames().includes(name), `${name} is restored after admission recovers`);
 		}
+		assert.ok(!m.activeToolNames().includes("agent_name"));
 
 		await m.cmd("persona", "nameless", ctx);
 		assert.ok(fs.existsSync(entry), "denying only naming does not remove a peer that can settle asks");
@@ -9980,6 +9262,10 @@ test("the ledger protocol canonicalizes ask targets, gates the receiver, and sur
 
 		const blocked = b.fire("tool_call", { toolCallId: "blocked-edit", toolName: "delegate", input: {} }, ctxB);
 		assert.equal(blocked?.block, true, "a canonical pending ask activates the receiver-side tool gate");
+		assert.equal(
+			b.fire("tool_call", { toolCallId: "flow-1/1", parentToolCallId: "flow-1", toolName: "delegate", input: {} }, ctxB)?.block, undefined,
+			"a call from work admitted before the ask (a flow's script) is not cut off halfway",
+		);
 		assert.match(blocked?.reason ?? "", new RegExp(askId));
 		assert.doesNotMatch(blocked?.reason ?? "", /Is src\/auth\.ts/, "the gate points to the ask id without repeating peer text already present in the system prompt");
 		const askDelivery = b.sentMessages().find((sent) => (sent.message as { customType?: string }).customType === "exocom_received");
@@ -11426,7 +10712,7 @@ test("judge tree sanitizes technical-only labels and preserves per-occurrence mo
 			strategy: "judge",
 			members: [
 				{ agent: "reviewer", role: "BREAK", model: "openai/panel-break", thinking: "xhigh" },
-				{ agent: "reviewer", role: "PI_PERSONA_RESULT_READER_TOKEN", model: "openai/panel-token", thinking: "high" },
+				{ agent: "reviewer", role: "PI_PERSONA_BUS_TOKEN", model: "openai/panel-token", thinking: "high" },
 				{ agent: "reviewer", role: "HEAD", model: "openai/panel-head-first", thinking: "low" },
 				{ agent: "reviewer", role: "HEAD", model: "openai/panel-head-second", thinking: "medium" },
 			],
@@ -11456,7 +10742,7 @@ test("judge tree sanitizes technical-only labels and preserves per-occurrence mo
 	assert.equal(arbiterRows.length, 1, "the auxiliary actor is live but is not part of the panel's pre-seeded roster");
 	assert.ok(arbiterRows.every((row) => row.model === "openai/arbiter" && row.thinking === "max"), "a unique technical-only auxiliary role still resolves its participant metadata");
 	for (const row of rows) {
-		assert.doesNotMatch(row.label, /PI_PERSONA_RESULT_READER_TOKEN|\bHEAD\b/, "technical identifiers do not leak into the actual tree label");
+		assert.doesNotMatch(row.label, /PI_PERSONA_BUS_TOKEN|\bHEAD\b/, "technical identifiers do not leak into the actual tree label");
 	}
 	assert.ok(rows.some((row) => row.label.startsWith("reviewer · role#2 · panel-head-first")), "the second neutralized role keeps its occurrence suffix and selected model");
 	const added = readTelemetryEvents(cwd).filter((event) => event.type === "agent.added");
@@ -11863,35 +11149,4 @@ test("a worker settling before the first progress tick delivers unread notes in 
 		await m.fire("session_shutdown", undefined, ctx);
 		if (previous === undefined) delete process.env.PI_PERSONA_PEEK_MS; else process.env.PI_PERSONA_PEEK_MS = previous;
 	}
-});
-
-test("a flow's parallel phases share ONE run budget: never more than maxConcurrency legs at once", async () => {
-	const { RUN_LIMITS } = await import("../../src/extension.ts");
-	const cwd = tempDir("pi-persona-flowbudget-");
-	fs.mkdirSync(path.join(cwd, ".pi", "flows"), { recursive: true });
-	fs.writeFileSync(
-		path.join(cwd, ".pi", "flows", "wide.flow.json"),
-		JSON.stringify({ name: "wide", phases: [{ id: "left", strategy: "fanout", roster: "magi" }, { id: "right", strategy: "fanout", roster: "magi" }] }),
-	);
-	let inFlight = 0;
-	let peak = 0;
-	let calls = 0;
-	const engine: StrategyEngine = {
-		run: async (spec) => {
-			calls++;
-			inFlight++;
-			peak = Math.max(peak, inFlight);
-			await new Promise<void>((resolve) => setTimeout(resolve, 20));
-			inFlight--;
-			return { agent: spec.agent, output: "ok", usage: emptyUsage(), ok: true };
-		},
-	};
-	const m = makeMockPi();
-	piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
-	const { ctx } = makeCtx(cwd);
-	await m.fire("session_start", undefined, ctx);
-	const flow = m.tool("flow") as { execute: AnyFn };
-	await flow.execute("flow-wide", { name: "wide", task: "review" }, undefined, undefined, ctx);
-	await waitUntil(() => calls === 6 && inFlight === 0, "both phases' legs settle");
-	assert.ok(peak <= RUN_LIMITS.maxConcurrency, `two phases of 3 legs ran ${peak} at once against maxConcurrency ${RUN_LIMITS.maxConcurrency}`);
 });

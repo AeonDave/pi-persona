@@ -34,7 +34,7 @@ export interface TerminalUsage {
  * Metadata ceilings (UTF-16): originKey 1024, originRunId/agent 128, label 256,
  * model 512, error 2048. Invalid metadata rejects the save rather than silently changing it. */
 export interface TerminalResultInput {
-	/** Immutable activation + run/phase identity. Routing labels are not identities. */
+	/** Immutable activation + run identity. Routing labels are not identities. */
 	originKey: string;
 	originRunId?: string;
 	status: TerminalStatus;
@@ -78,7 +78,6 @@ export interface ResultAccounting {
 	chargedEntries: number;
 	/** null means the lifetime baseline is unaccountable; persistence is disabled. */
 	chargedPayloadBytes: number | null;
-	persistenceDisabled: boolean;
 }
 
 export interface ArchiveEvidence {

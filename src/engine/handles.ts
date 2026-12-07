@@ -8,7 +8,7 @@
  * the other, still-running leg.
  *
  * Module-level (NOT per-engine): `buildEngine` makes a fresh engine per
- * delegate/council/flow-phase/async-launch, so a per-closure counter would restart at 0
+ * delegate/council/async-launch, so a per-closure counter would restart at 0
  * and collide handles across concurrent runs.
  */
 

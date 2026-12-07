@@ -14,7 +14,6 @@ import { pair } from "../../../src/orchestration/strategies/pair.ts";
 import { pipeline } from "../../../src/orchestration/strategies/pipeline.ts";
 import { synthesize } from "../../../src/orchestration/strategies/synthesize.ts";
 import type { AgentResult } from "../../../src/orchestration/types.ts";
-import { createRunBudget } from "../../../src/orchestration/run-budget.ts";
 
 const LIMITS = { maxChildren: 8, maxConcurrency: 4, timeoutMs: 1000, budgetTokens: 1000 };
 const usage = () => ({ input: 1, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 1 });
@@ -2638,8 +2637,6 @@ test("limit: synthesize with a refused merge returns the gatherers' findings and
 });
 
 test("limit: map caps workers at the run's remaining children, so the excess is reported dropped instead of refused", async () => {
-	const budget = createRunBudget({ ...LIMITS, maxChildren: 10, maxConcurrency: 1 });
-	for (let i = 0; i < 7; i++) budget.admit(); // another phase of the same flow already spent 7
 	const calls: string[] = [];
 	const engine: StrategyEngine = {
 		run: async (spec) => {
@@ -2649,7 +2646,7 @@ test("limit: map caps workers at the run's remaining children, so the excess is 
 				: { agent: spec.agent, output: "done", usage: usage(), ok: true };
 		},
 	};
-	const sdk = makeSDK({ engine, roster: { team: () => ["splitter", "worker"] }, budget });
+	const sdk = makeSDK({ engine, roster: { team: () => ["splitter", "worker"] }, limits: { ...LIMITS, maxChildren: 3, maxConcurrency: 1 } });
 	const r = await map.run({ task: "q", roster: "m", params: {} }, sdk);
 	assert.deepEqual(calls, ["splitter", "worker", "worker"]);
 	assert.equal(r.ok, true, "no worker was refused");

@@ -20,8 +20,8 @@ collects the reports and integrates the results.
 |---|---|
 | Parallel workers | Assign each worker a role, tools, skills, model and effort. In the TUI, results arrive when Pi is idle. Headless `pi -p` returns them inline. [Delegation](docs/REFERENCE.md#multi-agent-quick-start) |
 | Worker chat and controls | Press **F9** to inspect tool calls, search a conversation, steer a live worker or stop it. After a reload, open **recent workers** to read an eligible saved conversation. [Worker controls](docs/REFERENCE.md#reading-and-messaging-workers) |
-| Personas, councils and workflows | Switch personas, gather independent reviews or run a MAGI vote. A flow can start tests as soon as the build finishes, while an unrelated review continues. Add a checkpoint where you want operator approval. [Strategies and flows](docs/STRATEGIES.md) |
-| Start fresh from an approved plan | “The plan looks good. Tomorrow, open it in a fresh session and start there.” Add an optional note such as “Run the Windows tests first.” Save the plan at the checkpoint and reopen it with `/plans`. Your note travels with the approved decisions, constraints and checks. [Approved plans](docs/REFERENCE.md#approved-plans) |
+| Personas and councils | Switch personas, gather independent reviews or run a MAGI vote. [Strategies](docs/STRATEGIES.md) |
+| Flows | For work whose steps depend on each other, the model writes a short script: find problems in parallel, verify each one, fix what survives. It runs in the background and reports once. [Flows](docs/REFERENCE.md#flows) |
 | Reviewable edits | Isolate changes in a Git worktree and run a verification command there. A nonzero exit fails the run and preserves the worktree for inspection. [Verification and recovery](docs/REFERENCE.md#verifying-isolated-changes) |
 | Directory-specific instructions | In a trusted workspace with project guidance loaded, Pi requires the model to read applicable nested `AGENTS.md` files before native edits or writes. The same check applies to supervised workers and codemode. [Scope and setup](docs/REFERENCE.md#nested-project-instructions) |
 | Reports and follow-ups | Retrieve a retained report after reload or continue a saved worker’s conversation. After compaction the supervisor gets worker status and pending question IDs. [Report retention](docs/REFERENCE.md#data-retention-and-cleanup) · [Worker continuation](docs/REFERENCE.md#continuing-a-worker-conversation) |
@@ -114,8 +114,6 @@ The recordings use the real Pi interface and scripted model replies.
 | **F9** or `/agents` | Open the live view. Select a worker and press **Enter** to read its chat, then `/` to search. In the live list, press `s` to steer or `x` to stop the selected worker. |
 | Click a card or **Ctrl+O** | Expand prompts, results and diagnostics. Ctrl+O is Pi’s default expand binding. |
 | `/peek` | Show a compact progress summary. |
-| `/flow` | List flows. Use `/flow <name>` to preview phases, teams and approval checkpoints. Add a task to run it. |
-| `/plans` | Pick an approved plan saved for this workspace and Pi profile, then start it in a fresh, named session. |
 | `/persona-settings` or `/doctor` | Change preferences and model assignments, or diagnose configuration. |
 
 Steering reaches in-process workers during a run. When the broker is enabled, child-process
@@ -141,9 +139,10 @@ see which are active and what to add to a profile such as `["+codemode"]`. [Pref
 Personas help the supervisor look for relevant skills you already have installed. A worker can be
 assigned specific installed skills for its task. [Skills in worker runs](docs/REFERENCE.md#multi-agent-quick-start)
 
-In an interactive session, `/flow gated-build` previews a plan, an approval checkpoint, a build
-and a separate verification. Run it with `/flow gated-build Add a regression test for cancellation`.
-[Strategies and flows](docs/STRATEGIES.md)
+Ask for a flow when a job's later steps branch or loop on earlier results, for example “find the
+flaky tests, fix them, and repeat until none are left”. The supervisor also starts one on its own
+when no simpler hand-off fits.
+[Flows](docs/REFERENCE.md#flows)
 
 Edit definitions in `~/.pi/agent/persona/agents/` or add an override in a trusted project's `.pi/agents/`.
 Use `/persona reload` to refresh definitions. **`/persona restore` replaces installed bundled

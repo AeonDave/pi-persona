@@ -21,6 +21,7 @@ import { compactInlineText, compactVisibleText, sanitizeTerminalText } from "../
 import { toolUsageField } from "../ui/usage.ts";
 import { emptyUsage } from "../engine/stream.ts";
 import { launchReceipt, type BackgroundRuns, type TrackedRun } from "./background-run.ts";
+import { flowOf, flowRunResult } from "../flow/scope.ts";
 
 
 export interface CouncilToolDeps {
@@ -95,7 +96,7 @@ export function registerCouncilTool(pi: ExtensionAPI, d: CouncilToolDeps): void 
 			"decision or run a coordinated method over a task — returns the selected strategy's result,",
 			"preserving vote tally and dissent when produced.",
 			"Use the method the user requests, including for small tasks. Otherwise convene when the configured method adds value.",
-			"Use `map` for a uniform batch with per-item results, and `delegate` for individually specified hand-offs.",
+			"Use `map` when the items must first be found; for items you already know, use one `delegate` tasks[] call.",
 			"Act on the result and reconvene when a new decision arises. Interactive sessions run a council in the background: you get a run id at once and ONE",
 			"follow-up carries the ruling, so end your turn and never poll it; headless sessions return the",
 			"ruling inline.",
@@ -106,7 +107,7 @@ export function registerCouncilTool(pi: ExtensionAPI, d: CouncilToolDeps): void 
 		].join(" ")}
 ${strategyCatalog()}`,
 		parameters: CouncilParams,
-		async execute(_id, params, signal, _onUpdate, ctx) {
+		async execute(id, params, signal, _onUpdate, ctx) {
 			d.lastCtx = ctx;
 			const resolved = resolveCouncilInvocation(d.personas, d.controller.activePersona, {
 				persona: params.persona,
@@ -164,18 +165,19 @@ ${strategyCatalog()}`,
 				// the ruling as ONE completion follow-up (the idle-gated wake, fenced and bounded); headless
 				// sessions join the run before returning, since nothing would deliver a follow-up there.
 				const inline = isInline(ctx);
-				const id = d.runs.launch({ kind: "council", label: `council ${strategy}`, task: params.question, inline }, async (run) =>
+				const flow = flowOf(id); // a flow's script waits for the ruling
+				const runId = d.runs.launch({ kind: "council", label: `council ${strategy}`, task: params.question, inline, flow }, async (run) =>
 					(await d.runStrategyVisible(ctx, orch, params.question, "council", run)) ??
 					{ agent: strategy, output: "(the council returned no ruling)", usage: emptyUsage(), ok: false, error: "no ruling" });
-				if (!inline) {
+				if (!inline && !flow) {
 					const names = compactInlineText(`${strategy} · ${panel}`, { maxChars: 120 });
 					return {
-						content: [{ type: "text", text: `${launchReceipt("council", id, names, "with the ruling")}${paramNote}` }],
-						details: { runId: id, strategy, roster: panel, persona, launch },
+						content: [{ type: "text", text: `${launchReceipt("council", runId, names, "with the ruling")}${paramNote}` }],
+						details: { runId, strategy, roster: panel, persona, launch },
 						isError: false,
 					};
 				}
-				const { runs, usage } = await d.runs.settle([id], signal);
+				const { runs, usage } = await d.runs.settle([runId], signal, undefined, flow);
 				const run = runs[0];
 				const result = run?.result;
 				if (!result) {
@@ -206,12 +208,13 @@ ${strategyCatalog()}`,
 					...(result.error ? { error: result.error } : {}),
 					...(result.failureKind ? { failureKind: result.failureKind } : {}),
 					...(run?.resultReceipt ? { resultReceipt: { ...run.resultReceipt } } : {}),
+					...(flow && run ? { flowResults: [flowRunResult(run)] } : {}),
 				};
 				return {
 					// The ruling is sub-agent (council member) text — fence it like every other
 					// path that hands sub-agent output to the supervisor.
 					// A run stopped before it convened has no ruling, only its cause: show that, not an empty fence.
-					content: [{ type: "text", text: `${fenceUntrusted(result.output || result.error || "")}${run?.resultReceipt ? `\n\n${resultReceiptHint(run.resultReceipt)}` : ""}${paramNote}${d.drainBusBlock()}` }],
+					content: [{ type: "text", text: `${fenceUntrusted(result.output || result.error || "")}${run?.resultReceipt ? `\n\n${resultReceiptHint(run.resultReceipt)}` : ""}${paramNote}${flow ? "" : d.drainBusBlock()}` }],
 					details: result.ok ? details : failureDetails(details),
 					isError: !result.ok,
 					...toolUsageField(usage),

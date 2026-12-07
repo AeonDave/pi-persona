@@ -6,14 +6,30 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
-- Give one council or flow member a longer idle window with `timeoutMs` on its roster entry
+- **Changed: `flow` now runs a script the model writes.** For work whose steps depend on each
+  other, the supervisor writes a short JavaScript script that calls its tools, waits for workers,
+  and branches or loops on their results. It runs in the background and reports once. Any tool
+  the persona can call is available as `tools.<name>(args)`, under the same permission checks;
+  `tools.delegate` and `tools.council` wait for their workers. The script runs in a sandbox with
+  no files, network or timers, and at most 256 tool calls. A refused or failed call is a value
+  (`ok: false`), and a running flow is not cut off by an Exocom ask that arrives later. The
+  per-turn guidance says when a flow earns its place beside `delegate` and `council`.
+  See [Flows](docs/REFERENCE.md#flows).
+- **Removed: flow files, checkpoints and approved plans.** `flows/*.flow.json`, the `/flow` and
+  `/plans` commands, `gate` checkpoints, saved plans, flow resume and persona
+  `orchestration: { mode: flow }` are gone. A persona file that still sets that mode is reported
+  when definitions load. Ask for a flow in your own words instead; when a decision is yours, the
+  supervisor asks between two flows.
+- **Removed: the worker tool `read_result`.** Only flow phases granted it, to page through an
+  earlier phase's report. A script now passes a worker's answer on as a value. The result archive
+  and `intercom result` are unchanged.
+- A session joined to Exocom is no longer offered `agent_name`, which refused every call there;
+  `exocom_name` names it. The tool returns when the session leaves Exocom.
+- The session-wakes guidance names `script` for a background job that should wake the supervisor
+  when it exits.
+- Give one council member a longer idle window with `timeoutMs` on its roster entry
   (`teams.yaml`, a council call's `members`, or an inline actor). The timeout message already
   named this setting; it now exists for those runs.
-- Report a flow phase that failed beside a saved plan. The plan is still saved, and the supervisor
-  is woken with the failure unless you chose to open the plan in a clean session. A phase that a
-  rejected checkpoint blocked is not a failure.
-- Deliver a note written on a flow's final checkpoint as your instruction, beside the report and
-  not inside the quoted worker text.
 - Shorten the `delegate` tool schema by about 2,900 characters per request. Each worker field is
   described once and applies to `tasks[]` entries unchanged.
 - Refuse nested project instruction files over 200 KiB with a message that says how to repair

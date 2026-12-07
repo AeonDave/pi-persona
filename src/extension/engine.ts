@@ -24,7 +24,6 @@ import { emptyUsage, type ProgressSnapshot } from "../engine/stream.ts";
 import type { AgentRunSpec, StrategyEngine } from "../orchestration/sdk.ts";
 import type { AgentResult } from "../orchestration/types.ts";
 import type { InProcessBus } from "../bus/inproc.ts";
-import type { ResultArchiveView } from "../results/retrieval.ts";
 import { parseVerification, verificationAllowsBash, type WorktreeVerificationSpec } from "../core/worktree-verification.ts";
 import { applyWorktreeVerification, captureVerificationTarget } from "../engine/worktree-verification.ts";
 import { combineSignals } from "../engine/signals.ts";
@@ -52,10 +51,6 @@ export interface BuildEngineDeps {
 	runLimits: RunLimits;
 	bus: InProcessBus;
 	supervisorHandle: string;
-	/** The live terminal-result archive (a GETTER: the owning session can change across runs).
-	 *  Feeds both engines' reference-handoff preflight + scoped `read_result` readers.
-	 *  Absent ⇒ reference-handoff legs fail closed on both engines (no archive to page). */
-	resultArchive?: () => ResultArchiveView | undefined;
 	/** Breadcrumb for a provider reroute (toast + log); absent ⇒ silent, as before. */
 	onFallback?: (info: { from: string; to: string; agent: string }) => void;
 	/** Injected git runner for the non-worktree files-changed report (tests only); defaults to
@@ -71,7 +66,7 @@ export type BuildEngine = (
 	onProgress?: (s: ProgressSnapshot) => void,
 	engOpts?: {
 		async?: boolean;
-		/** Wrap the engine in `withModelFallback` (default true). Strategy/flow builds pass
+		/** Wrap the engine in `withModelFallback` (default true). Strategy builds pass
 		 *  `false`: there the SDK's own main-model recovery is the ONE reroute, so an arbitrary
 		 *  provider must not be substituted underneath a member the user pinned. */
 		providerFallback?: boolean;
@@ -83,7 +78,7 @@ export type BuildEngine = (
 ) => StrategyEngine;
 
 /** Every engine run an extension-factory instance has in flight, tracked or not (delegate, council,
- *  flow, Mind worker, `/orchestrate`, `/flow`, mandated orchestration). Keyed by its PersonaController:
+ *  Mind worker, `/orchestrate`, mandated orchestration). Keyed by its PersonaController:
  *  the one per-extension-factory-instance object both this builder and the shutdown hook already hold,
  *  so concurrent factory instances in one process never wait on each other's runs. */
 const inFlightRuns = new WeakMap<PersonaController, Set<Promise<unknown>>>();
@@ -109,7 +104,7 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 		const {
 			agents, contractDefs, controller, host, config, personaConfigs, lastCtx, workerSpineText,
 			engineFactories, makeBrokerDeps, userAgentDir, childPiSettingsEnv, runLimits: RUN_LIMITS,
-			bus, supervisorHandle: SUPERVISOR, onFallback, resultArchive,
+			bus, supervisorHandle: SUPERVISOR, onFallback,
 		} = d();
 			const resolveAgent = (n: string): AgentConfig | undefined => engOpts?.agentOverride?.name === n ? engOpts.agentOverride : agents.find((a) => a.name === n);
 			// A named contract file (contracts/<name>.contract.json) wins; "default" is the built-in.
@@ -176,9 +171,6 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 				if (onProgress) deps.childOptions.onProgress = onProgress;
 				const brokerDeps = getBrokerDeps();
 				if (brokerDeps) deps.broker = brokerDeps;
-				// Reference-handoff legs page the owning session's terminal archive (strict preflight
-				// + scoped reader); the getter is read at LEG time so a mid-run session switch is seen.
-				if (resultArchive !== undefined) deps.resultArchive = resultArchive;
 				// Peer messaging obeys the persona's bus capability, and blocking asks are honoured
 				// only for async runs — same guards as the inproc engine below (spec B7 / §4.9).
 				const caps = controller.capabilities;
@@ -207,7 +199,6 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 				// can't answer, so blocking there would deadlock; the tool downgrades to one-way).
 				ideps.bus = bus;
 				ideps.supervisorHandle = SUPERVISOR;
-				if (resultArchive !== undefined) ideps.resultArchive = resultArchive;
 				if (controller.activePersona?.coaching) ideps.coaching = true;
 				// Peer messaging obeys the persona's bus capability (canUseBus; Task: sibling peer comm).
 				const caps = controller.capabilities;
@@ -232,7 +223,6 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 				if (onProgress) deps.childOptions.onProgress = onProgress;
 				const brokerDeps = getBrokerDeps();
 				if (brokerDeps) deps.broker = brokerDeps;
-				if (resultArchive !== undefined) deps.resultArchive = resultArchive;
 				// Peer messaging obeys the persona's bus capability, and blocking asks are honoured
 				// only for async runs — same guards as the inproc engine above (spec B7 / §4.9).
 				const caps = controller.capabilities;

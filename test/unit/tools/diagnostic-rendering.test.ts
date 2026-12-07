@@ -30,10 +30,10 @@ function tools(): Map<string, ToolDefinition> {
 	return registered;
 }
 
-function render(tool: ToolDefinition, result: { content: { type: "text"; text: string }[]; details: unknown; isError?: boolean }, expanded: boolean, isError: boolean, lastComponent?: Component): Component {
+function render(tool: ToolDefinition, result: { content: { type: "text"; text: string }[]; details: unknown; isError?: boolean }, expanded: boolean, isError: boolean, lastComponent?: Component, args: Record<string, unknown> = {}): Component {
 	assert.ok(tool.renderResult);
 	return tool.renderResult(result, { expanded, isPartial: false }, theme, {
-		args: {}, toolCallId: "host-call", invalidate() {}, lastComponent, state: {}, cwd: "/repo",
+		args, toolCallId: "host-call", invalidate() {}, lastComponent, state: {}, cwd: "/repo",
 		executionStarted: true, argsComplete: true, isPartial: false, expanded, showImages: false,
 		isError, durationMs: undefined, outputPad: 0,
 		keyText: () => "alt+e", keyHint: (_id: string, description: string) => `alt+e ${description}`,
@@ -77,9 +77,9 @@ const runs: AsyncRun[] = [
 ];
 reports.set("delegate", { text: buildCompletionReport(runs, fenceUntrusted, { bounded: false }), details: {} });
 reports.set("council", { text: fenceUntrusted(prose), details: { ok: false, body: prose, error: "one member failed", failureKind: "provider" } });
-reports.set("flow", { text: fenceUntrusted(prose), details: { ok: false, failedPhase: "inspect", error: "one leg failed", failureKind: "provider" } });
 
 for (const [name, tool] of tools()) {
+	if (!reports.has(name)) continue;
 	test(`${name}: real reports retain native Markdown and its cache even when some legs failed`, () => {
 		const report = reports.get(name)!;
 		const result = { content: [{ type: "text" as const, text: report.text }], details: report.details };
@@ -114,25 +114,22 @@ test("delegate's id-only launch fallback says what launched without repeating th
 	assert.equal(card, "launched 7, 8 · 1 task dropped (max children)");
 });
 
-for (const name of ["council", "flow"]) {
-	test(`${name}: provider failures show the reason, keep sibling output, and retain the raw diagnostic on expansion`, () => {
-		const error = '[operator · zai/glm-5.4 +dyn(skills)] API 429 {"error":{"message":"Capacity exhausted","request_id":"req-44"}}';
-		const partial = "Sibling completed the review.";
-		const body = name === "flow" ? `${partial}\n\nFlow failed at phase "lint": ${error}` : partial;
-		const details = { ok: false, error, failureKind: "provider", ...(name === "flow" ? { failedPhase: "lint" } : { body }) };
-		const content = name === "flow" ? `${fenceUntrusted(body)}\n\nFlow failed at phase "lint" (provider): ${JSON.stringify(error)}` : fenceUntrusted(body);
-		const result = { content: [{ type: "text" as const, text: content }], details };
-		const tool = tools().get(name)!;
-		const compact = text(render(tool, result, false, true));
-		assert.match(compact, /Capacity exhausted/);
-		assert.match(compact, /Sibling completed/);
-		assert.match(compact, /expand/);
-		assert.doesNotMatch(compact, /\+dyn|request_id|API 429/);
-		assert.match(text(render(tool, result, true, true)), /req-44/);
-	});
-}
+test("council: provider failures show the reason, keep sibling output, and retain the raw diagnostic on expansion", () => {
+	const error = '[operator · zai/glm-5.4 +dyn(skills)] API 429 {"error":{"message":"Capacity exhausted","request_id":"req-44"}}';
+	const partial = "Sibling completed the review.";
+	const details = { ok: false, error, failureKind: "provider", body: partial };
+	const result = { content: [{ type: "text" as const, text: fenceUntrusted(partial) }], details };
+	const tool = tools().get("council")!;
+	const compact = text(render(tool, result, false, true));
+	assert.match(compact, /Capacity exhausted/);
+	assert.match(compact, /Sibling completed/);
+	assert.match(compact, /expand/);
+	assert.doesNotMatch(compact, /\+dyn|request_id|API 429/);
+	assert.match(text(render(tool, result, true, true)), /req-44/);
+});
 
 for (const [name, tool] of tools()) {
+	if (name === "flow") continue; // the script-flow card renders its own result text; see the flow tool's tests
 	test(`${name}: a native one-line provider rejection has a short cause with the original available on expand`, () => {
 		const diagnostic = 'API 429 {"error":{"message":"Capacity exhausted","request_id":"req-44"}}';
 		const result = { content: [{ type: "text" as const, text: diagnostic }], details: {} };
@@ -144,21 +141,24 @@ for (const [name, tool] of tools()) {
 	});
 }
 
-for (const name of ["flow", "council"]) {
-	test(`${name}: its own host failure line does not repeat the same cause from the heading`, () => {
-		const raw = '[scout · provider/model] API 429 {"message":"Try again later."}';
-		const result = { content: [{ type: "text" as const, text: `${name} failed: ${raw}` }], details: { ok: false, error: raw } };
-		const card = text(render(tools().get(name)!, result, false, true));
-		assert.equal(card.split("Try again later.").length, 2, card);
-		assert.doesNotMatch(card, /\(no (?:output|ruling)\)/);
-		assert.match(card, /expand/);
-	});
-}
+test("council: its own host failure line does not repeat the same cause from the heading", () => {
+	const raw = '[scout · provider/model] API 429 {"message":"Try again later."}';
+	const result = { content: [{ type: "text" as const, text: `council failed: ${raw}` }], details: { ok: false, error: raw } };
+	const card = text(render(tools().get("council")!, result, false, true));
+	assert.equal(card.split("Try again later.").length, 2, card);
+	assert.doesNotMatch(card, /\(no (?:output|ruling)\)/);
+	assert.match(card, /expand/);
+});
 
-test("an expanded multiline worker diagnostic retains only its quoted original", () => {
-	const raw = 'API response {"message":"Capacity exhausted"}\nWorker detail req-74.';
-	const result = { content: [{ type: "text" as const, text: fenceUntrusted(raw) }], details: { ok: false, error: raw } };
-	const expanded = text(render(tools().get("flow")!, result, true, true));
-	assert.match(expanded, /│[^\n]*Worker detail req-74/);
-	assert.equal(expanded.split("req-74").length - 1, 1, expanded);
+test("flow: the script is the hidden launch request, and a failure leads with its cause", () => {
+	const flow = tools().get("flow")!;
+	const args = { script: "return await tools.delegate({ agent: 'scout', task: 'look' });" };
+	const receipt = { content: [{ type: "text" as const, text: "Launched flow run-1 (script) in the background" }], details: { runId: "run-1" } };
+	assert.match(text(render(flow, receipt, false, false, undefined, args)), /^launched run-1\n.*expand/);
+	const open = text(render(flow, receipt, true, false, undefined, args));
+	assert.ok(open.includes(`Script:\n${args.script}`), open);
+	assert.match(open, /Launched flow run-1/);
+	const failure = { content: [{ type: "text" as const, text: 'flow failed: "Error: gave up (line 2)"' }], details: { error: "Error: gave up (line 2)" } };
+	assert.match(text(render(flow, failure, false, true, undefined, args)), /^failed · Error: gave up \(line 2\)\n.*expand.*$/);
+	assert.ok(text(render(flow, failure, true, true, undefined, args)).includes(args.script));
 });

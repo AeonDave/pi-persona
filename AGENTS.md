@@ -26,7 +26,7 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   in an isolated directory and appends its bin path to `GITHUB_PATH` (use a temporary path file locally).
 - Live end-to-end (REAL model calls, spends tokens): `npm run drive -- --persona <name> --model <provider/id> "<prompt>"`
   - `drive.ts` exits non-zero and prints `[persona] ...` when the requested persona is not installed.
-  - Control ops: `LIVE_MODEL=<provider/id> node --import tsx scripts/control-test.mjs` (STEER/STOP/RESUME)
+  - Control ops: `LIVE_MODEL=<provider/id> node --import tsx scripts/control-test.mjs` (STEER/STOP)
   - Interactive wake contract (manual, spends tokens, refuses without `LIVE_MODEL`):
     `LIVE_MODEL=<provider/id> npm run smoke:wake` — RPC session, 3-leg `delegate` fan-out, asserts ONE
     wake carrying all results and no peek/timer/sleep polling before it. Run it before a release.
@@ -78,12 +78,13 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   notably a headless `mcp: true` leg whose `pi-mcp-adapter` hangs on interactive OAuth; `adapter.ts`
   turns that (turns===0 + `spec.mcp`) into a clear pre-auth remedy instead of an opaque timeout.
   The child engine delivers the task over **stdin** (`pi -p` prepends piped stdin) — never argv,
-  which would hit Windows' ~32 KiB command-line cap on flow-phase tasks. Every delegate leg, and every
-  tracked `council`/`flow` run (one slot for the whole run), headless included, shares one
+  which would hit Windows' ~32 KiB command-line cap on long tasks. Every delegate leg, and every
+  tracked `council` run (one slot for the whole run), headless included, shares one
   `maxConcurrency` launch pool (`Semaphore` in `orchestration/parallel.ts`), so a fan-out can't open more
-  concurrent sessions than that; the run's own budget (`orchestration/run-budget.ts`) gates the legs
-  INSIDE a run. It bounds one tool run: one council / `/orchestrate` / mandated run, or one whole flow
-  invocation across its phases, which share its child count, token total and concurrency (a resume starts
+  concurrent sessions than that; a `flow` takes no slot, because the runs its script launches take their
+  own. The run's own budget (`orchestration/run-budget.ts`) gates the legs
+  INSIDE a run. It bounds one tool run: one council / `/orchestrate` / mandated run, whose legs share
+  its child count, token total and concurrency (a resume starts
   fresh; `timeoutMs` stays per leg).
   Any event re-arms the idle window (a chatty tool is never killed), but stall credit follows one rule,
   `madeHeadway` (`engine/async.ts`): raw tool-output chunks earn none, so a leg whose tool streams forever
@@ -96,7 +97,7 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   gate admission using completed usage, so already-running legs can overshoot the threshold.
   A limit never throws and never cancels: a leg it cannot admit is that leg's own result
   (`failureKind: "limit"`, engine not called, no child used), running legs finish and are kept, and
-  each strategy returns what it already paid for (a flow keeps every failed phase's partial output; a voting strategy never falls back to
+  each strategy returns what it already paid for (a voting strategy never falls back to
   best-by-confidence over a panel a limit cut short).
   In-process cancellation and deadlines cover session construction; coaching exemptions apply
   after it finishes. A cancelled factory's late session is retired (bounded `session_shutdown`
@@ -129,7 +130,7 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   policy (OpenAI-family → OpenAI providers; Claude-family → the native Claude provider). A caller may
   explicitly opt a pinned run into cross-provider recovery. Only `failureKind === "provider"` reroutes;
   abort/timeout/contract/unknown/agent are terminal.
-  Strategy/council/flow runs disable that provider search and use SDK-level main-only recovery:
+  Strategy/council runs disable that provider search and use SDK-level main-only recovery:
   `provider`/`unknown-model` may retry ONCE on the current supervisor model, including a saved or
   inline-pinned choice (explicit user-authorized exception). Never borrow a peer model, never restart
   a stopped/timed-out/contract-failed leg, and charge each attempt to child/token limits and usage.
@@ -172,14 +173,11 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   `tools/background-run.ts` (`createBackgroundRuns`): interactive, ONE tracker run rooted at
   `async:<runId>` (receipt now, one completion follow-up); headless, the same run joined inline. A
   persona's `council:` defaults resolve exactly as before when the call omits strategy/roster/params; the
-  mandated `orchestration:` path stays pre-turn and inline, and `/orchestrate`, `/flow` and that path
-  register their own abort under their root row (`visibleRoot`). A rejected `gate: true` returns
-  `stoppedAtGate` (`ok` stays false, so mandatory flows still fail closed; a tracker run settles
-  `stopped`); on a phase with no dependents a rejection blocks nothing and the flow stays `ok`. Every `session_shutdown` (reload included) stops everything: it cancels timers, monitors
+  mandated `orchestration:` path stays pre-turn and inline, and `/orchestrate` and that path
+  register their own abort under their root row (`visibleRoot`). Every `session_shutdown` (reload included) stops everything: it cancels timers, monitors
   and scripts, aborts every run, waits up to one 12 s deadline for workers to settle with their own
-  results, then force-settles stragglers and closes the broker. Stop-all, checkpoint waits,
-  operator-result hand-off, run ids, restore honesty, flow journal identity (`flowRunHash`) and
-  retention are in
+  results, then force-settles stragglers and closes the broker. Stop-all,
+  operator-result hand-off, run ids, restore honesty and retention are in
   [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#supervision--the-waiting-model).
   Routine async status is opt-in (`checkInEveryMs=0` by default); ordinary progress stays in live rows/F9.
   Each newly detected stall and genuine progress resume after a reported stall is a durable,
@@ -190,6 +188,41 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   text, `intercom result { to: runId }` retrieves a settled run. Both explicit and automatic inbox
   drains retain bounded history (256 messages / 256,000 body characters). Ask settlement clears
   unread and buffered prompts; broker errors/cancellation remain correlated to the original request.
+- **Flow** (`src/tools/flow.ts`, `src/flow/{sandbox,scope}.ts`): the model writes a JavaScript script and
+  `flow` runs it as ONE tracked background run (receipt now, one completion; headless joins inline). It is
+  for work whose later steps depend on earlier results, or when the user asks for one; it never replaces
+  `delegate` for one worker or one plain batch, and the tool description says so. The script runs in a
+  QuickJS WebAssembly VM (`quickjs-wasi`, loaded on first use): no Node APIs, modules, network or timers,
+  64 MiB, 2 s of computation between awaits, 64 KiB of source, 1 MiB of result, JSON only across the boundary. Never run a
+  script with `node:vm` or in-process: that would let a persona without `bash` run code.
+  `tools.<name>(args)` forwards to Pi's `ctx.executeTool`, so a call a script makes passes the validation,
+  `tool_call`/`tool_result` hooks and permission checks of a call the model makes; never add a second
+  admission path. `flow` is `model-only`, so a script cannot start a flow. One ceiling (`FLOW_MAX_CALLS`,
+  256 tool calls) ends a runaway loop. A failed or blocked tool is a value for the script; a script
+  error, the ceiling, a stop or a stale session ends the flow and stops what it left running.
+  `delegate` and `council` called by a script are JOINED: `flowOf(callId)` (`flow/scope.ts`) makes them
+  wait through the existing `runs.settle` and return the worker's own text in the nested result's
+  `details` (`flowResults`), never the fenced report. A call is the script's only when it runs in the
+  flow's `AsyncLocalStorage` scope AND its id starts with the flow call's id; never use one test alone
+  (nested ids restart at every `agent_end`; the scope also covers a timer a script armed, which can wake
+  the supervisor inside it). A tool's `execute` receives no `parentToolCallId`, and Pi documents the
+  `<calling id>/<n>` format, so the id prefix is the only test available there; hooks, which do receive
+  `parentToolCallId`, keep using it. A joined worker is an ordinary tracked run under
+  the flow's row, still a background leg in an interactive session, and saves no conversation for
+  continuation. The flow's root takes no launch slot, is not classed as a writer and has no usage of its own.
+  A nested result is not stored, and Pi folds its usage into the calling result only while that call is
+  open, so a script's call bills nothing (`runs.settle`, `intercom result`): a headless flow's own result
+  carries its workers' usage (`details.settledRuns`); interactively it stays uncollected child spend in
+  `persona-cost`, like any background leg.
+  A script is not a turn, so the guards of the supervisor's turn leave its calls alone: an Exocom ask
+  that arrives mid-flow holds the model's own calls, not the script's (an unreadable ledger still fails
+  mutation closed for both); a script's `intercom peek`/`result`
+  skip `PollGuard` and carry no persistence note; turn-boundary telemetry leaves a running script's open
+  calls to their own results (`inRunningFlow`). Each call is checked against the persona active when it runs.
+  The script's return value is untrusted: fenced and bounded like any completion. There is no approval
+  primitive, journal, resume or saved script; a decision for the operator goes between two flows.
+  Calling `ctx.executeTool` after the launching call returned is not promised by Pi's documentation:
+  `test/integration/flow-script-sdk.test.ts` is the guard at every host upgrade.
 - **Worktree verification**: optional `AgentRunSpec.verification` / `delegate.verification` runs
   a bounded foreground shell command in the exact isolated checkout before artifact export.
   `core/worktree-verification.ts` owns the spec; `engine/worktree-verification.ts` reuses the
@@ -253,8 +286,7 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   reminder and the sync-result persistence one) and the `renderCompletion` / `intercom result` paths,
   which take their `scan` through the same gate — so a collected report carries no note either.
   Its standing counterpart is the **delegation brief** (`core/brief.ts`): `before_agent_start` appends
-  a live, capability-filtered roster (agents, teams and flows, with descriptions and gated flows tagged in
-  headless sessions) + a hand-off default (with one decision-class → method line, checked against the
+  a live, capability-filtered roster (agents and teams, with descriptions) + a hand-off default (with one decision-class → method line and one clause on when a `flow` earns its place, checked against the
   registry) to the system-prompt TAIL every turn — discovery that survives context burn.
 - **Sibling peer comm**: a strategy can opt a run into direct sibling messaging
   (`AgentRunSpec.peers` — the `debate` strategy does). The child gets a `contact_peer` tool
@@ -309,6 +341,7 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   optional `available`/`busy`/`away` status; absent status is unknown, and profiles confer no access.
   During a pending ask, only settlement, `exocom_name`, status, explicit collaboration reads and
   read-only filesystem tools remain available: profile `get` is allowed, but `set` and `clear` are not.
+  The gate holds the model's own calls; a nested call (a flow already running) continues, like a running worker.
   Naming remains metadata and does not answer the ask. Joining requires `canUseBus` plus at least one
   callable ask closer (`exocom_answer` or `exocom_decline`) and is rechecked on persona changes.
   Accepted postcards pending at `/reload` use a bounded, one-use native session entry
@@ -411,14 +444,14 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
 
 - `src/core/` — pure kernel: frontmatter, permissions, contract (+`parseContract`), config, discovery, fence (`fenceUntrusted`), brief (`buildDelegationBrief` — the per-turn roster + standing hand-off default; `buildExocomBrief` — the per-turn exocom peer roster, the peer-vs-sub-agent split, and the relevance bound on a peer exchange), `code-outline.ts` (AST-only declaration extraction from an already-parsed tree), timer (`TimerScheduler` — the alarm engine behind the `timer` tool), session-runs (pure restore-notice helper: what a reload/resume lost + the run-id counter), types.
 - `src/engine/` — `child.ts`, `inproc.ts` (default), `adapter.ts`, `async.ts` (async tracker/peek), `worktree.ts` (git-worktree isolation), `stream.ts` (event→state).
-- `src/orchestration/` — `sdk.ts` (`agent`/`parallel`/`reduce`), `strategy.ts` (registry), `strategies/*.ts`, `voting.ts`, `flow*.ts` (DAG + JSONL journal + checkpoint gates), `roster.ts` (teams + `rosterSpec`: a roster member is a bare name OR an inline `{ agent, role, model, skills }` that specialises one agent — every strategy runs members through `rosterSpec`).
+- `src/orchestration/` — `sdk.ts` (`agent`/`parallel`/`reduce`), `strategy.ts` (registry), `strategies/*.ts`, `voting.ts`, `roster.ts` (teams + `rosterSpec`: a roster member is a bare name OR an inline `{ agent, role, model, skills }` that specialises one agent — every strategy runs members through `rosterSpec`).
 - `src/bus/` — `inproc.ts` (handle-based bus: send/ask/reply/onMessage), `contact.ts` (child `contact_supervisor` tool), `peers.ts` (child `contact_peer` sibling tool — one-way, engine-scoped), `broker/` (cross-process relay, on by default: `paths.ts`/`framing.ts`/`messages.ts` pure, `host.ts`/`client.ts` over `node:net`; `PI_PERSONA_BROKER=off` restores pre-broker spawn). `src/bridge.ts` — the child-mode-only wiring loaded when `PI_PERSONA_BUS` is set.
 - `src/persona/` — `persona.ts` (parse + `expandCouncilPreset`), `controller.ts`, `gating.ts`, `orchestrate.ts`, `config-store.ts` (pure model helpers), `settings-store.ts` (sole persistent settings owner).
 - `src/tools/` — `delegate.ts`, `intercom.ts`, `exocom.ts`, `code-outline.ts` (bounded source adapter) + `code-outline-parser.ts` (lazy WASM resource loader), `background-run.ts` (tracked background council/flow runs: `launch`/`settle`, `TrackedRun`). `src/ui/` — agent-tree/overlay, model-picker, `presentation.ts` (the collapsed-card compaction/sanitization helpers), `wake-rows.ts` (the monitor/timer → tree-row projection), `usage.ts`. `src/extension.ts` — the orchestration ExtensionFactory (wires tools/commands/hooks/engines).
 - Bundled data-driven assets (discovery precedence builtin < user `~/.pi/agent/persona` < project `.pi/`):
   `personas/*.md`, `agents/*.md` (personas+agents share a folder, split by `persona: true` — a
   persona and an agent must NOT share a name; e.g. `researcher` is the persona, `research` the agent),
-  `teams.yaml`, `flows/*.flow.json`, `contracts/*.contract.json`, `presets/*.preset.json`.
+  `teams.yaml`, `contracts/*.contract.json`, `presets/*.preset.json`.
   When Pi declines project trust, omit the workspace layer and keep the remaining catalog sources.
 - Personas/agents load ONLY from the user dir (`~/.pi/agent/persona/agents`) and project `.pi/agents` —
   the bundled `personas/`+`agents/` are a **seed source, not a live discovery layer**, so a fresh
@@ -428,7 +461,7 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   `.pi-persona-seeded`). Release prep: add the previous tag's digest
   to `LEGACY_SEEDED_DEFAULTS` for every changed persona/agent (the guard test in `seed.test.ts` prints the row).
   F8 and `/doctor` point to `/persona seed` when no personas are installed. Contracts/presets/teams keep a builtin layer (they aren't personas).
-- `scripts/` — `drive.ts` (headless `pi -p` log) + `drive-status.ts` (its pure exit-code/status projection), `control-test.mjs`, `flow-test.ts`, `live-suite.mjs` (every strategy/mode against a real model), `exocom-smoke.mjs` (real socket/pipe round-trip, chat + semantic ask; run via `npm run smoke:exocom`). `demo/` records the README GIFs: the real Pi TUI in a pseudo-terminal with scripted model replies (`record.mjs` → `render.mjs`; scenarios in `demo/scenarios/`, recorder dependencies live outside the repository — see the `record.mjs` header); `demo/svg.mjs` renders `assets/workflow.svg` to `assets/workflow.png`. `test/` — unit + integration.
+- `scripts/` — `drive.ts` (headless `pi -p` log) + `drive-status.ts` (its pure exit-code/status projection), `control-test.mjs`, `live-suite.mjs` (every strategy/mode against a real model), `exocom-smoke.mjs` (real socket/pipe round-trip, chat + semantic ask; run via `npm run smoke:exocom`). `demo/` records the README GIFs: the real Pi TUI in a pseudo-terminal with scripted model replies (`record.mjs` → `render.mjs`; scenarios in `demo/scenarios/`, recorder dependencies live outside the repository — see the `record.mjs` header); `demo/svg.mjs` renders `assets/workflow.svg` to `assets/workflow.png`. `test/` — unit + integration.
 
 ## Adding a new X (data-driven — usually no core change)
 
@@ -469,18 +502,8 @@ of a service other Pi sessions are using. Skill Optimizer remains independent.
    tools work — the default in-process engine leaves them "not initialized"; also settable per-leg
    via `delegate`'s `mcp: true` / `AgentRunSpec.mcp`. Pass a server session id in the task to share
    an HTTP backend's state).
-4. **Team**: one line in `teams.yaml` (`name: [agent, ...]`), or per-member `- { agent, role, model?, skills?, timeoutMs? }` (`timeoutMs` = that member's idle window, the council/flow counterpart of `delegate`'s) to build an ensemble of perspectives from ONE agent (e.g. `review` is one `reviewer` × 4 lens roles; `design` pairs `architect` + `reviewer` for `critic-loop`). Same-agent members are disambiguated in the live tree by a role hint (`reviewer · SECURITY`) via `rosterNodeKeys`/`roleHint` (`roster.ts`) + the SDK's per-run key (`sdk.ts`), so four lenses show as four steerable nodes — keep the seeding loops and the SDK key derivation in lockstep if you touch either.
-5. **Flow**: `flows/<name>.flow.json` — phases + `needs`, optional `gate: true` (checkpoint)
-   or `gate: "plan"` (review and transfer an approved plan). Keep the saved receipt bound to
-   the displayed content and the workspace. Keep operator notes separate from worker prose,
-   deliver each checkpoint's note once to its descendants, and retain inherited notes when
-   parking a later plan. A parked flow must never release its old dependents. A final checkpoint's
-   note travels as `FlowOutcome.operatorNotes`, beside the fenced report and never inside it: each
-   supervisor hand-off (inline `flow` result, mandated prompt, `/flow` report, the turn that reads a
-   background completion) delivers it once, and the archived report stays worker prose. A phase that failed beside a saved plan is still
-   reported as a failure unless the operator opens the plan in a clean session (`flowParked`); a
-   phase blocked by a rejected checkpoint is not a failure.
-6. **Contract**: `contracts/<name>.contract.json` (request via `outputContract`). **Preset**: `presets/<name>.preset.json`.
+4. **Team**: one line in `teams.yaml` (`name: [agent, ...]`), or per-member `- { agent, role, model?, skills?, timeoutMs? }` (`timeoutMs` = that member's idle window, the council counterpart of `delegate`'s) to build an ensemble of perspectives from ONE agent (e.g. `review` is one `reviewer` × 4 lens roles; `design` pairs `architect` + `reviewer` for `critic-loop`). Same-agent members are disambiguated in the live tree by a role hint (`reviewer · SECURITY`) via `rosterNodeKeys`/`roleHint` (`roster.ts`) + the SDK's per-run key (`sdk.ts`), so four lenses show as four steerable nodes — keep the seeding loops and the SDK key derivation in lockstep if you touch either.
+5. **Contract**: `contracts/<name>.contract.json` (request via `outputContract`). **Preset**: `presets/<name>.preset.json`.
 
 ## Boundaries / deferred (do NOT rebuild as "missing")
 

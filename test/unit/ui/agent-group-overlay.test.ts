@@ -12,7 +12,7 @@ const TUI_STUB = { requestRender: () => {} } as unknown as TUI;
 function groupTree(): AgentTree {
 	const tree = new AgentTree(() => 0);
 	tree.add({ id: "group", label: "Review council", kind: "council" });
-	tree.add({ id: "phase", parentId: "group", label: "Review phase", kind: "phase" });
+	tree.add({ id: "phase", parentId: "group", label: "Review phase", kind: "delegate" });
 	tree.add({ id: "a", parentId: "phase", label: "Alpha", kind: "subagent", model: "provider/model-a", thinking: "xhigh", detail: "reading sources" });
 	tree.add({ id: "b", parentId: "group", label: "Bravo", kind: "subagent", status: "done", output: "Brief result: checks passed", model: "provider/model-b", thinking: "high", thinkingEffective: "medium" });
 	tree.add({ id: "c", parentId: "group", label: "Charlie", kind: "subagent", detail: "building" });

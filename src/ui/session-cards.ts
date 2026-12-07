@@ -269,7 +269,7 @@ function archivedProgramCard(source: "monitor" | "script", record: MonitorLogRec
 	};
 }
 
-interface ResultEntry { label?: string; content?: string; ok?: boolean; stoppedAtGate?: string; failureKind?: string; error?: string }
+interface ResultEntry { label?: string; content?: string; ok?: boolean; failureKind?: string; error?: string }
 interface ContentEntry { content?: string; kind?: "routine" | "stall" | "recovery"; runLabels?: unknown }
 /** Saved run-failure card data. The effort fields are optional: older entries render without them. */
 export interface RunFailureEntry { id: string; label: string; agent: string; model?: string; thinking?: ThinkingLevel; thinkingEffective?: ThinkingLevel; durationMs?: number; error: string }
@@ -371,9 +371,8 @@ export function registerSessionCards(pi: Pick<ExtensionAPI, "registerMessageRend
 		const data = entry.data;
 		if (!data) return undefined;
 		const full = sanitizeTerminalText(data.content || "(no output)");
-		const stopped = data.ok !== true && typeof data.stoppedAtGate === "string";
-		const state: State = stopped ? "attention" : data.ok === true ? "success" : data.ok === false ? "error" : "neutral";
-		const status = stopped ? `stopped · checkpoint ${compactInlineText(data.stoppedAtGate ?? "", { maxChars: 32 })}` : data.ok === true ? "complete" : data.ok === false ? "failed" : "unknown";
+		const state: State = data.ok === true ? "success" : data.ok === false ? "error" : "neutral";
+		const status = data.ok === true ? "complete" : data.ok === false ? "failed" : "unknown";
 		const report = projectFailureReport(full, state === "error" ? data.error : undefined);
 		const cause = compactVisibleText([data.failureKind, report.cause].filter(Boolean).join(" · "), { maxLines: 1, maxLineChars: 80 }).text;
 		const label = compactInlineText(data.label ?? "", { maxChars: 96 });

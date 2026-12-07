@@ -5,30 +5,7 @@ import { isFrame } from "../../../../src/bus/broker/messages.ts";
 import { MAX_MESSAGE_CHARS } from "../../../../src/bus/inproc.ts";
 
 const reqId = "12345678-1234-1234-1234-123456789abc";
-const ref = `result:${reqId}`;
 const token = "c".repeat(64);
-
-test("reader frames are closed, UUID-correlated and strictly range checked", () => {
-	assert.equal(isFrame({ t: "result_read", reqId, ref }), true);
-	assert.equal(isFrame({ t: "result_read", reqId, ref, offset: 0, limit: 16000 }), true);
-	assert.equal(isFrame({ t: "result_read_cancel", reqId }), true);
-	for (const patch of [{ reqId: "x" }, { ref: "../file" }, { offset: -1 }, { offset: 0.5 },
-		{ offset: "0" }, { offset: Number.MAX_SAFE_INTEGER + 1 }, { limit: 1 }, { limit: 16001 },
-		{ limit: null }, { session: "foreign" }, { path: "/secret" }]) {
-		assert.equal(isFrame({ t: "result_read", reqId, ref, ...patch }), false, JSON.stringify(patch));
-	}
-	assert.equal(isFrame({ t: "result_read_cancel", reqId, ref }), false);
-});
-
-test("reader registration validates the private token and forbids client grants", () => {
-	for (const base of [{ t: "register", handle: "child", token }, { t: "registered", handle: "child" }]) {
-		assert.equal(isFrame({ ...base, readerToken: "a".repeat(64) }), true);
-		for (const readerToken of ["", "a".repeat(63), "G".repeat(64), 1]) {
-			assert.equal(isFrame({ ...base, readerToken }), false);
-		}
-		assert.equal(isFrame({ ...base, readerToken: "a".repeat(64), grants: [ref] }), false);
-	}
-});
 
 test("register requires a 64-hex bus token and carries no client-asserted identity", () => {
 	assert.equal(isFrame({ t: "register", handle: "a1", token }), true);

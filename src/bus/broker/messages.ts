@@ -1,16 +1,12 @@
 /**
- * Wire-frame catalog and validators (spec B6). Child registration, messaging, steering,
- * peer discovery and result reads share explicit structural checks per frame type.
- *
- * Authenticated result_read/result_read_reply/result_read_cancel frames extend the same
- * connection with a closed bounded page contract. No archive summaries or client grants.
+ * Wire-frame catalog and validators (spec B6). Child registration, messaging, steering and
+ * peer discovery share explicit structural checks per frame type.
  * Pure module: no Pi imports, unit-tested.
  */
 
 import { MAX_MESSAGE_CHARS, type MsgKind } from "../inproc.ts";
-import { closedRecord, isReadReply, isReadRequest, type ReadReply, type ResultReadRequest } from "../result-reader.ts";
 
-/** A 32-byte hex credential: the per-child bus token and the result-reader grant share the shape. */
+/** The per-child bus token: a 32-byte hex credential. */
 export function isToken(value: unknown): value is string {
 	return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 }
@@ -20,11 +16,8 @@ function isRequestId(value: unknown): value is string {
 }
 
 export type Frame =
-	| { t: "register"; handle: string; token: string; readerToken?: string }
-	| { t: "registered"; handle: string; readerToken?: string }
-	| ({ t: "result_read"; reqId: string } & ResultReadRequest)
-	| { t: "result_read_reply"; reqId: string; result: ReadReply }
-	| { t: "result_read_cancel"; reqId: string }
+	| { t: "register"; handle: string; token: string }
+	| { t: "registered"; handle: string }
 	| { t: "send"; to: string; kind: MsgKind; text: string; msgId: string; expectsReply: boolean }
 	| { t: "sent"; msgId: string; delivered: boolean }
 	| { t: "cancel"; msgId: string }
@@ -40,6 +33,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Exactly these own enumerable data fields on a plain object: no hidden, accessor or extra keys. */
+function closedRecord(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
+	if (!isRecord(value)) return false;
+	const proto: unknown = Object.getPrototypeOf(value);
+	return (proto === Object.prototype || proto === null) && Reflect.ownKeys(value).every((key) => {
+		const d = Object.getOwnPropertyDescriptor(value, key);
+		return typeof key === "string" && keys.includes(key) && d?.enumerable === true && "value" in d;
+	});
+}
+
 function isMsgKind(value: unknown): value is MsgKind {
 	return value === "progress" || value === "decision" || value === "interview";
 }
@@ -51,25 +54,14 @@ function isPeerEntry(value: unknown): value is { handle: string; label: string }
 export function isFrame(value: unknown): value is Frame {
 	if (!isRecord(value)) return false;
 	switch (value.t) {
-		case "result_read": {
-			if (!closedRecord(value, ["t", "reqId", "ref", "offset", "limit"]) || !isRequestId(value.reqId)) return false;
-			const { t: _t, reqId: _id, ...request } = value;
-			return isReadRequest(request);
-		}
-		case "result_read_reply":
-			return closedRecord(value, ["t", "reqId", "result"]) && isRequestId(value.reqId) && isReadReply(value.result);
-		case "result_read_cancel":
-			return closedRecord(value, ["t", "reqId"]) && isRequestId(value.reqId);
 		case "register": {
 			// Identity (label, run group, peer opt-in) is what the supervisor recorded at spawn, never wire data.
-			if (!closedRecord(value, ["t", "handle", "token", "readerToken"]) || !isToken(value.token)) return false;
-			if ("readerToken" in value && !isToken(value.readerToken)) return false;
+			if (!closedRecord(value, ["t", "handle", "token"]) || !isToken(value.token)) return false;
 			return typeof value.handle === "string" && value.handle.length > 0 && value.handle.length <= 256;
 		}
 		case "registered":
-			return closedRecord(value, ["t", "handle", "readerToken"]) && typeof value.handle === "string"
-				&& value.handle.length > 0 && value.handle.length <= 256
-				&& (!("readerToken" in value) || isToken(value.readerToken));
+			return closedRecord(value, ["t", "handle"]) && typeof value.handle === "string"
+				&& value.handle.length > 0 && value.handle.length <= 256;
 		case "send":
 			return (
 				typeof value.to === "string" && value.to.length > 0 && value.to.length <= 256 &&

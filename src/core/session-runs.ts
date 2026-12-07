@@ -89,7 +89,8 @@ const idOf = (value: unknown): unknown => (value && typeof value === "object" ? 
  * The tracker run ids a persisted supervisor tool result names, read only where the value is the
  * tracker's own (a launch's return or a found run's id), never a model-supplied target:
  * `delegate` launch receipts (`runId`, `runIds[]`, `runs[].id`) and headless settles
- * (`settledRuns[].id`), `council`/`flow` launch receipts (`runId`), and a successful live
+ * (`settledRuns[].id`), `council`/`flow` launch receipts (`runId`), a headless `flow`'s joined runs
+ * (`settledRuns[].id`), and a successful live
  * `intercom result` (`action: "result"`, `ok: true`, a `status`: its `runId` is the found run's id).
  * Every other intercom `runId` echoes the call's `to` argument, so it is ignored.
  */
@@ -99,8 +100,8 @@ function toolResultRunIds(message: { toolName?: unknown; details?: unknown }): u
 	const d = details as { runId?: unknown; runIds?: unknown; runs?: unknown; settledRuns?: unknown; action?: unknown; ok?: unknown; status?: unknown };
 	switch (message.toolName) {
 		case "delegate": return [d.runId, ...idList(d.runIds), ...idList(d.runs).map(idOf), ...idList(d.settledRuns).map(idOf)];
-		case "council":
-		case "flow": return [d.runId];
+		case "council": return [d.runId];
+		case "flow": return [d.runId, ...idList(d.settledRuns).map(idOf)];
 		case "intercom": return d.action === "result" && d.ok === true && typeof d.status === "string" ? [d.runId] : [];
 		default: return [];
 	}

@@ -919,6 +919,8 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 		}
 	}
 
+	/** `agent_name` refuses a joined session (`exocom_name` names it), so it is not offered there. */
+	let agentNameHidden = false;
 	function syncExocomActiveTools(): void {
 		try {
 			const available = new Set(pi.getAllTools().map((tool) => tool.name));
@@ -934,6 +936,16 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 					active.add(name);
 					changed = true;
 				} else if (!allowed && active.delete(name)) {
+					changed = true;
+				}
+			}
+			if (exocomPlane !== undefined) {
+				if (active.delete("agent_name")) agentNameHidden = changed = true;
+			} else if (agentNameHidden) {
+				// Only what this function hid comes back, and only where the persona may call it.
+				agentNameHidden = false;
+				if (available.has("agent_name") && !active.has("agent_name") && (!caps || canCallTool(caps, "agent_name"))) {
+					active.add("agent_name");
 					changed = true;
 				}
 			}

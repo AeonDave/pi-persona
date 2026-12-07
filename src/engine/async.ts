@@ -78,7 +78,7 @@ export interface AsyncRun {
 	batch?: string;
 	/** Companion-owned maintenance settles to its owner without waking the supervisor model. */
 	delivery?: "companion";
-	/** What a running run is blocked on, when it is the OPERATOR (a flow checkpoint modal): shown in the
+	/** What a running run is blocked on, when it is the OPERATOR (the model picker a run opens before it starts): shown in the
 	 *  digest instead of a stall verdict, because silence while a human decides is not a wedge. */
 	awaiting?: string;
 }

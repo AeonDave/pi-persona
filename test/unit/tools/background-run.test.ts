@@ -76,7 +76,7 @@ test("the run takes ONE launch-pool slot and waits visibly behind a full pool; s
 	const first = parked();
 	const second = parked();
 	const a = h.runs.launch({ kind: "council", label: "council a", task: "a", inline: false }, first.work);
-	const b = h.runs.launch({ kind: "flow", label: "flow b", task: "b", inline: false }, second.work);
+	const b = h.runs.launch({ kind: "council", label: "council b", task: "b", inline: false }, second.work);
 	await tick();
 
 	assert.equal(h.tracker.peek(a)?.queued, undefined);
@@ -97,9 +97,9 @@ test("the run takes ONE launch-pool slot and waits visibly behind a full pool; s
 test("stopping a running run aborts the signal its work was handed and settles it stopped", async () => {
 	const h = harness();
 	let seen: AbortSignal | undefined;
-	const id = h.runs.launch({ kind: "flow", label: "flow gated", task: "t", inline: false }, (run) => new Promise<AgentResult>((resolve) => {
+	const id = h.runs.launch({ kind: "council", label: "council magi", task: "t", inline: false }, (run) => new Promise<AgentResult>((resolve) => {
 		seen = run.signal;
-		run.signal.addEventListener("abort", () => resolve({ agent: "flow", output: "partial plan", usage: emptyUsage(), ok: false, error: "cancelled", failureKind: "abort" }), { once: true });
+		run.signal.addEventListener("abort", () => resolve({ agent: "council", output: "partial ruling", usage: emptyUsage(), ok: false, error: "cancelled", failureKind: "abort" }), { once: true });
 	}));
 	await tick();
 	assert.equal(seen?.aborted, false);
@@ -110,7 +110,7 @@ test("stopping a running run aborts the signal its work was handed and settles i
 	assert.equal(seen?.aborted, true);
 	const run = h.tracker.peek(id)!;
 	assert.equal(run.status, "stopped");
-	assert.match(buildCompletionReport([run], (t) => t), /partial output before it was stopped:\npartial plan/, "the work done so far reaches the follow-up");
+	assert.match(buildCompletionReport([run], (t) => t), /partial output before it was stopped:\npartial ruling/, "the work done so far reaches the follow-up");
 });
 
 test("leg progress feeds cumulative tokens; only a leg's real headway refreshes the run's stall clock", async () => {
@@ -174,10 +174,10 @@ test("a failed run hands its output to the report's partial-output salvage; a th
 test("an operator wait is recorded on the run and clears when released", async () => {
 	const h = harness();
 	const p = parked();
-	const id = h.runs.launch({ kind: "flow", label: "flow gated", task: "t", inline: false }, p.work);
+	const id = h.runs.launch({ kind: "council", label: "council magi", task: "t", inline: false }, p.work);
 	await tick();
-	p.handle()!.onAwaiting("waiting for operator at checkpoint plan");
-	assert.equal(h.tracker.peek(id)?.awaiting, "waiting for operator at checkpoint plan");
+	p.handle()!.onAwaiting("waiting for operator to pick models");
+	assert.equal(h.tracker.peek(id)?.awaiting, "waiting for operator to pick models");
 	p.handle()!.onAwaiting(undefined);
 	assert.equal(h.tracker.peek(id)?.awaiting, undefined);
 	p.release(ok("done"));
@@ -264,7 +264,7 @@ test("a run tells its work whether the launching turn has ended: interactive is 
 	assert.deepEqual(seen, [true, false]);
 });
 
-test("a council or flow a run limit cut short settles 'failed', never 'stopped' (stopped is a user or gate stop)", async () => {
+test("a council or flow a run limit cut short settles 'failed', never 'stopped' (stopped is a user stop)", async () => {
 	const h = harness();
 	const p = parked();
 	const id = h.runs.launch({ kind: "council", label: "council magi", task: "ship it?", inline: false }, p.work);
@@ -273,4 +273,53 @@ test("a council or flow a run limit cut short settles 'failed', never 'stopped' 
 	await tick();
 	await tick();
 	assert.equal(h.tracker.list().find((run) => run.id === id)?.status, "failed");
+});
+
+test("a flow takes no launch slot and is not classed as a writer; a council takes one and is", async () => {
+	const h = harness(1);
+	const flow = parked();
+	const council = parked();
+	const flowId = h.runs.launch({ kind: "flow", label: "flow", task: "script", inline: false }, flow.work);
+	const councilId = h.runs.launch({ kind: "council", label: "council magi", task: "ship it?", inline: false }, council.work);
+	await tick();
+	// With ONE slot, both are admitted: the flow holds none, so the run its script launched is not starved.
+	assert.ok(flow.handle() && council.handle(), "the flow did not take the only slot");
+	assert.equal(h.tree.snapshot().find((node) => node.id === `async:${flowId}`)?.detail, undefined, "a flow waits for no slot, so it is never shown as queued");
+	assert.notEqual(h.tracker.peek(flowId)?.mutates, true, "a flow's own calls are tracked and classed one by one");
+	assert.equal(h.tracker.peek(councilId)?.mutates, true);
+	flow.release(ok("done"));
+	council.release(ok("ruling"));
+	await tick();
+});
+
+test("a run a flow's script waits for is not billed on the nested result: the flow's own result claims it", async () => {
+	const h = harness();
+	const scope = { callId: "call-1", rootId: "async:flow", onProgress: () => {}, joined: [] as string[] };
+	const p = parked();
+	const id = h.runs.launch({ kind: "council", label: "council", task: "t", inline: true, flow: scope }, p.work);
+	const settling = h.runs.settle([id], undefined, undefined, scope);
+	await tick();
+	h.childUsage.add(ok("x").usage); // what the engine wrapper records for the worker
+	p.release(ok("x"));
+	// A nested result never reaches the transcript: usage billed on it would vanish from every total.
+	assert.deepEqual((await settling).usage, emptyUsage());
+	assert.equal(h.childUsage.pending().input, 7, "the spend is still unbilled");
+	assert.deepEqual(scope.joined, [id]);
+	assert.equal((await h.runs.settle(scope.joined, undefined)).usage.input, 7, "the flow's own result carries it");
+	assert.equal(h.childUsage.pending().input, 0);
+});
+
+test("a council a flow's script convenes is a row under the flow's row", async () => {
+	const h = harness();
+	const scope = { callId: "call-1", rootId: "async:flow", onProgress: () => {}, joined: [] as string[] };
+	const nested = parked();
+	const own = parked();
+	const nestedId = h.runs.launch({ kind: "council", label: "council", task: "t", inline: true, flow: scope }, nested.work);
+	const ownId = h.runs.launch({ kind: "council", label: "council", task: "t", inline: true }, own.work);
+	assert.equal(h.tree.snapshot().find((node) => node.id === `async:${nestedId}`)?.parentId, "async:flow");
+	assert.equal(h.tree.snapshot().find((node) => node.id === `async:${ownId}`)?.parentId, undefined);
+	await tick();
+	nested.release(ok("ruling"));
+	own.release(ok("ruling"));
+	await tick();
 });

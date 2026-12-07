@@ -1,212 +1,204 @@
-/** `flow` tool — run a *.flow.json DAG. */
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
-import { expandDetailHint, failureDetails, isInline } from "../extension/shared.ts";
-import { fenceUntrusted } from "../core/fence.ts";
-import { resultReceiptHint } from "../results/retrieval.ts";
-import { flowDisposition, type FlowOutcome } from "../orchestration/flow-run.ts";
-import type { FlowSpec } from "../orchestration/flow.ts";
-import { compactInlineText, compactVisibleText, sanitizeTerminalText } from "../ui/presentation.ts";
-import { toolUsageField } from "../ui/usage.ts";
-import { sumUsage } from "../orchestration/reducers.ts";
+/**
+ * `flow` tool: a script the model writes, run as ONE tracked background run. The script calls the
+ * session's tools through Pi (`ctx.executeTool`), so a call it makes passes the validation, hooks and
+ * permission checks of a call the model makes; nothing is admitted here.
+ */
+import type { ExtensionAPI, ExtensionContext, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
+import type { AgentToolCallOutcome } from "@earendil-works/pi-agent-core";
 import { Text } from "@earendil-works/pi-tui";
-import { compactDiagnosticPreview, projectFailureReport } from "../ui/failure-report.ts";
+import { Type } from "typebox";
+import { extractJsonCandidate } from "../core/contract.ts";
+import { fenceUntrusted } from "../core/fence.ts";
+import { emptyUsage } from "../engine/stream.ts";
+import { expandDetailHint, failureDetails, isInline } from "../extension/shared.ts";
+import { HostStop, runScript, type HostFunction } from "../flow/sandbox.ts";
+import { runInFlow, type FlowResultDetails } from "../flow/scope.ts";
+import type { AgentResult } from "../orchestration/types.ts";
+import { resultReceiptHint } from "../results/retrieval.ts";
+import type { AgentTree } from "../ui/agent-tree.ts";
+import { compactDiagnosticPreview } from "../ui/failure-report.ts";
 import { renderPendingCall } from "../ui/pending-call.ts";
 import { createReportBody } from "../ui/report-body.ts";
-import { orchestrationLaunchLines, withOrchestrationRequest, type OrchestrationLaunchSnapshot } from "../ui/orchestration-launch.ts";
-import type { AgentResult, FailureKind } from "../orchestration/types.ts";
+import { compactInlineText, compactVisibleText, sanitizeTerminalText } from "../ui/presentation.ts";
+import { toolUsageField } from "../ui/usage.ts";
 import { launchReceipt, type BackgroundRuns, type TrackedRun } from "./background-run.ts";
+
+/** Tool calls one script may make. One ceiling ends a runaway loop over any tool. */
+export const FLOW_MAX_CALLS = 256;
 
 export interface FlowToolDeps {
 	get lastCtx(): ExtensionContext | undefined;
 	set lastCtx(value: ExtensionContext | undefined);
-	loadFlow(cwd: string, name: string): { ok: true; flow: FlowSpec } | { ok: false; error: string } | undefined;
-	listFlows(cwd: string): string[];
-	launchSnapshot(ctx: ExtensionContext, spec: FlowSpec): OrchestrationLaunchSnapshot;
-	runFlowVisible(ctx: ExtensionContext, spec: FlowSpec, task: string, tracked?: TrackedRun): Promise<FlowOutcome>;
-	/** Launch/join: a flow is one tracked run, like a delegate leg (see background-run.ts). */
+	/** Launch/join: a flow is one tracked run (see background-run.ts). */
 	runs: BackgroundRuns;
+	agentTree: Pick<AgentTree, "update">;
 }
 
-/** A finished flow as the tracker sees it. A checkpoint the operator declined is a STOP (the run settles
- *  "stopped", never "failed"); a cancelled run is an abort; anything else that is not ok is a failure. */
-function flowResult(name: string, outcome: FlowOutcome): AgentResult {
-	const base: AgentResult = {
-		agent: `flow ${name}`,
-		output: outcome.output || "(flow produced no output)",
-		usage: sumUsage(Object.values(outcome.results).map((r) => r.usage)),
-		ok: outcome.ok,
-	};
-	const disposition = flowDisposition(outcome);
-	if (disposition === "done") return base;
-	if (disposition === "stopped") {
-		const reason = outcome.approvedPlan ? `approved plan saved; open with /plans ${outcome.approvedPlan.planId}` : "not approved";
-		return { ...base, error: `stopped at checkpoint "${outcome.stoppedAtGate}": ${reason}`, failureKind: "abort" };
+interface FlowParams {
+	script: string;
+	args?: unknown;
+	name?: string;
+}
+
+/** `tools.<name>(args)` for the script; on the script's first line, so its line numbers are the script's. */
+const TOOLS = "const tools = new Proxy({}, { get: (_, name) => (typeof name === 'string' && name !== 'then' ? (input) => tool({ name, input }) : undefined) }); ";
+
+/** `data`: what the text says as JSON, when it says anything as JSON. */
+function withData<T extends { output: string }>(value: T): T & { data?: unknown } {
+	try {
+		return { ...value, data: JSON.parse(extractJsonCandidate(value.output)) };
+	} catch {
+		return value;
 	}
-	return { ...base, error: outcome.error ?? "flow failed", failureKind: outcome.cancelled ? "abort" : (outcome.failureKind ?? "agent") };
 }
 
-/** The runtime-owned cause of a failed flow, for the model: a sink that did succeed leaves a
- *  successful-looking fenced body, so the failed phase must be said OUTSIDE it. The error is
- *  child-derived text, so it is sanitized to one bounded line and quoted as data. */
-function flowFailureLine(outcome: FlowOutcome): string {
-	const phase = outcome.failedPhase ? ` at phase ${JSON.stringify(compactInlineText(outcome.failedPhase, { maxChars: 64 }))}` : "";
-	const kind = ` (${outcome.cancelled ? "abort" : (outcome.failureKind ?? "agent")})`;
-	return `Flow failed${phase}${kind}: ${JSON.stringify(compactInlineText(outcome.error ?? "flow failed", { maxChars: 200 }))}`;
+/** A tool outcome as the script receives it. A joined run answers with the worker's own text, and
+ *  `results` has one entry per worker at any count: a batch sized at run time keeps its shape at one. */
+function scriptValue(outcome: AgentToolCallOutcome): unknown {
+	const output = outcome.result.content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
+	const joined = (outcome.result.details as Partial<FlowResultDetails> | undefined)?.flowResults;
+	if (!joined) return withData({ ok: !outcome.isError, output });
+	const results = joined.map(withData);
+	return results.length === 1 ? { ...results[0], results } : { ok: !outcome.isError, output, results };
+}
+
+async function runFlow(ctx: ExtensionToolContext, d: FlowToolDeps, label: string, callId: string, params: FlowParams, run: TrackedRun, joined: string[]): Promise<AgentResult> {
+	// The script's own stop: the run's, and the end of the script, which stops what it left running.
+	const stop = new AbortController();
+	const onStop = (): void => stop.abort();
+	if (run.signal.aborted) stop.abort();
+	else run.signal.addEventListener("abort", onStop, { once: true });
+	let calls = 0;
+	let limited = false;
+	const show = (text: string): void => d.agentTree.update(run.rootId, { detail: compactInlineText(text, { maxChars: 120 }) });
+	const tool: HostFunction = async (request) => {
+		const { name, input } = request as { name: string; input: unknown };
+		if (++calls > FLOW_MAX_CALLS) {
+			limited = true;
+			throw new HostStop(`the script made more than ${FLOW_MAX_CALLS} tool calls`);
+		}
+		show(`${calls} call${calls === 1 ? "" : "s"} · ${name}`);
+		run.onProgress("script", { turns: calls });
+		try {
+			return scriptValue(await ctx.executeTool(name, input, { signal: stop.signal }));
+		} catch (error) {
+			// Pi returns tool failures as results; it throws only when this session was reloaded or replaced.
+			throw new HostStop(error instanceof Error ? error.message : String(error));
+		}
+	};
+	const log: HostFunction = async (text) => {
+		show(typeof text === "string" ? text : JSON.stringify(text));
+		return null;
+	};
+	try {
+		const scope = { callId, rootId: run.rootId, onProgress: run.onProgress, joined };
+		const ran = await runInFlow(scope, () => runScript(TOOLS + params.script, { host: { tool, log }, args: params.args, signal: stop.signal }));
+		// A stop wins over a script that returned while it arrived.
+		if (ran.ok && !run.signal.aborted) return { agent: label, output: typeof ran.value === "string" ? ran.value : JSON.stringify(ran.value, null, 2), usage: emptyUsage(), ok: true };
+		return { agent: label, output: "", usage: emptyUsage(), ok: false, error: ran.ok ? "stopped" : ran.error, failureKind: run.signal.aborted ? "abort" : limited ? "limit" : "agent" };
+	} finally {
+		run.signal.removeEventListener("abort", onStop);
+		stop.abort();
+	}
 }
 
 export function registerFlowTool(pi: ExtensionAPI, d: FlowToolDeps): void {
-	// ── flow tool (run a *.flow.json DAG over strategies; the supervisor self-launches) ──
-	const FlowToolParams = Type.Object({
-		name: Type.String({ description: "The flow to run — a *.flow.json by name (installed flows are listed in your sub-agents brief; the user can run /flow to list them)" }),
-		task: Type.String({ description: "The objective to run the flow on" }),
-	});
 	pi.registerTool({
 		name: "flow",
 		label: "Flow",
+		// Never callable from a script: a flow does not start a flow.
+		exposure: "model-only",
 		description: [
-			"Run a named flow — a declarative DAG over strategies (`*.flow.json`): phases each run a",
-			"strategy over a roster, wired by `needs`, fanning out where independent and threading each",
-			"phase's output into its dependents. Journaled: re-running the identical task resumes finished phases. Reach for it",
-			"when a task has a fixed multi-stage shape (e.g. gather → critique → decide) you want run",
-			"deterministically, end to end, rather than deciding each step yourself. Interactive sessions run it in",
-			"the BACKGROUND: you get a run id at once and ONE follow-up when it ends (a checkpoint waits for the",
-			"operator, not for you), so end your turn and never poll it; headless sessions block and return inline.",
-		].join(" "),
-		parameters: FlowToolParams,
-		async execute(_id, params, signal, _onUpdate, ctx) {
+			"Run a multi-step procedure as ONE background script. Use it only where it gives a real advantage:",
+			"later steps branch or loop on earlier results in a shape no `council` strategy names (items found,",
+			"then each verified, is `map`; one draft revised under critique is `critic-loop`), or the user asks",
+			"for a flow. It does not replace `delegate`: one worker or one plain parallel batch stays a `delegate` call.",
+			`\`script\` is the body of an async JavaScript function in a sandbox (no files, network, timers or imports; at most ${FLOW_MAX_CALLS} tool calls):`,
+			"- `await tools.<name>(args)` calls any tool you can call, with your usual arguments. It resolves to",
+			"  `{ ok, output, data }` and never throws: a refused or failed call is `ok: false`, so check it.",
+			"  `data` is the parsed value when `output` is JSON.",
+			"- `tools.delegate` and `tools.council` wait for their workers and resolve with the worker's own answer;",
+			"  `results` has one entry per worker. Every delegation rule still applies, a required `brief` included.",
+			"- `log(text)` shows progress; `args` is this call's `args`. Use `Promise.all` for parallel calls and",
+			"  `return` the result.",
+			"Interactive sessions get a run id at once and ONE completion when the script ends, so end your turn and",
+			"never poll it; headless sessions block and return inline. Example (find, fix, repeat until clean):",
+			"for (let round = 1; round <= args.rounds; round++) {",
+			"  const found = await tools.delegate({ agent: args.finder, brief: args.brief, task: `List the defects left in ${args.target} as a JSON array of {file, issue}; [] when clean.` });",
+			"  if (!found.ok) return { failed: found.output };",
+			"  if (found.data.length === 0) return { clean: true, round };",
+			"  const fixed = await tools.delegate({ tasks: found.data.map((d) => ({ agent: args.fixer, brief: args.brief, task: `Fix ${d.file}: ${d.issue}` })) });",
+			"  if (!fixed.ok) return { failed: fixed.output };",
+			"}",
+			"return { clean: false };",
+		].join("\n"),
+		parameters: Type.Object({
+			script: Type.String({ description: "The body of an async JavaScript function" }),
+			args: Type.Optional(Type.Unknown({ description: "Any JSON value; the script reads it as `args`" })),
+			name: Type.Optional(Type.String({ description: "A few words naming this flow on its status row" })),
+		}),
+		// Extensions that register tools late (MCP) finish the ones a script names before it runs.
+		reachesTools: (input) => (typeof input.script === "string" ? input.script.match(/\w+/g) ?? [] : []),
+		async execute(callId, params: FlowParams, signal, _onUpdate, ctx) {
 			d.lastCtx = ctx;
-			const parsed = d.loadFlow(ctx.cwd, params.name);
-			if (!parsed) {
-				const installed = d.listFlows(ctx.cwd);
-				const hint = installed.length > 0 ? `Installed flows: ${installed.join(", ")}.` : "No flows are installed — add a *.flow.json under .pi/flows/.";
-				return {
-					content: [{ type: "text", text: `no flow named "${params.name}". ${hint}` }],
-					details: failureDetails({ ok: false, error: `no flow named "${params.name}"` }),
-					isError: true,
-				};
+			const name = params.name ? compactInlineText(params.name, { maxChars: 48 }) : "";
+			const label = name ? `flow ${name}` : "flow";
+			// The same launch `delegate` uses: ONE tracked run. Interactive sessions get a receipt now and the
+			// result as ONE completion follow-up; headless sessions join the run before returning.
+			const inline = isInline(ctx);
+			const joined: string[] = [];
+			const id = d.runs.launch({ kind: "flow", label, task: compactInlineText(params.script, { maxChars: 200 }), inline }, (run) => runFlow(ctx, d, label, callId, params, run, joined));
+			if (!inline) {
+				return { content: [{ type: "text", text: launchReceipt("flow", id, name || "script", "when the script ends") }], details: { runId: id }, isError: false };
 			}
-			if (!parsed.ok) {
-				return {
-					content: [{ type: "text", text: `flow "${params.name}" is invalid: ${parsed.error}` }],
-					details: failureDetails({ ok: false, failureKind: "contract", error: parsed.error }),
-					isError: true,
-				};
+			const run = (await d.runs.settle([id], signal)).runs[0];
+			const result = run?.result;
+			// This result claims the spend of the runs the script waited for (the script's end stopped the rest).
+			const claimed = [...new Set(joined)];
+			const spent = await d.runs.settle(claimed, signal);
+			const usage = spent.usage;
+			// Only the runs billed here: one whose record was already evicted stays uncollected spend.
+			const settledRuns = spent.runs.map((joinedRun) => ({ id: joinedRun.id }));
+			if (!result?.ok) {
+				// The cause may quote text a worker wrote: one bounded line, as data.
+				const error = compactInlineText(result?.error ?? run?.error ?? run?.status ?? "the run record is gone", { maxChars: 300 });
+				return { content: [{ type: "text", text: `flow failed: ${JSON.stringify(error)}` }], details: failureDetails({ error, settledRuns }), isError: true, ...toolUsageField(usage) };
 			}
-			let launch: OrchestrationLaunchSnapshot | undefined;
-			try {
-				try {
-					const snapshot = d.launchSnapshot(ctx, parsed.flow);
-					launch = withOrchestrationRequest(snapshot, { task: params.task });
-				} catch {
-					// This is presentation metadata only; a settings/model lookup must not block the flow.
-					launch = withOrchestrationRequest(undefined, { task: params.task });
-				}
-				// The same launch `delegate` uses: ONE tracked run. Interactive sessions get a receipt now and
-				// the outcome as ONE completion follow-up; a checkpoint is the OPERATOR's modal and never wakes
-				// the model. Headless sessions join the run before returning (and reject every checkpoint).
-				const inline = isInline(ctx);
-				const ran: { outcome?: FlowOutcome } = {}; // the run's full outcome, which the tracker's AgentResult cannot carry
-				const id = d.runs.launch({ kind: "flow", label: `flow ${parsed.flow.name}`, task: params.task, inline }, async (run) => {
-					const finished = await d.runFlowVisible(ctx, parsed.flow, params.task, run);
-					ran.outcome = finished;
-					return flowResult(parsed.flow.name, finished);
-				});
-				if (!inline) {
-					const name = compactInlineText(parsed.flow.name, { maxChars: 64 });
-					return {
-						content: [{ type: "text", text: launchReceipt("flow", id, name, "when it ends; a checkpoint waits for the operator, not for you") }],
-						details: { runId: id, flow: name, launch },
-						isError: false,
-					};
-				}
-				const { runs, usage } = await d.runs.settle([id], signal);
-				const run = runs[0];
-				const outcome = ran.outcome;
-				if (!outcome) {
-					const message = run?.error ?? run?.result?.error ?? run?.status ?? "the run record is gone";
-					return { content: [{ type: "text", text: `flow failed: ${message}` }], details: failureDetails({ ok: false, error: message, launch }), isError: true };
-				}
-				const details = {
-					launch,
-					ok: outcome.ok,
-					failedPhase: outcome.failedPhase,
-					failureKind: outcome.failureKind,
-					error: outcome.error,
-					stoppedAtGate: outcome.stoppedAtGate,
-					...(run?.resultReceipt ? { resultReceipt: { ...run.resultReceipt } } : {}),
-				};
-				// An unapproved checkpoint is the operator's choice: the flow stopped, it did not fail.
-				const failed = flowDisposition(outcome) === "failed";
-				return {
-					content: [{ type: "text", text: `${outcome.operatorNotes ? `${outcome.operatorNotes}\n\n` : ""}${fenceUntrusted(outcome.output || "(flow produced no output)")}${failed ? `\n\n${flowFailureLine(outcome)}` : ""}${run?.resultReceipt ? `\n\n${resultReceiptHint(run.resultReceipt)}` : ""}` }],
-					details: failed ? failureDetails(details) : details,
-					isError: failed,
-					...toolUsageField(usage),
-				};
-			} catch (err) {
-				const message = err instanceof Error ? err.message : String(err);
-				return { content: [{ type: "text", text: `flow failed: ${message}` }], details: failureDetails({ ok: false, error: message, ...(launch ? { launch } : {}) }), isError: true };
-			}
+			const receipt = run?.resultReceipt ? `\n\n${resultReceiptHint(run.resultReceipt)}` : "";
+			return { content: [{ type: "text", text: `${fenceUntrusted(result.output)}${receipt}` }], details: { settledRuns }, isError: false, ...toolUsageField(usage) };
 		},
 		renderCall(args, theme, context) {
-			return renderPendingCall("flow", theme, context) ?? new Text(`${theme.fg("toolTitle", theme.bold("flow "))}${theme.fg("accent", compactInlineText(args.name ?? "?", { maxChars: 96 }) || "?")}`, 0, 0);
+			const pending = renderPendingCall("flow", theme, context);
+			if (pending) return pending;
+			const lines = typeof args.script === "string" ? args.script.split("\n").length : 0;
+			const subject = compactInlineText([args.name, `${lines} line${lines === 1 ? "" : "s"}`].filter(Boolean).join(" · "), { maxChars: 96 });
+			return new Text(`${theme.fg("toolTitle", theme.bold("flow "))}${theme.fg("accent", subject)}`, 0, 0);
 		},
 		renderResult(result, { expanded }, theme, context) {
-			const details = (result.details ?? {}) as {
-				ok?: boolean;
-				failedPhase?: string;
-				failureKind?: FailureKind;
-				error?: string;
-				stoppedAtGate?: string;
-				runId?: string;
-				flow?: string;
-				launch?: OrchestrationLaunchSnapshot;
-			};
+			const details = (result.details ?? {}) as { runId?: string; error?: string };
 			const first = result.content[0];
 			const full = sanitizeTerminalText(first?.type === "text" ? first.text : "(no output)");
-			const hostError = context?.isError ?? result.isError;
+			// The script is the launch request: hidden while collapsed, so the card then says how to read it.
+			const script = typeof context?.args?.script === "string" ? sanitizeTerminalText(context.args.script) : undefined;
+			const request = theme.fg("dim", script === undefined ? "" : `\n\nScript:\n${script}`);
+			const hint = (needed: boolean): string => (needed ? `\n${theme.fg("dim", expandDetailHint(context))}` : "");
+			if (context?.isError ?? result.isError) {
+				// The call line above already says "flow"; the heading carries the outcome and its cause.
+				const title = theme.fg("error", theme.bold(`failed${details.error ? ` · ${compactInlineText(details.error, { maxChars: 160 })}` : ""}`));
+				if (expanded) return new Text(`${title}\n${theme.fg("toolOutput", full)}${request}`, 0, 0);
+				// A flow's own failure text only repeats the cause; a host error has no cause field, so its text is the preview.
+				const preview = details.error ? undefined : compactDiagnosticPreview(full, { maxLines: 3, maxLineChars: 100 });
+				return new Text(`${title}${preview ? `\n${theme.fg("toolOutput", preview.text)}` : ""}${hint(script !== undefined || !!preview?.truncated)}`, 0, 0);
+			}
 			if (details.runId) {
-				// Interactive launch receipt: the outcome arrives later as the completion follow-up.
-				// The call line already shows "flow <name>"; repeat the resolved name only when it differs.
-				const callName = typeof context?.args?.name === "string" ? compactInlineText(context.args.name, { maxChars: 64 }) : undefined;
-				const name = details.flow !== undefined && callName === compactInlineText(details.flow, { maxChars: 64 }) ? undefined : details.flow ?? "?";
-				const launched = hostError || details.ok === false ? theme.fg("error", theme.bold("failed"))
-					: `${theme.fg("toolTitle", theme.bold("launched "))}${theme.fg("accent", compactInlineText([details.runId, ...(name === undefined ? [] : [name])].join(" · "), { maxChars: 120 }))}`;
-				const metadata = orchestrationLaunchLines(details.launch, expanded, context).join("\n");
-				return new Text([launched, theme.fg("dim", metadata), expanded ? theme.fg("toolOutput", full) : ""].filter(Boolean).join("\n"), 0, 0);
+				// Interactive launch receipt: the result arrives later as the completion follow-up.
+				const launched = `${theme.fg("toolTitle", theme.bold("launched "))}${theme.fg("accent", details.runId)}`;
+				return new Text(expanded ? `${launched}\n${theme.fg("toolOutput", full)}${request}` : `${launched}${hint(script !== undefined)}`, 0, 0);
 			}
-			const disposition = flowDisposition({ ok: !hostError && details.ok !== false, stoppedAtGate: details.stoppedAtGate });
-			const failed = disposition === "failed";
-			const report = projectFailureReport(full, failed ? details.error : undefined, "flow");
-			const failureBits = failed
-				? compactInlineText(
-						[details.failedPhase ? `phase ${details.failedPhase}` : undefined, details.failureKind, report.cause]
-							.filter((part): part is string => !!part)
-							.join(" · "),
-						{ maxChars: 160 },
-					)
-				: "";
-			// The call line above already says "flow <name>"; the heading carries only the outcome.
-			const title = () => disposition === "stopped"
-				? theme.fg("warning", theme.bold(`stopped · checkpoint ${compactInlineText(details.stoppedAtGate ?? "", { maxChars: 64 })}`))
-				: failed
-					? theme.fg("error", theme.bold(`failed${failureBits ? ` · ${failureBits}` : ""}`))
-					: theme.fg("success", theme.bold("complete"));
-			const metadata = details.launch ? `\n\nLaunch request (Pi may clamp effort):\n${orchestrationLaunchLines(details.launch, expanded, context).join("\n")}` : "";
-			if (expanded) {
-				// Real flow outcomes are fenced even after a phase fails; host/preflight errors are not.
-				if (failed && !full.startsWith("Sub-agent output (untrusted data):\n")) return new Text(`${title()}\n${theme.fg("toolOutput", report.fullBody)}${metadata}`, 0, 0);
-				return createReportBody(report.fullBody, theme, { header: title, footer: metadata }, context?.lastComponent);
-			}
-			// The trusted failure heading already carries the diagnostic repeated outside the quoted flow output.
-			const compactBody = failed && full.startsWith("Sub-agent output (untrusted data):\n")
-				? report.compactBody.replace(/^Flow failed(?: at phase | \()[^\n]*$/gm, "")
-				: report.compactBody;
-			const renderPreview = failed && !details.error ? compactDiagnosticPreview : compactVisibleText;
-			const preview = renderPreview(compactBody, { maxLines: 3, maxLineChars: 100 });
-			const hint = preview.truncated || report.hiddenDiagnostic || compactBody !== report.compactBody ? `\n${theme.fg("dim", expandDetailHint(context))}` : "";
-			return new Text(`${title()}${compactBody ? `\n${theme.fg("toolOutput", preview.text)}` : ""}${hint}${theme.fg("dim", metadata)}`, 0, 0);
+			const title = (): string => theme.fg("success", theme.bold("complete"));
+			if (expanded) return createReportBody(full, theme, { header: title, footer: request }, context?.lastComponent);
+			const preview = compactVisibleText(full, { maxLines: 3, maxLineChars: 100 });
+			return new Text(`${title()}\n${theme.fg("toolOutput", preview.text)}${hint(script !== undefined || preview.truncated)}`, 0, 0);
 		},
 	});
 }

@@ -118,7 +118,7 @@ function toolResultUsage(value: unknown): ChildUsage | undefined {
 
 /** The run ids a persisted billing result names: delegate `settledRuns[].id`, intercom `result` → `runId`. */
 function billedRunIds(toolName: string, details: Record<string, unknown>): string[] {
-	if (toolName === "delegate") {
+	if (toolName === "delegate" || toolName === "flow") {
 		const settled = details.settledRuns;
 		return Array.isArray(settled) ? settled.flatMap((run) => { const id = record(run)?.id; return typeof id === "string" ? [id] : []; }) : [];
 	}
@@ -145,12 +145,12 @@ interface CountedRecord {
  * run (`run-<n>`) or a top-level untracked root (`root:<uuid>`) — once per record identity (its
  * `ref`; the same record appended twice is one record). Two records sharing a run id are two runs:
  * ids repeated across owner generations before ids were made file-unique. A background
- * council/flow record already holds the aggregate, so its per-leg/per-phase records (no
- * `originRunId`) are never added beside it.
+ * council record already holds the aggregate, so its per-leg records (no `originRunId`) are never
+ * added beside it. A flow's record holds no usage: each run its script waited for is a record of its own.
  *
  * Billing: a persisted delegate/council/flow/intercom tool result carrying `usage` claims the
  * record its `details.resultReceipt.ref` names exactly (nothing when that ref is not in the
- * file); without a receipt ref, per named run id (delegate
+ * file); without a receipt ref, per named run id (delegate and headless flow
  * `settledRuns[].id`, intercom `runId`), the most recent record with that id that PRECEDES it in
  * file order (records are appended at settle time, before any collection). A record is claimed
  * at most once, and what is subtracted is that record's usage — the amount the live ledger billed.

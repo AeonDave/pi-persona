@@ -47,27 +47,14 @@ worker/verifier waves at splitting and the remaining verifier wave during worker
 `critic-loop`, and `council-rounds` reserve their remaining required steps/rounds. Recovery must not
 spend the slots a usable partial panel still needs.
 
-Who owns which limit: a `council` or `flow` TOOL run takes ONE slot of the delegate launch pool
+Who owns which limit: a `council` TOOL run takes ONE slot of the delegate launch pool
 (`maxConcurrency`, see [ARCHITECTURE.md](ARCHITECTURE.md#supervision--the-waiting-model)) for its whole life, and
 the SDK's semaphore below gates only the legs INSIDE it, so a strategy's members never contend with delegate
 legs for pool slots. Interactive sessions launch the run in the background (a receipt, then ONE completion
 follow-up); headless sessions join it inline. A strategy needs nothing to opt in. The limits bound ONE tool
-run: one council, `/orchestrate` or mandated run, or one whole flow invocation. A flow builds one SDK per
-phase, but every phase draws on the same run budget (`createRunBudget`, `run-budget.ts`), so `maxChildren`,
-`maxConcurrency` and `budgetTokens` are shared by all phases, and phases whose `needs` are met run together
-inside that one ceiling. A journal resume is a new invocation with a fresh budget (resumed phases cost
-nothing). `timeoutMs` stays a per-leg idle window.
-
-Between checkpoints, each phase starts as soon as its own `needs` have settled successfully.
-For example, a test phase that needs only the build can start while an independent audit is
-running. A release phase that needs both tests and audit waits for both. Reports follow the
-flow's declaration order even when phases finish in a different order.
-
-A checkpoint holds all later dependency levels for operator review. Phases at the checkpoint's
-level can finish on independent branches. The runner presents checkpoints at that level in
-declaration order. Saving a plan ends the invocation before any later level starts. Declining a
-checkpoint blocks its descendants and allows independent branches to continue. A resume reuses
-completed phases and their approvals at the dependency levels defined by the original flow.
+run: one council, `/orchestrate` or mandated run (`createRunBudget`, `run-budget.ts`). `timeoutMs` stays a
+per-leg idle window. A `council` that a [flow](REFERENCE.md#flows) script calls is the same tool run with
+the same limits; the script waits for its ruling.
 
 Every `agent()` call of one run shares the budget's concurrency semaphore, including direct
 `Promise.all` calls and overlapping `parallel()` batches. A requested batch concurrency may lower
@@ -95,9 +82,6 @@ Each strategy decides what a refused leg means and returns what it already paid 
 | `compete` | Refused competitors drop out; a refused arbiter returns every valid diff unjudged, `ok: false`, no winner. |
 | `synthesize` | A refused gatherer is a missing gatherer (coverage note); if the merge fails for any reason, the gatherers' unmerged findings are returned after "The synthesis did not complete (…)", `ok: false`. |
 | `pair` | A refused driver fails the pair; a refused navigator adds "navigator did not review" and the driver's result stands. |
-
-A flow keeps every failed phase's partial output, in phase order, in its terminal report beside `Flow failed at phase "<id>": …`.
-Dependents stay blocked, the flow stays `ok: false` and the phase is journaled failed, so a resume re-runs it.
 
 ## Roster-role ensembles
 
@@ -174,14 +158,14 @@ worker's tool grants.
 Every strategy that runs more than one round or step (`council-rounds`, `debate`, `magi`,
 `critic-loop`, `pipeline`) stops at its own round/step boundary when the run is cancelled: an aborted
 run must not keep convening rosters nobody will read. A cancelled result comes back `ok: false` with
-`failureKind: "abort"` (and a `cancelled`/`status: "cancelled"` marker), so a journal or supervisor
+`failureKind: "abort"` (and a `cancelled`/`status: "cancelled"` marker), so the supervisor
 records it as CANCELLED rather than as a deliberation that completed without a ruling, and the work
 already paid for (the last good draft / the upstream step's output) rides along in `output`.
 
 **A strategy must check BOTH forms of the abort, and the leg form is the load-bearing one.** The run's
 `AbortSignal` reaches a strategy along two paths, and both are live: the ENGINE (`buildEngine(signal)`,
 so a leg already running settles) and the SDK (`extension.ts` passes `signal:` to `runPersonaStrategy`
-for both the `council` and the `flow` tool → `SDKDeps.signal` → `sdk.signal`). So `sdk.signal?.aborted`
+for the `council` tool → `SDKDeps.signal` → `sdk.signal`). So `sdk.signal?.aborted`
 is a real early-out, not a dead branch — check it before convening another roster.
 
 It is not sufficient on its own, for two reasons. A strategy can be run with no signal at all (any
@@ -219,7 +203,7 @@ council. They are enforced structurally, not by convention.
   saved earlier. It never borrows a peer's model or searches arbitrary providers, and skips recovery
   when the main model is absent, already failed on that leg, or cannot fit the remaining child/token
   budget. Other failures (`abort`, `timeout`, `contract`, agent/infrastructure errors) are terminal;
-  a stopped child never restarts. Strategy/flow engine construction disables the ordinary provider
+  a stopped child never restarts. Strategy engine construction disables the ordinary provider
   reroute decorator so this is the first and only model switch. Every attempt contributes its usage
   and child count; recovery is reported through `modelRecovery` and a visible warning. MAGI discloses
   recovered cores in its ruling and keeps the recovered model during reflection rather than sending
@@ -254,8 +238,7 @@ Picker preflight reads these declarations instead of guessing participants from 
 - The **`council` tool description** renders one line per strategy from the registry with its parameters,
   use case and roster. `judge` and `compete` require `params.judge`. `validateRequiredParams` flags a
   missing required value or a malformed required actor before a council starts or opens a model picker.
-  The check includes the active council profile's parameters. Flow preview and execution share the same
-  check and identify the affected phase. Council runs report unknown strategies or rosters in their completion.
+  The check includes the active council profile's parameters. Council runs report unknown strategies or rosters in their completion.
 - **`/doctor`** lists each strategy's params live, so the schema is discoverable and this canonical
   table can't drift from the code.
 

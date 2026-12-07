@@ -24,11 +24,10 @@ Supervisors and workers load it through Pi. It has no dependency on the orchestr
 | **Persona** | the control surface: a supervisor identity (system-prompt body) + how it orchestrates | `personas/*.md` (`persona: true`) |
 | **Agent** | a unit of work that gets spawned (prompt + model + enforced tool allow/deny); does not orchestrate | `agents/*.md` |
 | **Strategy** | an execution shape (vote, loop, fan-out) authored as code on the SDK | `src/orchestration/strategies/*.ts` |
-| **Flow** | a declarative DAG that composes strategies into phases with `needs` edges + gates | `flows/*.flow.json` |
 | **Team** | a named roster of agents a strategy runs over | `teams.yaml` |
 | **Contract** | the structured shape a sub-agent returns, so votes/judges tally | `contracts/*.contract.json` |
 
-A persona binds to an orchestration mode → which selects a built-in shape or a strategy/flow → which
+A persona binds to an orchestration mode → which selects a built-in shape or a strategy → which
 runs over a roster of agents → lowering to engine primitives + deterministic JS reducers. A persona
 file *is* an agent file with `persona: true` plus the orchestration grammar; one frontmatter engine
 parses both.
@@ -53,7 +52,7 @@ rejected, naming the mutating run ids, so a later call cannot slip past the in-b
 Disjoint ownership follows the same rule: a `delegate` writer requested while earlier writers still run
 is a parallel writer, so its `writeSet` must be valid and disjoint from theirs (each run carries its
 declared set in the tracker), and it cannot start beside a running writer without one, including a tracked
-council/flow run. The check runs once per call before any leg launches, so a batch never meets its own legs.
+council run. The check runs once per call before any leg launches, so a batch never meets its own legs.
 
 ### The effort ladder (make the simple case simple; complexity is opt-in)
 
@@ -66,7 +65,6 @@ council/flow run. The check runs once per call before any leg launches, so a bat
   this resolves configuration only and never activates or inherits authority from the target persona.
 - **L2 — strategy file.** `src/orchestration/strategies/<name>.ts` on the Strategy SDK drives a
   richer shape (magi vote, critic loop, debate).
-- **L3 — flow file.** `flows/<name>.flow.json` composes strategies into a resumable DAG.
 
 You climb only when you want determinism, structure, or reuse. Nothing forces the higher tiers.
 The `council` tool is a gateway to all installed strategies, not a universal instruction to vote on
@@ -76,7 +74,7 @@ params, generated from the registry (`strategyCatalog`), and a call missing a re
 before any run exists. A caller can supply ephemeral `members` with inline roles/models/skills instead of a
 named team, without persisting a team or switching personas.
 
-## Binding invariants (I1–I7)
+## Binding invariants (I1–I6)
 
 These are the guardrails a contributor must not violate. They are enforced in code, not by convention.
 
@@ -89,8 +87,8 @@ These are the guardrails a contributor must not violate. They are enforced in co
   SDK is a constrained API *by convention*. Safety comes from **runtime limits, not isolation**:
   `RUN_LIMITS` (`maxChildren`, `maxConcurrency`, `budgetTokens`, `timeoutMs` idle window) are enforced
   by the SDK on every `agent()` call and by the engine per child. They bound ONE tool run (one
-  council, `/orchestrate` or mandated run, or one whole flow invocation across its phases): concurrency,
-  the child count and the token total are shared by every SDK of that run (`orchestration/run-budget.ts`).
+  council, `/orchestrate` or mandated run): concurrency, the child count and the token total are shared
+  by every SDK of that run (`orchestration/run-budget.ts`).
   Token admission uses completed usage and is rechecked after queueing, so active legs can overshoot it.
   A limit never throws and never cancels: a leg it cannot admit resolves as its own `ok: false` result
   with `failureKind: "limit"` (the engine is not called, no child is used), legs already running finish
@@ -98,7 +96,7 @@ These are the guardrails a contributor must not violate. They are enforced in co
   capped at 1: full pi-persona activation short-circuits under `PI_PERSONA_DISABLE=1` (the
   **fork-bomb guard**), so no supervisor orchestration tools (`delegate`/`council`/`flow`) are
   registered. A broker-enabled child instead loads the minimal bridge, which registers only
-  granted communication and scoped result-reader tools. On the child engine this is a one-shot env var
+  granted communication tools. On the child engine this is a one-shot env var
   set on each spawned process; the in-process engine instead shares one Node process across
   concurrently-building sub-sessions, so it ref-counts the guard (`inproc.ts`) to keep it set until the
   LAST one finishes. The in-process engine also excludes `ORCHESTRATION_TOOLS` from the child session
@@ -120,27 +118,13 @@ These are the guardrails a contributor must not violate. They are enforced in co
   required briefs, contract defaults, parallel write ownership/overlap, and stale concurrent verifier
   topology. Restricting `tools` keeps `delegate` unless explicitly denied; `canUseBus` is OFF only when
   the persona explicitly denies `intercom`.
-- **I5 — Flows are the top tier.** A declarative DAG (statically verified: acyclicity, references
-  resolve, join reducers valid) above strategies. The flow engine stays thin — parse, verify,
-  schedule, persist, resume — and a flow node may call any strategy. Journaled: finished nodes replay
-  from disk with no re-spend. A resume matches only the same flow, the same task and the same project
-  (`flowRunHash` = flow + task + cwd). One invocation owns that identity until all phase writers settle,
-  including late results after a cancellation. A second matching invocation reports the conflict before
-  starting workers. Between checkpoints, a phase waits for its own dependencies. A checkpoint holds
-  all later dependency levels until the operator decision. Results retain declaration order.
-  Different tasks run concurrently and serialize appends and cleanup in the shared
-  journal file. Checkpoint approval belongs to the latest recorded result for its phase.
-  A `gate: true` phase shows its
-  output and its dependents to the operator; a rejection returns `stoppedAtGate` (not a failure, though
-  `ok` stays false so mandatory orchestration still fails closed). A rejected `gate: true` on a
-  phase with no dependents blocks nothing: the flow stays `ok` and is not stopped.
-- **I6 — Spawning is opportunistic by default; mandatory only when the persona declares it.** Two
+- **I5 — Spawning is opportunistic by default; mandatory only when the persona declares it.** Two
   first-class cases: *opportunistic* (`mode: solo` / no block — the supervisor MAY delegate by its own
-  judgement; never forced) and *mandatory* (`mode: strategy|flow|parallel|pipeline` with a roster —
+  judgement; never forced) and *mandatory* (`mode: strategy|parallel|pipeline` with a roster —
   the engine runs the shape; the LLM can't opt out, only do its part). A persona picks exactly one.
   Mandatory hand-off preserves runtime status: only `ok:true` becomes a ruling; failure/cancellation
   remains visibly unresolved and its fenced output is evidence, never an implicit success.
-- **I7 — Adoption is a success criterion.** The opportunistic path must be *engineered to actually
+- **I6 — Adoption is a success criterion.** The opportunistic path must be *engineered to actually
   fire* — under-delegation is the explicit failure to avoid. The `delegate` tool description is
   compelling and model-agnostic; opportunistic persona bodies coach delegation with concrete
   heuristics; success is measured by delegations actually happening, not by the capability existing.
@@ -152,11 +136,11 @@ These are the guardrails a contributor must not violate. They are enforced in co
 - **D2 — One shared `core`.** A single frontmatter/YAML parser, one permission engine, one discovery,
   one config, one contract module, one set of env constants. `core/*` is **pure** (no Pi imports) and
   unit-tested — removing a whole class of two-parser / naming-mirror drift bugs.
-- **D3 — Three authoring surfaces, data-driven.** `agents/*.md`, `strategies/*.ts` (files on a core
-  SDK), `flows/*.flow.json` — all lower to engine primitives + JS reducers. Built-in strategies ship
+- **D3 — Two authoring surfaces, data-driven.** `agents/*.md` and `strategies/*.ts` (files on a core
+  SDK) — both lower to engine primitives + JS reducers. Built-in strategies ship
   **as files** and double as reference examples.
 - **D4 — Personas are a thin layer over orchestration.** persona = identity + optional default
-  strategy/flow/council + generic delegation policy; the persona file is the control surface. Runtime
+  strategy/council + generic delegation policy; the persona file is the control surface. Runtime
   code must not branch on a persona name.
 - **D5 — Bias mitigations baked into the reducers.** Anonymise authors, shuffle order, keep-best
   fallback, preserved dissent, invalid-output quarantine — deterministic JS, safe by default (see
@@ -238,7 +222,11 @@ and control contracts; merging them into a universal task engine would hide thos
   `signals.ts` (`combineSignals`).
 - **`src/orchestration/`** — the heart: `sdk.ts` (the Strategy SDK), `strategy.ts` (registry +
   `knownParams`), `strategies/*.ts`, `voting.ts`, `judge.ts` (anonymise-for-judge), `reducers.ts`,
-  `roster.ts` (teams + `rosterSpec`), `flow*.ts` (DAG + JSONL journal + gates), `render.ts`.
+  `roster.ts` (teams + `rosterSpec`), `render.ts`.
+- **`src/flow/`** — the `flow` tool's runtime (the tool itself is `src/tools/flow.ts`; see
+  [Flow scripts](#flow-scripts)): `sandbox.ts` (`runScript` — QuickJS WebAssembly VM, knows nothing about
+  tools; the host is a map of async functions), `scope.ts` (the `AsyncLocalStorage` flow scope + the
+  joined-run result shape).
 - **`src/bus/`** — coordination: `inproc.ts` (handle-based mailbox: send/ask/reply/onMessage),
   `contact.ts` (child `contact_supervisor`), `peers.ts` (child `contact_peer`), `broker/` (cross-process
   relay, on by default: `paths`/`framing`/`messages` pure, `host`/`client` over `node:net`).
@@ -289,8 +277,8 @@ and control contracts; merging them into a universal task engine would hide thos
   only file `package.json` `pi.extensions` names. Tools/commands stay registered here; Pi lifecycle,
   prompt composition, the pending-ask tool gate, and engine construction were extracted to
   `src/extension/hooks.ts`, `src/extension/engine.ts`, and leaf helpers in `src/extension/shared.ts`.
-  Those modules must not import the factory. Broker host state is declared before `installHooks` so
-  shutdown cannot TDZ on `brokerHostPromise`.
+  Those modules must not import the factory. The broker host (`SupervisorBroker`) is constructed
+  before `installHooks`, so shutdown never reads it before initialisation.
 
 ## The two engines
 
@@ -335,7 +323,7 @@ physically stopped.
 - **InProcessEngine** (default) — a `createAgentSession` per sub-agent: cheaper, shares the host's
   auth/model registry, and **steerable** (inject a live user message into a running sub-agent).
 - **ChildProcessEngine** (`PI_PERSONA_ENGINE=child`, the correctness baseline) — spawns `pi --mode
-  json -p`, delivering the task over **stdin** (never argv — a flow-phase task would blow Windows'
+  json -p`, delivering the task over **stdin** (never argv — a long task would blow Windows'
   ~32 KiB command-line cap). Worktree isolation always uses this engine.
 
 Tool grants have three distinct states on both engines: absent inherits Pi's session defaults, a
@@ -466,7 +454,7 @@ without deleting archived terminal reports.
 For a resumable isolated delegate, the engine retains the same registered worktree and its pinned
 base after a successful export. A later turn validates repository ownership and registration before
 running in that exact directory; a missing or foreign worktree never falls back to the main checkout.
-A failed continuation retains the tree for recovery and cannot itself be resumed. Council, flow and
+A failed continuation retains the tree for recovery and cannot itself be resumed. Council and
 strategy worktrees retain their existing export and cleanup policy.
 
 Transient retries inside one agent session belong to the host **Pi runtime**'s `retry.*` settings, not
@@ -489,7 +477,7 @@ model/session metadata and live `contextTokens` snapshot. Fallback notifications
 progress callbacks are observational: a throwing consumer cannot interrupt recovery, process
 cleanup or result settlement.
 
-Strategy/council/flow runs use a different, explicitly authorized recovery policy: the selected model
+Strategy and council runs use a different, explicitly authorized recovery policy: the selected model
 is tried first without arbitrary provider reroutes, then `makeSDK` may retry a `provider` or
 `unknown-model` failure ONCE on the supervisor's current model. This main-only exception also applies
 to saved and inline-pinned assignments; ordinary delegate provider pins remain strict. Missing main
@@ -528,7 +516,7 @@ The extension owns the derived candidate cache, keyed by session and base provid
 turns reuse it; explicit catalog refresh invalidates the initiating key even after partial provider
 failure. The settings UI supplies the refresh deadline and reporting, while the extension's refresh
 adapter captures the key before awaiting the host. Briefs and nudges share the same callable-`models`
-gate. Automatic model setup for tools, commands and mandated orchestration shares the checkpoint
+gate. Automatic model setup for tools, commands and mandated orchestration shares one
 dialog queue; each run registers its stop handle before entering that queue. Aborting setup discards
 its unsaved choices and removes only prompt markers created by that attempt, so it can be retried.
 
@@ -879,11 +867,11 @@ schema, provenance, freshness and application checks; valid JSON alone does not 
   compares it in constant time and consumes it on the first successful registration, so a departed child
   cannot re-register. Every credential failure gets the same `authentication failed` reply and the
   socket is closed. The host, not the child, decides label, run group and peer opt-in (the register
-  frame carries only handle and token, plus the reader token of a result-reader leg), and enforces
+  frame carries only handle and token), and enforces
   scope: a child reaches the supervisor, or sends one-way `progress` to an opted-in peer of its own run;
   anything else is refused as an unknown recipient. Message bodies are capped at 8,000 characters,
   ids must be UUIDs and client-to-host frames are capped at 64 KiB. The bridge deletes the token
-  (and the reader token) from the child's environment once read, so the worker's tool subprocesses never
+  from the child's environment once read, so the worker's tool subprocesses never
   inherit it; it stops another local process from claiming a handle, not a hostile worker. A socket
   directory that is not a real, user-owned directory, or a socket path over 103 bytes (a long `TMPDIR`),
   fails the start like a bind error instead of binding a truncated path. An invalid `send` or `cancel`
@@ -906,7 +894,7 @@ schema, provenance, freshness and application checks; valid JSON alone does not 
   A connected child exposes `contact_supervisor` when `canUseBus` is allowed; `contact_peer` also
   requires the run's peer opt-in. Granted custom tool names join a nonempty plain allowlist so Pi's
   host filter does not hide them. Explicit `tools: []` and exclusions remain restrictive. A denied
-  semantic bus does not remove supervisor runtime steering or an independently scoped result reader.
+  semantic bus does not remove supervisor runtime steering.
 
 ### Presentation is a projection, not another comm plane
 
@@ -946,7 +934,7 @@ for the supervisor and for explicit retrieval; the default TUI projection is del
   persist identity snapshots for history rendering; aliases never become routing keys. Colliding
   aliases carry a secondary ID, and legacy receipts without a recoverable name retain their ID fallback.
   Accepted steering receipts retain the exact sent message: collapsed cards preview it, expansion
-  shows all sanitized text and the diagnostic ID. Delegate, council and flow launches also retain the
+  shows all sanitized text and the diagnostic ID. Delegate and council launches also retain the
   submitted task through `ui/launch-request.ts`; hidden requests always expose the host's expansion hint.
   Native tool cards share Pi's expand-key and mouse-click handling. A queued receipt does not prove the worker acted;
 - async failures append a `pi-persona-run-failure` entry in TUI mode, with alias, agent,
@@ -1037,7 +1025,7 @@ for the supervisor and for explicit retrieval; the default TUI projection is del
   16 ms widget composition per terminal frame; identical lines/status are not republished, hierarchy
   rendering uses one adjacency index, and the F9 overlay rebuilds lazily when Pi paints rather than
   once per streamed token;
-- `/flow` and `/orchestrate` append a durable, TUI-only expandable result card rather than a large
+- `/orchestrate` appends a durable, TUI-only expandable result card rather than a large
   notification; the supervisor gets the same text (fenced, 12k-bounded) once, as a passive next-turn message;
 - an interactive `tasks` fan-out of two or more legs gets one container row, `delegate · N legs`
   (`k/N settled`), that never counts as an in-flight agent and leaves with its last leg. Settled leg
@@ -1045,7 +1033,7 @@ for the supervisor and for explicit retrieval; the default TUI projection is del
   control handles close immediately. `ui/async-settlement.ts` only projects existing results: it
   cannot create a missing row, prolong a worker, alter archived text or add a completion wake;
 - every group is inspectable in F9, independently of control permissions. `ui/agent-group.ts`
-  derives a bounded, scrollable overview of worker descendants without counting phase/run
+  derives a bounded, scrollable overview of worker descendants without counting run
   containers, timers or local activities as workers. Queued work is distinct from running work.
   Selection and drill-in/back navigation preserve worker IDs; a lost target consumes the next
   directed key instead of applying it to a different worker. The overview controls its selected leg;
@@ -1195,11 +1183,6 @@ captures. A later activation creates a fresh owner and capture context before th
 listener observes terminal results for that activation; a late callback bound to the old owner cannot
 append into the new session.
 
-Flow reference handoff needs durable session-entry storage when a phase's result feeds a dependent
-phase. In a no-session run, a source phase can finish with a memory-only receipt, but the dependent's
-reader preflight rejects it before that dependent is spawned. Use a persisted session for reference
-handoff across phases, or use inline handoff when no durable reader is available.
-
 This is a UI invariant only: truncating a collapsed card must never be confused with truncating the
 underlying result or changing a strategy's contract.
 
@@ -1234,7 +1217,9 @@ Attribution is resolved by `from_session`, never the envelope's self-reported `f
 A pending ask gates the participant to `exocom_answer`/`exocom_decline`, `exocom_name` identity
 metadata, `exocom_status`, explicit collaboration reads (`exocom_task` list/get, `exocom_publish`
 read, `exocom_profile` get), and read-only filesystem tools. Profile `set`/`clear` and all other
-mutations remain unavailable until the ask is settled. Naming does not settle an ask. The bounded
+mutations remain unavailable until the ask is settled. The gate holds the model's own calls: work
+admitted before the ask keeps running, a worker and the calls of a flow's script alike (an unreadable
+ledger still fails mutation closed for every call). Naming does not settle an ask. The bounded
 `pendingAskPrompt` explains the outstanding obligation. `exocom_wait` is non-blocking. Only an
 activation that completed startup may release the session's claims, asks and tasks during shutdown.
 A second process resuming the same native session in the same scope leaves the first process's
@@ -1419,40 +1404,25 @@ There is no `sync`/`async` switch on `delegate` and no `intercom wait`; the mode
   default (64, the `tasks` cap) covers one whole call so early finishers stay fetchable. In headless `pi -p` the
   `timer`/`monitor` arm text says the process exits when the turn settles, so such a wake lands only
   if it fires before then.
-  **`council` and `flow` are the same kind of run** (`tools/background-run.ts`, `createBackgroundRuns`).
+  **`council` and `flow` are tracked background runs** (`tools/background-run.ts`, `createBackgroundRuns`).
   Interactive, each is ONE tracker run rooted at `async:<runId>`: a receipt now, ONE completion follow-up
   (`intercom result { to: runId }` for the full payload), and the same `peek`/`stop`/`stop all`/f9 reach
   as a delegate leg. Headless, the same run is launched and joined inside the tool call. Esc no longer aborts
-  one; stop it by key. Ownership of the limits: a run holds ONE slot of the delegate `maxConcurrency` launch
-  pool for its whole life (`queued` until granted; a flow keeps it while parked at a checkpoint); the strategy
-  SDK's per-run semaphore gates the legs INSIDE it, so members never compete with delegate legs for pool
-  slots (one flow invocation shares ONE run budget across all its phases); token budgets, the child limit, the delegation ledger and the fork-bomb guard stay in the SDK and
-  engine. A flow parked at a checkpoint is blocked on the OPERATOR: the run carries `awaiting`, peek reads
-  `waiting for operator at checkpoint <id>`, the stall watchdog skips it and nothing wakes the model; a
-  rejected checkpoint settles the run `stopped` and the plan reaches the model as its partial output.
-  A saved plan checkpoint stops all downstream phases. The operator receives its workspace-scoped
-  receipt and can start a new session once the current one has no other work. The original session
-  retains the flow result without waking its supervisor to carry out the saved plan. A phase that
-  failed beside the checkpoint is still reported as a failure (the wake, the failure card, the
-  mandated fail-closed hand-off), with the saved receipt in the report; only "open in a clean
-  session" parks it, because the operator is leaving that session. A phase that a rejected
-  checkpoint blocked is not a failure, and the flow stays parked.
-  A plan approval can include a separate operator note. Its receipt binds the note to the
-  reviewed plan. Continuing in the same flow carries that note to dependent phases, including
-  after a journal resume. A final checkpoint has no dependent: its note travels as
-  `FlowOutcome.operatorNotes`, operator text placed beside the fenced flow report and never inside
-  it. Inline callers (a headless `flow`, the mandated hand-off, `/flow`) put it in the same message
-  as the report; a background run queues it for the turn that reads the completion. In a fresh session the worker's plan and the operator's note retain
-  their respective attribution.
-  [Approved plans](REFERENCE.md#approved-plans)
+  one; stop it by key. Ownership of the limits: a `council` run holds ONE slot of the delegate
+  `maxConcurrency` launch pool for its whole life (`queued` until granted) and is classed as a potential
+  writer; the strategy SDK's per-run semaphore gates the legs INSIDE it, so members never compete with
+  delegate legs for pool slots; token budgets, the child limit, the delegation ledger and the fork-bomb
+  guard stay in the SDK and engine. A `flow` root holds NO slot, is not classed as a writer and has no
+  usage of its own: its script only calls tools, and the runs those calls launch take their own slots and
+  are counted as their own spend ([Flow scripts](#flow-scripts)).
   A persona's `council:` defaults resolve unchanged when the call omits strategy, roster and params. The
   mandated `orchestration:` path stays PRE-turn and inline (its result is the supervisor's first answer),
-  as do the `/orchestrate` and `/flow` slash commands; those runs register their own abort under their root
+  as does the `/orchestrate` slash command; that run registers its own abort under its root
   row, so shutdown ends the whole run. **Shutdown stops everything.** Every `session_shutdown` (reload,
   new, resume, quit) cancels timers, monitors and scripts, aborts every run, then waits up to ONE shared
   12-second deadline (`SHUTDOWN_DRAIN_MS`, above the child engine's 5 s kill grace plus 5 s last-resort
-  kill and the in-process 5 s handshake) for every engine run to settle, the untracked `/orchestrate`,
-  `/flow` and mandated roots included, and for the in-process leg guard to drain; a run that stops by
+  kill and the in-process 5 s handshake) for every engine run to settle, the untracked `/orchestrate`
+  and mandated roots included, and for the in-process leg guard to drain; a run that stops by
   itself in that window keeps its own stopped result, worktree recovery metadata and archived receipt.
   At the deadline this activation's guard holds are released by force; only then are stragglers force-settled as `session
   ended` and the broker closed, so a dying child keeps its pipe until it exits. Nothing is waited for
@@ -1485,8 +1455,7 @@ There is no `sync`/`async` switch on `delegate` and no `intercom wait`; the mode
 **Runtime reinforcement of the hand-off default** comes as a standing part and a reactive part, because
 a persona directive lives at the TOP of the prompt and its pull decays as recent tool output balloons:
 
-- The **delegation brief** (`core/brief.ts`) is the STANDING half: live roster (agents + teams + flows, with descriptions;
-  gated flows are tagged in headless sessions) and the hand-off default (the supervisor's role: it holds the
+- The **delegation brief** (`core/brief.ts`) is the STANDING half: live roster (agents + teams, with descriptions) and the hand-off default (the supervisor's role: it holds the
   objective, the plan and the judgement, normally handing bounded independent work to supervised legs;
   quick, trivial or tightly coupled work can stay inline when hand-off overhead would outweigh the benefit; one decision-class →
   method line that a test checks against the strategy registry; model-sizing guidance and a cached provider
@@ -1532,10 +1501,58 @@ a persona directive lives at the TOP of the prompt and its pull decays as recent
     PersistenceNudge on all three delivery paths (inline result, background completion, `intercom result`),
     and both call-time wake guards (`PollGuard`, the long-sleep block).
 
+### Flow scripts
+
+`flow` takes a JavaScript `script` (plus optional `args` and `name`) that the model writes and runs it as
+ONE tracked background run: a receipt now and one completion interactively, joined inline headless.
+User-facing contract: [REFERENCE.md#flows](REFERENCE.md#flows).
+
+- **Sandbox** (`src/flow/sandbox.ts`): QuickJS compiled to WebAssembly (`quickjs-wasi`, pinned to the
+  version Pi uses, loaded on the first call). The guest has the JavaScript built-ins plus `tools`, `log`
+  and `args`; `process`, `require`, `import`, `fetch` and timers do not exist, and only JSON crosses the
+  boundary. Limits: 256 tool calls (`FLOW_MAX_CALLS`), 64 MiB, 2 s of computation between awaits (waiting
+  does not count), 64 KiB of source, 1 MiB of result. Unlike a strategy (I2), a script is isolated; `node:vm`
+  is not a boundary and must not replace the VM.
+- **Admission**: `tools.<name>(args)` forwards to Pi's `ctx.executeTool` with the flow's own stop signal,
+  so a call passes the validation, `tool_call`/`tool_result` hooks and permission checks of a model-issued
+  call; never add a second admission path. A failed or blocked call is the value `{ ok: false, output }`,
+  not an exception. `flow` is `model-only`, so a script cannot start a flow. A script error, the call
+  ceiling, a stop or a replaced session ends the flow and stops what it left running. Each call is checked
+  against the persona active when it runs.
+- **A script is not a turn**: the guards that protect the supervisor's turn leave a script's calls alone.
+  An Exocom ask that arrives while a flow runs holds the model's own calls, not the script's (work admitted
+  before the ask continues, like a running worker; an unreadable ledger still fails mutation closed). `intercom peek`/`result` from a script skip the poll
+  guard and its state, and a script's `result` read carries no reminder for the model. Telemetry leaves a
+  running script's open call to its own result (`inRunningFlow`); what a script leaves open closes with
+  the next turn. Pi restarts nested ids at each turn boundary, so a reissued id gets a telemetry id of
+  its own (`<id>#<n>`).
+- **Joined runs**: `delegate` and `council` called by a script wait through the existing `runs.settle` and
+  return the worker's own text in the nested result's `details` (`flowResults`), never the fenced report;
+  the script's value has `results`, one entry per worker at any count. A call is the script's when it runs in the flow's `AsyncLocalStorage` scope AND its id has the flow
+  call's id as prefix (`flow/scope.ts`, `flowOf`): nested ids restart at every `agent_end`, and the scope
+  alone also covers what a tool the script called left running, such as a timer that later wakes the
+  supervisor. A joined run is an ordinary tracked run under the flow's row (steer, stop, archive;
+  still a background leg interactively) and takes its own launch slot; a joined `delegate` saves no
+  conversation for continuation. The flow root takes no slot, has no usage of its own and is not classed
+  as a writer; a `council` a script calls still takes one slot and is classed as a writer.
+- **Spend**: a nested result is not stored, and Pi folds its usage into the calling result only while
+  that call is open; a background flow's call has already returned. So a call a script makes (`delegate`,
+  `council`, `intercom result`) bills nothing on its own result. A headless flow's own result carries the
+  usage of those runs and names them (`details.settledRuns`), like a headless `delegate`. Interactively
+  they stay in `persona-cost` as uncollected child spend, like any background leg, until the supervisor
+  collects one with `intercom result`.
+- **Deliberately absent**: an approval step, journal, resume, saved or named scripts, `/flow`, `/plans`,
+  a mandated `mode: flow`, and a flow list in the delegation brief (the brief carries one clause on when
+  a flow earns its place, beside the council methods). A decision for the operator goes between two flows.
+- **Trust**: the returned value reaches the supervisor fenced and bounded like any completion; a worker's
+  text reaches the script unfenced. Calling `ctx.executeTool` after the launching call returned works on
+  Pi 1.8.0 but is not promised by Pi's documentation: `test/integration/flow-script-sdk.test.ts` is the
+  guard at every host upgrade.
+
 ## Discovery & seeding
 
 - **Discovery precedence.** `builtin < user (~/.pi/agent/persona/…) < trusted project (<cwd>/.pi/…)`.
-  When Pi declines project trust, personas, agents, teams, flows, contracts and presets are resolved
+  When Pi declines project trust, personas, agents, teams, contracts and presets are resolved
   from the remaining catalog sources. Personas and agents **share a folder**, split by the
   `persona: true` marker. The loader reports a collision if a persona and an agent share a name and
   omits both definitions from the effective registries.
@@ -1582,7 +1599,7 @@ end-of-run summary and terminal title only — `persona-background`.
   - *Counted records*: each canonically valid `pi-persona-terminal-result` record carrying an
     `originRunId` — a tracker run (`run-<n>`) or a top-level untracked root (`root:<uuid>`, below) — once per record
     identity, its `ref` (the same record twice is one record; two records sharing a run id are two
-    runs). Per-leg/per-phase records carry no `originRunId` and are never added beside the run or
+    runs). Per-leg records carry no `originRunId` and are never added beside the run or
     root aggregate.
   - *Billing*: a persisted billing tool result with `usage` claims the record its
     `details.resultReceipt.ref` names exactly (council/flow/intercom; nothing when that ref is not
@@ -1609,18 +1626,18 @@ end-of-run summary and terminal title only — `persona-background`.
     `intercom result` (`ok: true` with a `status`; its `runId` is the found run's id). Every other
     intercom `runId` echoes the model's `to` argument and is never read; malformed or out-of-range
     ids are ignored. A fork seeds its new watermark from the run IDs copied into its own file.
-  - *Untracked roots*: `/orchestrate`, `/flow` and a mandated `orchestration:` turn record their
+  - *Untracked roots*: `/orchestrate` and a mandated `orchestration:` turn record their
     top-level root with `originRunId: root:<uuid>` (`untrackedRootRunId`); its usage is the sum of
     the legs the engine wrapper already added. Tracked `council`/`flow` runs keep only their tracker
-    record; flow phase roots and legs never get one.
+    record; legs never get one.
 
   A new session starts at zero, a fork shows the history it copied, and tree navigation (no
   `session_start`) leaves it unchanged. A run that settles after the session changed is dropped
   (`ledger.session()` token). Still under-counted after a restart: runs whose record was never
   persisted (archive quota of 128 records, memory-only owner, append failure); untracked roots in
   sessions written before root records carried an id (no backfill from key suffixes); an untracked
-  root whose strategy threw (its record holds no leg usage); a tracked `council`/`flow` run whose
-  strategy or flow threw without an abort (its record holds empty usage while the legs' spend was
+  root whose strategy threw (its record holds no leg usage); a tracked `council` run whose
+  strategy threw without an abort (its record holds empty usage while the legs' spend was
   added live, and the settle bills nothing, so live `persona-cost` keeps that spend until the
   restart drops it); failed model-recovery attempts not
   folded into a leg's final usage; and, in files written before run ids were file-unique, a

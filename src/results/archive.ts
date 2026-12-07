@@ -281,10 +281,8 @@ export class TerminalResultArchive {
 		if (record?.truncated) warnings.add("body-truncated");
 		if (retained?.storageError !== undefined) warnings.add("append-failed");
 		return {
-			accounting: {
-				chargedEntries: this.chargedEntries, chargedPayloadBytes: this.chargedPayloadBytes,
-				persistenceDisabled: !this.deps.persistent || this.chargedPayloadBytes === null,
-			}, warnings: [...warnings],
+			accounting: { chargedEntries: this.chargedEntries, chargedPayloadBytes: this.chargedPayloadBytes },
+			warnings: [...warnings],
 		};
 	}
 

@@ -145,6 +145,8 @@ test("highestIssuedRun: run ids named by persisted tool results count, so a run 
 	assert.equal(highestIssuedRun([result("delegate", { runId: "run-4", runs: [{ id: "run-4" }] })]), 4);
 	assert.equal(highestIssuedRun([result("delegate", { runIds: ["run-2", "run-7"], runs: [{ id: "run-2" }, { id: "run-8" }] })]), 8);
 	assert.equal(highestIssuedRun([result("council", { runId: "run-b", strategy: "magi" }), result("flow", { runId: "run-c", flow: "ship" })]), 12);
+	// A headless flow's result names the runs its script waited for, like a headless delegate's.
+	assert.equal(highestIssuedRun([result("flow", { settledRuns: [{ id: "run-e" }, { id: "run-9" }] })]), 14);
 	// Settling results whose record the quota or an append failure dropped (failed settles included).
 	assert.equal(highestIssuedRun([result("delegate", { settledRuns: [{ id: "run-5" }, { id: "run-9" }], __piPersonaToolError: true })]), 9);
 	assert.equal(highestIssuedRun([result("intercom", { action: "result", ok: true, status: "done", runId: "run-d", target: "run-d" })]), 13);

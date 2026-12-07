@@ -366,7 +366,7 @@ test("nodeGlyph gives a running wake source its own glyph and falls back to the 
 test("isWakeSource is true for monitor and timer rows only", () => {
 	assert.equal(isWakeSource({ kind: "monitor" }), true);
 	assert.equal(isWakeSource({ kind: "timer" }), true);
-	for (const kind of ["subagent", "delegate", "council", "flow", "phase"] as const) assert.equal(isWakeSource({ kind }), false, kind);
+	for (const kind of ["subagent", "delegate", "council", "flow"] as const) assert.equal(isWakeSource({ kind }), false, kind);
 	assert.equal(isWakeSource({}), false, "an undefined kind is an agent row");
 });
 
@@ -509,7 +509,7 @@ test("the hidden worker digest excludes settled, queued, container, timer, monit
 		{ ...WAKE_MONITOR, parentId: "council" },
 		{ ...WAKE_TIMER, parentId: "council" },
 		{ id: "activity", label: "mind", parentId: "council", status: "running", kind: "activity", detail: "inspecting" },
-		{ id: "phase", label: "phase", parentId: "council", status: "running", kind: "phase", detail: undefined },
+		{ id: "phase", label: "phase", parentId: "council", status: "running", kind: "delegate", detail: undefined },
 	];
 	const lines = renderAgentTreeSummary(nodes, 6, { now: 1_000 });
 	assert.equal(lines.length, 6);

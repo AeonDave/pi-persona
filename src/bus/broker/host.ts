@@ -31,7 +31,7 @@
  */
 
 import { chmodSync, existsSync } from "node:fs";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import nodeNet from "node:net";
 import type net from "node:net";
 
@@ -39,16 +39,11 @@ import { createFrameReader, encodeFrame, MAX_CLIENT_FRAME_BYTES } from "./framin
 import { type Frame, isFrame, isToken } from "./messages.ts";
 import { reclaimStaleSocket } from "../endpoint.ts";
 import type { InProcessBus } from "../inproc.ts";
-import { isReadReplyFor, readFailure, RESULT_READ_MAX_FRAME_BYTES, RESULT_READ_MAX_PENDING,
-	RESULT_READ_MAX_REQUESTS, RESULT_READ_TIMEOUT_MS, type PreparedResultReader, type ReadReply,
-	type ScopedReader } from "../result-reader.ts";
 
 export interface BrokerHost {
 	endpoint: string;
 	close(): Promise<void>;
 	connectedHandles(): string[];
-	/** Parent-only preflight. Reserve before bus/adapter registration or spawning. */
-	prepareResultReader(handle: string, reader: ScopedReader, signal?: AbortSignal): Promise<PreparedResultReader>;
 	/** Pushes a `steer` frame directly to a connected handle (spec B4) — the supervisor's own
 	 *  live voice, NOT a bus envelope (it bypasses `bus.send`/the outbound drain entirely, so
 	 *  it can't be mistaken for a peer/child message on the wire). Returns false (a harmless
@@ -157,44 +152,11 @@ export async function startBrokerHost(deps: StartBrokerHostDeps): Promise<Broker
 	type Expected = { token: Buffer | undefined; label: string; group: string; peers: boolean };
 	const expected = new Map<string, Expected>();
 	const pendingSteer = new Map<string, string[]>();
-	type Grant = { token: Buffer; reader: ScopedReader; active: boolean; bound: boolean; stop?: () => void; revoke: () => void };
-	const grants = new Map<string, Grant>();
 	let closed = false;
 
 	function dropExpected(handle: string): void {
 		expected.get(handle)?.token?.fill(0);
 		expected.delete(handle);
-	}
-
-	function revokeReader(reader: ScopedReader): void {
-		try { reader.revoke(); } catch { /* cleanup cannot leak callback errors or strand siblings */ }
-	}
-
-	async function prepareResultReader(handle: string, reader: ScopedReader, signal?: AbortSignal): Promise<PreparedResultReader> {
-		if (closed || signal?.aborted || !handle || handle.length > 256 || handle === deps.supervisorHandle
-			|| connections.has(handle) || grants.has(handle) || expected.has(handle) || bus.participants().includes(handle)) {
-			revokeReader(reader);
-			throw new Error("Result reader preparation refused.");
-		}
-		const token = randomBytes(32);
-		const grant: Grant = { token, reader, active: true, bound: false, revoke: () => {
-			if (!grant.active) return;
-			grant.active = false;
-			signal?.removeEventListener("abort", grant.revoke);
-			if (grants.get(handle) === grant) {
-				grants.delete(handle);
-				dropExpected(handle);
-				pendingSteer.delete(handle);
-			}
-			token.fill(0);
-			grant.stop?.();
-			revokeReader(reader);
-		} };
-		grants.set(handle, grant);
-		// Reserves the handle; the adapter's expect() then supplies its bus token and identity.
-		expected.set(handle, { token: undefined, label: handle, group: "", peers: false });
-		signal?.addEventListener("abort", grant.revoke, { once: true });
-		return { token: token.toString("hex"), revoke: grant.revoke, wasBound: () => grant.bound };
 	}
 
 	function flushPendingSteer(handle: string): void {
@@ -247,18 +209,10 @@ export async function startBrokerHost(deps: StartBrokerHostDeps): Promise<Broker
 		let handle: string | undefined;
 		const pendingAsks = new Map<string, AbortController>();
 		let ended = false;
-		let boundGrant: Grant | undefined;
-		const seenReads = new Set<string>();
-		const pendingReads = new Map<string, { ac: AbortController; finish: (result?: ReadReply) => void }>();
 
 		const write = (frame: Frame): void => {
 			try {
-				const encoded = encodeFrame(frame);
-				if (frame.t === "result_read_reply" && encoded.length > RESULT_READ_MAX_FRAME_BYTES) {
-					socket.write(encodeFrame({ t: "result_read_reply", reqId: frame.reqId, result: readFailure("protocol") }));
-					return;
-				}
-				socket.write(encoded);
+				socket.write(encodeFrame(frame));
 			} catch {
 				/* peer went away mid-write */
 			}
@@ -270,9 +224,6 @@ export async function startBrokerHost(deps: StartBrokerHostDeps): Promise<Broker
 		const cleanup = (): void => {
 			if (ended) return;
 			ended = true;
-			for (const pending of pendingReads.values()) { pending.finish(); pending.ac.abort(); }
-			seenReads.clear();
-			boundGrant?.revoke();
 			for (const ac of pendingAsks.values()) ac.abort();
 			pendingAsks.clear();
 			// `bye` releases the handle while `handle` stays set (the socket's own `close`
@@ -288,46 +239,6 @@ export async function startBrokerHost(deps: StartBrokerHostDeps): Promise<Broker
 		const dispatch = (frame: Frame): void => {
 			if (ended) return;
 			switch (frame.t) {
-				case "result_read": {
-					const grant = boundGrant;
-					const respond = (result: ReadReply): void => write({ t: "result_read_reply", reqId: frame.reqId, result });
-					if (!handle || connections.get(handle) !== conn || !grant?.active) { respond(readFailure("denied")); return; }
-					if (seenReads.has(frame.reqId)) {
-						const pending = pendingReads.get(frame.reqId);
-						pending?.finish();
-						pending?.ac.abort();
-						respond(readFailure("protocol"));
-						return;
-					}
-					if (seenReads.size >= RESULT_READ_MAX_REQUESTS) { grant.revoke(); return; }
-					seenReads.add(frame.reqId);
-					if (pendingReads.size >= RESULT_READ_MAX_PENDING) { respond(readFailure("busy")); return; }
-					const { t: _t, reqId, ...request } = frame;
-					const ac = new AbortController();
-					const finish = (result?: ReadReply): void => {
-						if (pendingReads.get(reqId)?.ac !== ac) return;
-						pendingReads.delete(reqId);
-						clearTimeout(timer);
-						if (result && !ended && grant.active && handle && connections.get(handle) === conn) respond(result);
-					};
-					const timer = setTimeout(() => { finish(readFailure("timeout")); ac.abort(); }, RESULT_READ_TIMEOUT_MS);
-					timer.unref?.();
-					pendingReads.set(reqId, { ac, finish });
-					void Promise.resolve().then(() => {
-						if (ac.signal.aborted || !grant.active) return readFailure("revoked");
-						return grant.reader.read(request, ac.signal);
-					}).then((result) => {
-						try { finish(isReadReplyFor(result, request) ? result : readFailure("protocol")); }
-						catch { finish(readFailure("protocol")); }
-					}, () => finish(readFailure("unavailable")));
-					return;
-				}
-				case "result_read_cancel": {
-					const pending = pendingReads.get(frame.reqId);
-					pending?.finish(readFailure("cancelled"));
-					pending?.ac.abort();
-					return;
-				}
 				case "register": {
 					// Registration is one-shot per socket: a second claim would overwrite the
 					// live entry, and this socket's close would then unregister a handle it no
@@ -349,24 +260,12 @@ export async function startBrokerHost(deps: StartBrokerHostDeps): Promise<Broker
 						fail();
 						return;
 					}
-					const grant = grants.get(frame.handle);
-					// A supplied unknown/expired reader token never falls through to ordinary registration.
-					if (grant || frame.readerToken !== undefined) {
-						if (!grant?.active || grant.bound || !frame.readerToken
-							|| !timingSafeEqual(grant.token, Buffer.from(frame.readerToken, "hex"))) {
-							fail();
-							return;
-						}
-						grant.bound = true;
-						boundGrant = grant;
-						grant.stop = () => { if (!ended) { cleanup(); socket.destroy(); } };
-					}
 					entry.token.fill(0);
 					entry.token = undefined;
 					handle = frame.handle;
 					bus.register(handle);
 					connections.set(handle, conn);
-					write({ t: "registered", handle, ...(frame.readerToken ? { readerToken: frame.readerToken } : {}) });
+					write({ t: "registered", handle });
 					drain(handle);
 					flushPendingSteer(handle);
 					return;
@@ -445,8 +344,7 @@ export async function startBrokerHost(deps: StartBrokerHostDeps): Promise<Broker
 				const msgId = handle && typeof raw === "object" && raw !== null && "msgId" in raw && typeof raw.msgId === "string"
 					&& "t" in raw && (raw.t === "send" || raw.t === "cancel") ? raw.msgId : undefined;
 				write({ t: "error", reason: "invalid frame", ...(msgId !== undefined ? { msgId } : {}) });
-				if (!handle || boundGrant || (typeof raw === "object" && raw !== null
-					&& ("readerToken" in raw || ("t" in raw && String(raw.t).startsWith("result_read"))))) socket.destroy();
+				if (!handle) socket.destroy();
 				return;
 			}
 			try {
@@ -491,7 +389,6 @@ export async function startBrokerHost(deps: StartBrokerHostDeps): Promise<Broker
 
 	return {
 		endpoint: deps.endpoint,
-		prepareResultReader,
 		connectedHandles: () => [...connections.keys()],
 		steer(handle: string, text: string): boolean {
 			const conn = connections.get(handle);
@@ -513,14 +410,12 @@ export async function startBrokerHost(deps: StartBrokerHostDeps): Promise<Broker
 				group: info.group ?? "", peers: info.peers === true });
 		},
 		forget(handle: string): void {
-			grants.get(handle)?.revoke();
 			dropExpected(handle);
 			pendingSteer.delete(handle);
 		},
 		async close(): Promise<void> {
 			if (closed) return;
 			closed = true;
-			for (const grant of grants.values()) grant.revoke();
 			unsubBus();
 			for (const h of [...expected.keys()]) dropExpected(h);
 			pendingSteer.clear();

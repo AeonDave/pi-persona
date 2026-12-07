@@ -24,6 +24,7 @@ import { snapshotRejectionDiagnostics, type WorkspaceAssessment } from "./delega
 import { resolveModelRef } from "../core/models.ts";
 import { inventedLegNameHint } from "../core/naming.ts";
 import { toolUsageField } from "../ui/usage.ts";
+import { flowOf, flowRunResult, type FlowResultDetails, type FlowScope } from "../flow/scope.ts";
 import { expandDetailHint, failureDetails, isInline } from "../extension/shared.ts";
 import {
 	DelegationLedger, type DelegateParams as DelegateCall, keyInputOf, nameFor, normalizeDelegateConcurrency,
@@ -285,9 +286,9 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 	}, { additionalProperties: false });
 	// Both copies keep these two: a batch that misses them launches with the wrong window or provider.
 	const IdleWindowSchema = Type.Optional(Type.Number({
-		description: `Maximum silence between worker events in ms. For a quiet tool, allow more than its longest expected silence. Omitted or nonpositive uses ${d.RUN_LIMITS.timeoutMs} ms. Set per worker in tasks[].`,
+		description: `Maximum silence between worker events in ms. For a quiet tool, allow more than its longest expected silence. Omitted or nonpositive uses ${d.RUN_LIMITS.timeoutMs} ms. In a batch, set it on each tasks[] entry.`,
 	}));
-	const ModelSchema = Type.Optional(Type.String({ description: "Optional exact provider/id. Prefer cached nearby family/generation candidates; use `models` for targeted lookup or refresh only when needed. Omission retains saved/agent selections and defaults; an explicit current supervisor provider/id selects it deliberately, maintaining provider/billing authorization. Explicit user selections win." }));
+	const ModelSchema = Type.Optional(Type.String({ description: "Optional provider/id, or a loose name that resolves on your provider. Prefer cached nearby family/generation candidates; use `models` for targeted lookup or refresh only when needed. Omission retains saved/agent selections and defaults; an explicit current supervisor provider/id selects it deliberately, maintaining provider/billing authorization. Explicit user selections win." }));
 	const DelegateTaskItem = Type.Object({
 		agent: Type.String({ description: 'Agent to run — use "operator" for a dynamic, skill-driven executor' }),
 		task: Type.String({ description: "Self-contained packet: objective, scope, allowed tools, success signal, non-goals" }),
@@ -364,8 +365,9 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 	// The launch pool: EVERY delegate run passes through here, headless ones included, so a 20-task
 	// fan-out respects one concurrency ceiling instead of opening 20 model sessions at once. Queued
 	// runs show as "running" with no progress yet; stopping a queued run works (the engine settles a
-	// pre-aborted signal without a model call). A background `council`/`flow` takes ONE slot of this same
+	// pre-aborted signal without a model call). A background `council` takes ONE slot of this same
 	// pool for its whole run (tools/background-run.ts); its inner legs are gated by the strategy SDK's own semaphore.
+	// A `flow` takes none: the runs its script launches take their own.
 	const asyncSlots = d.launchPool ?? new Semaphore(d.RUN_LIMITS.maxConcurrency);
 	let asyncNameSequence = 0;
 
@@ -452,9 +454,11 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 	// stays parked until the run settles, so the leg may not block on a supervisor reply it cannot give.
 	// `fanOut` is set for a leg of a `tasks` call: its batch id, the per-call concurrency gate, and the
 	// header row it hangs under (interactive fan-outs of 2+ legs only).
-	function launchAsyncRun(agent: string, task: string, runSpec: AgentRunSpec, label: string, inline: boolean, fanOut?: { batch: string; slots: Semaphore | undefined; groupId: string | undefined }, continuation?: ConversationTurn, brief?: DelegateCall["brief"], ctx = d.lastCtx,
+	function launchAsyncRun(agent: string, task: string, runSpec: AgentRunSpec, label: string, inline: boolean, fanOut?: { batch: string; slots: Semaphore | undefined; groupId: string | undefined }, continuation?: ConversationTurn, brief?: DelegateCall["brief"], ctx = d.lastCtx, flow?: FlowScope,
 		launch: RunLauncher = (meta, run) => d.tracker.launch(meta, run)): string {
 		let turn = continuation;
+		// A worker a flow's script starts (`flow`) saves no conversation: a script's fan-out would fill the
+		// continuation store, which never evicts.
 		const model = shortModel(runSpec.model);
 		const thinking = d.launchThinking(runSpec);
 		// The writer classification travels WITH the run (d.tracker metadata), not in a side Set keyed by
@@ -470,12 +474,13 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 				asyncSlots.with(async () => {
 					if (ac.signal.aborted) throw new DOMException("Agent aborted", "AbortError");
 					d.tracker.markAdmitted(runId);
-					if (!turn && ctx) turn = d.conversations?.start(ctx, runSpec, brief);
+					if (!turn && ctx && !flow) turn = d.conversations?.start(ctx, runSpec, brief);
 					const engine = d.buildEngine(
 						undefined,
 						(snap) => {
 							if (ac.signal.aborted || d.tracker.peek(runId)?.settled) return;
 							onProgress(snap);
+							flow?.onProgress(runId, snap);
 							if (snap.toolEvent) d.publishAgentTool(nodeId, snap.toolEvent);
 							const now = Date.now();
 							d.agentTree.update(nodeId, progressPatch(snap, now));
@@ -517,13 +522,14 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 				}).finally(() => turn?.release());
 		});
 		const nodeId = `async:${id}`;
+		const parentId = fanOut?.groupId ?? flow?.rootId;
 		// "queued" until the semaphore grants a slot and the engine reports it steerable. Every
 		// `async:*` node IS async by construction, so no "(async)" tag is needed — fold in the
 		// model instead, matching the canonical `<codename> · <model>` name shown elsewhere.
 		d.agentTree.add({
 			id: nodeId,
 			label: model ? `${label} · ${model}` : label,
-			...(fanOut?.groupId ? { parentId: fanOut.groupId } : {}),
+			...(parentId ? { parentId } : {}),
 			status: "running",
 			kind: "subagent",
 			agent,
@@ -541,10 +547,11 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 
 	// Headless (`pi -p`): nothing drains a follow-up once the process exits, so the call that launched
 	// the runs joins them and returns the very report their completion follow-up would have carried.
-	async function settleInline(ids: string[], signal: AbortSignal | undefined, onUpdate: AgentToolUpdateCallback | undefined, droppedNote = "") {
+	// A flow's script joins the same way and also receives each worker's own text (`forScript`).
+	async function settleInline(ids: string[], signal: AbortSignal | undefined, onUpdate: AgentToolUpdateCallback | undefined, droppedNote = "", flow?: FlowScope) {
 		const { runs, usage } = await d.runs.settle(ids, signal, (done, total) => {
 			onUpdate?.({ content: [{ type: "text", text: `delegate: ${done}/${total} done` }], details: {} });
-		});
+		}, flow);
 		const ok = runs.every((run) => run.status === "done");
 		const dropped = droppedNote && `
 
@@ -554,9 +561,11 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 			return { id: run.id, agent: run.agent, ...(run.label ? { label: run.label } : {}),
 				...(run.model ? { requestedModel: run.model } : {}), ...(modelUsed ? { modelUsed } : {}) };
 		});
+		const scriptResults: FlowResultDetails | undefined = flow ? { flowResults: runs.map(flowRunResult) } : undefined;
 		return {
-			content: [{ type: "text" as const, text: `${buildCompletionReport(runs, fenceUntrusted, { bounded: false })}${dropped}${d.drainBusBlock()}` }],
-			details: ok ? { settledRuns } : failureDetails({ settledRuns, settlementPreview: delegateSettlementPreview(runs) }),
+			// A script's call must not take the supervisor's unread notes: its result is not the supervisor's.
+			content: [{ type: "text" as const, text: `${buildCompletionReport(runs, fenceUntrusted, { bounded: false })}${dropped}${flow ? "" : d.drainBusBlock()}` }],
+			details: ok ? { settledRuns, ...scriptResults } : failureDetails({ settledRuns, settlementPreview: delegateSettlementPreview(runs), ...scriptResults }),
 			isError: !ok,
 			...toolUsageField(usage),
 		};
@@ -575,18 +584,22 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 			"No fitting agent? Shape one on the fly: `operator` + `role` (extra system prompt) + `skills`.",
 			"Assign each worker's name before launch so it sees the same identity from its first turn; omitted names keep the generic fallback.",
 			"A `model` may be a loose name ('sonnet', 'opus-4.6', 'claude-pro-max-native/opus-4-6') — it resolves to YOUR provider's id; ambiguous names return",
-			"candidates. Other options: name, thinking (per-leg effort; Pi clamps), tools, outputContract, writeSet, isolation: \"worktree\", mcp, concurrency, tasks[].timeoutMs.",
+			"candidates. Other options: name, thinking (per-leg effort; Pi clamps), tools, outputContract, writeSet, isolation: \"worktree\", mcp, concurrency, timeoutMs.",
 		].join(" "),
 		parameters: DelegateParams,
 		// Pi validates after preparation, including its native primitive/null coercion.
 		prepareArguments: (raw) => prepareDelegateArguments(raw) as Static<typeof DelegateParams>,
-		async execute(_toolCallId, rawParams, signal, onUpdate, ctx) {
+		async execute(toolCallId, rawParams, signal, onUpdate, ctx) {
 			d.lastCtx = ctx;
 			// Interactive sessions (TUI and RPC) ALWAYS run in the background: the supervisor stays free
 			// and results return as follow-ups (the idle-gated push path). Headless (`pi -p`) launches the
 			// SAME runs but joins them before returning — the single turn must carry the result. A runtime
 			// constraint, not a model-facing choice, so there is no flag.
 			const inline = isInline(ctx);
+			// A flow's script waits for its workers too, but they still run as background legs: the
+			// supervisor is free to answer them.
+			const flow = flowOf(toolCallId);
+			const joined = inline || flow !== undefined;
 			const coerced = coerceDelegateParams(rawParams);
 			if (!coerced.ok) return { content: [{ type: "text", text: coerced.error }], details: failureDetails({}), isError: true };
 			let params = coerced.params;
@@ -792,20 +805,20 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 				asyncNameSequence += tasks.length;
 				// One id per call: the name offset only ever grows, so no two calls share it.
 				const batch = `batch-${nameOffset.toString(36)}`;
-				const fanOut = { batch, slots: batchSlots, groupId: !inline && tasks.length > 1 ? openBatchRow(batch, tasks.length) : undefined };
+				const fanOut = { batch, slots: batchSlots, groupId: !joined && tasks.length > 1 ? openBatchRow(batch, tasks.length) : undefined };
 				const runs = tasks.map((t, i): DelegateLaunchSnapshot => {
 					// Routed through specOf() (not a hand-rolled field list): a per-leg knob such as `timeoutMs`
 					// lands here for free instead of needing a second copy.
 					const spec = specOf(t, nameOffset + i);
 					const thinking = d.launchThinking(spec);
 					const label = nameFor(t, nameOffset + i);
-					const id = launchAsyncRun(t.agent, t.task, spec, label, inline, fanOut, undefined, t.brief, ctx, launch);
+					const id = launchAsyncRun(t.agent, t.task, spec, label, inline, fanOut, undefined, t.brief, ctx, flow, launch);
 					const model = shortModel(spec.model);
 					return { id, label, agent: t.agent, ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), request: snapshotLaunchRequest(spec) };
 				});
 				const ids = runs.map((run) => run.id);
 				const droppedNote = dropped > 0 ? ` ${dropped} task(s) beyond the max-children limit (${d.RUN_LIMITS.maxChildren}) were dropped.` : "";
-				if (inline) return settleInline(ids, signal, onUpdate, droppedNote);
+				if (joined) return settleInline(ids, signal, onUpdate, droppedNote, flow);
 				return {
 					content: [
 						{
@@ -827,9 +840,9 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 				const runSpec = specOf(single, nameIndex);
 				const thinking = d.launchThinking(runSpec);
 				const label = nameFor(single, nameIndex);
-				const id = launchAsyncRun(agent, task, runSpec, label, inline, undefined, continuation, params.brief, ctx);
+				const id = launchAsyncRun(agent, task, runSpec, label, inline, undefined, continuation, params.brief, ctx, flow);
 				transferred = true;
-				if (inline) return settleInline([id], signal, onUpdate);
+				if (joined) return settleInline([id], signal, onUpdate, "", flow);
 				const model = shortModel(runSpec.model);
 				return {
 					content: [

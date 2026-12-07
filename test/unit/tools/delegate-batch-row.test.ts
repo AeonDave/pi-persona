@@ -8,6 +8,7 @@ import { emptyUsage } from "../../../src/engine/stream.ts";
 import { Semaphore } from "../../../src/orchestration/parallel.ts";
 import { createBackgroundRuns } from "../../../src/tools/background-run.ts";
 import { registerDelegateTool } from "../../../src/tools/delegate-tool.ts";
+import { runInFlow, type FlowScope } from "../../../src/flow/scope.ts";
 import { AgentTree } from "../../../src/ui/agent-tree.ts";
 import { settleAsyncTreeNode } from "../../../src/ui/async-settlement.ts";
 
@@ -19,6 +20,7 @@ function harness() {
 	const tracker = new AsyncRunTracker();
 	tracker.onComplete((run) => settleAsyncTreeNode(tree, run));
 	const gates = new Map<string, { resolve(): void; progress(): void }>();
+	let drains = 0;
 	const deps: any = {
 		lastCtx: undefined,
 		controller: { activePersona: undefined, gate: () => undefined },
@@ -41,7 +43,7 @@ function harness() {
 		publishAgentTool: () => {},
 		stopRegistry: new Map(),
 		steerRegistry: new Map(),
-		drainBusBlock: () => "",
+		drainBusBlock: () => { drains++; return "\n\n[pi-persona] unread note"; },
 		startPeek: () => {},
 		childUsage: { account: () => {}, accountMany: () => emptyUsage() },
 		publishPersonaCost: () => {},
@@ -49,10 +51,10 @@ function harness() {
 	// A headless call joins its runs through the shared launcher, wired exactly as the extension wires it.
 	deps.runs = createBackgroundRuns({ tracker, agentTree: tree, stopRegistry: deps.stopRegistry, slots: new Semaphore(8), completionNotifier: deps.completionNotifier, startPeek: deps.startPeek, childUsage: deps.childUsage, publishPersonaCost: deps.publishPersonaCost });
 	registerDelegateTool({ registerTool: (definition: unknown) => { tool = definition; } } as unknown as ExtensionAPI, deps);
-	const launch = (tasks: number, hasUI = true) => {
+	const launch = (tasks: number, hasUI = true, callId = "batch") => {
 		const sessionManager = SessionManager.inMemory(process.cwd());
 		sessionManager.newSession({ id: "delegate-batch-row" });
-		return tool.execute("batch", { tasks: Array.from({ length: tasks }, (_, i) => ({ agent: "scout", task: `leg-${i}` })) }, undefined, undefined, {
+		return tool.execute(callId, { tasks: Array.from({ length: tasks }, (_, i) => ({ agent: "scout", task: `leg-${i}` })) }, undefined, undefined, {
 			hasUI,
 			modelRegistry: {
 				getAll: () => [],
@@ -71,7 +73,7 @@ function harness() {
 		gates.get(task)!.resolve();
 		await new Promise<void>((resolve) => setImmediate(resolve));
 	};
-	return { tree, launch, settle, gates };
+	return { tree, launch, settle, gates, drains: () => drains };
 }
 
 const header = (tree: AgentTree) => tree.snapshot().find((node) => node.id.startsWith("delegate:"));
@@ -146,4 +148,26 @@ test("single legs, one-task batches and headless fan-outs stay ungrouped", async
 	assert.equal(header(headless.tree), undefined, "nothing renders a headless tree");
 	for (const task of ["leg-0", "leg-1"]) await headless.settle(task);
 	await pending;
+});
+
+test("a delegate a flow's script calls waits for its worker and leaves the supervisor's unread notes alone", async () => {
+	const h = harness();
+	const flow: FlowScope = { callId: "call-1", rootId: "async:run-9", onProgress() {}, joined: [] };
+	// Interactive, yet joined: the script needs the answer. The result goes to the script, so a note
+	// drained into it would be lost to the supervisor.
+	const joined = runInFlow(flow, async () => h.launch(1, true, "call-1/1"));
+	await new Promise<void>((resolve) => setImmediate(resolve));
+	await h.settle("leg-0");
+	const result = await joined;
+	assert.deepEqual(result.details.flowResults.map((run: { ok: boolean; output: string }) => [run.ok, run.output]), [[true, "ok"]]);
+	assert.doesNotMatch(result.content[0].text, /unread note/);
+	assert.equal(h.drains(), 0);
+	assert.equal(flow.joined.length, 1);
+
+	// The same call from the supervisor in a headless session is its own result, and takes the notes.
+	const own = h.launch(1, false, "call-2");
+	await new Promise<void>((resolve) => setImmediate(resolve));
+	await h.settle("leg-0");
+	assert.match((await own).content[0].text, /unread note/);
+	assert.equal(h.drains(), 1);
 });

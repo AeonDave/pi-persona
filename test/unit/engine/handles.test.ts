@@ -33,7 +33,6 @@ test("the child engine and the inproc engine mint bus handles from ONE sequence 
 			register: (info) => { minted.push(info.handle); return "a".repeat(64); },
 			unregister: () => {},
 			steerFrame: () => true,
-			prepareResultReader: async () => { throw new Error("no reader grant"); },
 			hasPendingAskFrom: () => false,
 		},
 	});

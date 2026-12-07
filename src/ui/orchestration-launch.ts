@@ -17,7 +17,6 @@ export interface OrchestrationLaunchParticipant {
 	thinkingRequested?: ThinkingLevel;
 	setupPending: boolean;
 	param?: string;
-	phase?: string;
 }
 
 export interface OrchestrationLaunchSnapshot {
@@ -55,7 +54,7 @@ export function orchestrationLaunchLines(snapshot: OrchestrationLaunchSnapshot |
 	const rows = expanded ? snapshot.participants : snapshot.participants.slice(0, 3);
 	const lines = snapshot.unavailable ? ["Launch metadata unavailable"] : rows.map((p) => {
 		const clean = (value: string, maxChars: number): string => expanded ? sanitizeTerminalText(value) : compactInlineText(value, { maxChars });
-		const label = clean(`${p.phase ? `${p.phase} / ` : ""}${p.label}${p.param ? ` [${p.param}]` : ""}`, 48);
+		const label = clean(`${p.label}${p.param ? ` [${p.param}]` : ""}`, 48);
 		const model = p.model ? clean(expanded ? p.model : shortModel(p.model), 64) : "";
 		const modelText = !p.setupPending ? model : expanded && model ? `model pending (current default ${model}; setup may change)` : "model pending";
 		return `  ${[label, modelEffortText(modelText, p.thinkingRequested)].filter(Boolean).join(" · ")}`;

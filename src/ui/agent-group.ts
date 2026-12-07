@@ -4,14 +4,14 @@ import { compactInlineText } from "./presentation.ts";
 import { formatUsage } from "./usage.ts";
 import { isResourceGroup } from "./resource-groups.ts";
 
-/** Semantic containers stay containers even while their next phase has no children. */
+/** Semantic containers stay containers even while they have no children yet. */
 export function isAgentGroup(node: AgentNode, nodes: readonly AgentNode[]): boolean {
 	return hasGroupKind(node)
 		|| nodes.some((candidate) => candidate.parentId === node.id);
 }
 
 function hasGroupKind(node: AgentNode): boolean {
-	return node.kind === "delegate" || node.kind === "council" || node.kind === "flow" || node.kind === "phase";
+	return node.kind === "delegate" || node.kind === "council" || node.kind === "flow";
 }
 
 export function groupLegStatus(node: AgentNode, waiting = false): string {
@@ -25,7 +25,7 @@ export interface AgentGroup {
 	summary: string;
 }
 
-/** Project workers once, excluding aggregate run/phase rows and local wake/activity rows. */
+/** Project workers once, excluding aggregate run rows and local wake/activity rows. */
 export function projectAgentGroup(nodes: readonly AgentNode[], rootId: string, waitingIds?: ReadonlySet<string>): AgentGroup | undefined {
 	const root = nodes.find((node) => node.id === rootId);
 	if (!root) return undefined;

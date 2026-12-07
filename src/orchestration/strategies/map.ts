@@ -296,7 +296,7 @@ export const map: Strategy = {
 		const ownershipParam = input.params.ownership;
 		const ownership = ownershipParam === "declare" || ownershipParam === "enforce" ? ownershipParam : "off";
 		const reviewer = verifierSpec(team, input.params.verify);
-		// Caps come from the children the run has LEFT (a flow's earlier phases spend them too). The
+		// Caps come from the children the run has LEFT. The
 		// splitter takes one before any worker runs, so the worker cap is one below that — past it a
 		// worker would only come back refused. When `verify` is set, the verifier wave asks for ONE
 		// MORE child per completed item, so the cap is halved: splitter + workers + verifiers fit.

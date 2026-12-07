@@ -4,8 +4,7 @@
  * waits for the host. Started lazily on the first child-engine build, after preparing the private
  * socket directory; a failed directory check or bind is reported to
  * the user ONCE, children built while it is failed spawn without a bus endpoint (so they never
- * burn the connect backoff against a dead socket), and the next build retries. Result readers
- * use the separate strict awaited preflight on this SAME host, never bus-less degradation.
+ * burn the connect backoff against a dead socket), and the next build retries.
  */
 
 import { randomBytes } from "node:crypto";
@@ -14,7 +13,6 @@ import type { EngineAdapterBroker } from "../engine/adapter.ts";
 import { type BrokerHost, type ExpectedChild, MAX_PENDING_STEERS, startBrokerHost } from "../bus/broker/host.ts";
 import { preparePrivateEndpointDir } from "../bus/endpoint.ts";
 import type { InProcessBus } from "../bus/inproc.ts";
-import { RESULT_READ_TIMEOUT_MS, type PreparedResultReader, type ScopedReader } from "../bus/result-reader.ts";
 
 export interface SupervisorBrokerDeps {
 	bus: InProcessBus;
@@ -35,7 +33,6 @@ export class SupervisorBroker {
 	private readonly preHostSteers = new Map<string, string[]>();
 	private readonly deps: SupervisorBrokerDeps;
 	private generation = 0;
-	private readonly preparingReaders = new Set<() => void>();
 
 	constructor(deps: SupervisorBrokerDeps) {
 		this.deps = deps;
@@ -94,46 +91,6 @@ export class SupervisorBroker {
 		);
 	}
 
-	/** Strict reader preflight, unlike ordinary bus-less degradation. Call ensure(endpoint)
-	 * first, then await this BEFORE adapter registration/spawn. The owner must revoke on
-	 * settlement/spawn failure and close this broker when the owning session changes. */
-	async prepareResultReader(handle: string, reader: ScopedReader, signal?: AbortSignal): Promise<PreparedResultReader> {
-		const generation = this.generation;
-		let revoked = false;
-		const revoke = (): void => {
-			if (revoked) return;
-			revoked = true;
-			try { reader.revoke(); } catch { /* fixed diagnostic, even if cleanup throws */ }
-		};
-		const fail = (): Error => new Error("Result reader preparation failed.");
-		const hostPromise = this.promise;
-		if (!hostPromise || signal?.aborted) { revoke(); throw fail(); }
-		return new Promise<PreparedResultReader>((resolve, reject) => {
-			let settled = false;
-			const cleanup = (): void => {
-				settled = true;
-				clearTimeout(timer);
-				this.preparingReaders.delete(cancel);
-				signal?.removeEventListener("abort", cancel);
-			};
-			const cancel = (): void => {
-				if (settled) return;
-				revoke(); cleanup(); reject(fail());
-			};
-			const timer = setTimeout(cancel, RESULT_READ_TIMEOUT_MS);
-			timer.unref?.();
-			this.preparingReaders.add(cancel);
-			signal?.addEventListener("abort", cancel, { once: true });
-			void hostPromise.then(async (host) => {
-				if (settled) return;
-				const grant = await host.prepareResultReader(handle, { read: (request, s) => reader.read(request, s), revoke }, signal);
-				if (settled || generation !== this.generation || signal?.aborted) { grant.revoke(); cancel(); return; }
-				cleanup();
-				resolve(grant);
-			}).catch(cancel);
-		});
-	}
-
 	/** The adapter-facing deps, or undefined while the last start failed (children spawn bus-less). */
 	adapterDeps(endpoint: string): EngineAdapterBroker | undefined {
 		const failedBefore = this.state() === "failed";
@@ -165,7 +122,6 @@ export class SupervisorBroker {
 				return true;
 			},
 			hasPendingAskFrom: (handle) => this.deps.bus.hasPendingAskFrom(handle),
-			prepareResultReader: (handle, reader, signal) => this.prepareResultReader(handle, reader, signal),
 		};
 	}
 
@@ -190,7 +146,6 @@ export class SupervisorBroker {
 
 	async close(): Promise<void> {
 		this.generation++;
-		for (const cancel of this.preparingReaders) cancel();
 		const host = this.hostRef;
 		const pending = this.promise;
 		this.hostRef = undefined;
@@ -199,7 +154,6 @@ export class SupervisorBroker {
 		this.expected.clear();
 		this.preHostSteers.clear();
 		try {
-			// Invoke immediately: bound readers revoke before the first await.
 			if (host) await host.close();
 			else if (pending) await (await pending).close();
 		} catch {

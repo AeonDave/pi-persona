@@ -42,11 +42,6 @@ export interface CardFrameProviderResponse {
 	createCard: CardFrameFactory;
 }
 
-export interface CardFrameQuery {
-	version: 1;
-	respond: (response: CardFrameProviderResponse) => void;
-}
-
 const COLORS: Record<CardFrameState, { bg: ThemeBg; fg: ThemeColor }> = {
 	neutral: { bg: "customMessageBg", fg: "accent" },
 	success: { bg: "toolSuccessBg", fg: "success" },

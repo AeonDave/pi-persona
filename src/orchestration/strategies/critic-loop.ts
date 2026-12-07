@@ -31,7 +31,7 @@ function reviewRounds(value: unknown): number {
 }
 
 /** A loop the run cancelled — distinct from work the critic rejected or failed to review,
- *  so a journal or supervisor records it as cancelled rather than as a failed review. */
+ *  so the supervisor records it as cancelled rather than as a failed review. */
 function cancelled(rounds: number, output: string, usages: AgentResult["usage"][]): AgentResult {
 	return {
 		agent: "critic-loop",

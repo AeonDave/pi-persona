@@ -105,10 +105,9 @@ and trust diagnostics. A receipt confirms submission, not that the worker follow
   neither is a claim about current context occupancy.
 - **`/peek`** gives a compact progress view. A quiet worker is a reason to inspect its last
   progress and current activity, not to launch a duplicate immediately.
-- **`/flow <name> <task>`** runs a flow. Use `/flow` to list flows or `/flow <name>` to preview one.
-  A `gate: true` phase asks for approval before the next phase. A `gate: "plan"` checkpoint also
-  lets you save the reviewed plan and open it in a clean session now or later with `/plans`.
-  [Approved plans](REFERENCE.md#approved-plans)
+- **Flows** have no command: ask for one, or let the supervisor start one when a job's later steps
+  branch or loop on earlier results. Its row shows how many tool calls the script has made and what it is calling; the
+  workers it starts hang under it. [Flows](REFERENCE.md#flows)
 - **`/orchestrate <task>`** runs
   the active persona's `orchestration:` block (bundled personas declare `council:` instead, used via the
   `council` tool); both run inline and their result also reaches the
@@ -119,7 +118,7 @@ and trust diagnostics. A receipt confirms submission, not that the worker follow
   their results; never sleep, poll, or arm a timer to wait for healthy workers (or monitors) - a
   finished worker wakes the supervisor by itself. `intercom result { to: runId }` retrieves a settled
   run. Interactive `delegate`, `council` and `flow` always run in the background (a receipt now, one
-  follow-up with the outcome; a flow checkpoint waits for you, not the supervisor; Esc does not abort
+  follow-up with the outcome; Esc does not abort
   them: stop legs from F9 with `x`/`X`, or have the supervisor `intercom stop` the run); headless `pi -p` always blocks for the
   turn and returns results inline, since nothing drains a follow-up after the process exits.
 - **Answer a waiting worker promptly.** A coaching worker may need a decision from its
@@ -135,8 +134,8 @@ receipt previews the message that was actually queued; expand it (`Ctrl+O` by de
 configured key) to read the full message and diagnostic run ID. Aliases are display names, not
 addresses: tools still route by run ID, and duplicate aliases show a secondary ID to distinguish them.
 Saved launch/control receipts keep their display names even after the runtime tracker is gone.
-Council and flow launch receipts use the delegate grammar, one short row per participant
-(`melchior · opus-5 · medium`), with phase and auxiliary roles identified. A model you have yet to
+Council launch receipts use the delegate grammar, one short row per participant
+(`melchior · opus-5 · medium`), with auxiliary roles identified. A model you have yet to
 pick in the model picker reads `model pending`; expand the card for the full panel, full model
 references and the current default the picker may change. Launch selections are not proof of the
 effective model or effort after setup, provider recovery or Pi's effort adjustment. Later settings

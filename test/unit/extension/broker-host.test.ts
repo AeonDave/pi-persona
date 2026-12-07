@@ -7,7 +7,6 @@ import { dirname, join } from "node:path";
 import { MAX_PENDING_STEERS, type BrokerHost, type ExpectedChild } from "../../../src/bus/broker/host.ts";
 import { InProcessBus } from "../../../src/bus/inproc.ts";
 import { SupervisorBroker } from "../../../src/extension/broker-host.ts";
-import { readFailure, type ScopedReader } from "../../../src/bus/result-reader.ts";
 
 // The broker prepares the socket directory before it starts the host: on POSIX the endpoint must sit
 // in a directory this user owns (a bare "/x" names the root directory); Windows pipes have none.
@@ -24,7 +23,6 @@ function fakeHost(endpoint: string) {
 		steer: (h, t) => { steers.push([h, t]); return true; },
 		expect: (h, info) => { expected.push([h, info]); },
 		forget: () => {},
-		prepareResultReader: async (_handle, reader) => ({ token: "a".repeat(64), revoke: () => reader.revoke(), wasBound: () => false }),
 	};
 	return { host, expected, steers };
 }
@@ -43,12 +41,6 @@ function make(start: () => Promise<BrokerHost>) {
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-function scopedReader() {
-	let revoked = 0;
-	const reader: ScopedReader = { read: async () => readFailure("denied"), revoke: () => { revoked++; } };
-	return { reader, revocations: () => revoked };
-}
-
 test("brokered worker preserves supervisor-assigned sender name through child registration", async () => {
 	const bus = new InProcessBus();
 	bus.register("supervisor");
@@ -62,59 +54,6 @@ test("brokered worker preserves supervisor-assigned sender name through child re
 	assert.equal(message?.from, "operator#7");
 	assert.equal(message?.fromLabel, "Moss");
 	await broker.close();
-});
-
-test("reader preflight awaits readiness; bind failure cannot return a false preparation", async () => {
-	let resolve!: (host: BrokerHost) => void;
-	const { broker } = make(() => new Promise((r) => { resolve = r; }));
-	broker.ensure(X);
-	let done = false;
-	const r = scopedReader();
-	const prepared = broker.prepareResultReader("child", r.reader).then((value) => { done = true; return value; });
-	await Promise.resolve();
-	assert.equal(done, false);
-	resolve(fakeHost(X).host);
-	assert.equal((await prepared).wasBound(), false);
-	await broker.close();
-	const failed = make(async () => { throw new Error("SECRET bind failure"); });
-	failed.broker.ensure(X);
-	const denied = scopedReader();
-	await assert.rejects(failed.broker.prepareResultReader("child", denied.reader), /^Error: Result reader preparation failed\.$/);
-	assert.equal(denied.revocations(), 1);
-	await failed.broker.close();
-});
-
-test("reader preflight abort/owner close/deadline revoke immediately while bind is unresolved", async (t) => {
-	for (const action of ["abort", "close", "timeout"] as const) {
-		let resolve!: (host: BrokerHost) => void;
-		const { broker } = make(() => new Promise((r) => { resolve = r; }));
-		broker.ensure(X);
-		const r = scopedReader();
-		const ac = new AbortController();
-		t.mock.timers.enable({ apis: ["setTimeout"] });
-		const pending = broker.prepareResultReader("child", r.reader, ac.signal);
-		const assertion = assert.rejects(pending, /Result reader preparation/);
-		let closing: Promise<void> | undefined;
-		if (action === "abort") ac.abort();
-		if (action === "close") closing = broker.close();
-		if (action === "timeout") t.mock.timers.tick(10000);
-		assert.equal(r.revocations(), 1, action);
-		await assertion;
-		let preparations = 0;
-		const { host } = fakeHost(X);
-		host.prepareResultReader = async () => { preparations++; throw new Error("must not attach"); };
-		resolve(host);
-		await Promise.resolve(); await Promise.resolve();
-		assert.equal(preparations, 0);
-		await closing;
-		await broker.close();
-		t.mock.timers.reset();
-	}
-});
-
-test("reader preflight without an ensured endpoint fails closed", async () => {
-	const { broker } = make(async () => fakeHost(X).host);
-	await assert.rejects(broker.prepareResultReader("child", scopedReader().reader), /preparation/);
 });
 
 test("a failed host start warns the user once, withholds the endpoint from children, and reports in doctor", async () => {

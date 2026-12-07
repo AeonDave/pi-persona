@@ -3,7 +3,7 @@ import { summarizeFailure } from "./failure-summary.ts";
 import { compactVisibleText, type CompactVisibleTextOptions, sanitizeTerminalText } from "./presentation.ts";
 
 /** Project only the saved failure field. Reports can also contain successful siblings' findings. */
-export function projectFailureReport(report: string, error: string | undefined, tool?: "council" | "flow"): {
+export function projectFailureReport(report: string, error: string | undefined, tool?: "council"): {
 	cause: string;
 	compactBody: string;
 	fullBody: string;

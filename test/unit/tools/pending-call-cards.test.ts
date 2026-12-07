@@ -13,7 +13,6 @@ import { registerScriptTool } from "../../../src/tools/script.ts";
 import { registerTimerTool } from "../../../src/tools/timer.ts";
 import { installIdentity } from "../../../src/extension/identity.ts";
 import { registerModelsTool } from "../../../src/tools/models.ts";
-import { makeReadResultTool } from "../../../src/tools/read-result.ts";
 import { makeShowImageTool } from "../../../src/tools/show-image.ts";
 import { makeCodeOutlineTool } from "../../../src/tools/code-outline.ts";
 
@@ -35,14 +34,14 @@ function tools(): Map<string, any> {
 	registerScriptTool(pi, deps);
 	installIdentity(pi, deps);
 	registerModelsTool(pi, deps);
-	for (const tool of [makeReadResultTool({ read: async () => { throw new Error("unused"); } } as never), makeShowImageTool(), makeCodeOutlineTool()]) registered.set(tool.name, tool);
+	for (const tool of [makeShowImageTool(), makeCodeOutlineTool()]) registered.set(tool.name, tool);
 	return registered;
 }
 
 test("every orchestration and collaboration call card shows one pending line while its arguments stream", () => {
 	const registered = tools();
 	const expected = ["council", "flow", "intercom", "exocom_list", "exocom_send", "exocom_name", "exocom_task", "exocom_offer", "exocom_publish",
-		"exocom_claim", "exocom_ask", "exocom_answer", "exocom_decline", "exocom_wait", "exocom_release", "exocom_progress", "exocom_status", "exocom_profile", "timer", "monitor", "script", "agent_name", "models", "read_result", "show_image", "code_outline"];
+		"exocom_claim", "exocom_ask", "exocom_answer", "exocom_decline", "exocom_wait", "exocom_release", "exocom_progress", "exocom_status", "exocom_profile", "timer", "monitor", "script", "agent_name", "models", "show_image", "code_outline"];
 	for (const name of expected) {
 		const tool = registered.get(name);
 		assert.ok(tool, `${name} is registered`);

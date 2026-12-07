@@ -19,7 +19,7 @@ import { formatUsage } from "./usage.ts";
  */
 
 export type AgentNodeStatus = "running" | "done" | "failed" | "stopped";
-export type AgentNodeKind = "subagent" | "delegate" | "council" | "flow" | "phase" | "monitor" | "timer" | "script" | "resource-group" | "peer" | "activity";
+export type AgentNodeKind = "subagent" | "delegate" | "council" | "flow" | "monitor" | "timer" | "script" | "resource-group" | "peer" | "activity";
 
 export interface AgentNode {
 	id: string;
@@ -94,7 +94,7 @@ export function isNonAgentNode(node: Pick<AgentNode, "kind">): boolean {
 type CountedNode = { id: string; parentId?: string | undefined; status: AgentNodeStatus; kind?: NonNullable<AgentNode["kind"]> };
 
 /** Agents actually IN FLIGHT: a RUNNING node with no children of its own. "Has a parent" is not the
- *  same as "is an agent" — a flow phase is a container that also has a parent, a root-level `async:`
+ *  same as "is an agent" — a nested container also has a parent, a root-level `async:`
  *  run is a leaf that has none, and a settled leg still sits in the tree until its root is torn
  *  down. A fan-out's `delegate` header row is a container even in the beat after its last leg
  *  left, so it never counts. A wake source (a timer or monitor row) is not an agent at all and
@@ -373,7 +373,7 @@ function wakeDigestLine(hidden: readonly AgentNode[], now: number | undefined): 
 /** A worker is an agent leaf; an untyped parent is still a container. */
 function isWorkerNode(node: AgentNode, parents: ReadonlySet<string>): boolean {
 	return !parents.has(node.id) && !isNonAgentNode(node) && node.kind !== "delegate"
-		&& node.kind !== "council" && node.kind !== "flow" && node.kind !== "phase";
+		&& node.kind !== "council" && node.kind !== "flow";
 }
 
 type DigestLine = { spans: StyledRow; compactSpans: StyledRow };

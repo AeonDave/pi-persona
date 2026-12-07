@@ -40,7 +40,7 @@ Evidence: [runtime reproductions](docs/reviews/2026-10-24-runtime-reproductions.
 | 1 | Stable worktree export baseline | Real Git fixture reconstructs committed, uncommitted and new-file changes from the pinned initial commit; main checkout untouched | Verified |
 | 2 | Unanswered decisions never imply approval | Explicit answered/unavailable/timed-out/cancelled outcomes; no synthetic permission and no headless deadlock | Verified |
 | 3 | Per-leg thinking/effort | Typed per-run/agent/roster selection; both engines preserve precedence and report unsupported/observed levels honestly | Verified |
-| 4 | Bounded durable terminal results | Session-owned results survive reload; bounded/paged retrieval and reference hand-offs, no respawn or duplicate completion | Verified, including hardened flow resume |
+| 4 | Bounded durable terminal results | Session-owned results survive reload; bounded/paged retrieval, no respawn or duplicate completion | Verified |
 | 5 | Installed-package qualification | Clean-profile tarball checks on Pi 1.4.0 from registry and installed host; both engines and shutdown, no runtime provider network | Verified |
 | 6 — after 1–5 | Intercom/Exocom collaboration follow-through | Voluntary generation-bound tasks, atomic pickup/claims, optional expiring offers, bounded evidence, progress and self-reported presence on existing planes; real two-session smoke | Implemented and verified |
 

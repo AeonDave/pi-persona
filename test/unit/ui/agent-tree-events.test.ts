@@ -44,7 +44,7 @@ test("AgentTree remove reports descendants and clear reports the prior snapshot"
   const changes: AgentTreeChange[] = [];
   tree.onChange((change) => changes.push(change));
   tree.add({ id: "root", label: "flow", kind: "flow" });
-  tree.add({ id: "child", label: "phase", kind: "phase", parentId: "root" });
+  tree.add({ id: "child", label: "phase", kind: "delegate", parentId: "root" });
   tree.remove("root");
   const removed = changes.at(-1);
   assert.equal(removed?.type, "removed");

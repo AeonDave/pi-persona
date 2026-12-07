@@ -65,7 +65,7 @@ test("a provider reroute reaches the onFallback breadcrumb the extension wires",
 	assert.deepEqual(seen, [{ from: "m", to: "anthropic/m", agent: "a" }]);
 });
 
-/** A strategy/flow engine built with `providerFallback: false` must hand back the RAW engine —
+/** A strategy engine built with `providerFallback: false` must hand back the RAW engine —
  *  the SDK's own main-model recovery is the first and only reroute there. An ordinary `delegate`
  *  engine (the default) keeps the strict provider fallback exactly as before. */
 test("providerFallback:false disables the decorator, while the default still reroutes", async () => {

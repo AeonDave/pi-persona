@@ -14,8 +14,7 @@
  * so it's testable with a stub engine and a fake registry — no live model.
  */
 
-import type { ModelLite, ModelRoutingPolicy } from "../core/models.ts";
-import { DEFAULT_MODEL_ROUTING_POLICY, providerFallbacks } from "../core/models.ts";
+import { DEFAULT_MODEL_ROUTING_POLICY, type ModelLite, providerFallbacks } from "../core/models.ts";
 import { sumUsage } from "../orchestration/reducers.ts";
 import type { AgentRunSpec, StrategyEngine } from "../orchestration/sdk.ts";
 import { resetFreshWorkerSession } from "./worker-session.ts";
@@ -25,8 +24,6 @@ export interface FallbackDeps {
 	models: ModelLite[];
 	/** The session/loader provider — tried first among alternates (most likely authed). */
 	preferProvider?: string;
-	/** Optional deployment policy for automatic fallback; safe first-party defaults otherwise. */
-	routingPolicy?: ModelRoutingPolicy;
 	/** Explicitly opt a provider-qualified model into cross-provider recovery. */
 	allowCrossProviderFallback?: boolean;
 	/** Notified on each reroute, for transparency: the extension wires this to a warning toast, not
@@ -48,7 +45,7 @@ export function withModelFallback(engine: StrategyEngine, deps: FallbackDeps): S
 			while (mayCrossProvider && result.failureKind === "provider" && !result.worktreeRecovery && !signal?.aborted) {
 				const from = result.modelUsed ?? spec.model;
 				if (!from) break;
-				const next = providerFallbacks(from, deps.models, deps.preferProvider, deps.routingPolicy ?? DEFAULT_MODEL_ROUTING_POLICY).find((r) => !tried.has(r));
+				const next = providerFallbacks(from, deps.models, deps.preferProvider, DEFAULT_MODEL_ROUTING_POLICY).find((r) => !tried.has(r));
 				if (!next) break;
 				if (spec.session && (result.sessionQuiescent !== true || !await resetFreshWorkerSession(spec.session))) break;
 				if (signal?.aborted) break;

@@ -74,8 +74,8 @@ test("roleHint picks the emphasised keyword, skipping connective ALL-CAPS words"
 });
 
 test("roleHint ignores code, paths, environment identifiers, hashes and generic Git refs", () => {
-	assert.equal(roleHint("PI_PERSONA_RESULT_READER_TOKEN / HEAD"), "role");
-	assert.equal(roleHint("Focus PI_PERSONA_RESULT_READER_TOKEN / HEAD; use SECURITY lens"), "SECURITY");
+	assert.equal(roleHint("PI_PERSONA_BUS_TOKEN / HEAD"), "role");
+	assert.equal(roleHint("Focus PI_PERSONA_BUS_TOKEN / HEAD; use SECURITY lens"), "SECURITY");
 	assert.equal(roleHint("Review `src/core/result.ts` and abcdef0123456789 on HEAD"), "Review");
 	assert.equal(roleHint("$PI_PERSONA src/ /tmp/result on HEAD"), "role", "leading sigils and trailing path separators stay filtered");
 	assert.equal(roleHint("SECURITY: review auth"), "SECURITY", "a heading colon is punctuation, not a technical identifier");
@@ -94,7 +94,7 @@ test("roleHint strips terminal and direction controls before deriving a safe len
 
 test("technical-only role hints use a neutral label and retain deterministic collision suffixes", () => {
 	const members = [
-		{ agent: "judge", role: "PI_PERSONA_RESULT_READER_TOKEN / HEAD" },
+		{ agent: "judge", role: "PI_PERSONA_BUS_TOKEN / HEAD" },
 		{ agent: "judge", role: "CACHE_RESULT_TOKEN / HEAD" },
 	];
 	assert.deepEqual(members.map(memberBaseLabel), ["judge · role", "judge · role"]);

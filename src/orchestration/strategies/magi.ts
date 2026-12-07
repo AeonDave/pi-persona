@@ -25,8 +25,8 @@ import { rosterSpec } from "../roster.ts";
 
 const LABELS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
-/** A poll the run cancelled — distinct from one that finished without a ruling, so a
- *  journal or supervisor records it as cancelled rather than as a completed failure. */
+/** A poll the run cancelled — distinct from one that finished without a ruling, so the
+ *  supervisor records it as cancelled rather than as a completed failure. */
 function cancelled(usages: AgentResult["usage"][]): AgentResult {
 	const output = "MAGI cancelled — the run was aborted before a ruling.";
 	return {
@@ -95,8 +95,8 @@ export const magi: Strategy = {
 
 		const okCount = opening.filter((c) => c.ok).length;
 		// A reflection is meaningful only when every core can participate, so it needs at least one
-		// token and one child per core left in the run's SHARED budget (a flow's other phases spend
-		// it too). Starting a partial round would only buy refused legs.
+		// token and one child per core left in the run's budget. Starting a partial round would only
+		// buy refused legs.
 		const left = sdk.remaining;
 		const wantsReflection = reflect && okCount >= 2;
 		const skip = !wantsReflection ? undefined
@@ -131,7 +131,7 @@ export const magi: Strategy = {
 				}),
 			);
 			// Same reasoning as round 1, and both clauses earn their place. `sdk.signal` is wired
-			// (the council/flow tools pass Pi's tool-execution signal down), but a stop that lands
+			// (the council tool passes Pi's tool-execution signal down), but a stop that lands
 			// DURING the reflection round is visible here only as every core settling
 			// `failureKind: "abort"` — as is one on a caller that passed no signal. Without the
 			// second clause a stopped run reports a normal-looking "no ruling" from a killed poll.

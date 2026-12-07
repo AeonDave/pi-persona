@@ -5,7 +5,7 @@
  * strategy declares (an arbiter, a synthesiser, a critic), plus one participant per lens role of a
  * single agent. The picker may ask about each of them once per session, never about anyone whose
  * model is already assigned (inline, saved, or the agent's own frontmatter), and never at all
- * without a UI. Strategy/flow engines are built WITHOUT the provider-reroute decorator, so the
+ * without a UI. Strategy engines are built WITHOUT the provider-reroute decorator, so the
  * SDK's main-model recovery is the one and only switch.
  */
 import { test } from "node:test";
@@ -222,7 +222,7 @@ test("interactive council returns before its model picker settles and preserves 
 
 test("judge launch preserves three reviewer lenses, repeated role pins, and a same-key auxiliary judge", async (t) => {
 	const h = await boot({ cwd: projectWith("unused: []\n", { reviewer: "---\nname: reviewer\nthinking: high\n---\nReview." }), persona: personaOf("Host.") });
-	const members = ["BREAK", "PI_PERSONA_RESULT_READER_TOKEN", "HEAD", "HEAD"].map((role, index) => ({ agent: "reviewer", role, model: `openai/model-${index}`, thinking: index === 3 ? "low" : "xhigh" }));
+	const members = ["BREAK", "PI_PERSONA_BUS_TOKEN", "HEAD", "HEAD"].map((role, index) => ({ agent: "reviewer", role, model: `openai/model-${index}`, thinking: index === 3 ? "low" : "xhigh" }));
 	const council = h.m.tool("council") as { execute: AnyFn; renderResult: AnyFn };
 	const receipt = await council.execute("occurrences", { question: "choose", strategy: "judge", members,
 		params: { judge: { agent: "reviewer", role: "HEAD", model: "openai/judge", thinking: "max" } } }, undefined, undefined, h.ctx);
@@ -592,105 +592,55 @@ test("a model-fallback toast is sanitised and can never throw into the run", asy
 	}
 });
 
-for (const [kind, phase, error] of [
-	["strategy", { strategy: "missing-strategy", roster: "panel" }, 'unknown strategy "missing-strategy"'],
-	["roster", { strategy: "fanout", roster: "missing-roster" }, 'unknown roster "missing-roster"'],
-	["judge parameter", { strategy: "judge", roster: "panel" }, '"judge" requires params.judge'],
-	["compete parameter", { strategy: "compete", roster: "panel" }, '"compete" requires params.judge'],
-	["malformed judge parameter", { strategy: "judge", roster: "panel", params: { judge: 42 } }, '"judge": params.judge must be an agent name'],
-] as const) {
-	for (const hasUI of [true, false]) {
-		test(`a bad flow ${kind} identifies its phase before model setup (${hasUI ? "background" : "inline"})`, async () => {
-			const cwd = projectWith("panel: [operator, scout]\n");
-			fs.mkdirSync(path.join(cwd, ".pi", "flows"), { recursive: true });
-			fs.writeFileSync(path.join(cwd, ".pi", "flows", "bad-ref.flow.json"), JSON.stringify({
-				name: "bad-ref",
-				phases: [
-					{ id: "plan", strategy: "fanout", roster: "panel" },
-					{ id: "review", ...phase, needs: ["plan"] },
-				],
-			}));
-			const h = await boot({ cwd, hasUI, persona: personaOf("Host."), select: () => "beta/two" });
-			try {
-				const flow = h.m.tool("flow") as { execute: AnyFn };
-				const result = await flow.execute("bad-ref", { name: "bad-ref", task: "review" }, undefined, undefined, h.ctx);
-				if (hasUI) {
-					const texts = () => h.m.sentMessages().map(({ message }) => String((message as { content?: string }).content));
-					await waitUntil(() => texts().some((text) => text.includes("1 failed")), "the failed flow completion");
-					assert.deepEqual(h.titles, [], "an invalid flow must not open a model picker");
-					assert.ok(texts().some((text) => text.includes('phase "review"') && text.includes(error)), texts().join("\n"));
-				} else {
-					assert.equal(result.isError, true);
-					assert.equal(result.details.failureKind, "contract");
-					assert.equal(result.details.failedPhase, "review");
-					assert.ok(result.details.error.startsWith(error), result.details.error);
-				}
-				assert.deepEqual(h.savedModels(), {}, "an invalid flow must not save model assignments");
-				assert.deepEqual(h.runs, [], "an invalid flow must not start workers");
-			} finally {
-				await h.m.fire("session_shutdown", {}, h.ctx);
-			}
-		});
-	}
-}
-
 for (const mode of ["rpc", "tui"] as const) {
-	for (const kind of ["council", "flow"] as const) {
-		test(`stopping a background ${kind} closes its ${mode} model picker without saving partial or late choices`, async () => {
-			const cwd = projectWith("panel: [operator, scout, reviewer]\n");
-			fs.mkdirSync(path.join(cwd, ".pi", "flows"), { recursive: true });
-			fs.writeFileSync(path.join(cwd, ".pi", "flows", "pick-models.flow.json"), JSON.stringify({
-				name: "pick-models", phases: [{ id: "review", strategy: "fanout", roster: "panel" }],
-			}));
-			let pendingPick: ((value: string | undefined) => void) | undefined;
-			let closed = false;
-			let opened = 0;
-			const h = await boot({ cwd, persona: personaOf("Host."), select: (_title: string, options: string[], opts?: { signal?: AbortSignal }) => {
+	test(`stopping a background council closes its ${mode} model picker without saving partial or late choices`, async () => {
+		const cwd = projectWith("panel: [operator, scout, reviewer]\n");
+		let pendingPick: ((value: string | undefined) => void) | undefined;
+		let closed = false;
+		let opened = 0;
+		const h = await boot({ cwd, persona: personaOf("Host."), select: (_title: string, options: string[], opts?: { signal?: AbortSignal }) => {
+			opened++;
+			if (opened === 1) return options[1];
+			return new Promise<string | undefined>((resolve) => {
+				pendingPick = resolve;
+				opts?.signal?.addEventListener("abort", () => { closed = true; resolve(undefined); }, { once: true });
+			});
+		} });
+		const ctx = h.ctx as ReturnType<typeof makeCtx>["ctx"];
+		if (mode === "tui") {
+			Object.assign(ctx, { mode: "tui" });
+			// The real custom UI closes only through the factory's done callback; it has no signal option.
+			Object.assign(ctx.ui, { custom: async (factory: AnyFn) => {
 				opened++;
-				if (opened === 1) return options[1];
-				return new Promise<string | undefined>((resolve) => {
-					pendingPick = resolve;
-					opts?.signal?.addEventListener("abort", () => { closed = true; resolve(undefined); }, { once: true });
-				});
+				let finish!: (value: string | undefined) => void;
+				const result = new Promise<string | undefined>((resolve) => { finish = resolve; });
+				const component = factory({ requestRender: () => {} }, { fg: (_role: string, text: string) => text, bold: (text: string) => text }, undefined,
+					(value: string | undefined) => { closed = true; finish(value); });
+				if (opened === 1) finish("beta/two");
+				else pendingPick = finish;
+				const value = await result;
+				component.dispose?.();
+				return value;
 			} });
-			const ctx = h.ctx as ReturnType<typeof makeCtx>["ctx"];
-			if (mode === "tui") {
-				Object.assign(ctx, { mode: "tui" });
-				// The real custom UI closes only through the factory's done callback; it has no signal option.
-				Object.assign(ctx.ui, { custom: async (factory: AnyFn) => {
-					opened++;
-					let finish!: (value: string | undefined) => void;
-					const result = new Promise<string | undefined>((resolve) => { finish = resolve; });
-					const component = factory({ requestRender: () => {} }, { fg: (_role: string, text: string) => text, bold: (text: string) => text }, undefined,
-						(value: string | undefined) => { closed = true; finish(value); });
-					if (opened === 1) finish("beta/two");
-					else pendingPick = finish;
-					const value = await result;
-					component.dispose?.();
-					return value;
-				} });
-			}
-			try {
-				const tool = h.m.tool(kind) as { execute: AnyFn };
-				const launch = await tool.execute("launch", kind === "council"
-					? { question: "review", strategy: "fanout", roster: "panel" }
-					: { name: "pick-models", task: "review" }, undefined, undefined, ctx);
-				await waitUntil(() => opened === 2, "the second participant's model picker");
-				closed = false;
-				const intercom = h.m.tool("intercom") as { execute: AnyFn };
-				await intercom.execute("stop", { action: "stop", to: launch.details.runId }, undefined, undefined, ctx);
-				await waitUntil(() => closed, "cancellation to close the model picker", 500);
-				pendingPick?.("beta/two"); // a late host response must not save either this or the first choice
-				await waitUntil(() => h.m.sentMessages().some(({ message }) => /1 stopped/.test(String((message as { content?: string }).content))), "the stopped completion");
-				assert.equal(opened, 2, "no picker opens for the remaining participant after stop");
-				assert.deepEqual(h.savedModels(), {}, "the cancelled setup saves no partial assignments");
-				assert.equal(h.runs.length, 0, "no worker starts after cancellation");
-			} finally {
-				pendingPick?.(undefined);
-				await h.m.fire("session_shutdown", {}, ctx);
-			}
-		});
-	}
+		}
+		try {
+			const tool = h.m.tool("council") as { execute: AnyFn };
+			const launch = await tool.execute("launch", { question: "review", strategy: "fanout", roster: "panel" }, undefined, undefined, ctx);
+			await waitUntil(() => opened === 2, "the second participant's model picker");
+			closed = false;
+			const intercom = h.m.tool("intercom") as { execute: AnyFn };
+			await intercom.execute("stop", { action: "stop", to: launch.details.runId }, undefined, undefined, ctx);
+			await waitUntil(() => closed, "cancellation to close the model picker", 500);
+			pendingPick?.("beta/two"); // a late host response must not save either this or the first choice
+			await waitUntil(() => h.m.sentMessages().some(({ message }) => /1 stopped/.test(String((message as { content?: string }).content))), "the stopped completion");
+			assert.equal(opened, 2, "no picker opens for the remaining participant after stop");
+			assert.deepEqual(h.savedModels(), {}, "the cancelled setup saves no partial assignments");
+			assert.equal(h.runs.length, 0, "no worker starts after cancellation");
+		} finally {
+			pendingPick?.(undefined);
+			await h.m.fire("session_shutdown", {}, ctx);
+		}
+	});
 }
 
 test("concurrent background runs serialize their automatic model pickers and recheck assignments before prompting", async () => {

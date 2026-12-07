@@ -228,3 +228,10 @@ test("ChildUsageLedger restore replaces the previous session and a superseded ru
 	ledger.restore([]);
 	assert.equal(ledger.pending().cost, 0, "a brand-new session starts at zero");
 });
+
+test("reconstructChildSpend: a headless flow result claims the runs its script waited for", () => {
+	const entries = [terminal("run-1", 0), terminal("run-2", 0.25), terminal("run-3", 0.5), terminal("run-4", 1),
+		billing("flow", 0.75, { settledRuns: [{ id: "run-2" }, { id: "run-3" }] })];
+	near(pendingOf(entries).cost, 1);
+	near(reconstructChildSpend(entries).billed.cost, 0.75);
+});

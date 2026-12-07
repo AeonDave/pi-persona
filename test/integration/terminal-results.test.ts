@@ -425,7 +425,7 @@ test("persona-cost property: for any history of runs, collections, untracked roo
 					const id = await settleRun(live.unrecorded, live.ledger, u);
 					persist("delegate", { content: [], details: { settledRuns: [{ id, agent: "scout" }] }, ...toolUsageField(live.ledger.accountMany([{ key: id, usage: u }])) });
 				} else if (action < 0.78) {
-					// An untracked top-level root (/orchestrate, /flow): per-leg records (no origin run id) and
+					// An untracked top-level root (/orchestrate): per-leg records (no origin run id) and
 					// one root record whose usage is the sum of its legs, under a `root:<uuid>` id.
 					const capture = live.owner.bind(`orchestrate:${step}`);
 					const legs = [usage(), usage()];

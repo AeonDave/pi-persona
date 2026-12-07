@@ -10,10 +10,10 @@ function node(id: string, patch: Partial<AgentNode> = {}): AgentNode {
 	return { id, label: id, parentId: undefined, status: "running", detail: undefined, ...patch };
 }
 
-test("group projection excludes empty phases, nested containers and non-agent work from totals", () => {
+test("group projection excludes empty containers, nested containers and non-agent work from totals", () => {
 	const nodes = [
-		node("root", { kind: "flow" }), node("phase", { parentId: "root", kind: "phase" }),
-		node("empty", { parentId: "root", kind: "phase" }), node("a", { parentId: "phase", kind: "subagent" }),
+		node("root", { kind: "flow" }), node("phase", { parentId: "root", kind: "delegate" }),
+		node("empty", { parentId: "root", kind: "delegate" }), node("a", { parentId: "phase", kind: "subagent" }),
 		node("b", { parentId: "root", kind: "subagent", status: "failed" }),
 		node("watch", { parentId: "root", kind: "monitor" }), node("memory", { parentId: "root", kind: "activity" }),
 	];

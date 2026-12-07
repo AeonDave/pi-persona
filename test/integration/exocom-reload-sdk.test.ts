@@ -78,6 +78,10 @@ test("an accepted peer message queued during a turn survives same-session reload
 	const sender = new ExocomPlane({ agentDir, hash, identity: { session_id: senderId, name: "ReloadSender", persona: "", purpose: "", color: "", model: "offline", endpoint: endpoint(agentDir, hash, senderId, process.platform), cwd }, getCard: () => ({ name: "ReloadSender", persona: "", model: "offline", context_pct: 0, inbox: 0 }), onInbound: (msg) => { replies.push(msg); return { accepted: true }; } });
 	try {
 		await session.bindExtensions({ uiContext: ui(), mode: "rpc" });
+		// A joined session is offered the fifteen Exocom tools, and not the handle tool that would refuse it.
+		const offered = session.getActiveToolNames();
+		assert.equal(offered.filter((name) => name.startsWith("exocom_")).length, 15, offered.join(" "));
+		assert.equal(offered.includes("agent_name"), false, offered.join(" "));
 		session.setActiveToolsByName(["exocom_send"]);
 		await sender.start();
 		const receiver = sender.listPeers().find((peer) => peer.session_id === session.sessionManager.getSessionId());

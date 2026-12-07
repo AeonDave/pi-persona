@@ -6,8 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { AgentConfig } from "../../../src/agents/agent.ts";
 import { DEFAULT_CONTRACT } from "../../../src/core/contract.ts";
 import { EVIDENCE_GUIDANCE } from "../../../src/core/evidence.ts";
-import { makeEngine, type EngineAdapterDeps } from "../../../src/engine/adapter.ts";
-import { TerminalResultArchive } from "../../../src/results/archive.ts";
+import { makeEngine } from "../../../src/engine/adapter.ts";
 import type { AgentProgress, AgentRunSpec } from "../../../src/orchestration/sdk.ts";
 import { specOf } from "../../../src/tools/delegate.ts";
 import { parseAgent } from "../../../src/agents/agent.ts";
@@ -638,7 +637,6 @@ test("child adapter steer metadata mirrors broker pending-ask state for its regi
 		register: ({ handle }: { handle: string }) => { registeredHandle = handle; return "a".repeat(64); },
 		unregister: (handle: string) => { if (handle === registeredHandle) registeredHandle = ""; },
 		steerFrame: () => true,
-		prepareResultReader: async () => { throw new Error("no reader grant"); },
 		hasPendingAskFrom: (handle: string) => handle === registeredHandle && pending,
 	};
 	const ac = new AbortController();
@@ -663,7 +661,7 @@ test("child adapter steer metadata mirrors broker pending-ask state for its regi
 });
 
 test("child adapter re-arms the idle watchdog while the broker reports a pending ask from this leg", { timeout: 3000 }, async () => {
-	const broker = { endpoint: "fake-endpoint", register: () => "a".repeat(64), unregister: () => {}, steerFrame: () => true, hasPendingAskFrom: () => true , prepareResultReader: async () => { throw new Error("no reader grant"); } };
+	const broker = { endpoint: "fake-endpoint", register: () => "a".repeat(64), unregister: () => {}, steerFrame: () => true, hasPendingAskFrom: () => true };
 	const ac = new AbortController();
 	setTimeout(() => ac.abort(), 400);
 	const engine = makeEngine({
@@ -679,7 +677,7 @@ test("child adapter re-arms the idle watchdog while the broker reports a pending
 });
 
 test("child adapter idle-kills once the broker reports no pending ask from this leg", { timeout: 3000 }, async () => {
-	const broker = { endpoint: "fake-endpoint", register: () => "a".repeat(64), unregister: () => {}, steerFrame: () => true, hasPendingAskFrom: () => false , prepareResultReader: async () => { throw new Error("no reader grant"); } };
+	const broker = { endpoint: "fake-endpoint", register: () => "a".repeat(64), unregister: () => {}, steerFrame: () => true, hasPendingAskFrom: () => false };
 	const engine = makeEngine({
 		resolveAgent,
 		contracts,
@@ -690,42 +688,19 @@ test("child adapter idle-kills once the broker reports no pending ask from this 
 	assert.equal(r.failureKind, "timeout", "no pending ask ⇒ the silence is real");
 });
 
-// ── reference-mode handoff (frozen contract): strict child preflight + token wiring ──
-
-const REF_OK = "result:00000000-0000-4000-8000-0000000000aa";
-const REF_OTHER = "result:00000000-0000-4000-8000-0000000000bb";
-
-function referenceArchiveFixture() {
-	const entries: unknown[] = [];
-	const archive = new TerminalResultArchive({
-		entries: () => entries,
-		persistent: true,
-		makeRef: () => REF_OK,
-		append: (type, data) => { entries.push({ type: "custom", customType: type, data: structuredClone(data) }); },
-	});
-	const outcome = archive.save({ originKey: "origin:one", status: "done", agent: "reviewer", body: "ARCHIVED REPORT BODY", provenance: "result-output" });
-	assert.equal(outcome.ok, true, JSON.stringify(outcome));
-	return archive;
-}
-
 const BUS_TOKEN = "c".repeat(64);
-const fullBroker = (log: string[], token = "a".repeat(64), revoked: { count: number } = { count: 0 }) => ({
+const fullBroker = (log: string[]) => ({
 	endpoint: "pipe",
 	register: (info: { handle: string }) => { log.push(`register:${info.handle}`); return BUS_TOKEN; },
 	unregister: (handle: string) => { log.push(`unregister:${handle}`); },
 	steerFrame: () => true,
 	hasPendingAskFrom: () => false,
-	prepareResultReader: async (handle: string) => {
-		log.push(`prepare:${handle}`);
-		return { token, revoke: () => { revoked.count += 1; }, wasBound: () => false };
-	},
 });
 
 const envDump = (marker: string) => {
 	const script = `
 		const marker = process.argv[1];
 		const fields = [
-			"token=" + (process.env.PI_PERSONA_RESULT_READER_TOKEN ?? "unset"),
 			"busTools=" + (process.env.PI_PERSONA_BUS_TOOLS ?? "unset"),
 			"bus=" + (process.env.PI_PERSONA_BUS ?? "unset"),
 			"busToken=" + (process.env.PI_PERSONA_BUS_TOKEN ?? "unset"),
@@ -799,78 +774,10 @@ test("bus denial and explicit empty tools never acquire a bridge tool grant", as
 	}
 });
 
-test("child reference preflight makes ZERO spawns when broker, binding, storage or refs are missing", { timeout: 10000 }, async () => {
-	const cases: Array<{ label: string; broker?: ReturnType<typeof fullBroker>; refs: string[]; match: RegExp; canUseBus?: boolean }> = [
-		{ label: "broker absent", refs: [REF_OK], match: /broker/, canUseBus: true },
-		{ label: "reader binding refused", broker: (() => { const log: string[] = []; return { ...fullBroker(log), prepareResultReader: async () => { throw new Error("Result reader preparation failed."); } }; })(), refs: [REF_OK], match: /broker result reader/, canUseBus: true },
-		{ label: "ref unavailable in the archive", broker: fullBroker([]), refs: [REF_OTHER], match: new RegExp(REF_OTHER), canUseBus: true },
-		{ label: "parent bus capability denied", broker: fullBroker([]), refs: [REF_OK], match: /bus/, canUseBus: false },
-	];
-	for (const { label, broker, refs, match, canUseBus } of cases) {
-		let invoked = false;
-		const deps: EngineAdapterDeps = {
-			resolveAgent,
-			childOptions: { resolveInvocation: (args) => { invoked = true; return envDump("case")(args); } },
-			resultArchive: () => referenceArchiveFixture(),
-			...(broker ? { broker } : {}),
-			...(canUseBus === false ? { canUseBus: false } : {}),
-		};
-		const r = await makeEngine(deps).run({ agent: "a", task: "t", resultRefs: refs });
-		assert.equal(r.ok, false, label);
-		assert.equal(r.failureKind, "contract", label);
-		assert.deepEqual(r.usage, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 }, `${label}: zero usage`);
-		assert.match(r.error ?? "", match, label);
-		assert.equal(invoked, false, `${label}: no child may spawn`);
-	}
-});
-
-test("child reference handoff prepares the reader before registration, passes the token env, admits read_result and revokes on settle", { timeout: 10000 }, async () => {
-	const log: string[] = [];
-	const revoked = { count: 0 };
-	const token = "b".repeat(64);
-	const broker = fullBroker(log, token, revoked);
-	let argsSeen: string[] = [];
-	const engine = makeEngine({
-		resolveAgent: () => ({ ...agents.a!, tools: ["read"], source: "x" }),
-		broker,
-		resultArchive: () => referenceArchiveFixture(),
-		childOptions: { resolveInvocation: (args) => { argsSeen = [...args]; return envDump("wire")(args); } },
-	});
-	const r = await engine.run({ agent: "a", task: "t", resultRefs: [REF_OK] });
-	assert.equal(r.ok, true, r.error);
-	assert.match(r.output ?? "", new RegExp(`token=${token}`), "the child received the reader token in its environment");
-	const toolsAt = argsSeen.indexOf("--tools");
-	assert.ok(toolsAt >= 0, "an allowlist was forwarded");
-	assert.equal(argsSeen[toolsAt + 1], "read,read_result,contact_supervisor", "the scoped reader and granted supervisor contact join the admitted tools");
-	const firstPrepare = log.findIndex((e) => e.startsWith("prepare:"));
-	const firstRegister = log.findIndex((e) => e.startsWith("register:"));
-	assert.ok(firstPrepare >= 0 && firstRegister >= 0);
-	assert.ok(firstPrepare < firstRegister, "prepareResultReader completes BEFORE registration");
-	assert.ok(log.some((e) => e.startsWith("unregister:")), "the leg unregisters on settle");
-	assert.equal(revoked.count, 1, "the broker reader grant is revoked when the leg settles");
-});
-
-test("child reference handoff keeps an absent allowlist absent (no --tools) and does not double-revoke", { timeout: 10000 }, async () => {
-	const log: string[] = [];
-	const revoked = { count: 0 };
-	let argsSeen: string[] = [];
-	const engine = makeEngine({
-		resolveAgent,
-		broker: fullBroker(log, "c".repeat(64), revoked),
-		resultArchive: () => referenceArchiveFixture(),
-		childOptions: { resolveInvocation: (args) => { argsSeen = [...args]; return envDump("absent")(args); } },
-	});
-	const r = await engine.run({ agent: "a", task: "t", resultRefs: [REF_OK] });
-	assert.equal(r.ok, true, r.error);
-	assert.ok(!argsSeen.includes("--tools"), "an absent allowlist stays absent — the bridge injects read_result itself");
-	assert.equal(revoked.count, 1);
-});
-
-test("child adapter releases prepared readers and registrations when pre-spawn wiring throws", async () => {
+test("child adapter releases its registration when pre-spawn wiring throws", async () => {
 	for (const stage of ["registration", "steering"] as const) {
 		const log: string[] = [];
-		const revoked = { count: 0 };
-		const broker = fullBroker(log, "d".repeat(64), revoked);
+		const broker = fullBroker(log);
 		const register = broker.register;
 		broker.register = (info) => {
 			const busToken = register(info);
@@ -878,33 +785,18 @@ test("child adapter releases prepared readers and registrations when pre-spawn w
 			return busToken;
 		};
 		let invoked = false;
-		const engine = makeEngine({ resolveAgent, broker, resultArchive: referenceArchiveFixture,
+		const engine = makeEngine({ resolveAgent, broker,
 			childOptions: { resolveInvocation: (args) => { invoked = true; return envDump("never")(args); } } });
-		await assert.rejects(engine.run({ agent: "a", task: "t", resultRefs: [REF_OK] }, undefined, undefined, () => {
+		await assert.rejects(engine.run({ agent: "a", task: "t" }, undefined, undefined, () => {
 			throw new Error("steering failed before spawn");
 		}), stage === "registration" ? /registration failed/ : /steering failed/);
 		assert.equal(invoked, false, `${stage}: no process was spawned`);
-		assert.equal(revoked.count, 1, `${stage}: the prepared reader is revoked`);
-		const handle = log.find((entry) => entry.startsWith("prepare:"))!.slice("prepare:".length);
+		const handle = log.find((entry) => entry.startsWith("register:"))!.slice("register:".length);
 		assert.equal(log.filter((entry) => entry === `unregister:${handle}`).length, 1, `${stage}: the partial registration is released`);
 	}
 });
 
-test("child adapter still unregisters when reader revocation itself throws", async () => {
-	const log: string[] = [];
-	const broker = fullBroker(log);
-	broker.prepareResultReader = async (handle) => {
-		log.push(`prepare:${handle}`);
-		return { token: "e".repeat(64), revoke: () => { throw new Error("reader cleanup failed"); }, wasBound: () => false };
-	};
-	const engine = makeEngine({ resolveAgent, broker, resultArchive: referenceArchiveFixture,
-		childOptions: { resolveInvocation: envDump("settled") } });
-	await assert.rejects(engine.run({ agent: "a", task: "t", resultRefs: [REF_OK] }), /reader cleanup failed/);
-	assert.equal(log.filter((entry) => entry.startsWith("unregister:")).length, 1);
-});
-
-test("child engine scrubs a stale supervisor PI_PERSONA_RESULT_READER_TOKEN from a plain leg's environment", { timeout: 10000 }, async () => {
-	process.env.PI_PERSONA_RESULT_READER_TOKEN = "stale-supervisor-token";
+test("child engine scrubs a stale supervisor bus-tool grant from a plain leg's environment", { timeout: 10000 }, async () => {
 	process.env.PI_PERSONA_BUS_TOOLS = "off";
 	try {
 		let dumped = "";
@@ -915,10 +807,8 @@ test("child engine scrubs a stale supervisor PI_PERSONA_RESULT_READER_TOKEN from
 		const r = await engine.run({ agent: "a", task: "t" });
 		dumped = r.output;
 		assert.equal(r.ok, true, r.error);
-		assert.match(dumped, /token=unset/, "a stale supervisor token must never leak into a plain child");
 		assert.match(dumped, /busTools=unset/, "a stale bus-tool grant/deny must never leak into a plain child");
 	} finally {
-		delete process.env.PI_PERSONA_RESULT_READER_TOKEN;
 		delete process.env.PI_PERSONA_BUS_TOOLS;
 	}
 });

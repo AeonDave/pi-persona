@@ -25,6 +25,7 @@ import { type IntercomOutcome, type IntercomParams, MAX_INTERCOM_MESSAGE_CHARS, 
 import { fenceIntercomOutcome, type PendingAsk } from "../extension/shared.ts";
 import type { InProcessBus } from "../bus/inproc.ts";
 import type { PersonaController } from "../persona/controller.ts";
+import { flowOf } from "../flow/scope.ts";
 import { emptyUsage } from "../engine/stream.ts";
 import { toolUsageField, type ChildUsageLedger } from "../ui/usage.ts";
 import type { TerminalResultArchive } from "../results/archive.ts";
@@ -122,9 +123,11 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 	 * wake needs: refuse it, and on the second repeat end the turn. The signature is every shown run's
 	 * state (status, queued, waiting, stalled), so anything newly informative passes.
 	 */
-	function pollRefusal(action: "peek" | "result", scope: string, runs: readonly AsyncRun[], waiting: ReadonlySet<string> | undefined, snapshot: object) {
+	function pollRefusal(callId: string, action: "peek" | "result", scope: string, runs: readonly AsyncRun[], waiting: ReadonlySet<string> | undefined, snapshot: object) {
 		const running = runs.filter((r) => r.status === "running");
-		if (!d.pollGuard || running.length === 0) return undefined;
+		// The guard protects the supervisor's turn. A flow's script holds none, and its checks must not
+		// count against the supervisor's own.
+		if (!d.pollGuard || running.length === 0 || flowOf(callId)) return undefined;
 		const now = Date.now();
 		const sig = runs.map((r) => [r.id, r.status, r.queued === true, waiting?.has(r.id) === true, isAsyncRunStalled(r, now, d.STALL_FLAG_MS)].join("|")).sort().join(",");
 		const verdict = d.pollGuard.check(scope, sig);
@@ -186,7 +189,7 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 			"`message` retrieves a drained bus message by its message id; `list`/`inbox`/`reply`/`send` work with the bus messages available to this persona.",
 		].join(" "),
 		parameters: IntercomToolParams,
-		async execute(_id, params, _signal, _onUpdate, ctx) {
+		async execute(callId, params, _signal, _onUpdate, ctx) {
 			d.lastCtx = ctx;
 			if (params.action === "conversations") {
 				const rows = d.conversations?.entries(ctx) ?? [];
@@ -211,7 +214,7 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 					? [d.tracker.peek(params.to)].filter((r): r is AsyncRun => !!r)
 					: dedupeRunsById([...d.tracker.running(), ...d.completionNotifier.peekPending()]);
 				const waiting = d.waitingRunIds?.();
-				const refusal = pollRefusal("peek", params.to ?? "*", runs, waiting, targetSnapshot);
+				const refusal = pollRefusal(callId, "peek", params.to ?? "*", runs, waiting, targetSnapshot);
 				if (refusal) return refusal;
 				return { content: [{ type: "text", text: buildPeekDigest(runs, { now: Date.now(), stallMs: d.STALL_FLAG_MS, ...(waiting ? { waitingForSupervisor: waiting } : {}) }) }], details: { action: "peek", ok: true, ...targetSnapshot, ...buildRunLabelDetails(runs) }, isError: false };
 			}
@@ -243,7 +246,7 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 				const run = d.tracker.peek(params.to);
 				if (!run) return missingRun("result", params.to, displayTarget, targetSnapshot);
 				if (run.status === "running") {
-					const refusal = pollRefusal("result", `result:${params.to}`, [run], d.waitingRunIds?.(), targetSnapshot);
+					const refusal = pollRefusal(callId, "result", `result:${params.to}`, [run], d.waitingRunIds?.(), targetSnapshot);
 					if (refusal) return refusal;
 					return {
 						content: [{ type: "text", text: `${targetSnapshot.target} is still running; a finished run or batch wakes you with a completion follow-up. End your turn if nothing else remains.` }],
@@ -264,10 +267,16 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 				// The wall time this leg took: an explicit collection is one of the paths a completion reaches
 				// the supervisor through, so it carries the same reading the passive completion report does.
 				const took = runDurationLabel(run);
+				// A flow's script made this call: its result is not the supervisor's. It is a read, not a
+				// collection (the supervisor's completion and unread notes stay), and it bills nothing: the
+				// flow's own result claims the run (see `BackgroundRuns.settle`).
+				const flow = flowOf(callId);
+				flow?.joined.push(run.id);
 				// The follow-up suppressed by collection would have carried the premature-surrender note, so
 				// a collected DONE report must carry it itself (a failed leg is already a failure report).
-				const note = run.status === "done" ? d.scanForSurrender(full) : undefined;
-				const billed = d.childUsage.accountMany([{ key: run.id, usage: run.result?.usage ?? emptyUsage() }]);
+				// A script's read is data, never patched with a reminder for the model.
+				const note = run.status === "done" && !flow ? d.scanForSurrender(full) : undefined;
+				const billed = flow ? emptyUsage() : d.childUsage.accountMany([{ key: run.id, usage: run.result?.usage ?? emptyUsage() }]);
 				d.publishPersonaCost();
 				const response = {
 					content: [{ type: "text" as const, text: `${run.id} (${displayRun}) · ${run.status}${took ? ` · ${took}` : ""}${modelUsed ? `\nObserved model: ${modelUsed}` : ""}\n${body}${receipt ? `\n${receipt}` : ""}${note ? `\n\n${note}` : ""}` }],
@@ -275,7 +284,7 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 					isError: false,
 					...toolUsageField(billed),
 				};
-				if (collecting) {
+				if (collecting && !flow) {
 					// Final non-ask notes share THIS tool response, not another wake. Bound only the notes:
 					// capping page + notes together would silently corrupt the advertised result page.
 					deliverPendingNotes(d.bus, d.SUPERVISOR, (unread) => {

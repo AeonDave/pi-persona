@@ -4,7 +4,7 @@
  * of what is installed. It is the standing half of the runtime-reinforcement pair (the
  * reactive half is core/nudge.ts):
  *
- *   - DISCOVERY: the installed agents (name + clipped description), team rosters, and flows —
+ *   - DISCOVERY: the installed agents (name + clipped description) and team rosters —
  *     regenerated from the live registry every turn, so it cannot desync the way hard-coded
  *     persona prose can, and it survives however much context the turn has burned.
  *   - THE STANDING DEFAULT: the supervisor owns the objective and major choices; workers execute
@@ -50,22 +50,15 @@ export interface BriefAgent {
 	isolation?: "none" | "worktree";
 }
 
-export interface BriefFlow {
-	name: string;
-	description?: string;
-	/** Has a checkpoint phase: a human must approve before its dependents run. */
-	gated?: boolean;
-}
-
 export interface BriefInput {
 	/** Installed agents the active capabilities allow as delegate targets. */
 	agents: BriefAgent[];
 	/** Team name → member agent names (inline specialisations flattened to their agent). */
 	teams: Record<string, string[]>;
-	/** Installed flows (empty ⇒ the block and the `flow` hint are omitted; the caller empties it when `flow` is not callable). */
-	flows: BriefFlow[];
 	/** The persona can call `council` (default true): false omits the problem-class line. */
 	council?: boolean;
+	/** The persona can call `flow` (default true): false omits the clause that says when one earns its place. */
+	flow?: boolean;
 	/** Whether this session can call the `models` tool: false keeps model-sizing advice but omits tool discovery. */
 	canListModels?: boolean;
 	/** Cached shortlist for the current provider, rendered only while the `models` tool is callable. */
@@ -95,7 +88,7 @@ export interface BriefInput {
 
 /** Longest description carried per agent line — one line each, never a paragraph. */
 const DESC_CLIP = 96;
-/** Most agents/teams/flows listed by name; beyond this the brief says "+N more". */
+/** Most agents/teams listed by name; beyond this the brief says "+N more". */
 const MAX_LISTED = 16;
 const MAX_TOOL_NAMES = 6;
 const MODEL_CANDIDATE_LINE_MAX = 700;
@@ -197,19 +190,6 @@ export function buildDelegationBrief(input: BriefInput): string | undefined {
 			`Teams (rosters for council/strategies): ${teamNames.map((t) => `${t}[${memberSummary(input.teams[t] ?? [])}]`).join(" · ")}`,
 		);
 	}
-	if (input.flows.length > 0) {
-		lines.push("Flows (run with `flow`):");
-		const listedFlows = input.flows.slice(0, MAX_LISTED);
-		for (const f of listedFlows) {
-			// A checkpoint is a normal pause with a human present; the tag is for the session where
-			// nobody can approve it, because there the flow stops at the gate and the choice matters.
-			const tag = f.gated && !input.background ? " [checkpoint needs a human; rejected headless]" : "";
-			lines.push(`- ${f.name}${f.description ? ` — ${oneLine(f.description, DESC_CLIP)}` : ""}${tag}`);
-		}
-		if (input.flows.length > listedFlows.length) {
-			lines.push(`- …and ${input.flows.length - listedFlows.length} more flows (see /doctor)`);
-		}
-	}
 	lines.push("Presentation: Pi already renders tool calls and their output. Do not narrate upcoming commands or stream a worklog; surface only decisions, blockers, and the final synthesis." +
 		(input.background ? " If only background results remain, end your turn without an interim summary; give the conclusion after the wake." : ""));
 	if (input.canListModels !== false) {
@@ -218,10 +198,9 @@ export function buildDelegationBrief(input: BriefInput): string | undefined {
 	}
 
 	// Problem class -> method: one standing line; the council tool's description carries the per-strategy detail.
-	// `flow` is a separate tool, so it gets its own sentence rather than a slot among the strategies.
 	const council = input.council !== false;
-	const methods = council ? ` Convene \`council\` by problem class (${DECISION_CLASSES}).` : "";
-	const flowHint = input.flows.length > 0 ? " A shape an installed flow already encodes → `flow`." : "";
+	const flowRule = input.flow === false ? "" : ` Write a \`flow\` only when later steps branch or loop on earlier results${council ? " in a shape none of these covers" : ""}.`;
+	const methods = `${council ? ` Convene \`council\` by problem class (${DECISION_CLASSES}).` : ""}${flowRule}`;
 	const inlineRule = "Keep decisions and synthesis inline; delegate bounded execution when it saves supervisor time or enables parallel progress. Do one-step, trivial, session-bound, or faster work directly; do not launch a worker just to avoid one quick call.";
 	const inline = council ? `${inlineRule} A council returns the scoped ruling its method promises; you still own the objective, whether that ruling fits, and what proceeds.` : inlineRule;
 	const example = input.agents.some((a) => a.name === "operator") ? "operator" : (listed[0]?.name ?? "operator");
@@ -269,7 +248,7 @@ export function buildDelegationBrief(input: BriefInput): string | undefined {
 	}
 	lines.push(
 		input.standing
-			? `You are the supervisor: you own the objective, plan, major choices and final synthesis. Workers execute well-bounded work — reads, writes, code, checks, independent sweeps — and return evidence; they do not own major choices. Default to an early hand-off for bounded, multi-step or parallel work; keep the task in view while workers execute. Fan independent legs out in one \`delegate\` call (${delivery}).${methods}${flowHint} ${inline} Name each leg yourself. ${inventedLegNameHint()} ${modelSizing}`
+			? `You are the supervisor: you own the objective, plan, major choices and final synthesis. Workers execute well-bounded work — reads, writes, code, checks, independent sweeps — and return evidence; they do not own major choices. Default to an early hand-off for bounded, multi-step or parallel work; keep the task in view while workers execute. Fan independent legs out in one \`delegate\` call (${delivery}).${methods} ${inline} Name each leg yourself. ${inventedLegNameHint()} ${modelSizing}`
 			: `Reach for \`delegate\` when a task has independent or heavy parts (${delivery}) — e.g. delegate({ agent: "${example}", task: "<self-contained brief>" }).${softModelSizing}`,
 	);
 	return lines.join("\n");

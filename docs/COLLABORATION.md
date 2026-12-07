@@ -144,7 +144,6 @@ access. Transactions perform durable cleanup; reads project current expiry witho
 | Persistence | Versioned authoritative state must not become an empty ledger on error | Snapshot validation, retained-message idempotency and lifecycle budget reservation |
 | Retention | Stale is visible, expiry never implies takeover | First-stale timestamp, bounded retention, fresh generation on recreation |
 | Profiles and views | Self-report/projection cannot grant authority | Separate presence metadata and runtime-owned status |
-| Flow references | Only compatible, successful archived phases can resume | Journal-version/status checks, scoped reads, explicit unavailable/truncated outcomes |
 
 These are runtime contracts. The existing `outputContract` facility validates a worker's final JSON
 report with scalar fields; a model-written `proof` is not a command receipt. It is not the right place

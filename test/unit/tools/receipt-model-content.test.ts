@@ -17,7 +17,6 @@ import { registerMonitorTool } from "../../../src/tools/monitor.ts";
 import { registerTimerTool } from "../../../src/tools/timer.ts";
 import { registerScriptTool } from "../../../src/tools/script.ts";
 import { registerCouncilTool } from "../../../src/tools/council.ts";
-import { registerFlowTool } from "../../../src/tools/flow.ts";
 import { AgentTree } from "../../../src/ui/agent-tree.ts";
 import { ChildUsageLedger } from "../../../src/ui/usage.ts";
 
@@ -50,11 +49,7 @@ function tools() {
 		lastCtx: undefined, controller: { activePersona: undefined }, personas: [], launchSnapshot: () => ({ participants: [] }),
 		runStrategyVisible: () => new Promise(() => {}), runs: runs(), drainBusBlock: () => "",
 	} as any));
-	const flow = capture((api) => registerFlowTool(api, {
-		lastCtx: undefined, loadFlow: () => ({ ok: true, flow: { name: "gated-build", phases: [{ id: "plan", strategy: "magi" }] } }),
-		listFlows: () => ["gated-build"], launchSnapshot: () => ({ participants: [] }), runFlowVisible: () => new Promise(() => {}), runs: runs(),
-	} as any));
-	return { monitor, timer, script, council, flow };
+	return { monitor, timer, script, council };
 }
 
 // Captured from git HEAD (94451cf7) before the receipt renderers changed; equality, not a pattern.
@@ -71,8 +66,6 @@ const HEAD_RESULTS: Array<[name: keyof ReturnType<typeof tools>, params: Record<
 		'{"content":[{"type":"text","text":"Started script-1 (unit tests); completion wakes you when the script exits. Deadline 1970-01-01T00:10:00.000Z. Keep this session open. Continue independent work, or end your turn; it wakes you by itself. Never sleep or poll to wait for it."}],"details":{"ok":true,"id":"script-1","label":"unit tests","expiresAtEpochMs":600000}}'],
 	["council", { question: "ship?", strategy: "debate", roster: "security-board" }, { cwd: "/repo", hasUI: true, ui: { notify() {} } },
 		'{"content":[{"type":"text","text":"Launched council run-1 (debate · security-board) in the background — you will be woken ONCE with the ruling (never sleep, poll, peek, or arm a timer for it; end your turn if only it remains)."}],"details":{"runId":"run-1","strategy":"debate","roster":"security-board","launch":{"participants":[],"request":{"task":"ship?"}}},"isError":false}'],
-	["flow", { name: "gated-build", task: "ship it" }, { cwd: "/repo", hasUI: true },
-		'{"content":[{"type":"text","text":"Launched flow run-1 (gated-build) in the background — you will be woken ONCE when it ends; a checkpoint waits for the operator, not for you (never sleep, poll, peek, or arm a timer for it; end your turn if only it remains)."}],"details":{"runId":"run-1","flow":"gated-build","launch":{"participants":[],"request":{"task":"ship it"}}},"isError":false}'],
 ];
 
 test("trimmed receipts leave every model-facing tool result and persisted details byte-identical to HEAD", async () => {

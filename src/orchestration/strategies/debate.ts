@@ -72,8 +72,8 @@ function render(
 	return result;
 }
 
-/** A panel the run cancelled — distinct from one that finished without a ruling, so a
- *  journal or supervisor records it as cancelled rather than as a completed failure. */
+/** A panel the run cancelled — distinct from one that finished without a ruling, so the
+ *  supervisor records it as cancelled rather than as a completed failure. */
 function cancelled(usages: AgentResult["usage"][]): AgentResult {
 	return {
 		agent: "debate",

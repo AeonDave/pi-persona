@@ -17,7 +17,7 @@ import { planModelRecovery } from "./model-retry.ts";
 import { mapWithConcurrency } from "./parallel.ts";
 import { aggregateResults, sumUsage } from "./reducers.ts";
 import { roleHint, type RosterMember } from "./roster.ts";
-import { createRunBudget, type RunBudget, type RunLimitStop } from "./run-budget.ts";
+import { createRunBudget, type RunLimitStop } from "./run-budget.ts";
 import { agentAttemptIdentity, type AgentAttemptIdentity } from "./agent-attempt.ts";
 import type { AgentResult, ModelRecovery } from "./types.ts";
 import { type ReducerResult, type VoteOpts, voteReduce } from "./voting.ts";
@@ -63,22 +63,6 @@ export interface AgentRunSpec {
 	/** Declared ownership (from delegate `writeSet`): annotates the files-changed report and, for a
 	 *  persona requiring disjoint writes, is checked against the writers still running. Never a sandbox. */
 	writeSet?: string[];
-	/** INTERNAL (flow reference handoff): the archived `result:<UUID>` refs granted to THIS leg
-	 *  — exactly its phase's DIRECT upstream needs, nothing more. Not a public delegate
-	 *  argument: the SDK strips any strategy-supplied value (strategies cannot enlarge a
-	 *  grant); only the trusted engine-seam wrapper (`withResultRefs`, set by the flow wiring)
-	 *  or an equivalently trusted host path may set it. Both engines preflight + scope the
-	 *  `read_result` tool on it. */
-	resultRefs?: readonly string[];
-}
-
-/** Pin a leg's granted result refs at the ENGINE seam — the trusted wiring path for flow
- *  reference mode. Overrides (never unions) whatever the caller passed, so a strategy cannot
- *  smuggle extra refs past the SDK's strip. An empty array is an explicit "none". */
-export function withResultRefs(engine: StrategyEngine, resultRefs: readonly string[]): StrategyEngine {
-	return {
-		run: (spec, onProgress, signal, onSteer) => engine.run({ ...spec, resultRefs }, onProgress, signal, onSteer),
-	};
 }
 
 /** A live snapshot of an agent's progress (for streaming UI). */
@@ -148,7 +132,7 @@ export interface StrategySDK {
 	log(message: string): void;
 	/** The run's declared ceilings. */
 	limits: RunLimits;
-	/** Live headroom of the run's shared budget (other phases of a flow included); `tokens` is
+	/** Live headroom of the run's budget; `tokens` is
 	 *  `Infinity` without a token budget. Plan optional work from this, never from `limits`. */
 	readonly remaining: { children: number; tokens: number };
 }
@@ -223,14 +207,13 @@ interface SDKBase {
 	 *  replaces). Purely cosmetic: a throw here is contained and can never discard the billed
 	 *  result the recovery produced. */
 	onModelFallback?: (info: { agent: string; from?: string; to: string; key: string }) => void;
-	/** Capability gate for every `sdk.agent()` spawn (council/flow/judge arbiter included).
+	/** Capability gate for every `sdk.agent()` spawn (council/judge arbiter included).
 	 *  Denied BEFORE the child-slot is consumed and without calling the engine. Absent ⇒ no gate. */
 	canSpawn?: (agent: string) => boolean;
 }
 
-/** An SDK draws on the run's shared `budget`, or on a fresh one built from `limits` when it is the
- *  whole run (one strategy call). A flow passes one budget to every phase. */
-export type SDKDeps = SDKBase & ({ limits: RunLimits } | { budget: RunBudget });
+/** An SDK is one whole run (one strategy call): its budget is built from `limits`. */
+export type SDKDeps = SDKBase & { limits: RunLimits };
 
 /**
  * An `ok:false` SYNTHESISED from an engine rejection rather than reported by the engine itself.
@@ -279,9 +262,9 @@ function refusedLeg(agent: string, stop: RunLimitStop): AgentResult {
 	return { agent, output: "", usage: emptyUsage(), ok: false, error: `not run: ${stop.error}`, failureKind: "limit" };
 }
 
-/** Strip runtime-owned grants before a strategy's request reaches the engine. */
+/** Strip the runtime-owned session grant before a strategy's request reaches the engine. */
 function stripRuntimeGrants(spec: AgentRunSpec): AgentRunSpec {
-	const { resultRefs: _untrusted, session: _session, ...rest } = spec;
+	const { session: _session, ...rest } = spec;
 	return rest;
 }
 
@@ -290,7 +273,7 @@ export function makeSDK(deps: SDKDeps): StrategySDK {
 	// exceed them, however it calls agent() (I2: safety from runtime limits, not isolation).
 	// Its slot gate covers direct Promise.all callers as well as sdk.parallel's batch gate, so a
 	// strategy cannot bypass maxConcurrency by choosing a different topology.
-	const budget = "budget" in deps ? deps.budget : createRunBudget(deps.limits);
+	const budget = createRunBudget(deps.limits);
 	const { limits, slots, queued: pendingWork } = budget;
 	const maxConcurrency = Math.max(1, Number.isFinite(limits.maxConcurrency) ? Math.floor(limits.maxConcurrency) : 1);
 	// Run-unique UI keys: the base is the agent name, or `agent · HINT` when the member
@@ -310,10 +293,9 @@ export function makeSDK(deps: SDKDeps): StrategySDK {
 
 	return {
 		agent: async (requested, options) => {
-			// Reference-handoff grants are trusted wiring, never strategy input: drop any
-			// strategy-supplied `resultRefs` here (the flow path re-pins them at the engine
-			// seam via `withResultRefs`, which runs BELOW this layer).
-			const spec = requested.resultRefs === undefined && requested.session === undefined ? requested : stripRuntimeGrants(requested);
+			// A saved worker session is trusted wiring, never strategy input: drop any
+			// strategy-supplied `session` here.
+			const spec = requested.session === undefined ? requested : stripRuntimeGrants(requested);
 			const key = uiKeyFor(spec);
 			let currentAttempt = agentAttemptIdentity(spec);
 			const finish = (result: AgentResult): AgentResult => {

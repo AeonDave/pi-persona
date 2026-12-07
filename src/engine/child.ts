@@ -202,8 +202,8 @@ export async function runChildAgent(
 		args.push("--append-system-prompt", prompt.path);
 	}
 	// The task goes over STDIN, not argv: `pi -p` prepends piped stdin to the initial
-	// message, and a flow-phase task (base task + every upstream phase's output) easily
-	// exceeds Windows' ~32 KiB command-line cap — as argv it would fail to spawn.
+	// message, and a long task (a brief carrying earlier results) easily exceeds Windows'
+	// ~32 KiB command-line cap — as argv it would fail to spawn.
 	const taskInput = `Task: ${spec.task}`;
 
 	const state = createStreamState();
@@ -223,9 +223,8 @@ export async function runChildAgent(
 			const inv = resolveInvocation(args);
 			// A stale broker wiring in the SUPERVISOR's own environment must not leak into a
 			// plain child: PI_PERSONA_BUS would boot the child's bridge against a dead (or
-			// foreign) endpoint, a stale reader token would arm a read_result tool nobody granted,
-			// and a stale bus token was minted for another spawn. The adapter re-adds these deliberately via opts.env when a broker
-			// (and a result-reader grant) is actually live for THIS run.
+			// foreign) endpoint, and a stale bus token was minted for another spawn. The adapter
+			// re-adds these deliberately via opts.env when a broker is actually live for THIS run.
 			const inherited = { ...process.env };
 			delete inherited.PI_PERSONA_BUS;
 			delete inherited.PI_PERSONA_HANDLE;
@@ -234,7 +233,6 @@ export async function runChildAgent(
 			delete inherited.PI_PERSONA_ALLOW_BLOCKING;
 			delete inherited.PI_PERSONA_BUS_TOOLS;
 			delete inherited.PI_PERSONA_MEMORY_PERSONA;
-			delete inherited.PI_PERSONA_RESULT_READER_TOKEN;
 			delete inherited.PI_PERSONA_CODE_OUTLINE;
 			delete inherited.PI_PERSONA_SELECTED_SKILLS;
 			delete inherited.PI_PERSONA_SESSION_CONTRACT;

@@ -44,11 +44,10 @@ test("an explicit method request takes precedence over routine council sizing", 
 	assert.match(description, /otherwise convene when the configured method adds value/i);
 });
 
-test("a profile's panel needs only its question; uniform batches and ad-hoc assignments have distinct routes", () => {
+test("a profile's panel needs only its question; found items and known items have distinct routes", () => {
 	const { description } = councilTool();
 	assert.match(description, /just `question` to run the active persona's council/i);
-	assert.match(description, /`map` for a uniform batch with per-item results/i);
-	assert.match(description, /`delegate` for individually specified hand-offs/i);
+	assert.match(description, /`map` when the items must first be found; for items you already know, use one `delegate` tasks\[\] call/);
 });
 
 test("the council description tells the truth about where it runs: background and one wake interactive, inline headless", () => {
@@ -138,7 +137,7 @@ function councilHarness(opts: { result?: AgentResult | ((tracked?: TrackedRun) =
 }
 
 test("judge launch card persists every lens model and full requested effort without consulting later settings", async () => {
-	const participants = ["BREAK", "PI_PERSONA_RESULT_READER_TOKEN", "HEAD"].map((role, index) => ({
+	const participants = ["BREAK", "PI_PERSONA_BUS_TOKEN", "HEAD"].map((role, index) => ({
 		key: role, label: `reviewer · ${role}`, agent: "reviewer", model: `openai/model-${index}`,
 		modelSource: "inline", thinkingRequested: "xhigh", setupPending: false,
 	}));
@@ -147,7 +146,7 @@ test("judge launch card persists every lens model and full requested effort with
 	const h = councilHarness({ launchSnapshot: () => { reads++; return { participants }; } });
 	const receipt = await h.interactive({ question: "q", strategy: "judge", members: [
 		{ agent: "reviewer", role: "BREAK", model: "openai/model-0", thinking: "xhigh" },
-		{ agent: "reviewer", role: "PI_PERSONA_RESULT_READER_TOKEN", model: "openai/model-1", thinking: "xhigh" },
+		{ agent: "reviewer", role: "PI_PERSONA_BUS_TOKEN", model: "openai/model-1", thinking: "xhigh" },
 		{ agent: "reviewer", role: "HEAD", model: "openai/model-2", thinking: "xhigh" },
 	], params: { judge: "arbiter" } });
 	assert.equal(reads, 1);

@@ -28,11 +28,6 @@ export interface InspectorFrameProviderResponse {
 	frame: InspectorFrame;
 }
 
-export interface InspectorFrameQuery {
-	version: 1;
-	respond: (response: InspectorFrameProviderResponse) => void;
-}
-
 function dimension(value: number): number {
 	return Number.isFinite(value) ? Math.max(1, Math.floor(value)) : 1;
 }

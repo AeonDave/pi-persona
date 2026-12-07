@@ -13,7 +13,6 @@ export interface ModelCostMetadata {
 	reasoning?: boolean;
 	contextWindow?: number;
 	cost?: { input: number; output: number };
-	thinkingLevelMap?: Partial<Record<string, unknown>>;
 }
 
 /**

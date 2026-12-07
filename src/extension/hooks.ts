@@ -25,6 +25,7 @@ import { constrainedTurnAllows } from "../exocom/gate.ts";
 import type { LedgerClaim } from "../exocom/ledger.ts";
 import type { DisplayPeer } from "../exocom/plane.ts";
 import { peerClaimFor, WRITE_TOOLS, writeWarningKey, writeWarningReason, writeWarningToastReason } from "../exocom/write-guard.ts";
+import { inRunningFlow } from "../flow/scope.ts";
 import {
 	canonicalExocomTelemetryTargets,
 	compactNameList,
@@ -35,8 +36,6 @@ import {
 } from "./shared.ts";
 import type { TimerEntry } from "../core/timer.ts";
 import type { MonitorSession } from "../monitor/session.ts";
-import type { FlowSpec } from "../orchestration/flow.ts";
-import { flowParked, type ApprovedPlanHandoff } from "../orchestration/flow-run.ts";
 import { resolveStrategyName } from "../persona/orchestrate.ts";
 import type { PersonaController, PersonaHost } from "../persona/controller.ts";
 import type { OrchestrationGrammar, Persona } from "../persona/persona.ts";
@@ -57,7 +56,7 @@ import { resultReceiptHint, type ResultReceipt } from "../results/retrieval.ts";
  *  kill grace (5000 ms) plus its last-resort kill (5000 ms), and the in-process shutdown handshake. */
 export const SHUTDOWN_DRAIN_MS = 12_000;
 
-type MandatoryOutcome = { label: string; output: string; ok: boolean; error?: string; failureKind?: FailureKind; resultReceipt?: ResultReceipt; operatorNotes?: string };
+type MandatoryOutcome = { label: string; output: string; ok: boolean; error?: string; failureKind?: FailureKind; resultReceipt?: ResultReceipt };
 
 export interface HookHost {
 	readonly companionActivities: ActivityIngress;
@@ -132,8 +131,6 @@ export interface HookHost {
 	reportDefinitionCollisions(ctx: ExtensionContext): void;
 	reportNativeToolDefaults(ctx: ExtensionContext): void;
 	userAgentDir(): string;
-	loadFlow(cwd: string, name: string): { ok: true; flow: FlowSpec } | { ok: false; error: string } | undefined;
-	runFlowVisible(ctx: ExtensionContext, spec: FlowSpec, task: string): Promise<{ output: string; ok: boolean; cancelled?: boolean; error?: string; failureKind?: FailureKind; resultReceipt?: ResultReceipt; stoppedAtGate?: string; approvedPlan?: ApprovedPlanHandoff; operatorNotes?: string }>;
 	runStrategyVisible(ctx: ExtensionContext, orch: OrchestrationGrammar, task: string, label: string): Promise<{ output: string; ok: boolean; error?: string; failureKind?: FailureKind; resultReceipt?: ResultReceipt } | undefined>;
 	personaGrammarError(err: unknown): string;
 	intercomRecipient(input: Record<string, unknown>, askId: string | undefined): string;
@@ -381,7 +378,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		// A reload stops everything: the next activation, and the companions loaded with it, read the
 		// process environment at factory time. ONE deadline bounds every wait: tracked runs settling
 		// with their own result (stopped status, worktree recovery, archive receipt), every engine run
-		// including the untracked /orchestrate, /flow and mandated roots, and the in-process leg-guard
+		// including the untracked /orchestrate and mandated roots, and the in-process leg-guard
 		// holds this extension-factory instance's cancelled session factories may still keep, forced at
 		// the deadline.
 		const deadline = Date.now() + (h.shutdownDrainMs ?? SHUTDOWN_DRAIN_MS);
@@ -426,6 +423,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		// would otherwise stay "running" until session_shutdown (press Esc mid-fan-out and every
 		// call that had not yet started is orphaned). The turn boundary is where they end.
 		for (const [callId, open] of h.telemetryToolStartedAt) {
+			if (inRunningFlow(callId)) continue; // a background script's call outlives the turn: its own result closes it
 			h.telemetry?.publish("tool.finished", {
 				callId,
 				agentId: "supervisor",
@@ -433,8 +431,8 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 				status: "failed",
 				durationMs: Math.max(0, Date.now() - open.startedAt),
 			});
+			h.telemetryToolStartedAt.delete(callId); // a late result for a drained call must not close it twice
 		}
-		h.telemetryToolStartedAt.clear(); // a late result for a drained call must not close it twice
 		// An exocom send orphaned on that same path left its recipients at "queued" forever. They are
 		// reported failed, never delivered: the call never reached a result, so nothing observed a send.
 		if (h.lastCtx) {
@@ -505,6 +503,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		if (anchor) prompt = `${prompt}\n\n${anchor}`;
 		const wakeGuidance: string[] = [];
 		if (toolAllowed("timer")) wakeGuidance.push("timer now reads the current clock; timer arm schedules a fixed-time wake (absolute times require a timezone).");
+		if (toolAllowed("script") && toolAllowed("bash")) wakeGuidance.push("script runs a job in the background and wakes you when it exits.");
 		if (toolAllowed("monitor") && toolAllowed("bash")) wakeGuidance.push("monitor watches a job or event-producing program: mode=exit for job completion, mode=output for file/log/system changes reported as stdout lines. Filter changes in the producer; set a useful deadline and event count, and cancel the watch when its purpose ends.");
 		if (wakeGuidance.length) {
 			// Headless `pi -p` exits when the turn settles, so "end your turn" would drop the wake.
@@ -606,8 +605,6 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 					: `${prompt}\n\n[orchestration: ${h.pendingOrchestration.label}] The mandated multi-agent orchestration FAILED or remained unresolved. Do not present its output as approved or claim completion. Report the blocker, then repair and verify before declaring success:\n\n${fenceUntrusted(evidence)}`;
 				reportMandatoryFailure(ctx, h.pendingOrchestration);
 			}
-			// A final checkpoint's note is the operator's own text: it follows the fenced result, never inside it.
-			if (h.pendingOrchestration.operatorNotes) prompt += `\n\nThe operator approved it with these instructions:\n\n${h.pendingOrchestration.operatorNotes}`;
 			const receipt = resultReceiptHint(h.pendingOrchestration.resultReceipt);
 			if (receipt) prompt += `\n\n${receipt}`;
 			h.pendingOrchestration = undefined;
@@ -619,12 +616,35 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		};
 	});
 
+	// Pi restarts a caller's nested ids at every turn boundary, so a background script can be handed an
+	// id whose first call is still open. Telemetry keeps one id per call; a result closes the oldest
+	// open call of its tool under that id.
+	let reissuedCalls = 0;
+	const openTelemetryCall = (id: string, name: string): string => {
+		const callId = h.telemetryToolStartedAt.has(id) ? `${id}#${++reissuedCalls}` : id;
+		h.telemetryToolStartedAt.set(callId, { startedAt: Date.now(), name });
+		return callId;
+	};
+	const closeTelemetryCall = (id: string, name: string): { callId: string; startedAt: number } | undefined => {
+		let callId: string | undefined;
+		for (const [key, open] of h.telemetryToolStartedAt) {
+			if (key !== id && !key.startsWith(`${id}#`)) continue;
+			callId ??= key;
+			if (open.name !== name) continue;
+			callId = key;
+			break;
+		}
+		const open = callId === undefined ? undefined : h.telemetryToolStartedAt.get(callId);
+		if (callId === undefined || !open) return undefined;
+		h.telemetryToolStartedAt.delete(callId);
+		return { callId, startedAt: open.startedAt };
+	};
+
 	pi.on("tool_call", (event, ctx) => {
 		h.lastCtx = ctx;
-		const startedAt = Date.now();
-		h.telemetryToolStartedAt.set(event.toolCallId, { startedAt, name: event.toolName });
+		const callId = openTelemetryCall(event.toolCallId, event.toolName);
 		h.telemetry?.publish("tool.started", {
-			callId: event.toolCallId,
+			callId,
 			agentId: "supervisor",
 			name: event.toolName,
 			status: "running",
@@ -632,8 +652,8 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		const input = event.input && typeof event.input === "object" ? event.input as Record<string, unknown> : {};
 		// A blocked call never reaches tool_result, so close its telemetry here.
 		const reject = <R>(result: R): R => {
-			h.telemetryToolStartedAt.delete(event.toolCallId);
-			h.telemetry?.publish("tool.finished", { callId: event.toolCallId, agentId: "supervisor", name: event.toolName, status: "failed" });
+			h.telemetryToolStartedAt.delete(callId);
+			h.telemetry?.publish("tool.finished", { callId, agentId: "supervisor", name: event.toolName, status: "failed" });
 			return result;
 		};
 		const gate = h.controller.gate(event.toolName, event.input);
@@ -646,7 +666,9 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 				if (constrainedTurnAllows(event.toolName, input)) pending = [];
 				else return reject({ block: true, reason: `exocom: ledger unavailable; mutation/delegation is fail-closed until storage recovers (${error instanceof Error ? error.message : String(error)})` });
 			}
-			if (pending.length > 0 && !constrainedTurnAllows(event.toolName, input)) {
+			// The ask gate holds the model's own calls. A nested call belongs to work that was admitted
+			// before the ask (a flow's script): like a running worker, it is not cut off halfway.
+			if (pending.length > 0 && !event.parentToolCallId && !constrainedTurnAllows(event.toolName, input)) {
 				const omitted = pending.length > 1 ? `; ${pending.length - 1} more pending` : "";
 				return reject({
 					block: true,
@@ -753,12 +775,11 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 	// result resets the run (a failed `flow` is self-describing and neither resets nor nudges).
 	pi.on("tool_result", (event, ctx) => {
 		h.lastCtx = ctx;
-		const open = h.telemetryToolStartedAt.get(event.toolCallId);
-		h.telemetryToolStartedAt.delete(event.toolCallId);
+		const open = closeTelemetryCall(event.toolCallId, event.toolName);
 		launching.delete(event.toolCallId);
 		if (open !== undefined) {
 			h.telemetry?.publish("tool.finished", {
-				callId: event.toolCallId,
+				callId: open.callId,
 				agentId: "supervisor",
 				name: event.toolName,
 				status: event.isError ? "failed" : "done",
@@ -892,7 +913,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 	});
 
 	// Mandatory orchestration: when the active persona declares a strategy/parallel/
-	// pipeline mode (or a flow), run it on the user's turn (the LLM cannot skip it) and
+	// pipeline mode, run it on the user's turn (the LLM cannot skip it) and
 	// fold the result into the prompt. Opportunistic h.personas (no orchestration) take the
 	// normal turn.
 	function mandatoryFailure(label: string, output: string, error: string, failureKind: FailureKind, resultReceipt?: ResultReceipt): MandatoryOutcome {
@@ -918,32 +939,9 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		ctx: ExtensionContext,
 		orch: OrchestrationGrammar,
 		task: string,
-	): Promise<MandatoryOutcome | undefined> {
-		const flowName = orch.mode === "flow" ? orch.flow : undefined;
-		const label = flowName ? `flow ${flowName}` : (resolveStrategyName(orch) ?? "strategy");
+	): Promise<MandatoryOutcome> {
+		const label = resolveStrategyName(orch) ?? "strategy";
 		try {
-			if (flowName) {
-				const parsed = h.loadFlow(ctx.cwd, flowName);
-				if (!parsed) {
-					const error = `no flow named "${flowName}"`;
-					return mandatoryFailure(label, error, error, "contract");
-				}
-				if (!parsed.ok) {
-					const error = `flow "${flowName}" is invalid: ${parsed.error}`;
-					return mandatoryFailure(label, error, error, "contract");
-				}
-				const outcome = await h.runFlowVisible(ctx, parsed.flow, task);
-				if (flowParked(outcome)) return undefined; // operator parked the task; no supervisor turn
-				const output = outcome.output || "(the flow returned no output)";
-				const notes = outcome.operatorNotes ? { operatorNotes: outcome.operatorNotes } : {};
-				if (outcome.ok) return { label, output, ok: true, ...(outcome.resultReceipt ? { resultReceipt: outcome.resultReceipt } : {}), ...notes };
-				const error = outcome.cancelled
-					? "the mandatory flow was aborted"
-					: (outcome.error ?? "the mandatory flow did not complete successfully");
-				const failureKind = outcome.cancelled ? "abort" : (outcome.failureKind ?? "agent");
-				return { ...mandatoryFailure(label, output, error, failureKind, outcome.resultReceipt), ...notes };
-			}
-
 			const result = await h.runStrategyVisible(ctx, orch, task, "strategy");
 			if (!result) {
 				const error = "the mandatory orchestration returned no result";
@@ -989,12 +987,10 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		try {
 			const result = await executeMandatoryOrchestration(h.lastCtx, item.orchestration, item.task);
 			if (h.disposed) return false;
-			if (result) {
-				h.pendingOrchestration = result;
-				// Source is "extension", so the input hook will not orchestrate this replay again.
-				sendPersonaFollowUp(pi, item.task, "pi-persona-deferred-input");
-				return true;
-			}
+			h.pendingOrchestration = result;
+			// Source is "extension", so the input hook will not orchestrate this replay again.
+			sendPersonaFollowUp(pi, item.task, "pi-persona-deferred-input");
+			return true;
 		} catch (err) {
 			h.pendingOrchestration = undefined;
 			if (!h.disposed) {
@@ -1006,7 +1002,6 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 			h.orchestrating = false;
 			h.processingDeferredOrchestration = false;
 		}
-		return processNextDeferredOrchestration(); // a parked task starts no turn to drain the FIFO
 	}
 
 	pi.on("input", async (event, ctx) => {
@@ -1016,7 +1011,6 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		const orch = h.controller.activePersona?.orchestration;
 		const task = event.text?.trim();
 		if (!orch || !task) return undefined;
-		const flowName = orch.mode === "flow" ? orch.flow : undefined;
 		let strategyName: string | undefined;
 		try {
 			strategyName = resolveStrategyName(orch);
@@ -1027,7 +1021,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 			ctx.ui.notify(h.personaGrammarError(err), "error");
 			return undefined;
 		}
-		if (!flowName && !strategyName) return undefined;
+		if (!strategyName) return undefined;
 		const mainBusy = ctx.isIdle() !== true;
 		// Steering belongs to the turn already in progress. Never start a competing mandatory
 		// orchestration for it; Pi remains responsible for applying the steering message.
@@ -1040,10 +1034,6 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 			h.pendingOrchestration = await executeMandatoryOrchestration(ctx, orch, task);
 		} finally {
 			h.orchestrating = false;
-		}
-		if (!h.pendingOrchestration) {
-			await processNextDeferredOrchestration();
-			return { action: "handled" };
 		}
 		// Let the user's original prompt proceed; the ruling is injected (hidden) into the
 		// turn's system prompt via before_agent_start — no internal plumbing in the chat.

@@ -1,7 +1,6 @@
 /**
- * One tool run's limit state — a council / `/orchestrate` / mandated-strategy run, or one flow
- * invocation across all its phases. Every SDK built for that run shares this object, so phases
- * running in parallel draw on one child count, one token total and one `maxConcurrency` gate.
+ * One tool run's limit state — a council / `/orchestrate` / mandated-strategy run. Every leg of
+ * that run draws on one child count, one token total and one `maxConcurrency` gate.
  *
  * The token budget is an admission threshold on COMPLETED usage, not a prediction: a leg already
  * running finishes and is kept, so spend can pass the threshold by what those legs still consume.

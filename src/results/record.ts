@@ -10,7 +10,7 @@ const INPUT_KEYS = ["originKey", "originRunId", "status", "agent", "label", "mod
 	"thinkingEffective", "usage", "verification", "createdAt", "body", "provenance", "error"];
 const RECORD_KEYS = [...INPUT_KEYS, "version", "ref", "payloadHash", "originalChars", "storedChars", "truncated"];
 const USAGE_KEYS = ["input", "output", "cacheRead", "cacheWrite", "cost", "turns"];
-export const RESULT_REF_PATTERN = /^result:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const RESULT_REF_PATTERN = /^result:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export function isResultRef(value: unknown): value is string {
 	return typeof value === "string" && RESULT_REF_PATTERN.test(value);

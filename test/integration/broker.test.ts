@@ -17,7 +17,6 @@ import { brokerEndpoint } from "../../src/bus/broker/paths.ts";
 import { preparePrivateEndpointDir } from "../../src/bus/endpoint.ts";
 import { tryFileClaim } from "../../src/io/file-claim.ts";
 import { SupervisorBroker } from "../../src/extension/broker-host.ts";
-import { readFailure, type ReadReply, type ScopedReader } from "../../src/bus/result-reader.ts";
 
 /** The supervisor side of a spawn: record the child and mint its one-shot token. */
 function expectChild(host: BrokerHost, handle: string): string {
@@ -34,70 +33,7 @@ async function waitFor(pred: () => boolean, timeoutMs = 3000): Promise<void> {
 	}
 }
 
-test("authenticated scoped result reads over REAL socket/pipe preserve maximum escaped pages and deny ungranted refs", async () => {
-	const endpoint = brokerEndpoint(randomUUID());
-	preparePrivateEndpointDir(endpoint, "broker");
-	const bus = new InProcessBus();
-	const broker = new SupervisorBroker({ bus, supervisorHandle: "supervisor", warn: () => assert.fail("unexpected bind failure") });
-	broker.ensure(endpoint);
-	const ref = `result:${randomUUID()}`;
-	let body = "";
-	let revoked = 0;
-	const reader: ScopedReader = { read: async (request) => request.ref !== ref ? readFailure("denied") : ({
-		ok: true, ref, body, offset: 0, storedChars: body.length, originalChars: body.length,
-		truncated: false, endOfStoredBody: true, status: "done", provenance: "result-output",
-	}), revoke: () => { revoked++; } };
-	const grant = await broker.prepareResultReader("reader", reader);
-	const token = broker.adapterDeps(endpoint)!.register({ handle: "reader" });
-	const client = makeBrokerClient({ endpoint, handle: "reader", token, readerToken: grant.token });
-	const impersonator = makeBrokerClient({ endpoint, handle: "reader", token: "f".repeat(64) });
-	try {
-		await assert.rejects(impersonator.register(), /authentication/);
-		assert.equal(grant.wasBound(), false);
-		await client.register();
-		assert.equal(grant.wasBound(), true);
-		for (body of ["\0".repeat(16000), "\ud800".repeat(16000), "\"\\\n\r".repeat(4000), "😀".repeat(8000)]) {
-			const result = await client.read({ ref, limit: 16000 });
-			assert.ok(result.ok);
-			assert.equal(result.body, body);
-		}
-		assert.deepEqual(await client.read({ ref: `result:${randomUUID()}` }), readFailure("denied"));
-		grant.revoke();
-		await waitFor(() => !broker.host?.connectedHandles().includes("reader"));
-		assert.deepEqual(await client.read({ ref }), readFailure("unavailable"));
-		assert.equal(revoked, 1);
-	} finally { impersonator.close(); client.close(); await broker.close(); }
-});
-
-test("REAL reader cancellation reaches the callback; host close settles all pending reads", async () => {
-	const endpoint = brokerEndpoint(randomUUID());
-	preparePrivateEndpointDir(endpoint, "broker");
-	const host = await startBrokerHost({ endpoint, bus: new InProcessBus(), supervisorHandle: "supervisor" });
-	const signals: AbortSignal[] = [];
-	const resolvers: Array<(reply: ReadReply) => void> = [];
-	const grant = await host.prepareResultReader("reader", { read: (_request, signal) => {
-		signals.push(signal!); return new Promise((resolve) => { resolvers.push(resolve); });
-	}, revoke: () => {} });
-	const client = makeBrokerClient({ endpoint, handle: "reader", token: expectChild(host, "reader"), readerToken: grant.token });
-	try {
-		await client.register();
-		const ref = `result:${randomUUID()}`;
-		const ac = new AbortController();
-		const first = client.read({ ref }, ac.signal);
-		await waitFor(() => signals.length === 1);
-		ac.abort();
-		assert.deepEqual(await first, readFailure("cancelled"));
-		await waitFor(() => signals[0]!.aborted);
-		const second = client.read({ ref });
-		await waitFor(() => signals.length === 2);
-		await host.close();
-		assert.deepEqual(await second, readFailure("unavailable"));
-		assert.equal(signals[1]?.aborted, true);
-		for (const resolve of resolvers) resolve(readFailure("denied"));
-	} finally { client.close(); await host.close(); }
-});
-
-test("a duplicate broker fails reader preparation and leaves the incumbent reachable", async (t) => {
+test("a duplicate broker fails its start and leaves the incumbent reachable", async (t) => {
 	const endpoint = brokerEndpoint(randomUUID());
 	preparePrivateEndpointDir(endpoint, "broker");
 	const bus = new InProcessBus();
@@ -115,9 +51,9 @@ test("a duplicate broker fails reader preparation and leaves the incumbent reach
 	const other = new SupervisorBroker({ bus: otherBus, supervisorHandle: "supervisor", warn: () => {} });
 	try {
 		other.ensure(endpoint);
-		let revoked = false;
-		await assert.rejects(other.prepareResultReader("reader", { read: async () => assert.fail("no read"), revoke: () => { revoked = true; } }), /preparation/);
-		assert.equal(revoked, true);
+		await waitFor(() => other.error !== undefined);
+		assert.match(other.error ?? "", /EADDRINUSE/);
+		assert.equal(other.host, undefined);
 		await other.close();
 		// A separately resumed Pi process sees the same production endpoint.
 		const { stdout } = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", `

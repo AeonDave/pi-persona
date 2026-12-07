@@ -195,7 +195,7 @@ export class WorkerConversations {
 				if (!result.sessionSaved || !result.modelUsed) return unretained(result, "The worker completed, but its conversation could not be retained for continuation.");
 				if (current?.sessionManager.getSessionId() !== sessionId || current.sessionManager.getSessionFile() !== sessionFile) return unretained(result, "Supervisor session changed before the worker conversation could be retained.");
 				if (!inOriginalBranch(current)) return unretained(result, "Supervisor branch changed before the worker conversation could be retained.");
-				const { session: _session, resultRefs: _refs, peers: _peers, ...savedSpec } = spec;
+				const { session: _session, peers: _peers, ...savedSpec } = spec;
 				const saved = lease.commit({
 					rootRunId: previous?.rootRunId ?? id, runId: id, ...(previous ? { previousRunId: previous.runId } : {}),
 					cwd: ctx.cwd, persona, fingerprint, spec: savedSpec, ...(brief ? { brief } : {}), model: result.modelUsed,

@@ -69,8 +69,8 @@ function render(
 
 const DEFAULT_ROUNDS = 3;
 
-/** A deliberation the run cancelled — distinct from one that finished without a ruling, so a
- *  journal or supervisor records it as cancelled rather than as a completed failure. */
+/** A deliberation the run cancelled — distinct from one that finished without a ruling, so the
+ *  supervisor records it as cancelled rather than as a completed failure. */
 function cancelled(rounds: number, usages: AgentResult["usage"][]): AgentResult {
 	return {
 		agent: "council",

@@ -1,8 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { isInfrastructureFailure, makeSDK, type StrategyEngine, withResultRefs } from "../../../src/orchestration/sdk.ts";
-import { createRunBudget } from "../../../src/orchestration/run-budget.ts";
+import { isInfrastructureFailure, makeSDK, type StrategyEngine } from "../../../src/orchestration/sdk.ts";
 import type { AgentResult } from "../../../src/orchestration/types.ts";
 import { parseAuxActor } from "../../../src/orchestration/params.ts";
 import { parseMembersBlock } from "../../../src/persona/persona.ts";
@@ -41,11 +40,11 @@ test("SDK lifecycle carries frozen exact attempt identity through same-hint legs
 		onAgentSteerable: (...args: unknown[]) => record("steer", args),
 		onAgentResult: (...args: unknown[]) => record("result", args),
 	});
-	await sdk.agent({ agent: "reviewer", role: "PI_PERSONA_RESULT_READER_TOKEN", model: "broken/model", thinking: "xhigh", task: "private task", resultRefs: ["private grant"] });
+	await sdk.agent({ agent: "reviewer", role: "PI_PERSONA_BUS_TOKEN", model: "broken/model", thinking: "xhigh", task: "private task" });
 	await sdk.agent({ agent: "reviewer", role: "HEAD", model: "inline/second", thinking: "low", task: "other task" });
 	const running = seen.filter((e) => e.phase === "running");
 	assert.deepEqual(running.map((e) => [e.identity.role, e.identity.model, e.identity.thinking]), [
-		["PI_PERSONA_RESULT_READER_TOKEN", "broken/model", "xhigh"], ["PI_PERSONA_RESULT_READER_TOKEN", "main/model", "xhigh"], ["HEAD", "inline/second", "low"],
+		["PI_PERSONA_BUS_TOKEN", "broken/model", "xhigh"], ["PI_PERSONA_BUS_TOKEN", "main/model", "xhigh"], ["HEAD", "inline/second", "low"],
 	]);
 	assert.equal(running[0]!.key, running[1]!.key, "recovery repairs the same logical node");
 	assert.notEqual(running[1]!.key, running[2]!.key, "different occurrences remain distinct despite the same neutral hint");
@@ -313,28 +312,6 @@ test("a token-budget refusal leaves the sibling still running alone", { timeout:
 	assert.equal(results[2]?.failureKind, "limit");
 });
 
-test("two SDKs sharing one budget share its children, tokens and concurrency slot", { timeout: 1000 }, async () => {
-	const budget = createRunBudget({ ...LIMITS, maxChildren: 2, maxConcurrency: 1 });
-	const { engine, releases } = holdingEngine();
-	const stopped: string[] = [];
-	const a = makeSDK({ engine, roster: { team: () => [] }, budget });
-	const b = makeSDK({ engine, roster: { team: () => [] }, budget, onAgentStatus: (agent, status) => { if (status === "failed") stopped.push(agent); } });
-	const first = a.agent({ agent: "a1", task: "t" });
-	while (!releases.has("a1")) await new Promise<void>((resolve) => setImmediate(resolve));
-	const second = b.agent({ agent: "b1", task: "t" });
-	await new Promise<void>((resolve) => setImmediate(resolve));
-	assert.equal(releases.has("b1"), false, "B waits on the slot A holds");
-	assert.deepEqual(b.remaining, { children: 1, tokens: 1000 });
-	releases.get("a1")!();
-	while (!releases.has("b1")) await new Promise<void>((resolve) => setImmediate(resolve));
-	releases.get("b1")!();
-	assert.deepEqual((await Promise.all([first, second])).map((r) => r.ok), [true, true]);
-	const third = await b.agent({ agent: "b2", task: "t" });
-	assert.equal(third.failureKind, "limit", "A's child counts against B");
-	assert.deepEqual(stopped, ["b2"]);
-	assert.deepEqual(a.remaining, { children: 0, tokens: 998 }, "both SDKs read the one shared spend");
-});
-
 test("a per-leg failure (a returned ok:false) does not cancel its siblings", { timeout: 1000 }, async () => {
 	const { engine, signals, releases } = holdingEngine({
 		immediate: (agent) => (agent === "bad" ? { agent, output: "", usage: usage(), ok: false, error: "gave up", failureKind: "agent" } : undefined),
@@ -528,24 +505,6 @@ test("a root abort between a slot grant and the engine seam still prevents the q
 	assert.equal(queuedResult.failureKind, "abort");
 });
 
-// ── reference-mode result refs (frozen contract): internal, strategy-strippable ──
-
-test("sdk strips a strategy-supplied resultRefs grant — strategies cannot enlarge it", async () => {
-	const seen: Array<readonly string[] | undefined> = [];
-	const sdk = makeSDK({
-		engine: {
-			run: async (spec) => {
-				seen.push(spec.resultRefs);
-				return ok(spec.agent);
-			},
-		},
-		roster: { team: () => [] },
-		limits: LIMITS,
-	});
-	await sdk.agent({ agent: "a", task: "t", resultRefs: ["result:00000000-0000-4000-8000-00000000000a"] });
-	assert.deepEqual(seen, [undefined], "the strategy's own refs never reach the engine");
-});
-
 test("sdk strips a strategy-supplied private worker session, including on recovery", async () => {
 	const seen: Array<Parameters<StrategyEngine["run"]>[0]> = [];
 	const sdk = makeSDK({
@@ -558,26 +517,4 @@ test("sdk strips a strategy-supplied private worker session, including on recove
 	await sdk.agent({ agent: "a", task: "t", session: { file: "/arbitrary/session.jsonl", resume: true } });
 	assert.equal(seen.length, 2);
 	assert.ok(seen.every((spec) => !("session" in spec)), "neither attempt may open a strategy-provided session");
-});
-
-test("withResultRefs pins a trusted grant at the engine seam (flow reference mode wiring)", async () => {
-	const seen: Array<readonly string[] | undefined> = [];
-	const engine: StrategyEngine = {
-		run: async (spec) => {
-			seen.push(spec.resultRefs);
-			return ok(spec.agent);
-		},
-	};
-	const refs = ["result:00000000-0000-4000-8000-00000000000a"] as const;
-	const sdk = makeSDK({
-		engine: withResultRefs(engine, refs),
-		roster: { team: () => [] },
-		limits: LIMITS,
-	});
-	// A strategy tries to smuggle its own ref; the trusted wrapper's grant is what runs.
-	await sdk.agent({ agent: "a", task: "t", resultRefs: ["result:00000000-0000-4000-8000-00000000ff"] });
-	assert.deepEqual(seen, [refs]);
-	// The wrapper overrides, it does not union.
-	await withResultRefs(engine, []).run({ agent: "b", task: "t", resultRefs: ["result:00000000-0000-4000-8000-00000000000f"] });
-	assert.deepEqual(seen.at(-1), []);
 });

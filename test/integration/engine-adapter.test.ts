@@ -183,7 +183,6 @@ function makeSpyBroker(endpoint = "fake-broker-endpoint") {
 			return true;
 		},
 		hasPendingAskFrom: () => false,
-		prepareResultReader: async () => { throw new Error("no reader grant"); },
 	};
 }
 

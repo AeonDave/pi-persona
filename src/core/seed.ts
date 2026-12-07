@@ -6,7 +6,7 @@
  *
  * Layout mirrors discovery: personas + agents live together under `<user>/agents` (classified
  * by `persona: true`), teams in `<user>/teams.yaml`, the spine pair flat in `<user>` (bundled
- * under `prompts/`, but that is where `resolveSpine` looks), and flows/contracts/presets in
+ * under `prompts/`, but that is where `resolveSpine` looks), and contracts/presets in
  * their own `<user>/<kind>` dirs. Persona and agent names are one shared namespace at runtime; a
  * colliding seed is reported and the persona wins the single shared user file. The loader then
  * reports the ambiguity instead of silently splitting the namespaces.
@@ -110,11 +110,6 @@ const ELITE_REQUIRED_ADDITIONS = ["agents/evidence-verifier.md"] as const;
 const PLANNER_REQUIRED_ADDITIONS = ["agents/architect.md"] as const;
 
 export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>> = {
-	"flows/gated-build.flow.json": [
-		// The original gated-build vote, before the transferable plan checkpoint (LF and CRLF).
-		{ size: 465, sha256: "ba728031189aeec6c2d32fc1dfc16b6a5fa62bf8c2967678c76960a7a5cd2036" },
-		{ size: 474, sha256: "26bdc8ee18f727d6472c937296f76c4d28ae3e656fe542f7153867cc663afd79" },
-	],
 	"personas/multiagent.md": [
 		// Pristine experience refresh before tool preferences (LF and CRLF).
 		{ size: 978, sha256: "ed46c2c7497c410f2cd2e1bba552da976dc20661e597eb940429e11129bde7a6" },
@@ -797,7 +792,7 @@ export function migratePristineSeededDefaults(
 	for (const [relative, entry] of Object.entries(legacyDefaults)) {
 		const source = join(bundledDir, relative);
 		const name = relative.replace(/^.*[\\/]/, "");
-		const target = join(userDir, relative.startsWith("flows/") ? "flows" : "agents", name);
+		const target = join(userDir, "agents", name);
 		// Missing files usually mean an incomplete bundle. Only this explicitly retired
 		// profile may disappear, and only an exact shipped copy in the seed directory.
 		const retire = relative === "personas/verify.md" && !existsSync(source) && existsSync(join(bundledDir, "personas", "dev.md"));
@@ -997,9 +992,8 @@ export function seedDefaults(bundledDir: string, userDir: string, force: boolean
 		place(join(bundledDir, "agents", f), join(userDir, "agents", f));
 	}
 
-	// flows / contracts / presets → their own user dirs.
+	// contracts / presets → their own user dirs.
 	for (const [sub, ext] of [
-		["flows", ".flow.json"],
 		["contracts", ".contract.json"],
 		["presets", ".preset.json"],
 	] as const) {

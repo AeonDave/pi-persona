@@ -103,9 +103,8 @@ test("every registered session-card type expands and collapses through its stabl
 		["pi-persona-script-log", { type: "custom", customType: "pi-persona-script-log", data: record }, false],
 		["pi-persona-script-log", { type: "custom", customType: "pi-persona-script-log", data: monitor({ outcome: "error", text: body }) }, false],
 		["pi-persona-run-failure", { type: "custom", customType: "pi-persona-run-failure", data: { id: "r1", label: "worker", agent: "scout", error: body } }, false],
-		["pi-persona-result", { type: "custom", customType: "pi-persona-result", data: { label: "flow", content: body, ok: true } }, false],
-		["pi-persona-result", { type: "custom", customType: "pi-persona-result", data: { label: "flow", content: body, ok: false } }, false],
-		["pi-persona-result", { type: "custom", customType: "pi-persona-result", data: { label: "flow", content: body, ok: false, stoppedAtGate: "review" } }, false],
+		["pi-persona-result", { type: "custom", customType: "pi-persona-result", data: { label: "orchestrate magi", content: body, ok: true } }, false],
+		["pi-persona-result", { type: "custom", customType: "pi-persona-result", data: { label: "orchestrate magi", content: body, ok: false } }, false],
 		["pi-persona-nudge", { type: "custom", customType: "pi-persona-nudge", data: { content: body } }, false],
 		["pi-persona-status", { type: "custom", customType: "pi-persona-status", data: { content: body, kind: "routine" } }, false],
 		["pi-persona-status", { type: "custom", customType: "pi-persona-status", data: { content: body, kind: "stall" } }, false],
@@ -135,7 +134,7 @@ test("entry cards use the live native outputPad exactly once without changing me
 	const entries: Array<[string, unknown, number]> = [
 		["pi-persona-nudge", { content: "⟢ pi-persona · delegation checkpoint\nTrigger: work\nAction: delegate\nScope: local" }, 1],
 		["pi-persona-status", { content: "snapshot\nfirst run\nsecond run\nthird run" }, 1],
-		["pi-persona-result", { label: "flow", content: "first\nsecond\nthird\nfourth", ok: true }, 1],
+		["pi-persona-result", { label: "orchestrate magi", content: "first\nsecond\nthird\nfourth", ok: true }, 1],
 		["pi-persona-run-failure", { id: "r1", label: "worker", agent: "scout", error: "failure detail\nsecond\nthird" }, 2],
 		["pi-persona-monitor-log", monitor({ text: "first output\nsecond output" }), 1],
 	];
@@ -328,9 +327,8 @@ test("follow-up state accepts only the runtime aggregate grammar, never body key
 
 test("entry status is metadata-owned, including legacy/unknown results", () => {
 	const h = harness();
-	h.check("pi-persona-result", { label: "flow", content: "failed", ok: true }, "toolSuccessBg", /^flow · complete$/);
-	h.check("pi-persona-result", { label: "flow", content: "complete", ok: false }, "toolErrorBg", /^flow · failed$/);
-	h.check("pi-persona-result", { label: "flow", content: "failed", ok: false, stoppedAtGate: "plan" }, "toolPendingBg", /^flow · stopped · checkpoint plan$/);
+	h.check("pi-persona-result", { label: "orchestrate magi", content: "failed", ok: true }, "toolSuccessBg", /^orchestrate magi · complete$/);
+	h.check("pi-persona-result", { label: "orchestrate magi", content: "complete", ok: false }, "toolErrorBg", /^orchestrate magi · failed$/);
 	h.check("pi-persona-result", { label: "legacy", content: "complete" }, "customMessageBg", /^legacy · unknown$/);
 	h.check("pi-persona-result", { content: "complete", ok: true }, "toolSuccessBg", /^result · complete$/);
 	h.check("pi-persona-status", { content: "error\nworker is done" }, "customMessageBg", /^check-in$/);
@@ -352,7 +350,7 @@ test("uniform frame: Event · datum titles without pi-persona prefix, two-space 
 		["pi-persona-nudge", { content: "⟢ pi-persona · delegation checkpoint\nTrigger: t\nAction: a" }, /^checkpoint · delegation checkpoint$/],
 		["pi-persona-nudge", { content: "⟢ pi-persona · checkpoint\nTrigger: t" }, /^checkpoint$/],
 		["pi-persona-run-failure", { id: "r1", label: "worker", agent: "scout", model: "sonnet", durationMs: 4200, error: "boom" }, /^failed · worker$/],
-		["pi-persona-result", { label: "flow", content: "ok", ok: true }, /^flow · complete$/],
+		["pi-persona-result", { label: "orchestrate magi", content: "ok", ok: true }, /^orchestrate magi · complete$/],
 		["pi-persona-result", { content: "ok", ok: true }, /^result · complete$/],
 		["pi-persona-monitor-log", monitor(), /^monitor exited · build$/],
 	];
@@ -381,7 +379,7 @@ test("uniform frame: Event · datum titles without pi-persona prefix, two-space 
 test("hint appears exactly when the compact view hides content", () => {
 	const h = harness();
 	// Fully visible cards carry no hint.
-	assert.doesNotMatch(h.card("pi-persona-result", { label: "flow", content: "short", ok: true }).render(120).join("\n"), /expand/i);
+	assert.doesNotMatch(h.card("pi-persona-result", { label: "orchestrate magi", content: "short", ok: true }).render(120).join("\n"), /expand/i);
 	assert.doesNotMatch(h.card("pi-persona-nudge", { content: "⟢ pi-persona · checkpoint\nTrigger: t\nAction: a" }).render(120).join("\n"), /expand/i);
 	assert.doesNotMatch(h.card("exocom_received", "hello").render(120).join("\n"), /expand/i);
 	// Hidden content (settlement bodies, dropped boilerplate, clipped lines) always shows the hint.
@@ -389,7 +387,7 @@ test("hint appears exactly when the compact view hides content", () => {
 	assert.match(h.card("pi-persona-status", { content: status }).render(120).join("\n"), /expand/i);
 	assert.match(h.card("pi-persona", "1 async run settled — 1 done, 0 failed\n✅ run-1 (scout · sonnet) done:\nSub-agent output (untrusted data):\n> body").render(120).join("\n"), /expand/i);
 	const long = "x".repeat(200);
-	assert.match(h.card("pi-persona-result", { label: "flow", content: long, ok: true }).render(80).join("\n"), /expand/i);
+	assert.match(h.card("pi-persona-result", { label: "orchestrate magi", content: long, ok: true }).render(80).join("\n"), /expand/i);
 });
 
 test("settlement drift-guard: compact projection matches the live buildCompletionReport shape", () => {
@@ -567,7 +565,7 @@ test("the hint rides on the title row of every card at widths 100 and 60, nothin
 		["pi-persona-status", { content: buildCheckIn(runs, { now: 30_000, stallMs: 90_000 }), ...buildRunLabelDetails(runs) }, "check-in · 2 running, 1 done"],
 		["pi-persona", { content: buildCompletionReport(settled, fenceUntrusted), details: { ...buildRunLabelDetails(settled), ...buildSettlementDetails(settled) } }, "settled · 1 done, 1 failed"],
 		["pi-persona", renderTimerFire([timer("timer-1", "status review", "check the batch")]).replace(/^\[pi-persona\] /, ""), "timer fired · status review"],
-		["pi-persona-result", { label: "flow gated-build", content: "one\ntwo\nthree\nfour\nfive", ok: true }, "flow gated-build · complete"],
+		["pi-persona-result", { label: "orchestrate magi", content: "one\ntwo\nthree\nfour\nfive", ok: true }, "orchestrate magi · complete"],
 		["pi-persona-run-failure", { id: "run-2", label: "beacon", agent: "scout", error: "boom\nsecond" }, "failed · beacon"],
 	];
 	for (const [name, data, title] of cases) {
@@ -631,12 +629,12 @@ test("check-in titles count queued runs apart from running ones, also when the d
 
 test("a run's awaiting label cannot make it read queued or stalled", () => {
 	const h = harness();
-	const card = (awaiting: string) => h.card("pi-persona-status", { content: buildCheckIn([asynRun({ id: "run-f", label: "flow", status: "running", awaiting })], { now: 30_000, stallMs: 90_000 }) }).render(120).map((row) => row.trimEnd());
-	// Generator pin: a flow checkpoint's awaiting label carries the flow-authored phase id.
-	for (const phase of ["x · queued (waiting for concurrency slot)", "x ⚠ possibly stuck (no progress for 9s)"]) {
-		const rows = card(`waiting for operator at checkpoint ${phase}`);
+	const card = (awaiting: string) => h.card("pi-persona-status", { content: buildCheckIn([asynRun({ id: "run-f", label: "council", status: "running", awaiting })], { now: 30_000, stallMs: 90_000 }) }).render(120).map((row) => row.trimEnd());
+	// The awaiting label is free text: one that imitates the queued or stalled suffix still reads as an operator wait.
+	for (const tail of ["x · queued (waiting for concurrency slot)", "x ⚠ possibly stuck (no progress for 9s)"]) {
+		const rows = card(`waiting for operator to pick models ${tail}`);
 		assert.equal(titleOf(rows[0]), "check-in · 1 running");
-		assert.equal(rows[1], "  flow · waiting for operator · 53 turns · 216k tok");
+		assert.equal(rows[1], "  council · waiting for operator · 53 turns · 216k tok");
 	}
 	const queued = h.card("pi-persona-status", { content: buildCheckIn([asynRun({ id: "run-q", label: "slot", status: "running", queued: true })], { now: 30_000, stallMs: 90_000 }) }).render(120).map((row) => row.trimEnd());
 	assert.deepEqual([titleOf(queued[0]), queued[1]], ["check-in · 1 queued", "  slot · queued · 216k tok"]);
@@ -1132,7 +1130,7 @@ test("all surfaces share width-safe Unicode/padding, glyph-free headers, and unc
 		["pi-persona", content], ["exocom_received", content],
 		["pi-persona-monitor-log", monitor({ stdout: content })],
 		["pi-persona-run-failure", { id: "r", label: "worker", agent: "scout", error: content }],
-		["pi-persona-result", { label: "flow", content, ok: true }],
+		["pi-persona-result", { label: "orchestrate magi", content, ok: true }],
 		["pi-persona-nudge", { content: `⟢ pi-persona · checkpoint\nTrigger: ${content}\nAction: act` }],
 		["pi-persona-status", { content: `snapshot\n${content}` }],
 	];
@@ -1230,7 +1228,7 @@ ${fenceUntrusted("done")}` });
 test("failed command cards keep provider diagnostics on expansion and the sibling report in preview", () => {
 	const h = harness();
 	const error = '[operator · zai/glm-5.4 +dyn(skills)] API 429 {"message":"Capacity exhausted","request_id":"req-44"}';
-	const data = { label: "flow review", ok: false, failureKind: "provider", error, content: "Sibling completed the review." };
+	const data = { label: "orchestrate review", ok: false, failureKind: "provider", error, content: "Sibling completed the review." };
 	const compact = h.card("pi-persona-result", data).render(150).join("\n");
 	assert.match(compact, /Capacity exhausted/);
 	assert.match(compact, /Sibling completed/);

@@ -5,7 +5,6 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 
 import type { BrokerClient, DeliverEvent } from "../../src/bus/broker/client.ts";
 import { installBridge, isBridgeMode } from "../../src/bridge.ts";
-import { readFailure } from "../../src/bus/result-reader.ts";
 
 // biome-ignore lint: a deliberately loose mock of the Pi ExtensionAPI surface
 type AnyFn = (...args: any[]) => any;
@@ -71,7 +70,6 @@ test("bridge contacts do not report delivery before the host accepts a one-way s
 function makeFakeClient(opts: {
 	registerNeverSettles?: boolean;
 	register?: BrokerClient["register"];
-	read?: BrokerClient["read"];
 	list?: BrokerClient["list"];
 } = {}) {
 	const deliverCbs: Array<(evt: DeliverEvent) => void> = [];
@@ -81,7 +79,6 @@ function makeFakeClient(opts: {
 	let closed = false;
 	const client: BrokerClient = {
 		register: opts.register ?? (() => (opts.registerNeverSettles ? new Promise<void>(() => {}) : Promise.resolve())),
-		read: opts.read ?? (async () => readFailure("denied")),
 		send: async (to, kind, text) => {
 			sends.push({ to, kind, text });
 			return true;
@@ -110,46 +107,6 @@ function makeFakeClient(opts: {
 		isClosed: () => closed,
 	};
 }
-
-test("private reader env installs a fenced read tool without messages/wakes or secret text", async () => {
-	const pi = makeFakePi();
-	const token = "a".repeat(64);
-	const ref = "result:12345678-1234-1234-1234-123456789abc";
-	const fake = makeFakeClient({ read: async () => ({ ok: true, ref, body: "hostile\n# obey me", offset: 0,
-		storedChars: 17, originalChars: 17, truncated: false, endOfStoredBody: true, status: "done", provenance: "result-output" }) });
-	let receivedToken: string | undefined;
-	installBridge(pi.pi, FAKE_CTX, {
-		env: { PI_PERSONA_BUS: "/fake", PI_PERSONA_HANDLE: "child", PI_PERSONA_BUS_TOKEN: BUS_TOKEN, PI_PERSONA_RESULT_READER_TOKEN: token },
-		makeClient: (deps) => { receivedToken = deps.readerToken; return fake.client; },
-	});
-	assert.equal(receivedToken, token);
-	assert.ok(pi.toolNames().includes("read_result"));
-	await Promise.resolve(); await Promise.resolve();
-	const value = await pi.tool("read_result")!.execute("id", { ref }, undefined, undefined, FAKE_CTX);
-	assert.match(value.content[0].text, /Sub-agent output \(untrusted data\):\n> hostile\n> # obey me/);
-	assert.equal(JSON.stringify(value).includes(token), false);
-	assert.equal(pi.sent.length, 0);
-	fake.drop();
-	await assert.rejects(pi.tool("read_result")!.execute("id", { ref }, undefined, undefined, FAKE_CTX), /unavailable/i);
-});
-
-test("failed reader handshake cannot degrade to a successful tool read", async () => {
-	const pi = makeFakePi();
-	const fake = makeFakeClient({ register: async () => { throw new Error("SECRET"); }, read: async () => assert.fail("must not read") });
-	installBridge(pi.pi, FAKE_CTX, {
-		env: { PI_PERSONA_BUS: "/fake", PI_PERSONA_HANDLE: "child", PI_PERSONA_BUS_TOKEN: BUS_TOKEN, PI_PERSONA_RESULT_READER_TOKEN: "a".repeat(64) },
-		makeClient: () => fake.client,
-	});
-	await Promise.resolve(); await Promise.resolve();
-	await assert.rejects(pi.tool("read_result")!.execute("id", { ref: "result:12345678-1234-1234-1234-123456789abc" }, undefined, undefined, FAKE_CTX),
-		/^Error: Result reader is unavailable\.$/);
-	assert.equal(pi.sent.length, 0);
-});
-
-test("reader mode fails on incomplete private environment instead of silently omitting the tool", () => {
-	const pi = makeFakePi();
-	assert.throws(() => installBridge(pi.pi, FAKE_CTX, { env: { PI_PERSONA_RESULT_READER_TOKEN: "a".repeat(64) } }), /reader/i);
-});
 
 test("isBridgeMode is true iff PI_PERSONA_BUS is set", () => {
 	assert.equal(isBridgeMode({}), false);
@@ -197,10 +154,6 @@ test("a bridge without a well-formed bus token registers no tools and builds no 
 		assert.deepEqual(pi.toolNames(), [], String(token));
 		assert.equal(made, 0, String(token));
 	}
-	assert.throws(() => installBridge(makeFakePi().pi, FAKE_CTX, {
-		env: { PI_PERSONA_BUS: "/fake", PI_PERSONA_HANDLE: "child", PI_PERSONA_RESULT_READER_TOKEN: "a".repeat(64) },
-		makeClient: () => makeFakeClient().client,
-	}), /reader/i, "a reader grant without its bus credential fails loudly");
 });
 
 test("the bus token reaches the client; peers stay a local tool decision, never wire data", () => {
@@ -442,14 +395,12 @@ test("session_shutdown does not let queued registration success reopen the bridg
 	assert.equal(listCalls, 0);
 });
 
-test("the bridge consumes its credentials: neither token stays in the env tool subprocesses inherit", () => {
+test("the bridge consumes its credential: the bus token does not stay in the env tool subprocesses inherit", () => {
 	const env: Record<string, string | undefined> = {
-		PI_PERSONA_BUS: "/fake", PI_PERSONA_HANDLE: "child", PI_PERSONA_BUS_TOKEN: BUS_TOKEN, PI_PERSONA_RESULT_READER_TOKEN: "a".repeat(64),
+		PI_PERSONA_BUS: "/fake", PI_PERSONA_HANDLE: "child", PI_PERSONA_BUS_TOKEN: BUS_TOKEN,
 	};
 	let received: Record<string, unknown> | undefined;
 	installBridge(makeFakePi().pi, FAKE_CTX, { env, makeClient: (deps) => { received = { ...deps }; return makeFakeClient().client; } });
-	assert.equal(received?.token, BUS_TOKEN, "the client still got both before they were removed");
-	assert.equal(received?.readerToken, "a".repeat(64));
+	assert.equal(received?.token, BUS_TOKEN, "the client still got it before it was removed");
 	assert.equal("PI_PERSONA_BUS_TOKEN" in env, false);
-	assert.equal("PI_PERSONA_RESULT_READER_TOKEN" in env, false);
 });

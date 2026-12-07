@@ -1,5 +1,5 @@
 /** Runtime validation and TypeBox schemas for the Exocom collaboration tools. */
-import { type Static, Type } from "typebox";
+import { Type } from "typebox";
 
 import { writeSetPathError } from "../core/ownership.ts";
 
@@ -163,6 +163,3 @@ export function parsePublishInput(input: unknown): PublishInput {
 	return { action: "publish", work_key, task_id, title, excerpt };
 }
 
-export type TaskParamsType = Static<typeof TaskParams>;
-export type OfferParamsType = Static<typeof OfferParams>;
-export type PublishParamsType = Static<typeof PublishParams>;

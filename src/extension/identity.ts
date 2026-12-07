@@ -154,7 +154,7 @@ export function installIdentity(pi: ExtensionAPI, host: IdentityHost): SessionId
 	pi.registerTool({
 		name: "agent_name",
 		label: "Agent Name",
-		description: "Choose a short personal handle for this session. It is separate from the active persona and role, persists across turns and persona changes, and is unavailable while Exocom is active; use exocom_name there.",
+		description: "Choose a short personal handle for this session. It is separate from the active persona and role, and persists across turns and persona changes.",
 		parameters: AgentNameParams,
 		async execute(_toolCallId, params: Static<typeof AgentNameParams>, _signal, _onUpdate, ctx) {
 			if (host.exocomActive()) throw new Error("agent_name is unavailable while Exocom is active; use exocom_name");

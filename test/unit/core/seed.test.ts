@@ -33,7 +33,7 @@ function withLineEnding(bytes: Buffer, lineEnding: "\n" | "\r\n"): Buffer {
 	return Buffer.from(lineEnding === "\n" ? lf : lf.replaceAll("\n", "\r\n"), "utf8");
 }
 
-/** A throwaway bundled layout (personas + agents + teams + flows + contracts + presets). */
+/** A throwaway bundled layout (personas + agents + teams + contracts + presets). */
 function bundled(): string {
 	const dir = tempDir("pi-persona-bundled-");
 	fs.mkdirSync(path.join(dir, "personas"));
@@ -42,8 +42,6 @@ function bundled(): string {
 	fs.mkdirSync(path.join(dir, "agents"));
 	fs.writeFileSync(path.join(dir, "agents", "scout.md"), "AGENT scout");
 	fs.writeFileSync(path.join(dir, "agents", "reviewer.md"), "AGENT reviewer");
-	fs.mkdirSync(path.join(dir, "flows"));
-	fs.writeFileSync(path.join(dir, "flows", "deep.flow.json"), "{}");
 	fs.mkdirSync(path.join(dir, "contracts"));
 	fs.writeFileSync(path.join(dir, "contracts", "v.contract.json"), "{}");
 	fs.mkdirSync(path.join(dir, "presets"));
@@ -84,12 +82,11 @@ test("seeding installs and parses the new personas while preserving a custom des
 	}
 });
 
-test("seedDefaults copies personas + agents into <user>/agents, and teams/flows/contracts/presets into their dirs", () => {
+test("seedDefaults copies personas + agents into <user>/agents, and teams/contracts/presets into their dirs", () => {
 	const u = userDir();
 	seedDefaults(bundled(), u, false);
 	assert.equal(read(path.join(u, "agents", "sample.md")), "PERSONA sample", "persona seeded into <user>/agents");
 	assert.equal(read(path.join(u, "agents", "scout.md")), "AGENT scout", "agent seeded into the same folder");
-	assert.ok(fs.existsSync(path.join(u, "flows", "deep.flow.json")));
 	assert.ok(fs.existsSync(path.join(u, "contracts", "v.contract.json")));
 	assert.ok(fs.existsSync(path.join(u, "presets", "p.preset.json")));
 	assert.equal(read(path.join(u, "teams.yaml")), "magi: [a, b, c]");
@@ -308,7 +305,6 @@ test("force restore refreshes every bundled resource while preserving additional
 	addBundled("personas/new-persona.md", "---\npersona: true\n---\nSHIPPED PERSONA\n");
 	addBundled("agents/customized-agent.md", "---\nname: shipped-agent\n---\nSHIPPED AGENT\n");
 	addBundled("agents/new-agent.md", "---\nname: new-agent\n---\nNEW SHIPPED AGENT\n");
-	addBundled("flows/new.flow.json", '{"shipped":true}\n');
 	addBundled("contracts/new.contract.json", '{"shipped":true}\n');
 	addBundled("presets/new.preset.json", '{"shipped":true}\n');
 
@@ -323,7 +319,6 @@ test("force restore refreshes every bundled resource while preserving additional
 	fs.writeFileSync(path.join(userAgents, "pluto.md"), pluto);
 
 	for (const [directory, name, contents] of [
-		["flows", "deep.flow.json", "EDITED FLOW DEFAULT"],
 		["contracts", "v.contract.json", "EDITED CONTRACT DEFAULT"],
 		["presets", "p.preset.json", "EDITED PRESET DEFAULT"],
 	] as const) {
@@ -332,10 +327,8 @@ test("force restore refreshes every bundled resource while preserving additional
 	}
 	fs.writeFileSync(path.join(u, "spine.md"), "EDITED SUPERVISOR SPINE");
 	fs.writeFileSync(path.join(u, "teams.yaml"), "EDITED TEAMS");
-	const extraFlow = Buffer.from("CUSTOM FLOW\n");
 	const extraContract = Buffer.from("CUSTOM CONTRACT\n");
 	const extraPreset = Buffer.from("CUSTOM PRESET\n");
-	fs.writeFileSync(path.join(u, "flows", "custom.flow.json"), extraFlow);
 	fs.writeFileSync(path.join(u, "contracts", "custom.contract.json"), extraContract);
 	fs.writeFileSync(path.join(u, "presets", "custom.preset.json"), extraPreset);
 	const settings = Buffer.from('{"keep":"user settings"}\n');
@@ -348,8 +341,6 @@ test("force restore refreshes every bundled resource while preserving additional
 		["agents/scout.md", "agents/scout.md"],
 		["agents/customized-agent.md", "agents/customized-agent.md"],
 		["agents/new-agent.md", "agents/new-agent.md"],
-		["flows/deep.flow.json", "flows/deep.flow.json"],
-		["flows/new.flow.json", "flows/new.flow.json"],
 		["contracts/v.contract.json", "contracts/v.contract.json"],
 		["contracts/new.contract.json", "contracts/new.contract.json"],
 		["presets/p.preset.json", "presets/p.preset.json"],
@@ -370,7 +361,6 @@ test("force restore refreshes every bundled resource while preserving additional
 		assert.match(read(path.join(userAgents, "pippo.md")), /persona: true/, "custom persona remains discoverable as a persona");
 		assert.deepEqual(fs.readFileSync(path.join(userAgents, "pluto.md")), pluto, "custom agent remains byte-identical");
 		assert.match(read(path.join(userAgents, "pluto.md")), /name: pluto/, "custom agent metadata remains available");
-		assert.deepEqual(fs.readFileSync(path.join(u, "flows", "custom.flow.json")), extraFlow);
 		assert.deepEqual(fs.readFileSync(path.join(u, "contracts", "custom.contract.json")), extraContract);
 		assert.deepEqual(fs.readFileSync(path.join(u, "presets", "custom.preset.json")), extraPreset);
 		assert.deepEqual(fs.readFileSync(path.join(u, "settings.json")), settings, "restore does not reset settings");
@@ -447,25 +437,6 @@ test("migration accepts multiple exact historical versions for one seeded defaul
 		assert.deepEqual(result.migrated, [path.join(u, "agents", "elite.md")], `migrates ${old.trim()}`);
 		assert.equal(read(path.join(u, "agents", "elite.md")), "CURRENT ELITE\n");
 	}
-});
-
-test("a pristine seeded flow upgrades in the flows directory and a customized flow stays intact", () => {
-	const user = userDir();
-	const name = "gated-build.flow.json";
-	for (const dir of ["agents", "flows"]) fs.mkdirSync(path.join(user, dir));
-	const target = path.join(user, "flows", name);
-	const other = path.join(user, "agents", name);
-	const previous = "old flow";
-	const spec = { size: previous.length, sha256: createHash("sha256").update(previous).digest("hex") };
-	const options = { legacyDefaults: { [`flows/${name}`]: spec } };
-	fs.writeFileSync(target, previous);
-	fs.writeFileSync(other, previous);
-	assert.deepEqual(migratePristineSeededDefaults(REPO_ROOT, user, options).migrated, [target]);
-	assert.equal(read(target), read(path.join(REPO_ROOT, "flows", name)));
-	assert.equal(read(other), previous);
-	fs.writeFileSync(target, "our flow");
-	assert.deepEqual(migratePristineSeededDefaults(REPO_ROOT, user, options).migrated, []);
-	assert.equal(read(target), "our flow");
 });
 
 test("migration applies dependencies from the historical version that actually matched", () => {

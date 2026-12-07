@@ -6,31 +6,29 @@ import { getKeybindings, KeybindingsManager, setKeybindings, type TUI, type TuiM
 import { AsyncRunTracker } from "../../src/engine/async.ts";
 import { registerDelegateTool } from "../../src/tools/delegate-tool.ts";
 import { registerCouncilTool } from "../../src/tools/council.ts";
-import { registerFlowTool } from "../../src/tools/flow.ts";
 import { sanitizeTerminalText } from "../../src/ui/presentation.ts";
 import { PENDING_CALL_FRAME_MS, PENDING_CALL_QUIET_MS } from "../../src/ui/pending-call.ts";
 // Test-only qualification of the pinned host's real result mouse region and expansion state.
 import { ToolExecutionComponent } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/tool-execution.js";
 import { initTheme } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 
-test("native delegate, council and flow cards reveal literal prompts through a real result click", () => {
+test("native delegate and council cards reveal literal prompts through a real result click", () => {
 	initTheme("dark", false);
 	const previousKeys = getKeybindings();
 	setKeybindings(new KeybindingsManager({ "app.tools.expand": { defaultKeys: "ctrl+o", description: "Expand tool output" } }));
 	try {
-		for (const kind of ["delegate", "council", "flow"] as const) {
+		for (const kind of ["delegate", "council"] as const) {
 			let tool!: Parameters<ExtensionAPI["registerTool"]>[0];
 			const api = { registerTool(definition: typeof tool) { tool = definition; } } as ExtensionAPI;
 			const deps: any = { tracker: new AsyncRunTracker(), RUN_LIMITS: { maxChildren: 4, maxConcurrency: 4 }, config: { ledgerV2: false } };
 			if (kind === "delegate") registerDelegateTool(api, deps);
-			else if (kind === "council") registerCouncilTool(api, deps);
-			else registerFlowTool(api, deps);
+			else registerCouncilTool(api, deps);
 			const task = `**PRIVATE ${kind} TASK**\nFULL PROMPT TAIL`;
-			const args = kind === "delegate" ? { agent: "scout", name: "Cedar", task } : kind === "council" ? { question: task } : { name: "example", task };
+			const args = kind === "delegate" ? { agent: "scout", name: "Cedar", task } : { question: task };
 			const component = new ToolExecutionComponent(kind, `saved-${kind}`, args, {}, tool, { requestRender() {} } as unknown as TUI, process.cwd());
 			const details = kind === "delegate"
 				? { runId: "run-1", runs: [{ id: "run-1", label: "Cedar", agent: "scout", request: { task } }] }
-				: { runId: "run-1", strategy: "fanout", roster: "review", flow: "example", launch: { participants: [], request: { task } } };
+				: { runId: "run-1", strategy: "fanout", roster: "review", launch: { participants: [], request: { task } } };
 			component.updateResult({ content: [{ type: "text", text: `Launched ${kind}.` }], details, isError: false });
 			const render = () => component.render(140);
 			let lines = render();

@@ -978,7 +978,7 @@ test("X confirmation target identity ignores folds but re-arms when runtime stop
 test("a run root that carries its own stop is a selectable row: x ends the whole run, not one leg", () => {
 	const tree = new AgentTree(() => 0);
 	tree.add({ id: "async:run-1", label: "council magi", kind: "council" });
-	tree.add({ id: "async:run-1/phase", label: "a phase container", parentId: "async:run-1", kind: "phase" });
+	tree.add({ id: "async:run-1/phase", label: "a phase container", parentId: "async:run-1", kind: "delegate" });
 	tree.add({ id: "async:run-1/phase/melchior", label: "melchior", parentId: "async:run-1/phase" });
 	tree.add({ id: "async:run-1/casper", label: "casper", parentId: "async:run-1" });
 	const stopped: string[] = [];

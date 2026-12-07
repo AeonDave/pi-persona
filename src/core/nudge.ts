@@ -244,7 +244,7 @@ export class DelegationNudge {
 		if (GLUE_TOOLS.has(toolName)) return undefined;
 		if (HANDOFF_TOOL_NAMES.has(toolName)) {
 			if (!handoffSucceeded) {
-				if (toolName === "flow") return undefined; // self-describing failure (abort, bad name, a failed phase): never a re-dispatch cue (a rejected checkpoint is not an error: it counts as a landed hand-off)
+				if (toolName === "flow") return undefined; // self-describing failure (abort, a script error, a failed tool): never a re-dispatch cue
 				const normalizedSize = Math.max(0, Math.floor(size));
 				const identity = failureText === undefined ? `size:${normalizedSize}` : fingerprintFailure(failureText);
 				const key = `${toolName}:${identity}`;

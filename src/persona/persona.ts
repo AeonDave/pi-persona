@@ -14,14 +14,13 @@ import { asSystemPromptMode, type SystemPromptMode } from "../core/types.ts";
 import { parseRuntimeRosterMember, type RosterMember } from "../orchestration/roster.ts";
 import { getStrategy } from "../orchestration/strategy.ts";
 
-export type OrchestrationMode = "solo" | "parallel" | "pipeline" | "strategy" | "flow";
-const ORCHESTRATION_MODES: readonly OrchestrationMode[] = ["solo", "parallel", "pipeline", "strategy", "flow"];
+export type OrchestrationMode = "solo" | "parallel" | "pipeline" | "strategy";
+const ORCHESTRATION_MODES: readonly OrchestrationMode[] = ["solo", "parallel", "pipeline", "strategy"];
 
 /** The declarative orchestration grammar carried by a persona (§4.2 of the spec). */
 export interface OrchestrationGrammar {
 	mode: OrchestrationMode;
 	strategy?: string;
-	flow?: string;
 	roster?: string;
 	/** Ephemeral members for THIS run — validated inline specialisations that win `roster`
 	 *  (see `resolveOrchestrationMembers`). Never written back to a team or persona file. */
@@ -129,8 +128,8 @@ function parseOrchestration(raw: unknown): OrchestrationGrammar | undefined {
 	const o = raw as Record<string, unknown>;
 	let mode: OrchestrationMode = "solo";
 	if (o.mode !== undefined) {
-		// A present-but-unknown mode (`Flow`, `pipline`) must not silently become solo: the mandated
-		// strategy/flow would never run. Throwing reaches the definition-load warnings (loader.ts).
+		// A present-but-unknown mode (`flow`, `pipline`) must not silently become solo: the mandated
+		// strategy would never run. Throwing reaches the definition-load warnings (loader.ts).
 		if (typeof o.mode !== "string" || !(ORCHESTRATION_MODES as readonly string[]).includes(o.mode)) {
 			throw new Error(`orchestration "mode: ${sanitizeStatusLabel(String(o.mode), "", 40)}" is not a known mode (expected: ${ORCHESTRATION_MODES.join(", ")})`);
 		}
@@ -138,7 +137,6 @@ function parseOrchestration(raw: unknown): OrchestrationGrammar | undefined {
 	}
 	const grammar: OrchestrationGrammar = { mode };
 	if (typeof o.strategy === "string" && o.strategy.trim()) grammar.strategy = o.strategy.trim();
-	if (typeof o.flow === "string" && o.flow.trim()) grammar.flow = o.flow.trim();
 	if (typeof o.roster === "string" && o.roster.trim()) grammar.roster = o.roster.trim();
 	if (o.params && typeof o.params === "object" && !Array.isArray(o.params)) {
 		grammar.params = o.params as Record<string, unknown>;

@@ -38,12 +38,9 @@ import { roleHint } from "../orchestration/roster.ts";
 import { isPositiveFiniteMs } from "../core/config.ts";
 import type { AgentRunSpec, InfrastructureFailure, SteerFn, StrategyEngine } from "../orchestration/sdk.ts";
 import type { AgentResult } from "../orchestration/types.ts";
-import { makeReadResultTool } from "../tools/read-result.ts";
 import { makeCodeOutlineTool } from "../tools/code-outline.ts";
 import { cliToolLoadoutIsExplicit, nativeToolNames, withNativeToolDefaults } from "../extension/native-tools.ts";
 import { cliContextFilesDisabled } from "../extension/pi-cli-args.ts";
-import { admitResultReadTool, referenceHandoffFailure } from "./result-grant.ts";
-import { makeScopedResultReader, type ResultArchiveView } from "../results/retrieval.ts";
 import { looksLikeProviderError } from "./errors.ts";
 import { piHostModuleHint } from "./host-module.ts";
 import { nextChildHandle } from "./handles.ts";
@@ -185,11 +182,6 @@ export interface InProcessDeps {
 	 *  there, and this deadline aborts such a leg outright (failureKind "timeout"); the idle
 	 *  watchdog would not, because any event at all re-arms it. */
 	startupTimeoutMs?: number;
-	/** The owning session's terminal archive (a GETTER — the owner can change across sessions).
-	 *  Required by any leg carrying `resultRefs` (flow reference handoff): the scoped
-	 *  `read_result` tool pages THIS archive, after a zero-usage preflight verified every
-	 *  granted ref is durably stored. Absent ⇒ such legs fail closed before the session factory. */
-	resultArchive?: () => ResultArchiveView | undefined;
 	/** The extension-factory instance (its PersonaController) this engine is built for: tags its
 	 *  leg-guard holds so that instance's shutdown (`settleLegGuard`) forces only its own. Absent ⇒ a
 	 *  private per-engine owner. */
@@ -459,7 +451,7 @@ export function makeInProcessEngine(deps: InProcessDeps): StrategyEngine {
 	};
 
 	// Peer registry — PER ENGINE INSTANCE. buildEngine makes a fresh engine per
-	// delegate/council/flow-phase/async-launch, so this map naturally scopes `contact_peer`
+	// delegate/council/async-launch, so this map naturally scopes `contact_peer`
 	// to the members of ONE run: concurrent runs on the same bus never see each other.
 	const peerLabels = new Map<string, string>();
 
@@ -507,30 +499,6 @@ export function makeInProcessEngine(deps: InProcessDeps): StrategyEngine {
 			const rm = model as { provider?: string; id?: string };
 			const resolvedRef = rm.provider && rm.id ? `${rm.provider}/${rm.id}` : ref;
 			const excludeTools = cfg.excludeTools;
-
-			// ── reference handoff preflight (contract 3/4) — BEFORE the session factory, after every
-			// cheap zero-usage rejection above it. Admission uses the SAME shared rule as the child
-			// engine; storage is verified durable (session-entry); a failure is a zero-usage
-			// contract failure and the factory is never called. The revoke rides `releaseHandle()`
-			// (every exit path from here on drains it), so the scoped reader dies with the leg.
-			const legCleanups: Array<() => void> = [];
-			let resultReadTool: ToolDefinition | undefined;
-			let admittedTools = tools;
-			if (spec.resultRefs !== undefined && spec.resultRefs.length > 0) {
-				const grant = admitResultReadTool({
-					specTools: spec.tools, cfgTools: cfg.tools, excludeTools: cfg.excludeTools,
-					canUseBus: deps.canUseBus ?? true,
-				});
-				if (!grant.ok) return beforeStart(referenceHandoffFailure(spec.agent, grant.error));
-				const archive = deps.resultArchive?.();
-				if (archive === undefined) return beforeStart(referenceHandoffFailure(spec.agent, "terminal result archive unavailable for reference handoff"));
-				const scoped = makeScopedResultReader(archive, spec.resultRefs);
-				const { missing } = scoped.preflight();
-				if (missing.length > 0) return beforeStart(referenceHandoffFailure(spec.agent, `archived results unavailable: ${missing.join(", ")}`));
-				resultReadTool = makeReadResultTool(scoped);
-				admittedTools = grant.tools;
-				legCleanups.push(() => scoped.revoke());
-			}
 
 			// Diagnostic tag: which agent + which model ref + whether it was dynamically
 			// specialised (skills / model / tools override on the spec). Users need this
@@ -585,7 +553,7 @@ export function makeInProcessEngine(deps: InProcessDeps): StrategyEngine {
 				cwd: deps.cwd,
 				agentDir: deps.agentDir ?? deps.cwd,
 			};
-			if (admittedTools !== undefined) sessionOpts.tools = admittedTools;
+			if (tools !== undefined) sessionOpts.tools = tools;
 			if (spec.session) sessionOpts.session = spec.session;
 			if (memoryPersona !== undefined) sessionOpts.memoryPersona = memoryPersona;
 			if (excludeTools && excludeTools.length > 0) sessionOpts.excludeTools = excludeTools;
@@ -631,11 +599,7 @@ export function makeInProcessEngine(deps: InProcessDeps): StrategyEngine {
 					);
 				}
 			}
-			// A granted reference-handoff reader joins the SAME custom-tools surface (contract 3):
-			// literal `read_result` already admitted into a nonempty allowlist above; an absent
-			// allowlist stays absent and the injected tool rides Pi's session defaults.
-			if (resultReadTool !== undefined) customTools.push(resultReadTool);
-			if (admittedTools?.includes("code_outline") && !cfg.excludeTools?.some((pattern) => pattern === "code_outline" || (pattern.endsWith("*") && "code_outline".startsWith(pattern.slice(0, -1))))) {
+			if (tools?.includes("code_outline") && !cfg.excludeTools?.some((pattern) => pattern === "code_outline" || (pattern.endsWith("*") && "code_outline".startsWith(pattern.slice(0, -1))))) {
 				customTools.push(makeCodeOutlineTool() as ToolDefinition);
 			}
 			if (customTools.length > 0) sessionOpts.customTools = customTools;
@@ -646,11 +610,6 @@ export function makeInProcessEngine(deps: InProcessDeps): StrategyEngine {
 			// for the rest of the supervisor's session.
 			let handleReleased = false;
 			const releaseHandle = (): void => {
-				// Leg-scoped cleanups FIRST — the reference reader revoke must run even on a leg that
-				// never owned a bus handle (non-coaching, peer-less).
-				for (const cleanup of legCleanups.splice(0)) {
-					try { cleanup(); } catch { /* a throwing cleanup must never strand its siblings */ }
-				}
 				if (!childHandle || handleReleased) return;
 				handleReleased = true;
 				peerLabels.delete(childHandle);

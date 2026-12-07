@@ -22,10 +22,9 @@ test("launch formatting keeps each member's metadata, bounded collapsed rows, an
 	const participants = collectModelParticipants({ members: ["one", "two", "three", "four"], sessionModel: "provider/model" });
 	const snapshot = snapshotOrchestrationParticipants(participants, { childThinking: "max", pendingKeys: new Set(), agentThinking: () => undefined });
 	snapshot.participants[0]!.label = "bad\u001b[31m\nname";
-	snapshot.participants[0]!.phase = "review";
 	const collapsed = orchestrationLaunchLines(snapshot, false);
 	assert.equal(collapsed.length, 4);
-	assert.match(collapsed[0]!, /^ {2}review \/ bad.*name · model · max$/);
+	assert.match(collapsed[0]!, /^ {2}bad.*name · model · max$/);
 	assert.deepEqual(collapsed.slice(1, 3), ["  two · model · max", "  three · model · max"], "the delegate grammar: member · model · effort");
 	assert.match(collapsed[3]!, /\+1 more/);
 	assert.doesNotMatch(collapsed.join("\n"), /\u001b|\nname/);

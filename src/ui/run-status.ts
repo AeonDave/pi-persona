@@ -21,8 +21,8 @@ const STATUS_SETTLED = /^\[([^\]]+)\] (.+?) — (done|failed|stopped)(?: (?:in|a
 const STATUS_HEADER_COUNTS = /^Async runs: (\d+) \((\d+) running\)$/;
 /** A running line's suffix is ` · running for <duration>` (never while queued) plus at most one of
  * the queued sentence, the awaiting label, the supervisor wait, or the stall marker. The awaiting
- * label carries flow-authored text (a checkpoint id), so queued and stalled are recognized only as
- * the whole suffix, never as a substring the label could imitate. */
+ * label is free text, so queued and stalled are recognized only as the whole suffix, never as a
+ * substring the label could imitate. */
 const RUNNING_FOR = String.raw`(?: · running for [^·]+?)?`;
 const STATUS_QUEUED = " · queued (waiting for concurrency slot)";
 const STATUS_STALLED = new RegExp(`^${RUNNING_FOR} ⚠ possibly stuck \\(no progress for (\\d+s)\\)$`);

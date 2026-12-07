@@ -27,9 +27,6 @@ import { type ChildEngineOptions, type ChildRunSpec, runChildAgent } from "./chi
 import { looksLikeProviderError } from "./errors.ts";
 import { piHostModuleHint } from "./host-module.ts";
 import { nextChildHandle } from "./handles.ts";
-import { admitResultReadTool, referenceHandoffFailure } from "./result-grant.ts";
-import { makeScopedResultReader, type ResultArchiveView } from "../results/retrieval.ts";
-import type { PreparedResultReader, ScopedReader } from "../bus/result-reader.ts";
 import { combineSignals } from "./signals.ts";
 import { emptyUsage } from "./stream.ts";
 import { toolModifierFailure, unknownAgentFailure, unknownContractFailure } from "./spec-preflight.ts";
@@ -55,10 +52,6 @@ export interface EngineAdapterBroker {
 	 *  parent-side idle/startup watchdogs consult this before killing a silent leg (R9): a leg
 	 *  blocked on the supervisor is re-armed, not killed. */
 	hasPendingAskFrom(handle: string): boolean;
-	/** Strict, AWAITED result-reader preflight for a reference-handoff leg (the broker host binds
-	 *  a single-use token to this handle). Must complete BEFORE `register` and the spawn — a
-	 *  missing broker/binding fails the leg closed with zero usage instead of degrading bus-less. */
-	prepareResultReader(handle: string, reader: ScopedReader, signal?: AbortSignal): Promise<PreparedResultReader>;
 }
 
 export interface EngineAdapterDeps {
@@ -100,11 +93,6 @@ export interface EngineAdapterDeps {
 	 *  blocking would deadlock: default false, mirroring `inproc.ts`'s `allowBlocking`
 	 *  default. Forwarded to the child as `PI_PERSONA_ALLOW_BLOCKING` (bridge.ts). */
 	allowBlocking?: boolean;
-	/** The owning session's terminal archive (a GETTER — the owner can change across sessions).
-	 *  Required by any leg carrying `resultRefs` (flow reference handoff): the scoped reader
-	 *  handed to the broker pages THIS archive, after a zero-usage preflight verified every
-	 *  granted ref is durably stored. Absent ⇒ such legs fail closed before any spawn. */
-	resultArchive?: () => ResultArchiveView | undefined;
 }
 
 export function makeEngine(deps: EngineAdapterDeps): StrategyEngine {
@@ -125,7 +113,7 @@ export function makeEngine(deps: EngineAdapterDeps): StrategyEngine {
 
 	// Peer-scoping group (B7): ONE id per engine instance, mirroring `inproc.ts`'s
 	// per-instance `peerLabels` map — `buildEngine` makes a fresh engine per
-	// delegate/council/flow-phase/async-launch, so this naturally scopes the host's
+	// delegate/council/async-launch, so this naturally scopes the host's
 	// `list` roster to the members of ONE run.
 	const peerGroup = randomUUID();
 
@@ -154,28 +142,6 @@ export function makeEngine(deps: EngineAdapterDeps): StrategyEngine {
 			const invalidTools = toolModifierFailure(spec.agent, tools);
 			if (invalidTools) return beforeStart(invalidTools);
 
-			// ── reference handoff preflight (contract 3/4) — BEFORE any broker work or spawn ──
-			// Admission uses the SAME shared rule as the in-process engine; storage is verified
-			// durable (session-entry); the broker binding is AWAITED before registration/spawn.
-			// Any miss is a zero-usage contract failure and the child is never invoked.
-			let admittedTools = tools;
-			let resultReader: ScopedReader | undefined;
-			if (spec.resultRefs !== undefined && spec.resultRefs.length > 0) {
-				const grant = admitResultReadTool({
-					specTools: spec.tools, cfgTools: cfg.tools, excludeTools: cfg.excludeTools,
-					canUseBus: deps.canUseBus ?? true,
-				});
-				if (!grant.ok) return beforeStart(referenceHandoffFailure(spec.agent, grant.error));
-				const archive = deps.resultArchive?.();
-				if (archive === undefined) return beforeStart(referenceHandoffFailure(spec.agent, "terminal result archive unavailable for reference handoff"));
-				const scoped = makeScopedResultReader(archive, spec.resultRefs);
-				const { missing } = scoped.preflight();
-				if (missing.length > 0) return beforeStart(referenceHandoffFailure(spec.agent, `archived results unavailable: ${missing.join(", ")}`));
-				if (deps.broker === undefined) return beforeStart(referenceHandoffFailure(spec.agent, "cross-process broker reader unavailable for reference handoff"));
-				resultReader = scoped;
-				admittedTools = grant.tools;
-			}
-
 			// Resolved (and pinned) up front: the SAME def both instructs the member and
 			// validates its output — an instruction/validation drift is impossible. A named
 			// contract that cannot be resolved is a hard configuration error: running the leg
@@ -196,7 +162,7 @@ export function makeEngine(deps: EngineAdapterDeps): StrategyEngine {
 			const model = spec.model ?? deps.modelFor?.(spec.agent, spec.role) ?? cfg.model;
 			if (model) childSpec.model = model;
 			if (thinkingRequested !== undefined) childSpec.thinking = thinkingRequested;
-			if (admittedTools !== undefined) childSpec.tools = admittedTools;
+			if (tools !== undefined) childSpec.tools = tools;
 			if (cfg.excludeTools && cfg.excludeTools.length > 0) childSpec.excludeTools = cfg.excludeTools;
 			// The optional worker spine leads; the agent prompt, assigned identity and on-the-fly
 			// role follow; stable evidence guidance is last so saved agent prose cannot override it.
@@ -216,7 +182,7 @@ export function makeEngine(deps: EngineAdapterDeps): StrategyEngine {
 			if (encodedSkills) childEnv[SELECTED_SKILLS_ENV] = encodedSkills;
 			childOptions.env = childEnv;
 			const outlineExcluded = cfg.excludeTools?.some((pattern) => pattern === "code_outline" || (pattern.endsWith("*") && "code_outline".startsWith(pattern.slice(0, -1))));
-			if (admittedTools?.includes("code_outline") && !outlineExcluded) {
+			if (tools?.includes("code_outline") && !outlineExcluded) {
 				childOptions.env = { ...childOptions.env, PI_PERSONA_CODE_OUTLINE: "1" };
 			}
 			if (memoryPersona !== undefined || childOptions.env?.[MEMORY_PERSONA_ENV] !== undefined) {
@@ -238,11 +204,9 @@ export function makeEngine(deps: EngineAdapterDeps): StrategyEngine {
 
 			// Cross-process comm plane (spec B1-B7): absent broker ⇒ none of this runs, so
 			// the spawn env + behaviour stay byte-identical to pre-broker pi-persona.
-			// Present ⇒ mint a handle, (for a reference-handoff leg) AWAIT the strict reader
-			// binding BEFORE registration, register the handle with the host BEFORE spawn, wire
-			// the child's env, and give the caller a steer function.
+			// Present ⇒ mint a handle, register it with the host BEFORE spawn, wire the child's
+			// env, and give the caller a steer function.
 			let handle: string | undefined;
-			let preparedReader: PreparedResultReader | undefined;
 			let child: Awaited<ReturnType<typeof runChildAgent>>;
 			try {
 				if (deps.broker) {
@@ -250,24 +214,11 @@ export function makeEngine(deps: EngineAdapterDeps): StrategyEngine {
 					handle = nextChildHandle(spec.agent);
 					const wantsPeers = spec.peers === true && (deps.canUseBus ?? true);
 					const busTools = (deps.canUseBus ?? true) ? ["contact_supervisor", ...(wantsPeers ? ["contact_peer"] : [])] : [];
-					const mergedTools = mergeSessionToolAllowlist(admittedTools, busTools);
+					const mergedTools = mergeSessionToolAllowlist(tools, busTools);
 					if (mergedTools !== undefined) childSpec.tools = mergedTools;
 					const label = spec.name?.trim()
 						? sanitizeDisplayLabel(spec.name, handle)
 						: spec.role ? `${handle} (${roleHint(spec.role)})` : handle;
-					if (resultReader !== undefined) {
-						try {
-							preparedReader = await broker.prepareResultReader(handle, resultReader, signal);
-						} catch (error) {
-							return beforeStart(referenceHandoffFailure(spec.agent, `broker result reader preparation failed: ${error instanceof Error ? error.message : String(error)}`));
-						}
-						childOptions.env = {
-							...childOptions.env,
-							// Private spawn credential for the child's bridge (bridge.ts installs read_result
-							// only when this is set); scrubbed from the inherited env inside child.ts.
-							PI_PERSONA_RESULT_READER_TOKEN: preparedReader.token,
-						};
-					}
 					const busToken = broker.register({ handle, label, group: peerGroup, ...(wantsPeers ? { peers: true } : {}) });
 					childOptions.env = {
 						...childOptions.env,
@@ -290,11 +241,9 @@ export function makeEngine(deps: EngineAdapterDeps): StrategyEngine {
 
 				child = await runChildAgent(childSpec, signal, childOptions);
 			} finally {
-				// Revoke the reader grant and unregister on EVERY settle path (success, failure, or
-				// an unexpected throw) — a leaked grant would outlive its leg; a leaked handle would
-				// otherwise linger in the host's registries forever.
-				try { preparedReader?.revoke(); }
-				finally { if (deps.broker && handle) deps.broker.unregister(handle); }
+				// Unregister on EVERY settle path (success, failure, or an unexpected throw) — a leaked
+				// handle would otherwise linger in the host's registries forever.
+				if (deps.broker && handle) deps.broker.unregister(handle);
 			}
 
 			const result: AgentResult = { agent: spec.agent, output: child.output, usage: child.usage, ok: child.ok };

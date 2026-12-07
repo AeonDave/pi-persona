@@ -230,10 +230,12 @@ test("a definition using an unsupported block scalar is skipped with a warning n
 
 test("a persona with an unknown orchestration mode is skipped with a warning naming the file and the mode", () => {
 	const dir = tmp({
-		"typo.md": "---\nname: typo\npersona: true\norchestration:\n  mode: Flow\n  flow: x\n---\nbody",
-		"fine.md": "---\nname: fine\npersona: true\norchestration:\n  mode: flow\n  flow: x\n---\nbody",
+		"typo.md": "---\nname: typo\npersona: true\norchestration:\n  mode: Strategy\n  strategy: magi\n---\nbody",
+		"retired.md": "---\nname: retired\npersona: true\norchestration:\n  mode: flow\n  flow: x\n---\nbody",
+		"fine.md": "---\nname: fine\npersona: true\norchestration:\n  mode: strategy\n  strategy: magi\n---\nbody",
 	});
 	const loaded = loadDefinitions([{ path: dir, scope: "user" }]);
 	assert.deepEqual(loaded.personas.map((p) => p.name), ["fine"]);
-	assert.match(loaded.warnings.join("\n"), /typo\.md.*"mode: Flow".*not a known mode.*skipped/);
+	assert.match(loaded.warnings.join("\n"), /typo\.md.*"mode: Strategy".*not a known mode.*skipped/);
+	assert.match(loaded.warnings.join("\n"), /retired\.md.*"mode: flow".*not a known mode.*skipped/, "a persona still declaring the removed flow mode is reported, never silently solo");
 });
