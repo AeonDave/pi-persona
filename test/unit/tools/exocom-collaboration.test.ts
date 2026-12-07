@@ -57,13 +57,14 @@ const created = (over: Partial<Extract<ExocomSemanticFrame, { kind: "task_create
 	...over,
 });
 
-test("registers task, offer, and evidence tools with explicit bounded controls", () => {
+test("registers task and evidence tools with explicit bounded controls; offer is a task action", () => {
 	const h = harness();
-	assert.ok(h.tools.has("exocom_task"));
-	assert.ok(h.tools.has("exocom_offer"));
-	assert.ok(h.tools.has("exocom_publish"));
-	const task = h.tools.get("exocom_task").parameters as { properties: Record<string, { anyOf?: { const?: string }[]; maximum?: number; description?: string }> };
-	assert.deepEqual(task.properties.action?.anyOf?.map((entry) => entry.const), ["create", "take", "progress", "finish", "list", "get"]);
+	assert.deepEqual([...h.tools.keys()].sort(), ["exocom_publish", "exocom_task"]);
+	const task = h.tools.get("exocom_task").parameters as { properties: Record<string, { anyOf?: { const?: string }[]; minimum?: number; maximum?: number; description?: string }> };
+	assert.deepEqual(task.properties.action?.anyOf?.map((entry) => entry.const), ["create", "take", "progress", "finish", "offer", "list", "get"]);
+	assert.equal(task.properties.expiresInMinutes?.minimum, 1);
+	assert.equal(task.properties.expiresInMinutes?.maximum, 1_440);
+	assert.ok(task.properties.target);
 	assert.equal(task.properties.limit?.maximum, 20);
 	assert.match(task.properties.work_key?.description ?? "", /Omit for list/);
 	assert.match(task.properties.task_id?.description ?? "", /Required with work_key/);
@@ -218,26 +219,52 @@ test("task get exposes the full bounded write scope in attributed JSON while lis
 	assert.equal(JSON.stringify(detail.details).includes("Inspect full path scope"), false);
 });
 
-test("offer defaults to a bounded one-hour expiry and resolves an exact public target", async () => {
+test("task offer defaults to a bounded one-hour expiry and resolves an exact public target", async () => {
 	const h = harness({ ledger: () => ({ ...emptyLedger(), collaboration: { tasks: [{ created: created() }], offers: [], evidence: [] } }) });
-	const result = await h.tools.get("exocom_offer").execute("offer", {
-		work_key: "audit-auth", task_id: "create-1", target: "vega@0123456789abcdef01234567",
+	const result = await h.tools.get("exocom_task").execute("offer", {
+		action: "offer", work_key: "audit-auth", task_id: "create-1", target: "vega@0123456789abcdef01234567",
 	});
 	const frame = h.dispatched[0];
 	assert.equal(frame?.kind, "offer");
 	if (frame?.kind !== "offer") return;
 	assert.deepEqual(h.resolvedTargets, ["vega@0123456789abcdef01234567"]);
 	assert.equal(frame.to_session, "session-b");
+	assert.equal(frame.task_id, "create-1");
 	assert.equal(Date.parse(frame.expires_at) - Date.parse(frame.ts), 60 * 60_000);
 	assert.match(result.content[0].text, /audit-auth/);
+	assert.equal(result.details.action, "offer");
+	assert.equal(result.details.offer_id, frame.offer_id);
+	assert.equal(result.details.expires_at, frame.expires_at);
+	assert.equal(result.details.to_session, "session-b");
 });
 
-test("offer reports a committed ledger event without claiming delivery when the wake is deferred", async () => {
+test("task offer without a target goes to the pool with an explicit expiry", async () => {
+	const h = harness({ ledger: () => ({ ...emptyLedger(), collaboration: { tasks: [{ created: created() }], offers: [], evidence: [] } }) });
+	const result = await h.tools.get("exocom_task").execute("pool", { action: "offer", work_key: "audit-auth", task_id: "create-1", expiresInMinutes: 1_440 });
+	const frame = h.dispatched[0];
+	assert.equal(frame?.kind, "offer");
+	if (frame?.kind !== "offer") return;
+	assert.equal(Object.hasOwn(frame, "to_session"), false);
+	assert.equal(Date.parse(frame.expires_at) - Date.parse(frame.ts), 1_440 * 60_000);
+	assert.match(result.content[0].text, /offered audit-auth to pool/);
+});
+
+test("task offer requires an open task", async () => {
+	const taken = {
+		created: created(),
+		taken: { kind: "task_take" as const, work_key: "audit-auth", task_id: "create-1", from_session: "session-b", from_name: "vega", msg_id: "take-1", ts: "2026-09-01T11:10:00.000Z" },
+	};
+	const h = harness({ ledger: () => ({ ...emptyLedger(), collaboration: { tasks: [taken], offers: [], evidence: [] } }) });
+	await assert.rejects(() => h.tools.get("exocom_task").execute("taken", { action: "offer", work_key: "audit-auth", task_id: "create-1" }), /exocom_task offer: offers require an open task/);
+	assert.equal(h.dispatched.length, 0);
+});
+
+test("task offer reports a committed ledger event without claiming delivery when the wake is deferred", async () => {
 	const h = harness({
 		ledger: () => ({ ...emptyLedger(), collaboration: { tasks: [{ created: created() }], offers: [], evidence: [] } }),
 		peerWakeDeferred: true,
 	});
-	const result = await h.tools.get("exocom_offer").execute("deferred", { work_key: "audit-auth", task_id: "create-1" });
+	const result = await h.tools.get("exocom_task").execute("deferred", { action: "offer", work_key: "audit-auth", task_id: "create-1" });
 	assert.match(result.content[0].text, /ledger committed; peer wake deferred/);
 	assert.equal(result.details.peerWakeDeferred, true);
 });
@@ -298,32 +325,38 @@ test("stale task_id cannot mutate a newer task that reused the same work_key", a
 			assert.equal(h.dispatched.length, 0);
 		});
 	}
-	for (const name of ["exocom_offer", "exocom_publish"]) {
+	for (const [name, tool, params] of [
+		["offer", "exocom_task", { action: "offer", work_key: "audit-auth", task_id: "create-1" }],
+		["publish", "exocom_publish", { action: "publish", work_key: "audit-auth", task_id: "create-1", title: "Stale", excerpt: "Stale generation" }],
+	] as const) {
 		await t.test(name, async () => {
 			const h = harness({ ledger: () => ({ ...emptyLedger(), collaboration: { tasks: [current], offers: [], evidence: [] } }) });
-			const params = name === "exocom_offer"
-				? { work_key: "audit-auth", task_id: "create-1" }
-				: { action: "publish", work_key: "audit-auth", task_id: "create-1", title: "Stale", excerpt: "Stale generation" };
-			await assert.rejects(() => h.tools.get(name).execute(name, params), /task_id.*does not match/i);
+			await assert.rejects(() => h.tools.get(tool).execute(name, params), /task_id.*does not match/i);
 			assert.equal(h.dispatched.length, 0);
 		});
 	}
 });
 
-test("offer validates target, duration, task existence, and self-targeting at runtime", async (t) => {
-	const h = harness({ resolveTarget: (target) => target === "self" ? "session-a" : "session-b" });
-	const cases: unknown[] = [
-		{ work_key: "audit-auth", task_id: "create-1", target: "*" },
-		{ work_key: "audit-auth", task_id: "create-1", target: "vega", expiresInMinutes: 1441 },
-		{ work_key: "audit-auth", task_id: "create-1", target: "vega", expiresInMinutes: 0 },
-		{ work_key: "audit-auth", task_id: "create-1", target: "vega", expiresInMinutes: null },
-		{ work_key: "audit-auth", task_id: "create-1", target: "self" },
-		{ work_key: "unknown", task_id: "create-1" },
-		{ work_key: "audit-auth", task_id: "create-1", unexpected: true },
+test("task offer validates target, duration, task existence, and self-targeting at runtime", async (t) => {
+	const h = harness({
+		resolveTarget: (target) => target === "self" ? "session-a" : "session-b",
+		ledger: () => ({ ...emptyLedger(), collaboration: { tasks: [{ created: created() }], offers: [], evidence: [] } }),
+	});
+	const offer = { action: "offer", work_key: "audit-auth", task_id: "create-1" };
+	const cases: [unknown, RegExp][] = [
+		[{ ...offer, target: "*" }, /exocom_task offer: target must name one peer, never \*/],
+		[{ ...offer, target: "vega", expiresInMinutes: 1441 }, /exocom_task offer: expiresInMinutes/],
+		[{ ...offer, target: "vega", expiresInMinutes: 0 }, /exocom_task offer: expiresInMinutes/],
+		[{ ...offer, target: "vega", expiresInMinutes: null }, /exocom_task offer: expiresInMinutes/],
+		[{ ...offer, target: "self" }, /exocom_task offer: target cannot be this session/],
+		[{ ...offer, work_key: "unknown" }, /task_id.*does not match/],
+		[{ ...offer, unexpected: true }, /exocom_task offer: unexpected is not a supported parameter/],
+		[{ ...offer, note: "not an offer field" }, /exocom_task offer: note is not a supported parameter/],
+		[{ action: "offer", work_key: "audit-auth" }, /exocom_task offer: task_id/],
 	];
-	for (const [index, params] of cases.entries()) {
+	for (const [index, [params, error]] of cases.entries()) {
 		await t.test(`invalid #${index + 1}`, async () => {
-			await assert.rejects(() => h.tools.get("exocom_offer").execute(`invalid-${index}`, params));
+			await assert.rejects(() => h.tools.get("exocom_task").execute(`invalid-${index}`, params), error);
 		});
 	}
 	assert.equal(h.dispatched.length, 0);
@@ -408,17 +441,16 @@ test("publish and read reject malformed direct calls and missing evidence", asyn
 });
 
 test("each new tool enforces its call-time capability even when execute is invoked directly", async (t) => {
-	for (const name of ["exocom_task", "exocom_offer", "exocom_publish"]) {
-		await t.test(name, async () => {
+	for (const [label, name, params] of [
+		["exocom_task list", "exocom_task", { action: "list" }],
+		["exocom_task offer", "exocom_task", { action: "offer", work_key: "audit-auth", task_id: "create-1" }],
+		["exocom_publish", "exocom_publish", { action: "read", msg_id: "evidence-1" }],
+	] as const) {
+		await t.test(label, async () => {
 			const h = harness({
 				canCallTool: (tool) => tool !== name,
 				ledger: () => ({ ...emptyLedger(), collaboration: { tasks: [{ created: created() }], offers: [], evidence: [] } }),
 			});
-			const params = name === "exocom_task"
-				? { action: "list" }
-				: name === "exocom_offer"
-					? { work_key: "audit-auth", task_id: "create-1" }
-					: { action: "read", msg_id: "evidence-1" };
 			await assert.rejects(() => h.tools.get(name).execute("denied", params), new RegExp(`${name}.*cannot call`));
 			assert.equal(h.dispatched.length, 0);
 		});

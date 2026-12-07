@@ -17,7 +17,7 @@ test("live ask ids survive inbox drains and disappear on every settlement path",
 	bus.register("other");
 	bus.register("child");
 	const reply = bus.ask("child", "supervisor", "private reply body");
-	const id = bus.take("supervisor")[0]!.id;
+	const id = bus.takeWhere("supervisor", () => true)[0]!.id;
 	assert.deepEqual(bus.pendingAskIdsTo("supervisor"), [id]);
 	assert.deepEqual(bus.pendingAskIdsTo("other"), []);
 	assert.equal(bus.reply(id, "answer"), true);
@@ -25,18 +25,18 @@ test("live ask ids survive inbox drains and disappear on every settlement path",
 	assert.deepEqual(bus.pendingAskIdsTo("supervisor"), []);
 	const abort = new AbortController();
 	const cancelled = bus.ask("child", "supervisor", "private cancel body", { signal: abort.signal });
-	bus.take("supervisor");
+	bus.takeWhere("supervisor", () => true);
 	assert.equal(bus.pendingAskIdsTo("supervisor").length, 1);
 	abort.abort();
 	await assert.rejects(cancelled);
 	assert.deepEqual(bus.pendingAskIdsTo("supervisor"), []);
 	const disconnected = bus.ask("child", "supervisor", "private disconnect body");
-	bus.take("supervisor");
+	bus.takeWhere("supervisor", () => true);
 	bus.unregister("child");
 	await assert.rejects(disconnected);
 	assert.deepEqual(bus.pendingAskIdsTo("supervisor"), []);
 	const expired = bus.ask("another", "supervisor", "private timeout body", { timeoutMs: 20 });
-	bus.take("supervisor");
+	bus.takeWhere("supervisor", () => true);
 	await assert.rejects(expired);
 	assert.deepEqual(bus.pendingAskIdsTo("supervisor"), []);
 });
@@ -47,7 +47,7 @@ test("sender label is snapshotted and survives registration refresh and sender t
 	bus.register("operator#7", "Moss-native-tool-exposure");
 	bus.register("operator#7");
 	assert.equal(bus.send("operator#7", "supervisor", "hello"), true);
-	const [message] = bus.take("supervisor");
+	const [message] = bus.takeWhere("supervisor", () => true);
 	bus.unregister("operator#7");
 	bus.register("operator#7", "New name");
 	assert.equal(message?.fromLabel, "Moss-native-tool-exposure");
@@ -76,7 +76,7 @@ test("send delivers a one-way message to a registered recipient, or fails for un
 	bus.register("child");
 	assert.equal(bus.send("child", "sup", "halfway done"), true);
 	assert.equal(bus.send("child", "ghost", "halfway done"), false);
-	const msgs = bus.take("sup");
+	const msgs = bus.takeWhere("sup", () => true);
 	assert.equal(msgs.length, 1);
 	assert.equal(msgs[0]?.text, "halfway done");
 	assert.equal(msgs[0]?.from, "child");
@@ -88,17 +88,17 @@ test("send carries an explicit message kind", () => {
 	const bus = new InProcessBus();
 	bus.register("sup");
 	bus.send("child", "sup", "fyi", "progress");
-	assert.equal(bus.take("sup")[0]?.kind, "progress");
+	assert.equal(bus.takeWhere("sup", () => true)[0]?.kind, "progress");
 });
 
-test("take drains the inbox; pending peeks without draining", () => {
+test("takeWhere drains the matching messages; pending peeks without draining", () => {
 	const bus = new InProcessBus();
 	bus.register("a");
 	bus.send("x", "a", "1");
 	assert.equal(bus.pending("a").length, 1);
 	assert.equal(bus.pending("a").length, 1, "pending does not drain");
-	assert.equal(bus.take("a").length, 1);
-	assert.equal(bus.take("a").length, 0, "take drained it");
+	assert.equal(bus.takeWhere("a", () => true).length, 1);
+	assert.equal(bus.takeWhere("a", () => true).length, 0, "take drained it");
 });
 
 test("drained messages remain retrievable by id with their exact body", () => {
@@ -106,7 +106,7 @@ test("drained messages remain retrievable by id with their exact body", () => {
 	bus.register("sup");
 	const body = "HEAD-" + "x".repeat(4_000) + "-TAIL";
 	bus.send("child", "sup", body);
-	const id = bus.take("sup")[0]!.id;
+	const id = bus.takeWhere("sup", () => true)[0]!.id;
 
 	assert.equal(bus.retrieve(id)?.text, body);
 });
@@ -118,7 +118,7 @@ test("retained messages evict oldest entries within count and character ceilings
 	const ids: string[] = [];
 	for (let index = 0; index < MAX_RETAINED_MESSAGES + 4; index++) {
 		bus.send("child", "sup", `${index}:${body}`);
-		ids.push(bus.take("sup")[0]!.id);
+		ids.push(bus.takeWhere("sup", () => true)[0]!.id);
 	}
 
 	assert.equal(bus.retrieve(ids[0]!), undefined, "oldest retained message expires");
@@ -155,7 +155,7 @@ test("ask blocks until the recipient replies to that message id, carrying its ki
 	bus.register("sup");
 	bus.register("child");
 	const answer = bus.ask("child", "sup", "default ON or OFF?", { kind: "decision" });
-	const inbox = bus.take("sup");
+	const inbox = bus.takeWhere("sup", () => true);
 	assert.equal(inbox.length, 1);
 	assert.equal(inbox[0]?.expectsReply, true);
 	assert.equal(inbox[0]?.kind, "decision");
@@ -177,7 +177,7 @@ test("ask rejects promptly when its AbortSignal fires, and a later reply is a no
 	bus.register("sup");
 	const ac = new AbortController();
 	const p = bus.ask("child", "sup", "?", { signal: ac.signal });
-	const id = bus.take("sup")[0]!.id;
+	const id = bus.takeWhere("sup", () => true)[0]!.id;
 	ac.abort();
 	await assert.rejects(() => p, /abort/i);
 	// The pending entry was cleaned up: replying after abort resolves nothing (and must not throw).
@@ -192,7 +192,7 @@ test("expired and replied asks are removed from retained snapshots too", async (
 	const abort = new AbortController();
 	const expired = bus.ask("child", "sup", "expired?", { signal: abort.signal });
 	const expiredId = bus.pending("sup")[0]!.id;
-	assert.equal(bus.take("sup").length, 1);
+	assert.equal(bus.takeWhere("sup", () => true).length, 1);
 	abort.abort();
 	await assert.rejects(() => expired, /abort/i);
 	assert.equal(bus.retrieve(expiredId)?.text, "expired?", "an aborted ask keeps its drained body available");
@@ -200,7 +200,7 @@ test("expired and replied asks are removed from retained snapshots too", async (
 
 	const replied = bus.ask("child", "sup", "replied?", { timeoutMs: 1_000 });
 	const repliedId = bus.pending("sup")[0]!.id;
-	assert.equal(bus.take("sup").length, 1);
+	assert.equal(bus.takeWhere("sup", () => true).length, 1);
 	assert.equal(bus.reply(repliedId, "yes"), true);
 	assert.equal(await replied, "yes");
 	assert.equal(bus.retrieve(repliedId)?.text, "replied?", "a replied ask keeps its drained body available");
@@ -324,7 +324,7 @@ test("hasPending reflects whether a peer has undrained messages", () => {
 	assert.equal(bus.hasPending("sup"), false);
 	bus.send("child", "sup", "ping");
 	assert.equal(bus.hasPending("sup"), true);
-	bus.take("sup");
+	bus.takeWhere("sup", () => true);
 	assert.equal(bus.hasPending("sup"), false);
 });
 

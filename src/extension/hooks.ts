@@ -506,7 +506,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		const wakeGuidance: string[] = [];
 		if (toolAllowed("timer")) wakeGuidance.push("timer now reads the current clock; timer arm schedules a fixed-time wake (absolute times require a timezone).");
 		if (toolAllowed("script") && toolAllowed("bash")) wakeGuidance.push("script runs a job in the background and wakes you when it exits.");
-		if (toolAllowed("monitor") && toolAllowed("bash")) wakeGuidance.push("monitor watches a job or event-producing program: mode=exit for job completion, mode=output for file/log/system changes reported as stdout lines. Filter changes in the producer; set a useful deadline and event count, and cancel the watch when its purpose ends.");
+		if (toolAllowed("monitor") && toolAllowed("bash")) wakeGuidance.push("monitor watches an event-producing program and reports file/log/system changes as stdout lines; a job's completion is `script`. Filter changes in the producer; set a useful deadline and event count, and cancel the watch when its purpose ends.");
 		if (wakeGuidance.length) {
 			// Headless `pi -p` exits when the turn settles, so "end your turn" would drop the wake.
 			const wakeTail = ctx.hasUI
@@ -563,13 +563,11 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 					claim: scope?.joined !== true && (!xcaps || canCallTool(xcaps, "exocom_claim")),
 					ask: !xcaps || canCallTool(xcaps, "exocom_ask"),
 					answer: !xcaps || canCallTool(xcaps, "exocom_answer"),
-					decline: !xcaps || canCallTool(xcaps, "exocom_decline"),
 					wait: !xcaps || canCallTool(xcaps, "exocom_wait"),
 					release: !xcaps || canCallTool(xcaps, "exocom_release"),
 					progress: !xcaps || canCallTool(xcaps, "exocom_progress"),
 					status: !xcaps || canCallTool(xcaps, "exocom_status"),
 					task: !xcaps || canCallTool(xcaps, "exocom_task"),
-					offer: !xcaps || canCallTool(xcaps, "exocom_offer"),
 					publish: !xcaps || canCallTool(xcaps, "exocom_publish"),
 					profile: !xcaps || canCallTool(xcaps, "exocom_profile"),
 				},
@@ -668,7 +666,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 				const omitted = pending.length > 1 ? `; ${pending.length - 1} more pending` : "";
 				return reject({
 					block: true,
-					reason: `exocom: pending ask(s) to this session — only exocom_name (identity metadata), exocom_answer, exocom_decline, exocom_status, explicit collaboration read actions, read, grep, find, ls until you answer (ask_id=${pending[0]!.ask_id}${omitted})`,
+					reason: `exocom: pending ask(s) to this session — only exocom_name (identity metadata), exocom_answer, exocom_status, explicit collaboration read actions, read, grep, find, ls until you answer or decline (ok=false) (ask_id=${pending[0]!.ask_id}${omitted})`,
 				});
 			}
 			if (WRITE_TOOLS.has(event.toolName) && typeof input.path === "string" && input.path.trim()) {

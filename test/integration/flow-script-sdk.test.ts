@@ -27,7 +27,7 @@ import {
 	type ExtensionFactory,
 	type ExtensionUIContext,
 } from "@earendil-works/pi-coding-agent";
-import piPersona from "../../src/extension.ts";
+import piPersona, { RUN_LIMITS } from "../../src/extension.ts";
 import { FLOW_MAX_CALLS } from "../../src/tools/flow.ts";
 
 interface Contentish {
@@ -422,4 +422,31 @@ test("the example in the tool's own description runs as written, also where ever
 		assert.deepEqual(h.workerTasks.map((task) => /List the defects|Fix core\.ts: leak/.exec(task)?.[0]), ["List the defects", "Fix core.ts: leak", "List the defects"]);
 		assert.deepEqual(reported(lastText(h.requests.at(-1)!)), { clean: true, round: 2 });
 	}, { persona: "delegation:\n  requireBrief: true\n" });
+});
+
+test("a script past its flow's run budget gets the refusal as a value and returns what it already has", { timeout: 90_000 }, async () => {
+	const most = RUN_LIMITS.maxChildren;
+	RUN_LIMITS.maxChildren = 2;
+	try {
+		await withHarness("headless", async (h) => {
+			const script = [
+				"const answers = [];",
+				"for (let n = 1; n <= 4; n++) {",
+				"  const r = await tools.delegate({ agent: 'scout', task: `Say something, ${n}.` });",
+				"  if (!r.ok) return { answers, stopped: r.output };",
+				"  answers.push(r.output);",
+				"}",
+				"return { answers };",
+			].join("\n");
+			h.reply({ flow: script }, "Done.");
+			await h.session.prompt("Run it.");
+			const result = lastText(h.requests[1]!);
+			assert.match(result, /flow: the script has started its 2 runs, the most one flow may start/);
+			assert.equal(result.match(/plain answer/g)?.length, 2, "the two answers it paid for come back");
+			assert.equal(h.workerTasks.length, 2, "the refused call started no worker");
+			assert.equal(flowSpend(h).runs, 2);
+		});
+	} finally {
+		RUN_LIMITS.maxChildren = most;
+	}
 });

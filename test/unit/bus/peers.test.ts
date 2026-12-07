@@ -34,7 +34,7 @@ test("contact_peer send delivers a one-way note to a live peer", async () => {
 	const tool = makeContactPeerTool(bus, "a#1", { listPeers: () => [{ handle: "b#2", label: "b#2" }] });
 	const r = await tool.execute("t2", { action: "send", to: "b#2", message: "my position: X because Y" }, undefined, undefined, CTX);
 	assert.match(text(r), /Sent to b#2/);
-	const inbox = bus.take("b#2");
+	const inbox = bus.takeWhere("b#2", () => true);
 	assert.equal(inbox.length, 1);
 	assert.equal(inbox[0]?.from, "a#1");
 	assert.equal(inbox[0]?.kind, "progress");
@@ -57,10 +57,10 @@ test("contact_peer send is scoped: a handle registered on the bus but NOT among 
 	const tool = makeContactPeerTool(bus, "a#1", { listPeers: () => [] });
 	const r1 = await tool.execute("t8", { action: "send", to: "supervisor", message: "psst" }, undefined, undefined, CTX);
 	assert.match(text(r1), /delivery.*could not be confirmed/i);
-	assert.equal(bus.take("supervisor").length, 0, "out-of-scope send never reaches the bus inbox");
+	assert.equal(bus.takeWhere("supervisor", () => true).length, 0, "out-of-scope send never reaches the bus inbox");
 	const r2 = await tool.execute("t9", { action: "send", to: "stranger#9", message: "psst" }, undefined, undefined, CTX);
 	assert.match(text(r2), /delivery.*could not be confirmed/i);
-	assert.equal(bus.take("stranger#9").length, 0, "a concurrent run's child is out of scope too");
+	assert.equal(bus.takeWhere("stranger#9", () => true).length, 0, "a concurrent run's child is out of scope too");
 });
 
 test("contact_peer send without { to, message } explains the contract", async () => {
@@ -81,7 +81,7 @@ test("contact_peer enforces the anti-ping-pong send budget", async () => {
 	const r = await tool.execute("t7", { action: "send", to: "b#2", message: "3" }, undefined, undefined, CTX);
 	assert.match(text(r), /budget exhausted/i);
 	assert.match(text(r), /finalize/i);
-	assert.equal(bus.take("b#2").length, 2, "the third note was not delivered");
+	assert.equal(bus.takeWhere("b#2", () => true).length, 2, "the third note was not delivered");
 });
 
 test("contact_peer rejects oversized messages before delivery and without burning send budget", async () => {

@@ -71,6 +71,7 @@ import { inheritedMemoryPersona, MEMORY_PERSONA_ENV } from "./core/companion.ts"
 import {
 	canDeliverPersonaNotification,
 	compactNameList,
+	completionBatchSize,
 	expandDetailHint,
 	sanitizePeerField,
 	sendPersonaFollowUp,
@@ -83,12 +84,11 @@ export {
 	canonicalExocomTelemetryTargets,
 	coachingDisabledHint,
 	compactNameList,
-	exocomInboundBatchSize,
+	completionBatchSize,
 	EXOCOM_INBOX_MAX,
 	exocomInboundDisposition,
 	expandDetailHint,
 	failureDetails,
-	fenceIntercomOutcome,
 	formatCouncilCallLabel,
 	formatExocomQueuedBatchToast,
 	formatExocomQueuedToast,
@@ -269,14 +269,23 @@ export function makeRootIdAllocator(): (prefix: string) => string {
 	};
 }
 
-/** Bound a burst of blocking child questions before it becomes an automatic supervisor turn. Each
- * item is already individually fenced; the line-safe completion bound preserves those quote lines. */
+/** Bound the blocking child questions of one delivery. Each item is already individually fenced; the
+ * line-safe completion bound preserves those quote lines. The bound is only reached by a single ask
+ * larger than it: its head and tail survive, and the tail carries the reply instruction with its id. */
 export function renderPendingAskBatch(asks: readonly PendingAsk[]): string {
 	return boundCompletionSurface(
 		asks.map((ask) => ask.text).join("\n\n"),
-		"blocking-ask batch truncated; pending questions remain available through intercom inbox",
+		"blocking ask truncated; read it whole with intercom { action: \"message\", messageId: \"<ask id>\" }",
 	);
 }
+
+/** A burst of blocking asks is delivered in whole batches, as many leading asks as render untruncated;
+ *  the rest stay queued for the next delivery, so no ask is cut or dropped (a drained ask has no other
+ *  delivery path). */
+export const pendingAskBatching = {
+	render: renderPendingAskBatch,
+	maxBatchItems: (asks: readonly PendingAsk[]): number => completionBatchSize(asks.map((ask) => ask.text)),
+};
 
 /** The engine constructors `buildEngine` builds through. Indirected via one object so the deps
  *  each backend is actually handed are observable: the child engine can be watched through a fake
@@ -1258,7 +1267,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	const intercomNotifier = new IdleCoalescingNotifier<PendingAsk>({
 		...idleDelivery,
 		deliver: (text, asks) => sendPersonaFollowUp(pi, text, "pi-persona", buildCommunicationCardDetails("intercom", asks.flatMap((ask) => ask.message ? [ask.message] : []))),
-		render: renderPendingAskBatch,
+		...pendingAskBatching,
 	});
 	// A buffered question is actionable only while its bus ask is live. This also covers
 	// timeout, cancellation and a departed child, without waiting for an intercom reply call.
@@ -1424,12 +1433,13 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			if (!oldest.done) telemetryAskSenders.delete(oldest.value);
 		}
 		telemetryAskSenders.set(env.id, env.from);
+		const askKind = sanitizeDisplayLabel(env.kind, "decision", 32);
 		// Idle-gated so the ask reaches the (free) supervisor as a turn it can answer via the
 		// intercom tool, rather than stranding mid-stream as a sticky follow-up.
 		intercomNotifier.notify({
 			askId: env.id,
 			message: { from: env.fromLabel ?? env.from, text: env.text, id: env.id, kind: env.kind },
-			text: `[pi-persona] sub-agent ${formatIntercomSender(env)} needs a ${sanitizeDisplayLabel(env.kind, "decision", 32)}:\n\n${fenceUntrusted(env.text)}\n\nAnswer with the intercom tool: { action: "reply", askId: "${sanitizeDisplayLabel(env.id, "ask")}", message: "…" }`,
+			text: `[pi-persona] sub-agent ${formatIntercomSender(env)} needs ${askKind === "interview" ? "an" : "a"} ${askKind}:\n\n${fenceUntrusted(env.text)}\n\nAnswer with the intercom tool: { action: "reply", askId: "${sanitizeDisplayLabel(env.id, "ask")}", message: "…" }`,
 		});
 	});
 
@@ -2248,7 +2258,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		if (caps) {
 			lines.push(`effective-capabilities: tools=${caps.tools.size}, delegate-targets=${caps.delegateTargets.size}, canFanOut=${canFanOut(caps)}`);
 		}
-		lines.push(`run limits (per council/orchestration run):children≤${RUN_LIMITS.maxChildren}, concurrency≤${RUN_LIMITS.maxConcurrency}, token budget=${RUN_LIMITS.budgetTokens > 0 ? RUN_LIMITS.budgetTokens : "none"} (admission on completed usage), idle timeout=${RUN_LIMITS.timeoutMs}ms per leg`);
+		lines.push(`run limits (per council/orchestration run, and per flow for the runs its script starts):children≤${RUN_LIMITS.maxChildren}, concurrency≤${RUN_LIMITS.maxConcurrency}, token budget=${RUN_LIMITS.budgetTokens > 0 ? RUN_LIMITS.budgetTokens : "none"} (admission on completed usage), idle timeout=${RUN_LIMITS.timeoutMs}ms per leg`);
 		lines.push("strategies:");
 		for (const name of strategyNames()) {
 			const schema = knownParams(name);
@@ -2531,6 +2541,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		set lastCtx(value) { lastCtx = value; },
 		runs: backgroundRuns,
 		agentTree,
+		RUN_LIMITS,
 	});
 
 // ── f9: navigable agent overlay ──────────────────────────────────────────────

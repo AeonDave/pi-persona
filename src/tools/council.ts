@@ -21,7 +21,7 @@ import { compactInlineText, compactVisibleText, sanitizeTerminalText } from "../
 import { toolUsageField } from "../ui/usage.ts";
 import { emptyUsage } from "../engine/stream.ts";
 import { launchReceipt, type BackgroundRuns, type TrackedRun } from "./background-run.ts";
-import { flowOf, flowRunResult } from "../flow/scope.ts";
+import { admitFlowRuns, flowOf, flowRunResult } from "../flow/scope.ts";
 
 
 export interface CouncilToolDeps {
@@ -67,7 +67,7 @@ export function registerCouncilTool(pi: ExtensionAPI, d: CouncilToolDeps): void 
 		persona: Type.Optional(
 			Type.String({
 				description:
-					"Override only when borrowing a different installed persona's council. Omit for the active persona's own panel and arbiter.",
+					"Borrow another installed persona's council: only its declared council settings. Omit for the active persona's own.",
 			}),
 		),
 		strategy: Type.Optional(
@@ -77,13 +77,13 @@ export function registerCouncilTool(pi: ExtensionAPI, d: CouncilToolDeps): void 
 		members: Type.Optional(
 			Type.Array(Type.Unknown(), {
 				description:
-					'Ephemeral panel members for THIS call — each an installed agent name ("scout") or an inline { agent, role?, model?, thinking?, skills?, tools?, isolation?, mcp?, timeoutMs? } specialisation. thinking is per-leg requested effort (off/minimal/low/medium/high/xhigh/max); Pi clamps it to model capabilities, overriding the agent and shared child effort defaults. timeoutMs is the idle window of that member in ms, for a leg whose tool stays silent longer than the default. They win `roster` and the profile\'s own members for this call only: no team file, persona file, or inherited model/tool is touched. Omit to use the named roster.',
+					'Panel for THIS call only, over `roster` and the profile\'s members: each an installed agent name ("scout") or an inline { agent, role?, model?, thinking?, skills?, tools?, isolation?, mcp?, timeoutMs? }. Two instances of one agent need different `role` values. thinking is that member\'s effort (Pi clamps it); timeoutMs is its idle window in ms, for a tool that stays silent longer than the default. Omit to use the named roster.',
 			}),
 		),
 		params: Type.Optional(
 			Type.Record(Type.String(), Type.Unknown(), {
 				description:
-					'Strategy params, merged over the persona\'s (e.g. { "reflect": false } to skip magi\'s reflection round, { "aggregate": "unanimity" }, { "rounds": 3 }). Reach for it when the user asks for a variant of the persona\'s default council this one time.',
+					'Strategy params for this call, merged over the persona\'s (e.g. { "reflect": false } to skip magi\'s reflection round, { "aggregate": "unanimity" }, { "rounds": 3 }).',
 			}),
 		),
 	});
@@ -92,17 +92,14 @@ export function registerCouncilTool(pi: ExtensionAPI, d: CouncilToolDeps): void 
 		label: "Council",
 		// The method catalog is generated from the strategy registry (`when`/`roster`/`required`), never hand-written.
 		description: `${[
-			"Convene a council of specialists with controlled, complementary biases to deliberate a",
-			"decision or run a coordinated method over a task — returns the selected strategy's result,",
-			"preserving vote tally and dissent when produced.",
-			"Use the method the user requests, including for small tasks. Otherwise convene when the configured method adds value.",
-			"Use `map` when the items must first be found; for items you already know, use one `delegate` tasks[] call.",
-			"Act on the result and reconvene when a new decision arises. Interactive sessions run a council in the background: you get a run id at once and ONE",
-			"follow-up carries the ruling, so end your turn and never poll it; headless sessions return the",
-			"ruling inline.",
-			"Call with just `question` to run the active persona's council. A different `persona` borrows only its declared council settings.",
-			"For an ad-hoc panel, use installed agent names in `members`; give two instances of the same agent different `role` values.",
-			"Use `params` to vary the selected method for this call.",
+			"Convene a council of specialists to deliberate a decision or run a coordinated method over a task;",
+			"the result keeps the vote tally and the dissent when there is one.",
+			"Use the method the user asks for, even on a small task; otherwise convene when a method adds value.",
+			"Items you already know are one `delegate` tasks[] call; `map` is for items that must first be found.",
+			"Act on the result and reconvene when a new decision arises.",
+			"Interactive sessions run it in the background: a run id at once and ONE follow-up with the ruling,",
+			"so end your turn and never poll; headless sessions return the ruling inline.",
+			"`question` alone runs the active persona's council.",
 			"Pick the strategy by problem class (`*` = required param):",
 		].join(" ")}
 ${strategyCatalog()}`,
@@ -166,6 +163,9 @@ ${strategyCatalog()}`,
 				// sessions join the run before returning, since nothing would deliver a follow-up there.
 				const inline = isInline(ctx);
 				const flow = flowOf(id); // a flow's script waits for the ruling
+				// One run of the flow's budget; the council's own budget bounds its members, and its spend is charged when it settles.
+				const overBudget = flow && admitFlowRuns(flow, 1);
+				if (overBudget) return { content: [{ type: "text", text: overBudget }], details: failureDetails({ error: overBudget, strategy, roster: panel }), isError: true };
 				const runId = d.runs.launch({ kind: "council", label: `council ${strategy}`, task: params.question, inline, flow }, async (run) =>
 					(await d.runStrategyVisible(ctx, orch, params.question, "council", run)) ??
 					{ agent: strategy, output: "(the council returned no ruling)", usage: emptyUsage(), ok: false, error: "no ruling" });

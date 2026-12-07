@@ -22,7 +22,7 @@ import type { PollGuard } from "../core/nudge.ts";
 import { fenceUntrusted } from "../core/fence.ts";
 import { sanitizeDisplayLabel } from "../core/display-label.ts";
 import { type IntercomOutcome, type IntercomParams, MAX_INTERCOM_MESSAGE_CHARS, MAX_INTERCOM_REF_CHARS, runIntercom } from "./intercom.ts";
-import { fenceIntercomOutcome, type PendingAsk } from "../extension/shared.ts";
+import type { PendingAsk } from "../extension/shared.ts";
 import type { InProcessBus } from "../bus/inproc.ts";
 import type { PersonaController } from "../persona/controller.ts";
 import { flowOf } from "../flow/scope.ts";
@@ -58,9 +58,10 @@ export interface IntercomToolDeps {
 	publishPersonaCost(): void;
 }
 
-/** Fence only child-authored payloads; missing-message diagnostics remain actionable tool prose. */
-export function fenceIntercomToolOutcome(out: IntercomOutcome, action: string, fence: (text: string) => string): string {
-	return action === "message" && out.details.ok ? fence(out.text) : fenceIntercomOutcome(out, fence);
+/** Fence only a retrieved message body (child-authored); every other outcome, including a
+ *  missing-message diagnostic, is our own actionable tool prose. */
+export function fenceIntercomToolOutcome(out: IntercomOutcome, fence: (text: string) => string): string {
+	return out.details.action === "message" && out.details.ok ? fence(out.text) : out.text;
 }
 
 /** `run-4 (alpha) running, run-3 (scout) done, … (+2 more)` — the one bounded run listing
@@ -152,41 +153,30 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 				Type.Literal("steer"),
 				Type.Literal("stop"),
 				Type.Literal("list"),
-				Type.Literal("inbox"),
 				Type.Literal("message"),
 				Type.Literal("reply"),
 				Type.Literal("send"),
 			],
-			{
-				description:
-					"peek = status of async sub-agents · results = bounded archive summaries (cursor/limit) · result = page a settled live result by run id or a saved report by ref · steer = soft redirect by run id (it may ignore it) · stop = request engine cancellation by run id · message = retrieve one drained bus message by message id · list/inbox/reply/send = bus messages",
-			},
 		),
-		to: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_REF_CHARS, description: "result/steer/stop/peek: exact async run id (e.g. 'run-1'); display aliases are labels, not routes · stop: \"all\" cancels every running run · send: exact child bus handle returned by `list`" })),
-		ref: Type.Optional(Type.String({ maxLength: 43, description: "result: opaque result:<UUID> archive reference; never a run id. Mutually exclusive with to." })),
-		offset: Type.Optional(Type.Integer({ minimum: 0, description: "result: zero-based stored-body UTF-16 offset (default 0); displayed page ranges are zero-based and half-open [start,end); use nextOffset, never split a surrogate pair." })),
+		to: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_REF_CHARS, description: "result/steer/stop/peek/forget: exact run id (e.g. 'run-1'); a displayed alias is a label, not a route · stop: \"all\" cancels every running run · send: exact bus handle from `list`" })),
+		ref: Type.Optional(Type.String({ maxLength: 43, description: "result: a saved report's result:<UUID> reference, never a run id; not with to" })),
+		offset: Type.Optional(Type.Integer({ minimum: 0, description: "result: zero-based UTF-16 offset into the stored body (default 0); pages are half-open [start,end). Continue from nextOffset." })),
 		limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 16000, description: "result: 2..16000 UTF-16 units (default 8000). results: 1..50 summaries (default 20)." })),
-		cursor: Type.Optional(Type.Integer({ minimum: 0, description: "results: nextCursor from the prior bounded summary page; omit for the first page." })),
-		collect: Type.Optional(Type.Boolean({ description: "result with live to only: true acknowledges the whole report and suppresses its pending completion. Paging alone does not collect." })),
-		messageId: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_REF_CHARS, description: "message: the drained bus message id shown by `inbox`" })),
-		askId: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_REF_CHARS, description: "reply: the message id of the child's pending question" })),
+		cursor: Type.Optional(Type.Integer({ minimum: 0, description: "results: nextCursor of the previous page; omit for the first" })),
+		collect: Type.Optional(Type.Boolean({ description: "result with a live to only: true takes the whole report as read and drops its pending completion, as does a whole body returned in one read. Paging alone does not." })),
+		messageId: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_REF_CHARS, description: "message: the id shown in a delivered message, or an ask id" })),
+		askId: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_REF_CHARS, description: "reply: the id of the worker's pending question" })),
 		message: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_MESSAGE_CHARS, description: "steer/reply/send: the text to deliver" })),
 	});
 	pi.registerTool({
 		name: "intercom",
 		label: "intercom",
 		description: [
-			"Steer, stop and inspect your background sub-agents; a finished run or batch wakes you with a completion follow-up.",
-			"Never `peek` healthy children; use it only for status you need. `result { to: runId }` pages a live settled payload by run id (8000 units default, 16000 maximum).",
-			"`results { cursor?, limit? }` lists saved terminal summaries across this session's branches (20 default, 50 maximum); pass nextCursor for the next page.",
-			"`conversations` lists this branch's saved worker conversations and whether they can continue. Use delegate { resume: '<latest run id>', task: '<follow-up>' }. `forget { to: '<latest run id>' }` explicitly discards a saved worker conversation and its retained isolated worktree, including unapplied changes; archived reports remain. Never forget work you still need.",
-			"`result { ref: 'result:<UUID>', offset?, limit? }` reads a saved report, including after reload, without collecting, billing, restarting a worker or waking the model. Memory-only references last only for this activation. Run ids route only the current runtime; never guess a historical run by id.",
-			"Use nextOffset for more UTF-16 pages. Page ranges are zero-based, half-open [start,end) UTF-16 units. Only a whole live body returned in one read, or explicit live collect:true, suppresses a pending completion. Archive ref reads reject collect.",
-			"`steer` sends a soft course-correction to one (by run id); in-process async runs can receive it mid-run,",
-			"while child-engine (MCP/worktree) async runs receive it as a brokered follow-up. After remaining tools return, Pi can consume steering; arbitrary active tool work is not promised to stop immediately.",
-			"For `steer`/`stop`/`peek` and live `result`, `to` is the exact run ID; a displayed run alias is presentation only. `send` needs the exact child bus handle returned by `list`.",
-			"In-process children get `contact_supervisor` with coaching enabled, or `contact_peer` when the strategy has peer opt-in. Child-process `contact_supervisor` uses the broker whenever bus capability is allowed, independently of coaching; `contact_peer` still requires peer opt-in.",
-			"`message` retrieves a drained bus message by its message id; `list`/`inbox`/`reply`/`send` work with the bus messages available to this persona.",
+			"Steer, stop and inspect your background sub-agents. A finished run or batch wakes you by itself, so never `peek` healthy workers.",
+			"`peek` shows status. `result { to }` pages a settled run's report; `result { ref }` reads a saved report, also after a reload, and collects nothing. `results` lists saved reports across this session's branches. Run ids belong to this runtime: never guess an old run by id.",
+			"`conversations` lists this branch's saved worker conversations and whether `delegate { resume }` can continue them. `forget { to }` discards one with its retained worktree, unapplied changes included (archived reports remain); never forget work you still need.",
+			"`steer` sends one run a soft course-correction: it lands after the worker's running tools return (a child-process worker gets it as a follow-up), so it does not interrupt them. `stop` cancels a run.",
+			"A worker's question wakes you with its ask id, and `reply` answers it. `message` reads one message whole, delivered or still pending. `send` leaves a running worker a note (its handle is in `list`).",
 		].join(" "),
 		parameters: IntercomToolParams,
 		async execute(callId, params, _signal, _onUpdate, ctx) {
@@ -359,22 +349,21 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 				};
 			}
 
-			// The message bus (coaching): list / inbox / message / reply / send.
+			// The message bus (coaching): list / message / reply / send.
 			const out = runIntercom(params as IntercomParams, d.bus, d.SUPERVISOR);
 			// An answered ask is settled on every surface it reached — never woken again, never
 			// re-listed (the ask envelope is NOT drained by the peek path, which skips expectsReply).
 			if (params.action === "reply" && out.details.ok && params.askId) {
 				reconcileAnsweredAsk(params.askId, d.intercomNotifier, d.bus, d.SUPERVISOR);
 			}
-			// Child-authored inbox bodies are untrusted, exactly like the automatic drain and peek copies.
-			// A retrieved body is child-authored even though it is no longer an inbox batch; keep the
-			// same trust fence around it as inbox and automatic drain surfaces.
-			let text = fenceIntercomToolOutcome(out, params.action, fenceUntrusted);
-			if ((params.action === "list" || params.action === "inbox") && !d.controller.activePersona?.coaching) {
+			// A retrieved body is child-authored: keep the same trust fence around it as the automatic
+			// delivery and peek copies.
+			let text = fenceIntercomToolOutcome(out, fenceUntrusted);
+			if (params.action === "list" && !d.controller.activePersona?.coaching) {
 				text += `\n\n${coachingDisabledHint(d.controller.activePersona?.name)}`;
 			}
-			const messages = out.details.messages ?? (out.details.message ? [out.details.message] : []);
-			const communication = messages.length ? buildCommunicationCardDetails("intercom", messages.map((message) => ({ from: message.fromLabel ?? message.from, text: message.text, id: message.id, kind: message.kind }))) : {};
+			const { message } = out.details;
+			const communication = message ? buildCommunicationCardDetails("intercom", [{ from: message.fromLabel ?? message.from, text: message.text, id: message.id, kind: message.kind }]) : {};
 			return { content: [{ type: "text", text }], details: out.details.ok ? { ...out.details, ...communication } : failureDetails(out.details), isError: !out.details.ok };
 		},
 		renderCall(args, theme, context) {
@@ -487,7 +476,7 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 				}
 				// Explicit report/message actions only; missing/running diagnostics and control
 				// receipts remain literal. Older history with no action is not guessed from prose.
-				if (!failed && ["result", "message", "inbox"].includes(action ?? "")) {
+				if (!failed && ["result", "message"].includes(action ?? "")) {
 					return createReportBody(full, theme, {}, context?.lastComponent);
 				}
 				const receipt = details.action === "send" && details.busId ? `${full}\nBus handle: ${sanitizeDisplayLabel(details.busId, "peer")}` : full;

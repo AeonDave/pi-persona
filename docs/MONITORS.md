@@ -43,12 +43,11 @@ immediately. There is no implicit shell. For shell syntax, pass a script file to
 shell. Windows `.cmd` launchers likewise need an explicit shell; a native executable or script
 interpreter avoids platform-specific quoting.
 
-| Mode | When the model wakes | Typical source |
-|---|---|---|
-| `exit` | The launched program exits, with its exit code and bounded output tail | Build or local job |
-| `output` | A nonempty stdout line arrives | File watcher, filtered log tail, system-event subscription, service adapter |
+`monitor arm` wakes the model on each nonempty stdout line the program prints (a file watcher,
+filtered log tail, system-event subscription or service adapter). It takes no mode. To be woken when
+a job exits, with its exit code and bounded output tail, use `script run`.
 
-A job, `script`, output monitor or worktree `verification` command settles when the launched program
+A `script`, `monitor` or worktree `verification` command settles when the launched program
 exits. Output already buffered is read for at most 250 ms (measured once from the exit, never extended
 by later output), then the pipes are released. A background process that still holds the output
 (`server &`) is left running, its later output is not captured, and the exit event gains the line
@@ -57,16 +56,10 @@ tracked, so `script stop` reports no active script for it. Redirect it (`server 
 to keep its output or to avoid a write into the closed pipe. A `verification` command in that state is
 an error, not a pass or a failure: the worktree is retained without export.
 
-For example, start an existing build script and get its completion:
+For example, start an existing event adapter that prints only meaningful state changes:
 
 ```json
-{"action":"arm","command":"node","args":["scripts/build.mjs"],"label":"build finished","mode":"exit","timeoutSeconds":900}
-```
-
-Or start an existing event adapter that prints only meaningful state changes:
-
-```json
-{"action":"arm","command":"node","args":["scripts/watch-status.mjs"],"label":"status changed","mode":"output","timeoutSeconds":600,"maxEvents":3}
+{"action":"arm","command":"node","args":["scripts/watch-status.mjs"],"label":"status changed","timeoutSeconds":600,"maxEvents":3}
 ```
 
 Adapters can use native file/system subscriptions, a program's streaming API, or inexpensive
@@ -90,8 +83,8 @@ control from the keyboard. The shared fold state lasts for the current extension
 F9 also includes an **Exocom** group of independent peers with read-only presence details. Peer
 presence does not grant worker controls or imply that this session supervises them.
 
-Each active program shows `◉ <label>  <id> · <mode> · <elapsed> · deadline in <remaining>` for a monitor
-(`<id> · output · k/N events` as events arrive), `⏰ <label>  <id> · fires in <remaining>` for a timer
+Each active program shows `◉ <label>  <id> · <output|exit> · <elapsed> · deadline in <remaining>` (`output` for a monitor,
+`exit` for a script; `<id> · output · k/N events` as a monitor's events arrive), `⏰ <label>  <id> · fires in <remaining>` for a timer
 (just `⏰ <id>  fires in <remaining>` when the timer has no label).
 The countdown replaces the stall clock, so a quiet watch is never `⚠ stalled`. While a process runs,
 its latest useful stdout/stderr progress is displayed on its row, including partial lines and carriage-return

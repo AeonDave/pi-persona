@@ -23,10 +23,31 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 - **Removed: the worker tool `read_result`.** Only flow phases granted it, to page through an
   earlier phase's report. A script now passes a worker's answer on as a value. The result archive
   and `intercom result` are unchanged.
+- **Changed: fewer tools and shorter tool texts.** A supervisor's request is about 6,700
+  characters shorter (about 7,400 when joined to Exocom), with these changes:
+  - **Removed: `monitor`'s `mode`.** `monitor` wakes on stdout lines only. To be woken when a job
+    exits, use `script`; a call that still passes `mode` is refused with that advice. A persona
+    that grants `monitor` without `script` needs `script` for that wake.
+  - **Removed: `intercom inbox`.** A worker's messages and questions already reach the supervisor
+    on their own. A burst of blocking questions now arrives in whole batches instead of being cut,
+    and `intercom message { messageId }` also reads a message that is still pending.
+  - **Removed: `exocom_decline` and `exocom_offer`.** `exocom_answer` with `ok: false` declines an
+    ask, with the reason as `evidence`; `exocom_task { action: "offer" }` sends an offer. Joining
+    Exocom now needs a callable `exocom_answer`, and a persona that allows `exocom_task` can
+    offer: a deny of `exocom_offer` no longer applies. A persona file that names either removed
+    tool should name its replacement.
+  - The `delegate`, `council`, `intercom`, `monitor`, `script` and `models` descriptions are
+    shorter. Each rule they dropped is still stated once: in a parameter, in the per-turn
+    guidance, or in the error the call returns.
+- **Added: a run budget for each flow.** The workers a script starts share the limits of any other
+  run: 64 runs and 1,000,000 tokens by default. A launch past the budget is refused as that call's
+  result (`ok: false`); workers already running finish, and the script returns what it has.
 - A session joined to Exocom is no longer offered `agent_name`, which refused every call there;
   `exocom_name` names it. The tool returns when the session leaves Exocom.
 - The session-wakes guidance names `script` for a background job that should wake the supervisor
   when it exits.
+- A worker's clarifying question now wakes the supervisor with "needs an interview", not
+  "needs a interview".
 - Give one council member a longer idle window with `timeoutMs` on its roster entry
   (`teams.yaml`, a council call's `members`, or an inline actor). The timeout message already
   named this setting; it now exists for those runs.

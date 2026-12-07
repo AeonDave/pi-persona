@@ -128,7 +128,7 @@ test("real Pi SDK keeps granted bridge tools callable under plain allowlists and
 						if (Date.now() > deadline) throw new Error("supervisor received no progress");
 						await new Promise((resolve) => setTimeout(resolve, 5));
 					}
-					assert.match(JSON.stringify(bus.take("supervisor")), /offline bridge proof/);
+					assert.match(JSON.stringify(bus.takeWhere("supervisor", () => true)), /offline bridge proof/);
 				}
 			} finally {
 				activateBridge();

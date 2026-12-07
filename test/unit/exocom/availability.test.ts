@@ -10,7 +10,9 @@ test("availability identifies activation, capability and startup failures", () =
 	assert.match(resolveExocomUnavailable({ requested: false }), /--exocom/);
 	assert.match(resolveExocomUnavailable({ requested: true, activationError: "invalid join code" }), /invalid join code/);
 	assert.match(resolveExocomUnavailable({ requested: true, capabilities: caps(["intercom"]) }), /bus/i);
-	assert.match(resolveExocomUnavailable({ requested: true, capabilities: caps(["exocom_answer", "exocom_decline"]) }), /answer.*decline/i);
+	const answerless = resolveExocomUnavailable({ requested: true, capabilities: caps(["exocom_answer"]) });
+	assert.match(answerless, /denies exocom_answer/);
+	assert.doesNotMatch(answerless, /decline/);
 	assert.match(resolveExocomUnavailable({ requested: true, startupError: "socket unavailable" }), /socket unavailable/);
 	assert.match(resolveExocomUnavailable({ requested: true }), /starting/i);
 });

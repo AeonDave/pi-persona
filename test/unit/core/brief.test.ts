@@ -387,7 +387,6 @@ const ALL_EXOCOM_TOOLS = {
 	claim: true,
 	ask: true,
 	answer: true,
-	decline: true,
 	wait: true,
 	release: true,
 	progress: true,
@@ -397,15 +396,16 @@ const XOPTS = { canDelegate: true, canAskHuman: true, tools: ALL_EXOCOM_TOOLS };
 const PEERS = [{ name: "orion", persona: "dev" }];
 
 test("peer collaboration guidance distinguishes optional pickup from binding questions and honors tool denials", () => {
-	const enabled = { ...XOPTS, tools: { ...ALL_EXOCOM_TOOLS, task: true, offer: true, publish: true, profile: true } };
+	const enabled = { ...XOPTS, tools: { ...ALL_EXOCOM_TOOLS, task: true, publish: true, profile: true } };
 	const text = buildExocomBrief(PEERS, enabled) ?? "";
 	assert.match(text, /exocom_task/);
 	assert.match(text, /voluntar/i);
-	assert.match(text, /exocom_offer.*(?:optional|obligation)/);
+	const taskLine = text.split("\n").find((line) => line.includes("exocom_task({ action: \"list\" })")) ?? "";
+	assert.match(taskLine, /offer.*expir.*(?:optional|obligation)|offer.*(?:optional|obligation).*expir/i, "the offer action rides on the task line");
 	assert.match(text, /exocom_publish/);
 	assert.match(text, /self-reported/);
 	const denied = buildExocomBrief(PEERS, XOPTS) ?? "";
-	assert.doesNotMatch(denied, /exocom_task|exocom_offer|exocom_publish|exocom_profile/);
+	assert.doesNotMatch(denied, /exocom_task|exocom_publish|exocom_profile|offer/);
 });
 
 test("buildExocomBrief: no peers → no brief", () => {

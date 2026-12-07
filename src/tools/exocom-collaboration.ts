@@ -1,4 +1,4 @@
-/** Task, offer, and evidence adapters for the external Exocom collaboration ledger. */
+/** Task (including offers) and evidence adapters for the external Exocom collaboration ledger. */
 import { randomUUID } from "node:crypto";
 import { type Static } from "typebox";
 
@@ -16,8 +16,6 @@ import { renderWriteSet, untrusted } from "../exocom/untrusted.ts";
 import { renderLiteralToolResult } from "../ui/literal-tool-result.ts";
 import { createReportBody } from "../ui/report-body.ts";
 import {
-	OfferParams,
-	parseOfferInput,
 	parsePublishInput,
 	parseTaskInput,
 	PublishParams,
@@ -158,7 +156,7 @@ export function registerExocomCollaborationTools(pi: ExtensionAPI, deps: ExocomC
 	pi.registerTool({
 		name: "exocom_task",
 		label: "exocom task",
-		description: "Create or pick up a bounded collaboration task, report progress or finish, inspect full details with get by work_key+task_id, and page through retained tasks. For discovery, use list without work_key/task_id. List pages default to 10 rows (5 with detail=true), cap at 20 summaries and 5 detailed rows; explicit detail limits above 5 are rejected. List write scopes are summaries that may be clipped; get requires both identifiers returned by create/list and shows the exact fenced scope. Write-set tasks require workspace-scoped exocom_claim permission; a foreign-workspace Pi may take read-only tasks.",
+		description: "Create or pick up a bounded collaboration task, report progress or finish, offer an open task, inspect full details with get by work_key+task_id, and page through retained tasks. For discovery, use list without work_key/task_id. List pages default to 10 rows (5 with detail=true), cap at 20 summaries and 5 detailed rows. List write scopes may be clipped; get shows the exact fenced scope. Offer invites one peer from exocom_list, or the pool when target is omitted, until it expires (default 60 minutes, max 1440); it creates no obligation. Write-set tasks require workspace-scoped exocom_claim permission; a foreign-workspace Pi may take read-only tasks.",
 		parameters: TaskParams,
 		async execute(_id, raw: Static<typeof TaskParams>) {
 			const params = parseTaskInput(raw);
@@ -185,6 +183,26 @@ export function registerExocomCollaborationTools(pi: ExtensionAPI, deps: ExocomC
 			const task = taskByIdentity(state, params.work_key, params.task_id);
 			if (!task) throw new Error(`exocom_task: task_id ${params.task_id} does not match retained task ${params.work_key}`);
 			if (params.action === "get") return taskDetail(deps, state, task);
+			if (params.action === "offer") {
+				if (collaborationStatus(task) !== "open") throw new Error(`exocom_task offer: offers require an open task, current status is ${collaborationStatus(task)}`);
+				let to_session: string | undefined;
+				if (params.target !== undefined) {
+					to_session = deps.resolveTarget(params.target);
+					if (to_session === identity.from_session) throw new Error("exocom_task offer: target cannot be this session");
+				}
+				const offerId = randomUUID();
+				const expires_at = new Date(identity.now + params.expiresInMinutes * 60_000).toISOString();
+				const frame: ExocomSemanticFrame = {
+					kind: "offer", ...frameIdentity(identity), work_key: params.work_key, task_id: params.task_id, offer_id: offerId, expires_at,
+					...(to_session === undefined ? {} : { to_session }), msg_id: randomUUID(),
+				};
+				const sent = await deps.dispatch(frame);
+				const targetLabel = params.target === undefined ? "pool" : params.target;
+				return toolResult(`exocom: offered ${params.work_key} to ${targetLabel} · task_id=${params.task_id} · expires ${expires_at} · msg_id=${sent.msg_id}${dispatchNotice(sent.peerWakeDeferred === true)}`, {
+					action: "offer", work_key: params.work_key, task_id: params.task_id, offer_id: offerId, msg_id: sent.msg_id,
+					expires_at, ...(to_session === undefined ? {} : { to_session }), ...dispatchDetails(sent.peerWakeDeferred === true),
+				});
+			}
 			if (params.action === "take") {
 				if (task.created.write_set.length) requireWriteClaim(deps, "exocom_task take");
 				if (collaborationStatus(task) !== "open") throw new Error(`exocom_task: task is ${collaborationStatus(task)}; pickup refused`);
@@ -222,44 +240,6 @@ export function registerExocomCollaborationTools(pi: ExtensionAPI, deps: ExocomC
 			}
 			return renderLiteralToolResult(res, options, theme, context);
 		},
-	});
-
-	pi.registerTool({
-		name: "exocom_offer",
-		label: "exocom offer",
-		description: "Offer an open task to one peer from exocom_list or to the pool. Expiration defaults to one hour and is capped at 24 hours.",
-		parameters: OfferParams,
-		async execute(_id, raw: Static<typeof OfferParams>) {
-			const params = parseOfferInput(raw);
-			requireToolPermission(deps, "exocom_offer");
-			const identity = checkedIdentity(deps);
-			const task = taskByIdentity(deps.ledger(), params.work_key, params.task_id);
-			if (!task) throw new Error(`exocom_offer: task_id ${params.task_id} does not match retained task ${params.work_key}`);
-			if (collaborationStatus(task) !== "open") throw new Error(`exocom_offer: offers require an open task, current status is ${collaborationStatus(task)}`);
-			let to_session: string | undefined;
-			if (params.target !== undefined) {
-				to_session = deps.resolveTarget(params.target);
-				if (to_session === identity.from_session) throw new Error("exocom_offer: target cannot be this session");
-			}
-			const offerId = randomUUID();
-			const expires_at = new Date(identity.now + params.expiresInMinutes * 60_000).toISOString();
-			const frame: ExocomSemanticFrame = {
-				kind: "offer", ...frameIdentity(identity), work_key: params.work_key, task_id: params.task_id, offer_id: offerId, expires_at,
-				...(to_session === undefined ? {} : { to_session }), msg_id: randomUUID(),
-			};
-			const sent = await deps.dispatch(frame);
-			const targetLabel = params.target === undefined ? "pool" : params.target;
-			return toolResult(`exocom: offered ${params.work_key} to ${targetLabel} · task_id=${params.task_id} · expires ${expires_at} · msg_id=${sent.msg_id}${dispatchNotice(sent.peerWakeDeferred === true)}`, {
-				action: "offer", work_key: params.work_key, task_id: params.task_id, offer_id: offerId, msg_id: sent.msg_id,
-				expires_at, ...(to_session === undefined ? {} : { to_session }), ...dispatchDetails(sent.peerWakeDeferred === true),
-			});
-		},
-		renderCall(args, theme, context) {
-			const pending = renderPendingCall("exocom offer", theme, context);
-			if (pending) return pending;
-			return new Text(`${theme.fg("toolTitle", theme.bold("exocom offer "))}${theme.fg("accent", normalizeMetadataText(args.work_key, 80, "work"))}`, 0, 0);
-		},
-		renderResult: renderLiteralToolResult,
 	});
 
 	pi.registerTool({

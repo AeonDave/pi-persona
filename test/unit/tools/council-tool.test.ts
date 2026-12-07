@@ -7,7 +7,9 @@ import { fenceUntrusted } from "../../../src/core/fence.ts";
 import { PersistenceNudge } from "../../../src/core/nudge.ts";
 import { AsyncRunTracker, buildCompletionReport, renderCompletion } from "../../../src/engine/async.ts";
 import { emptyUsage } from "../../../src/engine/stream.ts";
+import { runInFlow, type FlowScope } from "../../../src/flow/scope.ts";
 import { Semaphore } from "../../../src/orchestration/parallel.ts";
+import { createRunBudget } from "../../../src/orchestration/run-budget.ts";
 import { strategyCatalog } from "../../../src/orchestration/strategy.ts";
 import type { AgentResult } from "../../../src/orchestration/types.ts";
 import { parsePersona, type Persona } from "../../../src/persona/persona.ts";
@@ -40,20 +42,20 @@ function councilTool(): { description: string; parameters: { properties: Record<
 test("an explicit method request takes precedence over routine council sizing", () => {
 	const { description } = councilTool();
 	assert.doesNotMatch(description, /before any significant choice/i);
-	assert.match(description, /method the user requests, including for small tasks/i);
-	assert.match(description, /otherwise convene when the configured method adds value/i);
+	assert.match(description, /method the user asks for, even on a small task/i);
+	assert.match(description, /otherwise convene when a method adds value/i);
 });
 
 test("a profile's panel needs only its question; found items and known items have distinct routes", () => {
 	const { description } = councilTool();
-	assert.match(description, /just `question` to run the active persona's council/i);
-	assert.match(description, /`map` when the items must first be found; for items you already know, use one `delegate` tasks\[\] call/);
+	assert.match(description, /`question` alone runs the active persona's council/i);
+	assert.match(description, /Items you already know are one `delegate` tasks\[\] call; `map` is for items that must first be found/);
 });
 
 test("the council description tells the truth about where it runs: background and one wake interactive, inline headless", () => {
 	const { description } = councilTool();
 	assert.match(description, /background/i);
-	assert.match(description, /ONE follow-up carries the ruling/);
+	assert.match(description, /ONE follow-up with the ruling/);
 	assert.match(description, /never poll/i);
 	assert.match(description, /headless sessions return the ruling inline/i);
 	assert.doesNotMatch(description, /runs in the foreground/i, "the old claim is false for an interactive session now");
@@ -433,4 +435,21 @@ test("a supplied required param (name, inline member or persona default) launche
 	const rejected = await switched.interactive({ question: "q", strategy: "judge" });
 	assert.equal(rejected.isError, true);
 	assert.match(rejected.content[0].text, /requires params\.judge/);
+});
+
+test("a council a script convenes takes one run of its flow's budget, and its spend is charged to it", async () => {
+	const h = councilHarness({ result: { agent: "fanout", output: "RULING", usage: { ...emptyUsage(), input: 60, output: 50 }, ok: true } });
+	const flow: FlowScope = { callId: "f1", rootId: "async:flow", onProgress() {}, joined: [], budget: createRunBudget({ maxChildren: 8, budgetTokens: 100, maxConcurrency: 4, timeoutMs: 1_000 }) };
+	const params = { question: "q", strategy: "fanout", members: ["reviewer"] };
+	await runInFlow(flow, async () => {
+		const ruling = await h.tool.execute("f1/1", params, undefined, undefined, { hasUI: true, ui: {} });
+		assert.equal(ruling.isError, false);
+		assert.equal(ruling.details.flowResults[0].output, "RULING");
+		assert.equal(flow.budget.remaining.children, 7);
+
+		const refused = await h.tool.execute("f1/2", params, undefined, undefined, { hasUI: true, ui: {} });
+		assert.equal(refused.isError, true);
+		assert.match(refused.content[0].text, /^flow: the run's token budget \(100\) is spent \(110 tokens used\)/);
+		assert.equal(h.calls.length, 1, "the refused council never started");
+	});
 });

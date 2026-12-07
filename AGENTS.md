@@ -185,8 +185,12 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   cadence; none wake the model. Completions, asks, and unread bus messages keep their
   existing actionable paths.
   Message ids and run ids are separate: `intercom message { messageId }` retrieves retained bus
-  text, `intercom result { to: runId }` retrieves a settled run. Both explicit and automatic inbox
-  drains retain bounded history (256 messages / 256,000 body characters). Ask settlement clears
+  text, or a message still pending in the supervisor's inbox without draining it, and
+  `intercom result { to: runId }` retrieves a settled run. There is no explicit drain: children's
+  messages arrive through the delivery paths, and every automatic drain retains bounded history
+  (256 messages / 256,000 body characters). A burst of blocking asks ships in whole content-sized
+  batches (`completionBatchSize`, shared with the Exocom inbound batch); only one ask larger than
+  the bound is truncated, and `message { messageId }` reads it whole. Ask settlement clears
   unread and buffered prompts; broker errors/cancellation remain correlated to the original request.
 - **Flow** (`src/tools/flow.ts`, `src/flow/{sandbox,scope}.ts`): the model writes a JavaScript script and
   `flow` runs it as ONE tracked background run (receipt now, one completion; headless joins inline). It is
@@ -197,8 +201,12 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   script with `node:vm` or in-process: that would let a persona without `bash` run code.
   `tools.<name>(args)` forwards to Pi's `ctx.executeTool`, so a call a script makes passes the validation,
   `tool_call`/`tool_result` hooks and permission checks of a call the model makes; never add a second
-  admission path. `flow` is `model-only`, so a script cannot start a flow. One ceiling (`FLOW_MAX_CALLS`,
-  256 tool calls) ends a runaway loop. A failed or blocked tool is a value for the script; a script
+  admission path. `flow` is `model-only`, so a script cannot start a flow. `FLOW_MAX_CALLS`
+  (256 tool calls) ends a runaway loop, and the runs a script starts draw on one run budget
+  (`FlowScope.budget`, the `RUN_LIMITS` of any tool run: one count per `delegate` task or `council`,
+  tokens charged when a run it waited for settles). A launch past it is refused as that call's result
+  (`admitFlowRuns`, all of a call's runs or none), never thrown and never a stop: running workers finish
+  and the script returns what it has. A failed or blocked tool is a value for the script; a script
   error, the ceiling, a stop or a stale session ends the flow and stops what it left running.
   `delegate` and `council` called by a script are JOINED: `flowOf(callId)` (`flow/scope.ts`) makes them
   wait through the existing `runs.settle` and return the worker's own text in the nested result's
@@ -321,17 +329,18 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   same-host/same-agent-dir join reference, not authentication. A failed send evicts a peer's registry
   entry (its ledger lease) only when its process is gone; only ask, answer and targeted-offer frames
   cross the wire, every other semantic fact is ledger-only.
-  `EXOCOM_TOOL_NAMES` contains 15 call-time-gated tools: `exocom_list`, `exocom_send`, `exocom_name`,
-  `exocom_claim`, `exocom_ask`, `exocom_answer`, `exocom_decline`, `exocom_wait`, `exocom_release`,
-  `exocom_progress`, `exocom_status`, `exocom_task`, `exocom_offer`, `exocom_publish`, and
-  `exocom_profile`. A joined foreign-workspace peer cannot use `exocom_claim`; write-set task create
+  `EXOCOM_TOOL_NAMES` contains 13 call-time-gated tools: `exocom_list`, `exocom_send`, `exocom_name`,
+  `exocom_claim`, `exocom_ask`, `exocom_answer`, `exocom_wait`, `exocom_release`,
+  `exocom_progress`, `exocom_status`, `exocom_task`, `exocom_publish`, and
+  `exocom_profile`. `exocom_answer` is the only ask closer: `ok: false` declines, with the reason in
+  `evidence`, on the same `answer` frame. A joined foreign-workspace peer cannot use `exocom_claim`; write-set task create
   and pickup also require local scope and callable claim permission. Ledger paths are advisory
   coordination, never filesystem authorization.
   `exocom_task create` declares a voluntary task but does not start work or reserve files. The
   immutable `task_id` is the creation frame's `msg_id`; carry it with `work_key` for take, progress,
   finish, offer and publish so a reused work key cannot select another generation. Write-set pickup
   and its claim are one locked ledger transaction; read-only tasks may be taken from a foreign scope.
-  An optional `exocom_offer` expires in at most 24 hours (one hour by default) and creates no answer
+  An optional `exocom_task` offer expires in at most 24 hours (one hour by default) and creates no answer
   obligation. Use `exocom_ask` for an explicit blocking question. `exocom_publish` shares a bounded,
   explicitly written excerpt, not another session's terminal-result archive. Peer prose is fenced and
   attributed using the registry identity.
@@ -342,8 +351,8 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   During a pending ask, only settlement, `exocom_name`, status, explicit collaboration reads and
   read-only filesystem tools remain available: profile `get` is allowed, but `set` and `clear` are not.
   The gate holds the model's own calls; a nested call (a flow already running) continues, like a running worker.
-  Naming remains metadata and does not answer the ask. Joining requires `canUseBus` plus at least one
-  callable ask closer (`exocom_answer` or `exocom_decline`) and is rechecked on persona changes.
+  Naming remains metadata and does not answer the ask. Joining requires `canUseBus` plus a
+  callable `exocom_answer` and is rechecked on persona changes.
   Accepted postcards pending at `/reload` use a bounded, one-use native session entry
   (`exocom/reload.ts`), bound to the same session, branch, scope and agent directory for five minutes.
   Keep authenticated reply routes, hop counts and pending-message deduplication across that handoff.
@@ -410,7 +419,7 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
 
 - Session clock and event wakes: `timer now` refreshes the run-start clock snapshot; timer alarms
   require an explicit timezone for absolute times. `monitor` runs bounded event-producing programs
-  (`output`) or jobs (`exit`), with both `monitor` and `bash` permissions. Pure lifecycle is in
+  (stdout lines wake the model); `script` runs exit-only jobs. Each needs its own permission and `bash`. Pure lifecycle is in
   `src/core/monitor.ts`, process/delivery adapters in `src/monitor/`; use the existing idle notifier
   and process-tree cleanup. Session-scoped, no restoration on restart. A job, script or output monitor
   settles at process exit plus a bounded output drain (`MONITOR_EXIT_DRAIN_MS`, 250 ms), never the pipe

@@ -20,7 +20,7 @@ Which tools a model can call depends on the session, the active persona and the 
 | Supervisor | `delegate`, `intercom`, `council`, `flow` | Assign work, contact a worker, run a strategy such as MAGI, or run a multi-step script. |
 | Supervisor | `script`, `monitor`, `timer` | Run a background command, react to its output or exit, or schedule a wake. [Jobs and timers](./MONITORS.md) |
 | Supervisor | `code_outline`, `show_image` | Find named declarations and their line ranges, or display a local image in the terminal. Workers can also receive `code_outline`. |
-| Sessions joined to Exocom | [15 Exocom tools](#exocom-collaboration-tools) | Find peers, exchange messages, coordinate tasks and share evidence across independent Pi sessions. |
+| Sessions joined to Exocom | [13 Exocom tools](#exocom-collaboration-tools) | Find peers, exchange messages, coordinate tasks and share evidence across independent Pi sessions. |
 | Workers with the corresponding grant | `contact_supervisor`, `contact_peer` | Contact the supervisor, or send a one-way message to an eligible sibling. |
 
 ## Core API
@@ -53,9 +53,9 @@ hard-fail.
 |---|---|
 | `delegate` tool | spawn one or more sub-agents; interactive sessions always run it in the background (results return as completion follow-ups); headless `pi -p` always blocks and returns results inline. There is no `sync`/`async` parameter. A leg whose tool is silent longer than the idle window (180 s) fails with a message telling you to raise that leg's `timeoutMs`. A `tasks` fan-out's receipt pairs each run id with its call-sign, and one wake covers the whole batch. An optional `thinking` picks that leg's effort level (off…max); omission keeps the agent's own setting and the configured/inherited child default, and results distinguish requested from observed effort |
 | `council` tool | select any installed strategy over a named roster or temporary inline `members`; voting strategies preserve tally and dissent. Interactive sessions run a council in the background, like `delegate`: a receipt with a run id now, ONE completion follow-up with the ruling (`intercom result { to: runId }` for the full payload); headless `pi -p` returns it inline. Use it when the method adds value (vote, arbiter's pick, critique loop, per-item sweep, rival builds), not for plain independent parallel work, which is `delegate`. The strategy list in the tool description is generated from the registry (`when`, positional `roster`, `*` for a required param); a call missing a required param (`judge` and `compete` need `params.judge`) fails at once with `council failed: "<strategy>" requires params.<key> — …` and launches nothing, while an unknown strategy or roster is reported by the run itself, in the completion follow-up. A persona's declared `council:` still resolves when strategy, roster and params are omitted. Per-strategy behaviour (section labels, MAGI reflection fallbacks) is in [`STRATEGIES.md`](./STRATEGIES.md) |
-| `intercom` tool | observe and control internal runs with `peek`, `result`, `steer`, and `stop`; `results` lists saved reports, `conversations` and `forget` manage saved workers; `list`, `inbox`, `message`, `reply`, and `send` drive the coaching bus. There is no `wait`: a finished child wakes the supervisor through the completion follow-up |
+| `intercom` tool | observe and control internal runs with `peek`, `result`, `steer`, and `stop`; `results` lists saved reports, `conversations` and `forget` manage saved workers; `list`, `message`, `reply`, and `send` drive the coaching bus. There is no `wait`: a finished child wakes the supervisor through the completion follow-up |
 | `timer` tool | read the fresh clock with `now`, or schedule an idle wake with `arm`, `cancel`, and `list`; alarms are one-shot and in-memory per session; an armed alarm shows as a row in the agent widget and F9 until it fires or is cancelled |
-| `monitor` tool | run a bounded job (`mode: exit`) or event-producing program (`mode: output`) and wake the supervisor; an active monitor shows as a row in the agent widget and F9 until it ends or is cancelled; see [`MONITORS.md`](./MONITORS.md) |
+| `monitor` tool | run a bounded event-producing program and wake the supervisor on each nonempty stdout line (a job's completion is `script`); an active monitor shows as a row in the agent widget and F9 until it ends or is cancelled; see [`MONITORS.md`](./MONITORS.md) |
 | `script` tool | run an asynchronous command with executable/args or inline shell code; `list`, `stop` and `result` expose active jobs, process-tree cancellation and retained logs; shown under Scripts in the widget and F9 |
 | `flow` tool | run a script the model writes: it calls the session's tools, waits for workers, branches and loops on their results. One background run and one follow-up when it ends (inline headless). See [Flows](#flows) |
 | `models` tool | current-first model shortlist with relative cost bands; a query searches the full eligible catalog in `provider/id` form |
@@ -562,7 +562,7 @@ a live pending ask on the exact child handle, never inferred from its last activ
 | **Observe and control** | any persona | `peek` inspects async sub-agents; `steer` sends a soft correction; `stop` requests cancellation, and `stop { to: "all" }` cancels every running run, `council` and `flow` included (runs already stopping are skipped, never force-cleared in bulk; a slash or mandated run is stopped at shutdown, not by this). The `f9` overlay provides the same controls (`s`, `x`, `X`). Cancelling a worker does not undo existing changes; an unknown id on `result`, `steer` or `stop` returns a miss text listing the known runs |
 | **Retrieve** | any persona | `result { to }` returns one retained run payload (`offset`/`limit` page a bounded view without collecting it; `collect: true` acknowledges whole-body collection of a live run); `result { ref, offset, limit }` reads a page of a retained terminal result after reload; `results` lists retained terminal results with immutable refs; `message { messageId }` returns one retained bus message. History is bounded to 256 messages and 256,000 body characters, terminal results to 128 entries / 8 MiB per session, and retrieval never starts a worker |
 | **Worker conversations** | any persona; continuation still requires delegate permission | `conversations` lists saved workers on this branch and their availability; `forget { to }` explicitly deletes the latest worker conversation and any retained worktree, including unapplied changes. Archived reports remain |
-| **Message bus** | bus allowed; in-process children also require `coaching: true` | broker-connected children and coached in-process children get `contact_supervisor`, subject to explicit empty tool grants and exclusions; progress appears in results and `intercom inbox`, while a blocking `decision` wakes the supervisor for `intercom reply` |
+| **Message bus** | bus allowed; in-process children also require `coaching: true` | broker-connected children and coached in-process children get `contact_supervisor`, subject to explicit empty tool grants and exclusions; progress appears in results, completions and `peek`, while a blocking `decision` wakes the supervisor for `intercom reply` |
 | **Sibling peer comm** | strategy opt-in | `debate` and `pair` members always get one-way `contact_peer`; `map` and `synthesize` add it with `params: { peers: true }` |
 
 Addressing is explicit: `steer` uses a run ID from the delegation receipt, while `send` uses the
@@ -733,9 +733,9 @@ then allowed through (one warning per claim + normalized path, not a standing lo
 
 ### Exocom collaboration tools
 
-The external plane exposes fifteen call-time-gated tools: `exocom_list`, `exocom_send`,
-`exocom_name`, `exocom_claim`, `exocom_ask`, `exocom_answer`, `exocom_decline`, `exocom_wait`,
-`exocom_release`, `exocom_progress`, `exocom_status`, `exocom_task`, `exocom_offer`,
+The external plane exposes thirteen call-time-gated tools: `exocom_list`, `exocom_send`,
+`exocom_name`, `exocom_claim`, `exocom_ask`, `exocom_answer`, `exocom_wait`,
+`exocom_release`, `exocom_progress`, `exocom_status`, `exocom_task`,
 `exocom_publish`, and `exocom_profile`. Persona denials still apply during an active session; a
 foreign-workspace member does not receive usable `exocom_claim` access.
 
@@ -743,23 +743,22 @@ foreign-workspace member does not receive usable `exocom_claim` access.
 |---|---|
 | `exocom_list`, `exocom_send`, `exocom_name` | Discover session-qualified targets, send a one-way postcard, or set this session's display handle. A rename does not change the routing identity. |
 | `exocom_claim`, `exocom_release`, `exocom_progress`, `exocom_status` | Declare advisory repository-relative ownership, release it, add progress, or inspect current ledger state. Claims do not enforce OS-level write access. |
-| `exocom_ask`, `exocom_answer`, `exocom_decline`, `exocom_wait` | Ask a peer, answer or decline an incoming question, or collect a reply. A pending wait can wake a session while it is open. In headless `pi -p`, report the answer as pending if the turn finishes first. |
-| `exocom_task` | Create a voluntary task (creation does not launch a worker), take it, report progress, finish it as `done` or `abandoned`, or inspect retained tasks. Use `list` then `get` for full details. |
-| `exocom_offer` | Send an optional invitation for an open task to a peer or the pool. It expires after one hour by default and at most 24 hours; it never creates an ask or an obligation to answer. |
+| `exocom_ask`, `exocom_answer`, `exocom_wait` | Ask a peer, answer an incoming question (`ok: false` declines it, with the reason as `evidence`), or collect a reply. A pending wait can wake a session while it is open. In headless `pi -p`, report the answer as pending if the turn finishes first. |
+| `exocom_task` | Create a voluntary task (creation does not launch a worker), take it, report progress, finish it as `done` or `abandoned`, offer it, or inspect retained tasks. Use `list` then `get` for full details. `offer` sends an optional invitation for an open task to a peer or the pool; it expires after one hour by default and at most 24 hours, and never creates an ask or an obligation to answer. |
 | `exocom_publish` | Share an explicit bounded evidence excerpt for a task, discover titles/message ids by `work_key`, and retrieve one excerpt by `msg_id`. This does not expose an `intercom` terminal-result archive. |
 | `exocom_profile` | Read, set or clear this session's self-reported capability labels and availability. Up to eight labels of 48 characters each; availability is `available`, `busy`, `away` or unknown. It never grants permission or verifies skill. |
 
 `exocom_task list` is discovery: omit `work_key` and `task_id`, then use the returned identifiers for
 `get` or a task action. Summary pages default to 10 rows; `detail: true` defaults to 5, and an
 explicit detailed limit above 5 is rejected. `exocom_task create` returns `task_id`, which equals
-the creation message id. Carry it with `work_key` for take/progress/finish, offers and evidence
+the creation message id. Carry it with `work_key` for take/progress/finish/offer and evidence
 publication; the key alone is only a lookup name and can be reused after retention. Write-set pickup
 and claim are committed atomically under the ledger lock. Read-only tasks can be taken from another
 workspace scope. A task whose owner leaves becomes stale and cannot be taken over automatically.
 Detailed paths are available through `exocom_task({ action: "get", work_key, task_id })`;
 paginated list summaries may clip the write set.
 
-While an incoming ask is pending, allowed actions are answer/decline, `exocom_name`, status, explicit
+While an incoming ask is pending, allowed actions are `exocom_answer`, `exocom_name`, status, explicit
 collaboration reads (`exocom_task` list/get, `exocom_publish` read, `exocom_profile` get), and
 read-only filesystem tools. Profile edits and other mutations wait until the ask is settled. Identity
 metadata does not settle it. Task, offer and evidence records are each capped at 64 and share a
@@ -1176,7 +1175,8 @@ Every turn is decided by the MAGI triarchy first (no reflection round); present 
 ```
 
 **Coaching** — add `coaching: true` to give children `contact_supervisor`, then read and answer
-progress or decisions with `intercom inbox` and `intercom reply`.
+progress or decisions: progress arrives with the next delegate result, completion or `peek`, a
+blocking decision wakes the supervisor, and `intercom reply` answers it.
 
 **A custom agent** — the body is the worker prompt and the frontmatter sets its capabilities:
 
@@ -1233,6 +1233,8 @@ or imports, so everything it does goes through a tool.
 | Limit | Value |
 |---|---|
 | Tool calls per flow | 256; the next call ends the flow as failed |
+| Runs a script starts | 64 (one per `delegate` task or `council`); a call past it is `ok: false` and starts nothing |
+| Tokens of the runs it waited for | 1,000,000 input and output; once spent, the next launch is `ok: false` |
 | Computation between two awaits | 2 seconds |
 | Memory | 64 MiB |
 | Script size | 64 KiB |

@@ -73,7 +73,7 @@ does not create that obligation. `/exocom` and `/exocom status` inspect the conn
    `task_id`, the immutable creation message ID, alongside its human-selected `work_key`. Before
    taking a write task, use `exocom_task { action: "get", work_key, task_id }` to inspect the complete
    bounded write set; list previews may shorten paths.
-3. Optionally send `exocom_offer { work_key, task_id, target, expiresInMinutes }`. Omitting target
+3. Optionally send `exocom_task { action: "offer", work_key, task_id, target, expiresInMinutes }`. Omitting target
    records a pool invitation for discovery; it does not broadcast a model wake. A targeted offer uses
    the existing signed wake path. Default expiry is one hour, maximum 24 hours. It never creates a
    response obligation; expiration is not acceptance or rejection.
@@ -91,7 +91,7 @@ nothing with an offer, or discuss a conflict in a postcard. If a decision belong
 to that user; there is no automatic arbitration or authority transfer between peers.
 
 Use `exocom_ask` only when a peer's answer must gate the next action. Unlike an offer, an ask constrains
-its addressee until `exocom_answer` or `exocom_decline`. Identity metadata and explicit read actions
+its addressee until `exocom_answer` settles it; `ok: false` declines, with the reason as `evidence`. Identity metadata and explicit read actions
 remain available, and work the addressee already started (a worker, a running flow) continues. `exocom_wait` arms a nonblocking wake; it does not block the current tool call.
 
 ## Publishing evidence

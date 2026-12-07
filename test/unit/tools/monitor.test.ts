@@ -24,9 +24,26 @@ function harness(allowed = true, archive?: any) {
 	return { run, started, cancelled, tool };
 }
 
+test("monitor arm refuses a call that still passes mode, before launch", async () => {
+	const h = harness();
+	for (const mode of ["exit", "output"]) {
+		const result = await h.run({ action: "arm", command: "node", label: "watch", mode });
+		assert.equal(result.details.ok, false);
+		assert.equal(result.content[0].text, "monitor arm takes no mode: it wakes on stdout lines. To be woken when a job exits, use script.");
+	}
+	assert.equal(h.started.length, 0);
+	assert.equal("mode" in (h.tool.parameters as any).properties, false);
+});
+
+test("monitor arms an output watch", async () => {
+	const h = harness();
+	assert.equal((await h.run({ action: "arm", command: "node", label: "watch" })).details.ok, true);
+	assert.equal(h.started[0].mode, "output");
+});
+
 test("monitor requires execution permission before starting a background process", async () => {
 	const h = harness(false);
-	const result = await h.run({ action: "arm", command: "node", args: ["watch.mjs"], label: "build", mode: "exit" });
+	const result = await h.run({ action: "arm", command: "node", args: ["watch.mjs"], label: "build" });
 	assert.equal(result.details.ok, false);
 	assert.equal(h.started.length, 0);
 	assert.match(result.content[0].text, /bash/);
@@ -34,7 +51,7 @@ test("monitor requires execution permission before starting a background process
 
 test("monitor launches an explicit executable and argv in the current workspace", async () => {
 	const h = harness();
-	const result = await h.run({ action: "arm", command: "node", args: ["watch a file.mjs"], label: "watch", mode: "output" });
+	const result = await h.run({ action: "arm", command: "node", args: ["watch a file.mjs"], label: "watch" });
 	assert.equal(result.details.ok, true);
 	assert.equal(h.started[0].cwd, "D:/project");
 	assert.deepEqual(h.started[0].args, ["watch a file.mjs"]);
@@ -43,17 +60,17 @@ test("monitor launches an explicit executable and argv in the current workspace"
 
 test("monitor says the truth in a headless run instead of inviting the model to end its turn", async () => {
 	const h = harness();
-	const headless = await h.run({ action: "arm", command: "node", label: "watch", mode: "exit" }, undefined, false);
+	const headless = await h.run({ action: "arm", command: "node", label: "watch" }, undefined, false);
 	assert.equal(headless.details.ok, true);
 	assert.match(headless.content[0].text, /Headless pi -p: the process exits when this turn settles/);
 	assert.doesNotMatch(headless.content[0].text, /wakes you by itself/);
-	const ui = await h.run({ action: "arm", command: "node", label: "watch", mode: "exit" }, undefined, true);
+	const ui = await h.run({ action: "arm", command: "node", label: "watch" }, undefined, true);
 	assert.match(ui.content[0].text, /end your turn; it wakes you by itself/);
 });
 
 test("monitor does not arm on an already aborted tool call", async () => {
 	const h = harness();
-	const result = await h.run({ action: "arm", command: "node", label: "watch", mode: "output" }, AbortSignal.abort());
+	const result = await h.run({ action: "arm", command: "node", label: "watch" }, AbortSignal.abort());
 	assert.equal(result.details.ok, false);
 	assert.equal(h.started.length, 0);
 });
@@ -62,9 +79,8 @@ test("monitor validates action arguments instead of launching malformed requests
 	const h = harness();
 	for (const params of [
 		{ action: "unexpected", command: "node" },
-		{ action: "arm", command: "node", label: "watch" },
-		{ action: "arm", command: "node", label: "watch", mode: "exit", timeoutSeconds: Number.NaN },
-		{ action: "arm", command: "node", label: "watch", mode: "exit", args: [2] },
+		{ action: "arm", command: "node", label: "watch", timeoutSeconds: Number.NaN },
+		{ action: "arm", command: "node", label: "watch", args: [2] },
 		{ action: "cancel" },
 	]) assert.equal((await h.run(params)).details.ok, false);
 	assert.equal(h.started.length, 0);
@@ -80,12 +96,11 @@ test("monitor schema documents the aggregate argv bound", () => {
 	const { tool } = harness();
 	const args = (tool.parameters as any).properties.args;
 	assert.match(String(args.description), /24[,_ ]?000/);
-	assert.match(String(tool.description), /24[,_ ]?000/);
 });
 
 test("monitor retrieves retained logs without starting work or requiring bash execution", async () => {
 	const record = {
-		version: 1, entry: { id: "monitor-old-1", label: "build", mode: "exit" },
+		version: 1, entry: { id: "monitor-old-1", label: "build" },
 		outcome: "exit", text: "process exited with exit code 1", stdout: "built\n", stderr: "untrusted diagnostic\n", truncated: true,
 	};
 	const h = harness(false, { result: (id: string) => id === record.entry.id ? record : undefined, list: () => [record] });
@@ -139,12 +154,13 @@ test("recovered monitor log reads neutralize bidi, escapes and Unicode separator
 });
 
 test("monitor description makes session-wide archive visibility explicit", () => {
-	assert.match(String(harness().tool.description), /whole session tree.*sibling conversation branches/i);
-	assert.match(String(harness().tool.description), /branch navigation does not hide captures/i);
+	assert.match(String(harness().tool.description), /lists the session's retained logs \(every branch\)/);
 });
 
 test("monitor description is a wake source, not a wait", () => {
-	assert.match(String(harness().tool.description), /not a wait.*`timer`.*sub-agents and Exocom wake you/i);
+	const description = String(harness().tool.description);
+	assert.match(description, /a fixed time is `timer`; sub-agents and Exocom wake you on their own/);
+	assert.match(description, /never poll result to wait/);
 });
 
 function renderHarness() {
@@ -161,17 +177,17 @@ function renderHarness() {
 	return tool;
 }
 
-const armResult = async (tool: any) => tool.execute("call", { action: "arm", command: "node", label: "build finished", mode: "output" }, undefined, undefined, { cwd: "D:/project" });
+const armResult = async (tool: any) => tool.execute("call", { action: "arm", command: "node", label: "build finished" }, undefined, undefined, { cwd: "D:/project" });
 
-test("monitor arm result card collapses to mode and a relative deadline — the call line owns the label", async () => {
+test("monitor arm result card collapses to a relative deadline — the call line owns the label", async () => {
 	const tool = renderHarness();
 	const result = await armResult(tool);
 	assert.equal(result.details.ok, true);
 	assert.equal(result.details.id, "monitor-1");
 	assert.equal(result.details.label, "build finished");
-	assert.equal(result.details.mode, "output");
+	assert.equal(result.details.mode, undefined);
 	const before = JSON.stringify(result);
-	const args = { action: "arm", command: "node", label: "build finished", mode: "output" };
+	const args = { action: "arm", command: "node", label: "build finished" };
 	assert.equal(stripVTControlCharacters(tool.renderCall(args, plainTheme).render(200).join("\n")).trimEnd(), "monitor arm build finished");
 	const request = { ...args, command: "node", args: ["check build.mjs", ""] };
 	const call = (expanded: boolean) => stripVTControlCharacters(tool.renderCall(request, plainTheme, { expanded, keyHint: () => "alt+e to expand" }).render(200).join("\n"));
@@ -189,7 +205,7 @@ test("monitor arm result card collapses to mode and a relative deadline — the 
 	}
 	const raw = tool.renderResult(result, { expanded: false }, plainTheme, { isError: false, args }).render(200).join("\n");
 	const collapsed = stripVTControlCharacters(raw);
-	assert.match(collapsed, /^armed · output · deadline in \d/, "only facts the call line does not carry");
+	assert.match(collapsed, /^armed · deadline in \d/, "only facts the call line does not carry");
 	assert.doesNotMatch(collapsed, /build finished/);
 	for (const width of [100, 60]) assert.ok(tool.renderResult(result, { expanded: false }, plainTheme, { isError: false, args }).render(width).every((row: string) => row.length <= width));
 	assert.doesNotMatch(collapsed, /wakes on relevant stdout lines|wakes you by itself|sleep, poll/);
@@ -210,18 +226,17 @@ test("monitor arm card expands to the complete literal receipt", async () => {
 
 test("monitor failed arms and non-arm actions render through the shared literal renderer", async () => {
 	const tool = renderHarness();
-	const failed = await tool.execute("call", { action: "arm", command: "node", label: "watch", mode: "nonsense" }, undefined, undefined, { cwd: "D:/project" });
+	const failed = await tool.execute("call", { action: "arm", command: "node", label: "watch", timeoutSeconds: 0 }, undefined, undefined, { cwd: "D:/project" });
 	assert.equal(failed.details.ok, false);
 	assert.equal(failed.details.label, undefined, "bounded card fields are added to arm success only");
-	assert.equal(failed.details.mode, undefined);
 	const raw = tool.renderResult(failed, { expanded: false }, plainTheme, { isError: true }).render(200).join("\n");
 	const collapsed = stripVTControlCharacters(raw);
 	assert.match(collapsed, /^failed/);
-	assert.match(collapsed, /output or exit/);
+	assert.match(collapsed, /timeoutSeconds/);
 	assert.doesNotMatch(collapsed, /armed /);
 	assert.ok(collapsed.split("\n").length <= 6, "failed arm stays a bounded collapsed card");
 	const expandedFailure = stripVTControlCharacters(tool.renderResult(failed, { expanded: true }, plainTheme, { isError: true }).render(400).join("\n"));
-	assert.match(expandedFailure, /output or exit/);
+	assert.match(expandedFailure, /timeoutSeconds/);
 	const cancel = await tool.execute("call", { action: "cancel", id: "monitor-1" }, undefined, undefined, { cwd: "D:/project" });
 	const cancelCard = stripVTControlCharacters(tool.renderResult(cancel, { expanded: false }, plainTheme, { isError: false }).render(200).join("\n"));
 	assert.match(cancelCard, /Cancelled monitor-1/);

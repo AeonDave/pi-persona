@@ -259,7 +259,34 @@ test("work receipts omit expansion hints when the complete payload fits", async 
 	assert.equal(card, result.content[0].text);
 });
 
-for (const [name, field] of [["exocom_ask", "question"], ["exocom_answer", "evidence"], ["exocom_decline", "reason"]] as const) {
+test("exocom_answer with ok=false is the decline: same answer frame, decline wording on result and card", async () => {
+	const h = harness();
+	assert.deepEqual([...h.tools.keys()].sort(), ["exocom_answer", "exocom_ask", "exocom_claim", "exocom_progress", "exocom_release", "exocom_status", "exocom_wait"], "exocom_answer is the only ask closer");
+	const schema = h.tools.get("exocom_answer").parameters as { required?: string[]; properties: { evidence: { minLength?: number; description?: string } } };
+	assert.ok(schema.required?.includes("evidence"));
+	assert.equal(schema.properties.evidence.minLength, 1);
+	assert.match(schema.properties.evidence.description ?? "", /reason when ok is false/);
+	const tool = h.tools.get("exocom_answer");
+	const args = { work_key: "review-auth", ask_id: "ask-9", ok: false, evidence: "Outside my slice" };
+	const result = await tool.execute("decline", args);
+	const frame = h.dispatched[0];
+	assert.equal(frame?.kind, "answer");
+	if (frame?.kind !== "answer") return;
+	assert.deepEqual(
+		{ ask_id: frame.ask_id, work_key: frame.work_key, ok: frame.ok, evidence: frame.evidence },
+		{ ask_id: "ask-9", work_key: "review-auth", ok: false, evidence: "Outside my slice" },
+	);
+	assert.match(result.content[0].text, new RegExp(`^exocom: declined ask-9 · msg_id=${frame.msg_id}$`));
+	assert.equal(result.details.ok, false);
+	const card = tool.renderResult(result, { expanded: false }, plainTheme, { args, isError: false }).render(200)
+		.map((line: string) => stripVTControlCharacters(line).trimEnd()).join("\n");
+	assert.match(card, /decline recorded/);
+	assert.match(card, /Outside my slice/);
+	const answered = await tool.execute("answer", { ...args, ok: true, evidence: "Looks right" });
+	assert.match(answered.content[0].text, /^exocom: answered ask-9 · ok=true · msg_id=/);
+});
+
+for (const [name, field] of [["exocom_ask", "question"], ["exocom_answer", "evidence"]] as const) {
 	test(`${name} previews and expands the submitted ${field} from the native tool call`, async () => {
 		const h = harness({ dispatch: async (frame) => ({ msg_id: frame.msg_id, peerWakeDeferred: true }) });
 		const tool = h.tools.get(name);
@@ -288,7 +315,7 @@ test("every work-tool renderer marks native host failures as errors", async (t) 
 		fg: (color: string, text: string) => `<${color}>${text}</${color}>`,
 		bold: (text: string) => text,
 	};
-	for (const name of ["exocom_claim", "exocom_ask", "exocom_answer", "exocom_decline", "exocom_wait", "exocom_release", "exocom_progress", "exocom_status"]) {
+	for (const name of ["exocom_claim", "exocom_ask", "exocom_answer", "exocom_wait", "exocom_release", "exocom_progress", "exocom_status"]) {
 		await t.test(name, () => {
 			const tool = h.tools.get(name);
 			const result = { content: [{ type: "text", text: `${name} failed\u0007\u001b[2J` }], details: {} };

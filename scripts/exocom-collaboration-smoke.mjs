@@ -147,7 +147,7 @@ try {
 		return record;
 	}
 	note(`model=${modelRef} thinking=${thinking}; disposable independent sessions`);
-	const a = await bounded(open("coordinator", ["exocom_name", "exocom_list", "exocom_task", "exocom_offer", "exocom_publish"]), "open coordinator");
+	const a = await bounded(open("coordinator", ["exocom_name", "exocom_list", "exocom_task", "exocom_publish"]), "open coordinator");
 	const b = await bounded(open("reader", ["read", "exocom_name", "exocom_list", "exocom_task", "exocom_publish"]), "open reader");
 	assert.equal(readAll(agentDir, hash).length, 2, "Both independent sessions must publish presence");
 	const bPrompt = [
@@ -162,7 +162,7 @@ try {
 	const aPrompt = [
 		"This is a bounded Exocom smoke test. Name yourself SmokeCoordinator with exocom_name, then use exocom_list to discover SmokeReader.",
 		"Create exactly one READONLY task using exocom_task create: work_key arithmetic-smoke, write_set [], description 'Inspect fixture.txt readonly, compute alpha+beta, and publish a short evidence excerpt; do not modify files.'",
-		"Use the returned task_id to send one exocom_offer to SmokeReader's exact qualified target from exocom_list. This is optional collaboration, not an ask.",
+		"Use the returned task_id to send one exocom_task offer to SmokeReader's exact qualified target from exocom_list. This is optional collaboration, not an ask.",
 		"Then end this turn. Do not take the task yourself, poll, sleep, write, ask, delegate, or send any additional messages.",
 	].join("\n");
 	await bounded(a.session.prompt(aPrompt), "coordinator task+offer");
@@ -188,7 +188,7 @@ try {
 	assert.equal(excerpt.from_session, task.taken.from_session);
 	const succeeded = (record, name, action) => record.calls.filter((call) => call.name === name && (!action || call.args.action === action) && call.result && !call.isError);
 	assert.equal(succeeded(a, "exocom_task", "create").length, 1);
-	assert.equal(succeeded(a, "exocom_offer").length, 1);
+	assert.equal(succeeded(a, "exocom_task", "offer").length, 1);
 	for (const action of ["list", "get", "take", "finish"]) assert.equal(succeeded(b, "exocom_task", action).length, 1, `Reader actual ${action} event required exactly once`);
 	assert.equal(succeeded(b, "read").length, 1);
 	assert.equal(resolve(workspace, succeeded(b, "read")[0].args.path), join(workspace, "fixture.txt"), "Actual model read must target the isolated fixture");

@@ -59,7 +59,7 @@ writeFileSync(
 const prompt = [
 	`This is a persistent ${source} reliability smoke test. Follow the exact order below.`,
 	"1. Call timer with action=now first. This is a required fresh-clock check.",
-	`2. Immediately call ${source} with action=${launchAction}, ${scriptMode ? "" : "mode=output, maxEvents=1, "}timeoutSeconds=45, and this exact local adapter:`,
+	`2. Immediately call ${source} with action=${launchAction}, ${scriptMode ? "" : "maxEvents=1, "}timeoutSeconds=45, and this exact local adapter:`,
 	`   command=${JSON.stringify(process.execPath)}`,
 	`   args=${JSON.stringify([adapterPath, gatePath, marker])}`,
 	`   label=RPC ${source} smoke adapter`,

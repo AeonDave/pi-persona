@@ -262,7 +262,7 @@ and control contracts; merging them into a universal task engine would hide thos
   Startup checks the disposed state after each asynchronous handoff before opening telemetry;
   late authentication or Exocom reconciliation cannot acquire resources after Persona teardown.
 - **`src/tools/`** — `delegate.ts`, `intercom.ts`, `exocom.ts` (the `exocom_list`/`exocom_send`
-  tools), `exocom-work.ts` (claim/ask/answer/decline/wait/release/progress). **`src/ui/`** — agent tree/overlay, model picker, `inspector-frame.ts` + `window-chrome.ts` (the one window frame and its title/rule/field/legend conventions), `wake-rows.ts` (the monitor/timer → tree-row projection), `presentation.ts` (the shared
+  tools), `exocom-work.ts` (claim/ask/answer/wait/release/progress). **`src/ui/`** — agent tree/overlay, model picker, `inspector-frame.ts` + `window-chrome.ts` (the one window frame and its title/rule/field/legend conventions), `wake-rows.ts` (the monitor/timer → tree-row projection), `presentation.ts` (the shared
   card-compaction/sanitization helpers behind the projection rules below), `usage.ts`
   (token/usage formatting, `ChildUsageLedger` / `toToolUsage` — sub-agent spend is
   attached as Pi `toolResult.usage` so the footer and pi-theme-1337's frame count it;
@@ -906,9 +906,15 @@ for the supervisor and for explicit retrieval; the default TUI projection is del
   notification;
 - drained bus messages have a separate session-local retention window: at most 256 messages and
   256,000 body characters across the bus, FIFO eviction. `intercom { action: "message", messageId:
-  "<message-id>" }` retrieves a retained message; it never interprets a message id as a run id.
+  "<message-id>" }` retrieves a retained message, or reads a message still pending in the
+  supervisor's inbox without draining it; it never interprets a message id as a run id.
   Oversized or evicted messages return an unavailable diagnostic — retention is not durable evidence
   storage;
+- blocking asks are delivered in whole batches sized by content (`completionBatchSize`, the same
+  function as the Exocom inbound batch): the leading asks that render within the 12,000-character
+  bound ship together and the rest stay queued for the next delivery, so no ask is cut or dropped. A
+  single ask larger than the bound keeps its head and tail (the tail carries the reply id) and its
+  marker points at `intercom { action: "message", messageId: "<ask id>" }` for the whole text;
 - a completion delivery includes unread non-blocking bus notes in its existing wake, so a worker
   finishing before the periodic inbox check cannot strand its last progress message. The combined
   report keeps the 12,000-character bound and retains message IDs for explicit retrieval. Inbox
@@ -1214,7 +1220,7 @@ Ledger-backed asks, answers and offers retain their own lifecycle.
 `exocom_ask` resolves its target through the live registry to a raw session id, never a display name.
 Attribution is resolved by `from_session`, never the envelope's self-reported `from_name`.
 
-A pending ask gates the participant to `exocom_answer`/`exocom_decline`, `exocom_name` identity
+A pending ask gates the participant to `exocom_answer` (`ok: false` declines), `exocom_name` identity
 metadata, `exocom_status`, explicit collaboration reads (`exocom_task` list/get, `exocom_publish`
 read, `exocom_profile` get), and read-only filesystem tools. Profile `set`/`clear` and all other
 mutations remain unavailable until the ask is settled. The gate holds the model's own calls: work
@@ -1234,9 +1240,8 @@ another same-user process, and not a delegate/council or task/run replacement.
   from another cwd (Pi's flag API can't express an optional-value boolean, so the extension recovers
   the equals form from raw argv). Unknown/malformed/conflicting codes fail closed rather than falling
   back to the caller's workspace; selection is frozen for the session. Participation also requires
-  the active persona's `canUseBus` plus at least one obligation closer
-  (`exocom_answer`/`exocom_decline`), re-evaluated on every persona switch — a persona that loses
-  either leaves the registry rather than advertising a peer that could be permanently wedged by an
+  the active persona's `canUseBus` plus the obligation closer `exocom_answer`, re-evaluated on every
+  persona switch — a persona that loses either leaves the registry rather than advertising a peer that could be permanently wedged by an
   inbound ask, and rejoins once an admissible persona is active. OFF ⇒ no bind, no registry entry, no
   tools registered.
 - **Discovery — a scope-selected file registry, not an elected hub.** A persistent alias map under
@@ -1259,8 +1264,9 @@ another same-user process, and not a delegate/council or task/run replacement.
   paths are never implicitly shared.
 - **Postcards, asks and offers have different obligations.** `exocom_send` returns a `msg_id`
   immediately; a reply is another `exocom_send` with `in_reply_to` set. `target: "*"` broadcasts
-  postcards best-effort. `exocom_ask` commits a targeted question that must be answered or declined;
-  `exocom_wait` arms a bounded idle wake rather than blocking. `exocom_offer` is an optional,
+  postcards best-effort. `exocom_ask` commits a targeted question that must be answered or declined
+  (`exocom_answer` with `ok: false`); `exocom_wait` arms a bounded idle wake rather than blocking.
+  `exocom_task` action `offer` is an optional,
   expiring invitation to consider an open task, targeted to one peer or the pool; it creates no ask,
   no answer obligation and no work authorization. Its default lifetime is one hour, capped at 24 hours.
   Signed immediate-wake frames are signals; the ledger remains authoritative when delivery is deferred.
@@ -1282,7 +1288,7 @@ another same-user process, and not a delegate/council or task/run replacement.
   only in the workspace that owns the selected scope, so a member whose home workspace differs from
   the scope cannot `exocom_claim` or create/pick up a write-set task (the tool and the ledger
   transaction both enforce the scope). It can still read shared tasks/evidence, take read-only tasks,
-  send postcards, ask, answer/decline, and release its own asks. Multi-repository write coordination
+  send postcards, ask, answer (including decline), and release its own asks. Multi-repository write coordination
   would need a versioned resource namespace; paths from unrelated repositories are never compared as
   if they named the same files.
 - **Reply routing is session-stable.** `exocom_list` shows human display names (`name`/`name#2`);
@@ -1323,13 +1329,13 @@ another same-user process, and not a delegate/council or task/run replacement.
   double-trigger a turn. An exchange's LENGTH is instead bounded prompt-side: the per-turn peer brief
   (`core/brief.ts`) carries a relevance bound — send only what changes what someone does — deliberately
   not a round count, since a counter can't see whether a round still serves the work.
-- **Fifteen tools are lazy and fail closed.** `EXOCOM_TOOL_NAMES` lists `exocom_list`, `exocom_send`,
-  `exocom_name`, `exocom_claim`, `exocom_ask`, `exocom_answer`, `exocom_decline`, `exocom_wait`,
-  `exocom_release`, `exocom_progress`, `exocom_status`, `exocom_task`, `exocom_offer`,
+- **Thirteen tools are lazy and fail closed.** `EXOCOM_TOOL_NAMES` lists `exocom_list`, `exocom_send`,
+  `exocom_name`, `exocom_claim`, `exocom_ask`, `exocom_answer`, `exocom_wait`,
+  `exocom_release`, `exocom_progress`, `exocom_status`, `exocom_task`,
   `exocom_publish`, and `exocom_profile`. Each tool rechecks effective persona capabilities at call
   time; the live accessor and active-tool set also deny calls once the plane stops, since Pi has no
   dynamic tool-unregister API. A joined foreign-scope peer has no `exocom_claim`. Admission requires
-  `canUseBus` and at least one callable ask closer, because every published peer may receive a durable
+  `canUseBus` and a callable `exocom_answer`, because every published peer may receive a durable
   ask and must retain a way to settle it.
 - **Collaboration and profile retention are bounded.** The ledger retains at most 64 tasks, 64 offers,
   and 64 evidence excerpts with a 128 KiB aggregate collaboration-state budget. Task descriptions cap
@@ -1510,7 +1516,7 @@ User-facing contract: [REFERENCE.md#flows](REFERENCE.md#flows).
 - **Sandbox** (`src/flow/sandbox.ts`): QuickJS compiled to WebAssembly (`quickjs-wasi`, pinned to the
   version Pi uses, loaded on the first call). The guest has the JavaScript built-ins plus `tools`, `log`
   and `args`; `process`, `require`, `import`, `fetch` and timers do not exist, and only JSON crosses the
-  boundary. Limits: 256 tool calls (`FLOW_MAX_CALLS`), 64 MiB, 2 s of computation between awaits (waiting
+  boundary. Limits: 256 tool calls (`FLOW_MAX_CALLS`), one run budget for what the script starts (below), 64 MiB, 2 s of computation between awaits (waiting
   does not count), 64 KiB of source, 1 MiB of result. Unlike a strategy (I2), a script is isolated; `node:vm`
   is not a boundary and must not replace the VM.
 - **Admission**: `tools.<name>(args)` forwards to Pi's `ctx.executeTool` with the flow's own stop signal,
@@ -1535,6 +1541,13 @@ User-facing contract: [REFERENCE.md#flows](REFERENCE.md#flows).
   still a background leg interactively) and takes its own launch slot; a joined `delegate` saves no
   conversation for continuation. The flow root takes no slot, has no usage of its own and is not classed
   as a writer; a `council` a script calls still takes one slot and is classed as a writer.
+- **Run budget**: everything a script starts draws on one budget (`FlowScope.budget`, a `RunBudget`
+  with the `RUN_LIMITS` of any tool run): one count per `delegate` task or `council`, and the tokens of
+  each run the script waited for, charged when it settles. `admitFlowRuns` takes all of a call's runs or
+  none, after every other refusal of that call. A launch past the budget is the call's own `ok: false`
+  result: nothing is thrown, no running worker is stopped, and the script returns what it has. A
+  `council` keeps its own budget for its members; the token charge is what bounds them here. The token
+  budget is an admission threshold on completed usage, so runs already started can pass it.
 - **Spend**: a nested result is not stored, and Pi folds its usage into the calling result only while
   that call is open; a background flow's call has already returned. So a call a script makes (`delegate`,
   `council`, `intercom result`) bills nothing on its own result. A headless flow's own result carries the

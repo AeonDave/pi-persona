@@ -476,7 +476,7 @@ test("concurrent engines produce globally-unique child bus handles (no collision
 			},
 		});
 	await Promise.all([mk().run({ agent: "a", name: "Moss", task: "t" }), mk().run({ agent: "a", name: "Moss", task: "t" })]);
-	for (const m of bus.take("supervisor")) { seen.push(m.from); assert.equal(m.fromLabel, "Moss"); }
+	for (const m of bus.takeWhere("supervisor", () => true)) { seen.push(m.from); assert.equal(m.fromLabel, "Moss"); }
 	assert.equal(seen.length, 2, "both children reached the supervisor");
 	assert.equal(new Set(seen).size, 2, `handles must be unique across engines, got ${seen.join(", ")}`);
 });
@@ -1525,7 +1525,7 @@ test("inproc steer metadata tracks only this child’s blocking supervisor ask",
 	assert.equal(steer.isWaitingForSupervisor?.(), false);
 	const asking = contact.execute("ask", { kind: "decision", message: "choose" }, undefined, undefined, undefined as never);
 	assert.equal(steer.isWaitingForSupervisor?.(), true);
-	const [envelope] = bus.take("supervisor");
+	const [envelope] = bus.takeWhere("supervisor", () => true);
 	assert.ok(envelope?.expectsReply);
 	assert.equal(bus.reply(envelope!.id, "choice"), true);
 	await asking;
@@ -1572,7 +1572,7 @@ test("inproc steer waiting state is isolated between simultaneous same-agent han
 	const asking = controls[0]!.contact.execute("ask", { kind: "decision", message: "only child A" }, undefined, undefined, undefined as never);
 	assert.equal(steers.filter((fn) => fn.isWaitingForSupervisor?.()).length, 1, "only the asking child's exact handle is pending");
 	assert.equal(steers.some((fn) => fn.isWaitingForSupervisor?.() === false), true);
-	const envelope = bus.take("supervisor").find((item) => item.expectsReply);
+	const envelope = bus.takeWhere("supervisor", () => true).find((item) => item.expectsReply);
 	assert.ok(envelope);
 	bus.reply(envelope!.id, "done");
 	await asking;
@@ -1601,7 +1601,7 @@ test("inproc engine injects contact_supervisor when a bus + coaching are provide
 	assert.ok(contact, "contact_supervisor was injected as a custom tool");
 	// The child uses it → the message lands in the supervisor's inbox tagged with a unique handle.
 	await contact!.execute("c1", { kind: "progress", message: "halfway" }, undefined, undefined, undefined as never);
-	const inbox = bus.take("supervisor");
+	const inbox = bus.takeWhere("supervisor", () => true);
 	assert.equal(inbox[0]?.text, "halfway");
 	assert.match(inbox[0]?.from ?? "", /^a#/, "from = a unique per-run child handle");
 	assert.equal(bus.participants().includes(inbox[0]!.from), false, "the child handle is unregistered after the run");

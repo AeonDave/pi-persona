@@ -23,8 +23,8 @@ import { type InstanceDescriptor, type PeerDescriptor } from "../telemetry/contr
 import type { TelemetryProducer } from "../telemetry/producer.ts";
 import {
 	boundExocomInboundBatch,
+	completionBatchSize,
 	EXOCOM_INBOX_MAX,
-	exocomInboundBatchSize,
 	exocomInboundDisposition,
 	formatExocomQueuedBatchToast,
 	sanitizePeerField,
@@ -508,8 +508,8 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 				// Deliver whole peer messages — as many as one wake renders untruncated — and retain the
 				// rest in FIFO order; truncating a coalesced burst would silently lose communication that
 				// has no other retrieval path. Sized by content, so the drain keeps pace with ordinary
-				// traffic instead of being pinned to one message per wake (see exocomInboundBatchSize).
-				maxBatchItems: (items) => exocomInboundBatchSize(items.map((item) => item.text)),
+				// traffic instead of being pinned to one message per wake (see completionBatchSize).
+				maxBatchItems: (items) => completionBatchSize(items.map((item) => item.text)),
 				setTimer: (fn, ms) => {
 					const h = setTimeout(fn, ms);
 					h.unref?.();

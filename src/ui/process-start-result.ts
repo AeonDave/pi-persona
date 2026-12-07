@@ -8,7 +8,6 @@ interface ProcessStart {
 	verb: "armed" | "started";
 	/** Omitted when the call line above already names it: the receipt carries only new facts. */
 	label?: string;
-	mode?: string;
 	expiresAtEpochMs?: number;
 }
 
@@ -22,7 +21,6 @@ export function renderProcessStartResult(
 	if (!start || options.expanded || (context?.isError ?? result.isError ?? false)) return renderLiteralToolResult(result, options, theme, context);
 	const left = typeof start.expiresAtEpochMs === "number" && Number.isFinite(start.expiresAtEpochMs) ? start.expiresAtEpochMs - Date.now() : undefined;
 	const facts = [
-		...(start.mode ? [start.mode] : []),
 		...(left === undefined ? [] : [left > 0 ? `deadline in ${formatDuration(left)}` : "deadline reached"]),
 	];
 	const label = start.label ? compactInlineText(start.label, { maxChars: 120 }) : "";

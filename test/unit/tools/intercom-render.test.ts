@@ -147,13 +147,14 @@ test("saved result ref renders on Pi and standalone calls without consulting the
 	assert.equal(trackerLookups, 0, "saved refs never bind to current run IDs or aliases");
 });
 
-test("intercom schema teaches exact bus handles, run-id routing, and engine-specific contact availability", () => {
+test("intercom schema teaches exact bus handles and run-id routing, each in one place", () => {
 	const { tool } = toolWith(archiveHarness().archive);
-	assert.match(tool.description, /exact child bus handle.*list/i);
-	assert.match(tool.description, /steer.*exact run ID.*displayed run alias is presentation only/i);
-	assert.match(tool.description, /in-process.*coaching.*peer opt-in/i);
-	assert.match(tool.description, /child-process.*broker.*bus capability/i);
-	assert.match(tool.parameters.properties.to.description, /exact child bus handle.*list/i);
+	assert.match(tool.description, /`send` leaves a running worker a note \(its handle is in `list`\)/);
+	const to = tool.parameters.properties.to.description;
+	assert.match(to, /exact run id.*a displayed alias is a label, not a route/i);
+	assert.match(to, /send: exact bus handle from `list`/);
+	// Which workers can contact the supervisor is said where it matters: the hint on `list` when coaching is off.
+	assert.doesNotMatch(tool.description, /coaching|broker/i);
 });
 
 test("results collapsed: compact purpose line with the retained count, then a bounded listing", async () => {

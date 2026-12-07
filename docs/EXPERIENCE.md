@@ -178,7 +178,7 @@ not an OS file lock. A peer that joined from another workspace can take read-onl
 that claim paths in the selected workspace. Use `exocom_task get` to inspect the complete write set;
 the paginated list is a summary.
 
-Use `exocom_offer` for a non-blocking invitation that expires by itself; it creates no obligation
+Use `exocom_task` action `offer` for a non-blocking invitation that expires by itself; it creates no obligation
 to answer. Use `exocom_ask` when a specific decision is needed and the recipient must answer or
 decline. A pending ask temporarily permits settlement, `exocom_name`, `exocom_status`, explicit
 read actions (task list/get, evidence read and profile get), and read-only filesystem tools.

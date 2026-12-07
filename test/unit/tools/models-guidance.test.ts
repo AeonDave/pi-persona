@@ -19,13 +19,13 @@ function modelsToolDescription(): string {
 	return description;
 }
 
-test("models tool describes omission and explicit supervisor selection without promising precedence", () => {
+test("models tool says what a listing proves and leaves the selection rules to the per-turn brief", () => {
 	const description = modelsToolDescription();
-	assert.match(description, /Omitting `model` preserves saved per-persona role\/agent assignments, then the agent frontmatter model and engine defaults/);
-	assert.match(description, /does not necessarily select the supervisor model/);
-	assert.match(description, /intentionally choose the supervisor's current model.*exact provider\/id.*only when explicitly authorized/i);
-	assert.match(description, /Never silently switch providers or billing routes/i);
-	assert.doesNotMatch(description, /omit.*inherit the working session model/i);
+	assert.match(description, /a listed model is not proof your account can use it/);
+	assert.match(description, /a cost band, not quality, speed or effort/);
+	assert.match(description, /Never switch provider or billing route unless the user asked/);
+	// What omitting `model` selects is stated once, in the delegation brief (core/brief.ts).
+	assert.doesNotMatch(description, /omit/i);
 });
 
 // ── presentation contract: compact collapsed counts line, shared literal expansion ──────────

@@ -5,11 +5,13 @@ import { writeSetPathError } from "../core/ownership.ts";
 
 const TOKEN = { minLength: 1, maxLength: 128, pattern: "^[A-Za-z0-9._:-]+$" } as const;
 export const TaskParams = Type.Object({
-	action: Type.Union([Type.Literal("create"), Type.Literal("take"), Type.Literal("progress"), Type.Literal("finish"), Type.Literal("list"), Type.Literal("get")], {
+	action: Type.Union([Type.Literal("create"), Type.Literal("take"), Type.Literal("progress"), Type.Literal("finish"), Type.Literal("offer"), Type.Literal("list"), Type.Literal("get")], {
 		description: "Choose list to discover tasks (do not pass work_key or task_id); use get with both identifiers returned by create/list to inspect one exact task generation.",
 	}),
-	work_key: Type.Optional(Type.String({ ...TOKEN, description: "Required for create, take, progress, finish, and get. Omit for list. Pair with task_id for an existing task." })),
-	task_id: Type.Optional(Type.String({ ...TOKEN, description: "Generation id returned by create or list. Required with work_key for take, progress, finish, and get; omit for create and list." })),
+	work_key: Type.Optional(Type.String({ ...TOKEN, description: "Required for every action except list. Omit for list. Pair with task_id for an existing task." })),
+	task_id: Type.Optional(Type.String({ ...TOKEN, description: "Generation id returned by create or list. Required with work_key for take, progress, finish, offer, and get; omit for create and list." })),
+	target: Type.Optional(Type.String({ minLength: 1, maxLength: 80, description: "Offer only: one peer's target from exocom_list (never *); omit for the pool." })),
+	expiresInMinutes: Type.Optional(Type.Integer({ minimum: 1, maximum: 1_440, description: "Offer only: expiry, default 60." })),
 	description: Type.Optional(Type.String({ minLength: 1, maxLength: 2_048 })),
 	write_set: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 256 }), { maxItems: 64 })),
 	note: Type.Optional(Type.String({ minLength: 1, maxLength: 4_096 })),
@@ -17,12 +19,6 @@ export const TaskParams = Type.Object({
 	offset: Type.Optional(Type.Integer({ minimum: 0, maximum: 64 })),
 	limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 20, description: "Rows per page: defaults to 10 for summaries or 5 when detail=true. Detailed pages allow at most 5." })),
 	detail: Type.Optional(Type.Boolean({ description: "Include peer-authored task/progress prose. Detailed lists default to 5 rows and reject an explicit limit above 5." })),
-});
-export const OfferParams = Type.Object({
-	work_key: Type.String({ ...TOKEN }),
-	task_id: Type.String({ ...TOKEN }),
-	target: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
-	expiresInMinutes: Type.Optional(Type.Integer({ minimum: 1, maximum: 1_440 })),
 });
 export const PublishParams = Type.Object({
 	action: Type.Union([Type.Literal("publish"), Type.Literal("read")]),
@@ -64,13 +60,14 @@ export type TaskInput =
 	| { action: "create"; work_key: string; description: string; write_set: string[] }
 	| { action: "take"; work_key: string; task_id: string }
 	| { action: "progress"; work_key: string; task_id: string; note: string }
-	| { action: "finish"; work_key: string; task_id: string; note: string; outcome: "done" | "abandoned" };
+	| { action: "finish"; work_key: string; task_id: string; note: string; outcome: "done" | "abandoned" }
+	| { action: "offer"; work_key: string; task_id: string; target: string | undefined; expiresInMinutes: number };
 
 export function parseTaskInput(input: unknown): TaskInput {
 	const tool = "exocom_task";
 	const value = objectInput(tool, input);
-	if (typeof value.action !== "string" || !["create", "take", "progress", "finish", "list", "get"].includes(value.action)) invalid(tool, "action", "must be create, take, progress, finish, list, or get");
-	const action = value.action as "create" | "take" | "progress" | "finish" | "list" | "get";
+	if (typeof value.action !== "string" || !["create", "take", "progress", "finish", "offer", "list", "get"].includes(value.action)) invalid(tool, "action", "must be create, take, progress, finish, offer, list, or get");
+	const action = value.action as "create" | "take" | "progress" | "finish" | "offer" | "list" | "get";
 	if (action === "list") {
 		exactKeys(tool, value, ["action", "offset", "limit", "detail"]);
 		const offset = value.offset === undefined ? 0 : value.offset;
@@ -99,6 +96,7 @@ export function parseTaskInput(input: unknown): TaskInput {
 		}
 		return { action, work_key, description, write_set: write_set as string[] };
 	}
+	if (action === "offer") return parseOffer(value);
 	const work_key = tokenField(tool, "work_key", value.work_key);
 	if (action === "take") {
 		exactKeys(tool, value, ["action", "work_key", "task_id"]);
@@ -113,23 +111,23 @@ export function parseTaskInput(input: unknown): TaskInput {
 	return { action, work_key, task_id: tokenField(tool, "task_id", value.task_id), note: boundedString(tool, "note", value.note, 4_096), outcome: value.outcome };
 }
 
-export function parseOfferInput(input: unknown) {
-	const value = objectInput("exocom_offer", input);
-	exactKeys("exocom_offer", value, ["work_key", "task_id", "target", "expiresInMinutes"]);
-	const work_key = tokenField("exocom_offer", "work_key", value.work_key);
-	const task_id = tokenField("exocom_offer", "task_id", value.task_id);
+function parseOffer(value: RecordValue): Extract<TaskInput, { action: "offer" }> {
+	const tool = "exocom_task offer";
+	exactKeys(tool, value, ["action", "work_key", "task_id", "target", "expiresInMinutes"]);
+	const work_key = tokenField(tool, "work_key", value.work_key);
+	const task_id = tokenField(tool, "task_id", value.task_id);
 	let target: string | undefined;
 	if (value.target !== undefined) {
-		const raw = boundedString("exocom_offer", "target", value.target, 80);
-		if (raw === "*") invalid("exocom_offer", "target", "must name one peer, never *");
-		if (!/^[^\p{Cc}\p{Zl}\p{Zp}<>]+$/u.test(raw) || raw !== raw.trim()) invalid("exocom_offer", "target", "must exactly match a clean public target from exocom_list");
+		const raw = boundedString(tool, "target", value.target, 80);
+		if (raw === "*") invalid(tool, "target", "must name one peer, never *");
+		if (!/^[^\p{Cc}\p{Zl}\p{Zp}<>]+$/u.test(raw) || raw !== raw.trim()) invalid(tool, "target", "must exactly match a clean public target from exocom_list");
 		target = raw;
 	}
 	const expiresInMinutes = value.expiresInMinutes === undefined ? 60 : value.expiresInMinutes;
 	if (!Number.isInteger(expiresInMinutes) || (expiresInMinutes as number) < 1 || (expiresInMinutes as number) > 1_440) {
-		invalid("exocom_offer", "expiresInMinutes", "must be an integer from 1 to 1440");
+		invalid(tool, "expiresInMinutes", "must be an integer from 1 to 1440");
 	}
-	return { work_key, task_id, target, expiresInMinutes: expiresInMinutes as number };
+	return { action: "offer", work_key, task_id, target, expiresInMinutes: expiresInMinutes as number };
 }
 
 export type PublishInput =

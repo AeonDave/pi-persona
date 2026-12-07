@@ -3,11 +3,12 @@
  * child's `contact_supervisor`). Pure core: maps an action over the {@link InProcessBus}
  * and formats a readable result; the extension wraps it in a `pi.registerTool` so the
  * supervisor can, while async children run:
- *   - `list`  — who is reachable (running children + peers)
- *   - `inbox` — read (drain) what children have reported / asked
- *   - `reply` — answer a child's blocking `need_decision`/`interview_request` by id
- *   - `send`  — push a one-way note to a running child
+ *   - `list`    — who is reachable (running children + peers)
+ *   - `message` — read one child message whole by id (delivered, or still pending), without draining
+ *   - `reply`   — answer a child's blocking `need_decision`/`interview_request` by id
+ *   - `send`    — push a one-way note to a running child
  *
+ * Children's messages reach the supervisor on their own (delivery paths, not an action here).
  * Pure (takes the bus + self handle), so it is unit-tested without a live model.
  */
 
@@ -16,10 +17,10 @@ import { sanitizeDisplayLabel } from "../core/display-label.ts";
 import { fenceUntrusted } from "../core/fence.ts";
 
 export interface IntercomParams {
-	action: "list" | "inbox" | "message" | "reply" | "send";
+	action: "list" | "message" | "reply" | "send";
 	/** `send` target child handle. */
 	to?: string;
-	/** `message` target — the id shown in an inbox message line. */
+	/** `message` target — the id shown in a delivered message. */
 	messageId?: string;
 	/** `reply` target — the message id of the child's pending ask. */
 	askId?: string;
@@ -36,7 +37,6 @@ export interface IntercomDetails {
 	/** Exact accepted outgoing message, retained for literal history expansion. */
 	sentMessage?: string;
 	peers?: string[];
-	messages?: Envelope[];
 	message?: Envelope;
 	messageId?: string;
 	totalPeers?: number;
@@ -85,7 +85,6 @@ export function formatIntercomSender(message: Pick<Envelope, "from" | "fromLabel
 
 /** One bounded readable line per inbox message; decision/interview lines always show sender + id. */
 export function formatInbox(messages: Envelope[], opts?: InboxFormatOptions): string {
-	if (messages.length === 0) return "(no new messages from sub-agents)";
 	const maxMessageChars = Math.max(128, opts?.maxMessageChars ?? MAX_INBOX_MESSAGE_CHARS);
 	const maxBatchChars = Math.max(512, opts?.maxBatchChars ?? MAX_INBOX_BATCH_CHARS);
 	// Reserve a small footer so the batch can state how much was omitted without pushing the
@@ -133,10 +132,6 @@ export function runIntercom(params: IntercomParams, bus: InProcessBus, self: str
 				},
 			};
 		}
-		case "inbox": {
-			const messages = bus.take(self);
-			return { text: formatInbox(messages), details: { action: "inbox", messages, ok: true } };
-		}
 		case "message": {
 			if (!params.messageId) {
 				return { text: "intercom message needs { messageId: <message id> }. To message a running child use steer { to: <run id>, message }.", details: { action: "message", ok: false } };
@@ -144,11 +139,12 @@ export function runIntercom(params: IntercomParams, bus: InProcessBus, self: str
 			if (params.messageId.length > MAX_INTERCOM_REF_CHARS) {
 				return { text: `intercom messageId exceeds the ${MAX_INTERCOM_REF_CHARS}-character limit.`, details: { action: "message", ok: false } };
 			}
-			const message = bus.retrieve(params.messageId, self);
+			// A delivered message is retained; one still waiting in the supervisor's own inbox is read in place.
+			const message = bus.retrieve(params.messageId, self) ?? bus.pending(self).find((pending) => pending.id === params.messageId);
 			const displayMessageId = sanitizeDisplayLabel(params.messageId, "message");
 			if (!message) {
 				return {
-					text: `No retained message with id "${displayMessageId}" — it may still be pending, expired, exceeded the retention limit, or never have been delivered (check "inbox").`,
+					text: `No retained message with id "${displayMessageId}" — it may have expired, exceeded the retention limit, or never have been delivered.`,
 					details: { action: "message", ok: false },
 				};
 			}
@@ -183,7 +179,7 @@ export function runIntercom(params: IntercomParams, bus: InProcessBus, self: str
 					},
 				}
 				: {
-						text: `No pending ask with id "${displayAskId}". Only pending asks can receive a reply; progress messages cannot. Check "inbox" for a current reply id; the ask may have settled or the id may be incorrect.`,
+						text: `No pending ask with id "${displayAskId}". Only pending asks can receive a reply; progress messages cannot. The ask may have settled or the id may be incorrect.`,
 						details: { action: "reply", ok: false },
 					};
 		}

@@ -169,7 +169,7 @@ test("a client send frame lands in the supervisor's bus inbox", async () => {
 		send({ t: "send", to: "supervisor", kind: "progress", text: "halfway there", msgId: M1, expectsReply: false });
 		await waitFor(() => bus.hasPending("supervisor"));
 
-		const [env] = bus.take("supervisor");
+		const [env] = bus.takeWhere("supervisor", () => true);
 		assert.equal(env?.from, "child#1");
 		assert.equal(env?.text, "halfway there");
 		assert.equal(env?.expectsReply, false);
@@ -190,7 +190,7 @@ test("a client send{expectsReply} resolves via bus.reply and the client gets a r
 		send({ t: "send", to: "supervisor", kind: "decision", text: "left or right?", msgId: M1, expectsReply: true });
 		await waitFor(() => bus.hasPending("supervisor"));
 
-		const [env] = bus.take("supervisor");
+		const [env] = bus.takeWhere("supervisor", () => true);
 		assert.ok(env);
 		assert.equal(env?.expectsReply, true);
 		assert.equal(bus.reply(env!.id, "left"), true);

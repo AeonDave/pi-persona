@@ -10,6 +10,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { AsyncRun, ProgressReading } from "../engine/async.ts";
+import type { RunBudget } from "../orchestration/run-budget.ts";
 import type { FailureKind } from "../orchestration/types.ts";
 
 export interface FlowScope {
@@ -21,6 +22,29 @@ export interface FlowScope {
 	onProgress(leg: string, progress: ProgressReading): void;
 	/** Ids of the runs the script waited for. Their spend is billed on the flow's own result. */
 	joined: string[];
+	/** What every run the script starts draws on: the run count and token total of one tool run. */
+	budget: RunBudget;
+}
+
+/**
+ * Take the runs one call would start from the flow's budget, all of them or none. A refusal is the
+ * call's result, so the script decides what to return; nothing is started and nothing running is stopped.
+ */
+export function admitFlowRuns(flow: FlowScope, runs: number): string | undefined {
+	const { limits, remaining } = flow.budget;
+	const most = `${limits.maxChildren} run${limits.maxChildren === 1 ? "" : "s"}`;
+	const next = "Return what the script has; a new flow starts a new budget.";
+	if (runs > remaining.children && remaining.children > 0) {
+		return `flow: this call would start ${runs} runs and the flow's budget has ${remaining.children} of ${limits.maxChildren} left. Start fewer, or return what the script has.`;
+	}
+	for (let taken = 0; taken < runs; taken++) {
+		const stop = flow.budget.admit();
+		if (!stop) continue;
+		return stop.limit === "maxChildren"
+			? `flow: the script has started its ${most}, the most one flow may start. ${next}`
+			: `flow: ${stop.error}. ${next}`;
+	}
+	return undefined;
 }
 
 /** One joined run as the script receives it: the worker's own text, never the fenced report. */

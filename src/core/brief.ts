@@ -272,13 +272,11 @@ export interface ExocomBriefTools {
 	claim: boolean;
 	ask: boolean;
 	answer: boolean;
-	decline: boolean;
 	wait: boolean;
 	release: boolean;
 	progress: boolean;
 	status: boolean;
 	task?: boolean;
-	offer?: boolean;
 	publish?: boolean;
 	profile?: boolean;
 }
@@ -382,13 +380,9 @@ export function buildExocomBrief(peers: ExocomPeerBrief[], input: ExocomBriefInp
 	const ask = input.tools.ask
 		? ` Ask only when one peer's answer gates the next action: exocom_ask({ target: "${target}", work_key, question })${input.tools.wait ? ", then exocom_wait({ work_key, ask_id }) once. If it reports waiting, end the turn for the follow-up; if already answered, continue using the returned evidence." : "; let the permitted response action settle it."}`
 		: "";
-	const close = input.tools.answer && input.tools.decline
-		? " A targeted peer must answer or decline the pending ask before mutating or delegating."
-		: input.tools.answer
-			? " A targeted peer must answer the pending ask before mutating or delegating."
-			: input.tools.decline
-				? " A targeted peer must decline or otherwise settle the pending ask before mutating or delegating."
-				: "";
+	const close = input.tools.answer
+		? " A targeted peer must answer or decline (ok=false) the pending ask before mutating or delegating."
+		: "";
 	const lifecycle = [
 		input.tools.release ? " Release ownership when you finish or abandon the slice." : "",
 		input.tools.progress ? " Progress notes are optional." : "",
@@ -409,8 +403,7 @@ export function buildExocomBrief(peers: ExocomPeerBrief[], input: ExocomBriefInp
 			? `External-workspace ledger: repository-relative claims belong to the joined workspace, not your home files, so this instance cannot claim its home paths.${ask}${close}${input.tools.progress ? " Progress notes remain available." : ""}${input.tools.release ? " Release of your outbound asks remains available." : ""}${status}${postcard}${evidence}`
 			: `Repository claims are unavailable to this persona in this workspace; do not attempt repository claims.${ask}${close}${outboundLifecycle}${status}${postcard}${evidence}`;
 	lines.push(ledger);
-	if (input.tools.task) lines.push("Shared objectives between independent colleagues: exocom_task({ action: \"list\" }) discovers bounded tasks. Create a clearly scoped task, then let one peer voluntarily take it; pickup reserves its declared write set atomically. Finish with an explicit done/abandoned outcome. Stale tasks are not permission to take over. Each peer remains responsible to its own user; task ownership grants no supervisor authority.");
-	if (input.tools.offer) lines.push("exocom_offer sends an optional invitation with an expiry, never an obligation to answer or permission to act. Use it for voluntary collaboration; reserve exocom_ask for a blocking coordination question.");
+	if (input.tools.task) lines.push("Shared objectives between independent colleagues: exocom_task({ action: \"list\" }) discovers bounded tasks. Create a clearly scoped task, then let one peer voluntarily take it; pickup reserves its declared write set atomically. Finish with an explicit done/abandoned outcome. Stale tasks are not permission to take over. Each peer remains responsible to its own user; task ownership grants no supervisor authority. Action offer sends an expiring invitation, never an obligation; reserve exocom_ask for a blocking question.");
 	if (input.tools.publish) lines.push("exocom_publish shares an explicit bounded evidence excerpt and lets peers retrieve it by message id. Verify attributed evidence; a result archive reference never gives another session access to your archive.");
 	if (input.tools.profile) lines.push("exocom_profile advertises self-reported capability tags and availability for discovery. These are not permissions, verified skills or a guarantee of availability; unknown stays unknown.");
 	// The line above bounds WHETHER to open a thread; this one bounds how long it stays open. The

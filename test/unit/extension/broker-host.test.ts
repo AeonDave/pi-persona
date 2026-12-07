@@ -50,7 +50,7 @@ test("brokered worker preserves supervisor-assigned sender name through child re
 	bus.register("operator#7"); // real broker host's client-registration step
 	assert.equal(bus.send("operator#7", "supervisor", "hello"), true);
 	deps.unregister("operator#7");
-	const message = bus.take("supervisor")[0];
+	const message = bus.takeWhere("supervisor", () => true)[0];
 	assert.equal(message?.from, "operator#7");
 	assert.equal(message?.fromLabel, "Moss");
 	await broker.close();

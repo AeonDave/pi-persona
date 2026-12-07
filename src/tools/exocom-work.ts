@@ -1,5 +1,5 @@
 /**
- * Collaboration tools over the work ledger: claim / ask / answer / decline / wait / progress / release.
+ * Collaboration tools over the work ledger: claim / ask / answer (ok=false declines) / wait / progress / release.
  * Wait is non-blocking (MCP cap) — it arms a wake like `timer`.
  */
 import { randomUUID } from "node:crypto";
@@ -39,14 +39,8 @@ const AskParams = Type.Object({
 const AnswerParams = Type.Object({
 	ask_id: Type.String({ ...TOKEN, description: "The ask_id being answered." }),
 	work_key: Type.String({ ...TOKEN, description: "Work key of the ask." }),
-	ok: Type.Boolean({ description: "Whether the ask is satisfied." }),
-	evidence: Type.String({ minLength: 1, maxLength: 8_192, description: "Evidence or decline reason." }),
-});
-
-const DeclineParams = Type.Object({
-	ask_id: Type.String({ ...TOKEN, description: "The ask_id being declined." }),
-	work_key: Type.String({ ...TOKEN, description: "Work key of the ask." }),
-	reason: Type.Optional(Type.String({ minLength: 1, maxLength: 8_192, description: "Why this session declines." })),
+	ok: Type.Boolean({ description: "True answers the ask; false declines it." }),
+	evidence: Type.String({ minLength: 1, maxLength: 8_192, description: "Evidence, or the reason when ok is false." }),
 });
 
 const WaitParams = Type.Object({
@@ -95,7 +89,7 @@ function result(text: string, details: Record<string, unknown>) {
 	return { content: [{ type: "text" as const, text }], details };
 }
 
-function renderWorkMessage(field: "question" | "evidence" | "reason", summary: string): NonNullable<ToolDefinition["renderResult"]> {
+function renderWorkMessage(field: "question" | "evidence", summary: string): NonNullable<ToolDefinition["renderResult"]> {
 	return (result, options, theme, context) => {
 		const args = context?.args as Partial<Record<typeof field, unknown>> | undefined;
 		const message = args?.[field];
@@ -104,7 +98,7 @@ function renderWorkMessage(field: "question" | "evidence" | "reason", summary: s
 			return renderLiteralToolResult(result, options, theme, context);
 		}
 		const full = result.content.filter((part) => part.type === "text").map((part) => part.text).join("\n");
-		const outcome = field === "evidence" && details.ok === false ? "negative answer recorded" : summary;
+		const outcome = field === "evidence" && details.ok === false ? "decline recorded" : summary;
 		const compact = details.peerWakeDeferred === true ? `${outcome} · peer wake deferred` : outcome;
 		return renderOutgoingMessageReceipt(message, { compact, full }, options, theme, context);
 	};
@@ -181,7 +175,7 @@ export function registerExocomWorkTools(pi: ExtensionAPI, deps: ExocomWorkDeps):
 	pi.registerTool({
 		name: "exocom_answer",
 		label: "exocom answer",
-		description: "Answer a pending ask addressed to this session. Drops the ask and wakes the asker's wait.",
+		description: "Answer a pending ask addressed to this session; ok=false declines it. Drops the ask and wakes the asker's wait.",
 		parameters: AnswerParams,
 		async execute(_id, params: Static<typeof AnswerParams>) {
 			const { from_session, from_name, ts } = identity();
@@ -192,8 +186,9 @@ export function registerExocomWorkTools(pi: ExtensionAPI, deps: ExocomWorkDeps):
 			};
 			const dispatched = await deps.dispatch(frame);
 			const deferred = dispatched.peerWakeDeferred === true;
+			const outcome = params.ok ? `answered ${params.ask_id} · ok=true` : `declined ${params.ask_id}`;
 			return result(
-				`exocom: answered ${params.ask_id} · ok=${params.ok} · msg_id=${dispatched.msg_id}${deferred ? " · ledger committed; peer wake deferred" : ""}`,
+				`exocom: ${outcome} · msg_id=${dispatched.msg_id}${deferred ? " · ledger committed; peer wake deferred" : ""}`,
 				{ ask_id: params.ask_id, msg_id: dispatched.msg_id, ok: params.ok, ...(deferred ? { peerWakeDeferred: true } : {}) },
 			);
 		},
@@ -203,33 +198,6 @@ export function registerExocomWorkTools(pi: ExtensionAPI, deps: ExocomWorkDeps):
 			return new Text(`${theme.fg("toolTitle", theme.bold("exocom answer "))}${theme.fg("accent", normalizeMetadataText(args.ask_id, 80, "ask"))}`, 0, 0);
 		},
 		renderResult: renderWorkMessage("evidence", "answer recorded"),
-	});
-
-	pi.registerTool({
-		name: "exocom_decline",
-		label: "exocom decline",
-		description: "Decline a pending ask addressed to this session (answer with ok=false).",
-		parameters: DeclineParams,
-		async execute(_id, params: Static<typeof DeclineParams>) {
-			const { from_session, from_name, ts } = identity();
-			const frame: ExocomSemanticFrame = {
-				kind: "answer", ask_id: params.ask_id, work_key: params.work_key,
-				from_session, from_name, ok: false, evidence: params.reason ?? "declined",
-				msg_id: randomUUID(), ts,
-			};
-			const dispatched = await deps.dispatch(frame);
-			const deferred = dispatched.peerWakeDeferred === true;
-			return result(
-				`exocom: declined ${params.ask_id} · msg_id=${dispatched.msg_id}${deferred ? " · ledger committed; peer wake deferred" : ""}`,
-				{ ask_id: params.ask_id, msg_id: dispatched.msg_id, ok: false, ...(deferred ? { peerWakeDeferred: true } : {}) },
-			);
-		},
-		renderCall(args, theme, context) {
-			const pending = renderPendingCall("exocom decline", theme, context);
-			if (pending) return pending;
-			return new Text(`${theme.fg("toolTitle", theme.bold("exocom decline "))}${theme.fg("accent", normalizeMetadataText(args.ask_id, 80, "ask"))}`, 0, 0);
-		},
-		renderResult: renderWorkMessage("reason", "decline recorded"),
 	});
 
 	pi.registerTool<typeof WaitParams, Record<string, unknown>>({

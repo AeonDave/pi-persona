@@ -41,7 +41,7 @@ test("notifier retries keep unread progress until the combined send succeeds", a
 });
 
 test("already read messages and active asks are never drained or redelivered", async () => {
-	const h = harness(); h.bus.send("worker", "supervisor", "ALREADY READ"); h.bus.take("supervisor");
+	const h = harness(); h.bus.send("worker", "supervisor", "ALREADY READ"); h.bus.takeWhere("supervisor", () => true);
 	const pendingAsk = h.bus.ask("worker", "supervisor", "LIVE QUESTION");
 	try {
 		h.deliver("completion", []);

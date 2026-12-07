@@ -94,11 +94,15 @@ export function formatExocomQueuedBatchToast(items: readonly ExocomQueuedToast[]
 export function boundExocomInboundBatch(items: readonly string[]): string {
 	return boundCompletionSurface(
 		items.join("\n\n"),
-		"exocom inbound batch truncated; remaining peer messages stay queued for later delivery",
+		"exocom inbound message truncated: it is larger than one delivery carries",
 	);
 }
 
-export function exocomInboundBatchSize(items: readonly string[]): number {
+/** How many LEADING items of a queue one delivery carries untruncated: the largest prefix whose
+ *  `\n\n`-joined text stays within the completion bound, never fewer than one. The rest stay queued
+ *  for a later delivery. Shared by the planes whose items have no other retrieval path (Exocom
+ *  inbound messages, a child's blocking asks). */
+export function completionBatchSize(items: readonly string[]): number {
 	let chars = 0;
 	let count = 0;
 	for (const item of items) {
@@ -190,11 +194,6 @@ export function compactNameList(names: readonly string[], max = 8): string {
 	const clean = names.map((name) => compactInlineText(name, { maxChars: 80 })).filter((name) => name.length > 0);
 	if (clean.length <= max) return clean.join(", ");
 	return `${clean.slice(0, max).join(", ")}, +${clean.length - max} more`;
-}
-
-export function fenceIntercomOutcome(out: { text: string; details: { action: string; messages?: unknown[] } }, fence: (t: string) => string): string {
-	const untrusted = out.details.action === "inbox" && (out.details.messages?.length ?? 0) > 0;
-	return untrusted ? fence(out.text) : out.text;
 }
 
 export function coachingDisabledHint(personaName: string | undefined): string {

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { AsyncRunTracker, buildCompletionReport, buildPeekDigest, isAsyncRunStalled, STALL_FLAG_MS, type AsyncRun } from "../../../src/engine/async.ts";
 import { emptyUsage } from "../../../src/engine/stream.ts";
 import { Semaphore } from "../../../src/orchestration/parallel.ts";
+import { createRunBudget } from "../../../src/orchestration/run-budget.ts";
 import type { AgentResult } from "../../../src/orchestration/types.ts";
 import { ChildUsageLedger } from "../../../src/ui/usage.ts";
 import { AgentTree } from "../../../src/ui/agent-tree.ts";
@@ -294,7 +295,7 @@ test("a flow takes no launch slot and is not classed as a writer; a council take
 
 test("a run a flow's script waits for is not billed on the nested result: the flow's own result claims it", async () => {
 	const h = harness();
-	const scope = { callId: "call-1", rootId: "async:flow", onProgress: () => {}, joined: [] as string[] };
+	const scope = { callId: "call-1", rootId: "async:flow", onProgress: () => {}, joined: [] as string[], budget: createRunBudget({ maxChildren: 64, budgetTokens: 1_000, maxConcurrency: 4, timeoutMs: 1_000 }) };
 	const p = parked();
 	const id = h.runs.launch({ kind: "council", label: "council", task: "t", inline: true, flow: scope }, p.work);
 	const settling = h.runs.settle([id], undefined, undefined, scope);
@@ -305,13 +306,14 @@ test("a run a flow's script waits for is not billed on the nested result: the fl
 	assert.deepEqual((await settling).usage, emptyUsage());
 	assert.equal(h.childUsage.pending().input, 7, "the spend is still unbilled");
 	assert.deepEqual(scope.joined, [id]);
+	assert.equal(scope.budget.remaining.tokens, 990, "the flow's budget is charged what the run used");
 	assert.equal((await h.runs.settle(scope.joined, undefined)).usage.input, 7, "the flow's own result carries it");
 	assert.equal(h.childUsage.pending().input, 0);
 });
 
 test("a council a flow's script convenes is a row under the flow's row", async () => {
 	const h = harness();
-	const scope = { callId: "call-1", rootId: "async:flow", onProgress: () => {}, joined: [] as string[] };
+	const scope = { callId: "call-1", rootId: "async:flow", onProgress: () => {}, joined: [] as string[], budget: createRunBudget({ maxChildren: 64, budgetTokens: 1_000, maxConcurrency: 4, timeoutMs: 1_000 }) };
 	const nested = parked();
 	const own = parked();
 	const nestedId = h.runs.launch({ kind: "council", label: "council", task: "t", inline: true, flow: scope }, nested.work);

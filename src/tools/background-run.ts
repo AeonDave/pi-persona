@@ -14,6 +14,7 @@
  *  - A flow takes NO slot: its script only calls tools, and the runs those calls launch take their own.
  *    A flow that held one would deadlock on its first worker at `maxConcurrency` 1.
  *  - Token budgets, the child limit and the fork-bomb guard live in that SDK and the engine, untouched.
+ *    A flow has a budget of its own for the runs its script starts (`FlowScope.budget`).
  */
 import { END_TURN_NOTE } from "../core/brief.ts";
 import type { ChildUsage } from "../engine/stream.ts";
@@ -76,7 +77,7 @@ export interface BackgroundRuns {
 	 *  this return replaces, and bill their usage once. `onSettled` sees each settle as (done, total).
 	 *  For a call a `flow`'s script made, it bills nothing: a nested result is not stored, and Pi folds its
 	 *  usage into the calling result only while that call is open. The flow's own result claims the run
-	 *  (`FlowScope.joined`). */
+	 *  (`FlowScope.joined`); its budget is charged here, which bills nothing. */
 	settle(ids: readonly string[], signal: AbortSignal | undefined, onSettled?: (done: number, total: number) => void, flow?: FlowScope): Promise<{ runs: AsyncRun[]; usage: ChildUsage }>;
 }
 
@@ -161,7 +162,10 @@ export function createBackgroundRuns(d: BackgroundRunDeps): BackgroundRuns {
 			signal?.removeEventListener("abort", stopAll);
 		}
 		d.completionNotifier.discard((pending) => ids.includes(pending.id)); // this return IS the delivery
-		if (flow) return { runs, usage: emptyUsage() };
+		if (flow) {
+			for (const run of runs) flow.budget.charge(run.result?.usage ?? emptyUsage());
+			return { runs, usage: emptyUsage() };
+		}
 		const usage = d.childUsage.accountMany(runs.map((run) => ({ key: run.id, usage: run.result?.usage ?? emptyUsage() })));
 		d.publishPersonaCost();
 		return { runs, usage };

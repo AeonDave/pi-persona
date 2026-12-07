@@ -21,15 +21,14 @@ export function registerMonitorTool(pi: ExtensionAPI, d: MonitorToolDeps): void 
 	pi.registerTool({
 		name: "monitor",
 		label: "Monitor",
-		description: "Watch a job, file, log or system event using a background program. arm starts command (an executable) with args in the current workspace; no implicit shell. The argument list allows up to 64 literal arguments, each up to 8192 characters and 24,000 characters in total. mode=output wakes on nonempty stdout lines; write an adapter that prints only relevant changes. mode=exit wakes once when the launched job finishes. Returns immediately; continue independent work, then end your turn: events wake you automatically. Requires monitor AND bash permission. Default: one event, ten-minute deadline; max eight monitors, twenty events each, twenty-four hours. list shows active watches; result without id lists retained session logs, result with id reads a bounded log and outcome (also after reload/resume), full=true reads the complete retained capture; reading does not consume a queued wake. Do not poll result to wait. Logs span the whole session tree, including sibling conversation branches; branch navigation does not hide captures. They are bounded session artifacts, not complete unlimited transcripts. cancel stops the owned process tree and queued wakes. Keep this Pi session open; watches stop on session shutdown/reload, and a headless `pi -p` run exits after its turn. A wake source, not a wait: for a fixed time use `timer`; sub-agents and Exocom wake you on their own.",
+		description: "Watch a file, log or system event with a background program. arm starts command (an executable, no implicit shell) with args in the workspace and wakes you on each nonempty stdout line, so write an adapter that prints only relevant changes. A job's completion is `script`, a fixed time is `timer`; sub-agents and Exocom wake you on their own. Returns at once: work on, then end your turn, and never poll result to wait. Needs monitor AND bash permission. Default one event and a ten-minute deadline; at most eight monitors, twenty events each, twenty-four hours. list shows active watches; result without id lists the session's retained logs (every branch), with id reads a bounded log and outcome (also after reload/resume), full=true the whole retained capture, without consuming a queued wake. cancel stops the process tree and its queued wakes. Watches stop on session shutdown/reload; a headless `pi -p` run exits after its turn.",
 		parameters: Type.Object({
 			action: Type.Union([Type.Literal("arm"), Type.Literal("list"), Type.Literal("cancel"), Type.Literal("result")]),
 			command: Type.Optional(Type.String({ minLength: 1, maxLength: 4096, description: "arm: executable, e.g. node, python or powershell.exe. Use args for script paths and arguments. Required." })),
-			args: Type.Optional(Type.Array(Type.String({ maxLength: 8192 }), { maxItems: 64, description: "arm: literal argv (up to 64 arguments, each up to 8192 characters; combined argument strings maximum 24000 characters). For shell syntax, explicitly launch the appropriate shell and pass a script file." })),
+			args: Type.Optional(Type.Array(Type.String({ maxLength: 8192 }), { maxItems: 64, description: "arm: literal argv (at most 64 arguments of 8192 characters, 24000 in total). For shell syntax, launch a shell with a script file." })),
 			label: Type.Optional(Type.String({ minLength: 1, maxLength: 120, description: "arm: short purpose, e.g. build finished or new application error. Required." })),
-			mode: Type.Optional(Type.Union([Type.Literal("output"), Type.Literal("exit")], { description: "arm: output for event-producing watchers; exit for job completion. Required." })),
 			timeoutSeconds: Type.Optional(Type.Number({ minimum: 1, maximum: 86400, description: "arm: lifetime deadline, default 600 seconds. Expiry stops the process and reports a timeout." })),
-			maxEvents: Type.Optional(Type.Integer({ minimum: 1, maximum: 20, description: "arm/output: stop after this many distinct event lines, default 1." })),
+			maxEvents: Type.Optional(Type.Integer({ minimum: 1, maximum: 20, description: "arm: stop after this many distinct event lines, default 1." })),
 			id: Type.Optional(Type.String({ minLength: 1, description: "cancel/result: monitor id returned by arm; omit for result to list retained logs." })),
 			full: Type.Optional(Type.Boolean({ description: "result: show the complete bounded capture instead of a short tail. Never recovers output already truncated by retention." })),
 		}),
@@ -50,7 +49,7 @@ export function registerMonitorTool(pi: ExtensionAPI, d: MonitorToolDeps): void 
 			}
 			if (params.action === "list") {
 				const entries = d.monitors.list();
-				return { content: [{ type: "text" as const, text: entries.length ? entries.map((e) => `${e.id} (${compactInlineText(e.label, { maxChars: 120 })}) — ${e.mode}; deadline ${new Date(e.expiresAtEpochMs).toISOString()}`).join("\n") : "No active monitors." }], details: { ok: true, count: entries.length } };
+				return { content: [{ type: "text" as const, text: entries.length ? entries.map((e) => `${e.id} (${compactInlineText(e.label, { maxChars: 120 })}) — deadline ${new Date(e.expiresAtEpochMs).toISOString()}`).join("\n") : "No active monitors." }], details: { ok: true, count: entries.length } };
 			}
 			if (params.action === "cancel") {
 				if (typeof params.id !== "string" || !params.id.trim()) return fail("monitor cancel needs { id } from arm or list.");
@@ -60,29 +59,29 @@ export function registerMonitorTool(pi: ExtensionAPI, d: MonitorToolDeps): void 
 			if (params.action !== "arm") return fail("monitor action must be arm, list, result or cancel.");
 			if (!d.canRun()) return fail("monitor arm requires both monitor and bash permission for the active persona.");
 			if (signal?.aborted) return fail("monitor arm cancelled before launch.");
-			if (typeof params.command !== "string" || !params.command.trim() || typeof params.label !== "string" || !params.label.trim()) return fail("monitor arm needs { command, label, mode }.");
-			if (params.mode !== "output" && params.mode !== "exit") return fail("monitor arm mode must be output or exit.");
+			if ((params as { mode?: unknown }).mode !== undefined) return fail("monitor arm takes no mode: it wakes on stdout lines. To be woken when a job exits, use script.");
+			if (typeof params.command !== "string" || !params.command.trim() || typeof params.label !== "string" || !params.label.trim()) return fail("monitor arm needs { command, label }.");
 			if (params.args !== undefined && (!Array.isArray(params.args) || !params.args.every((v) => typeof v === "string"))) return fail("monitor args must be an array of literal strings.");
 			if (params.timeoutSeconds !== undefined && (!Number.isFinite(params.timeoutSeconds) || params.timeoutSeconds < 1 || params.timeoutSeconds > 86400)) return fail("monitor timeoutSeconds must be between 1 and 86400.");
 			if (params.maxEvents !== undefined && (!Number.isInteger(params.maxEvents) || params.maxEvents < 1 || params.maxEvents > 20)) return fail("monitor maxEvents must be an integer between 1 and 20.");
 			const result = d.monitors.arm({
-				command: params.command, label: params.label, mode: params.mode, cwd: ctx.cwd,
+				command: params.command, label: params.label, mode: "output", cwd: ctx.cwd,
 				...(params.args !== undefined ? { args: params.args } : {}),
 				...(params.timeoutSeconds !== undefined ? { timeoutMs: Math.round(params.timeoutSeconds * 1000) } : {}),
 				...(params.maxEvents !== undefined ? { maxEvents: params.maxEvents } : {}),
 			});
 			if (!result.ok) return fail(result.error);
-			return { content: [{ type: "text" as const, text: `Armed ${result.entry.id} (${compactInlineText(result.entry.label, { maxChars: 120 })}); ${params.mode === "exit" ? "wakes when this job exits" : "wakes on relevant stdout lines"}. Deadline ${new Date(result.entry.expiresAtEpochMs).toISOString()}. ${armWakeAdvice(ctx, "watch", "condition", "Keep this session open. Continue independent work, or end your turn; it wakes you by itself, so never sleep, poll, or arm a `timer` to wait for it.")}` }], details: { ok: true, id: result.entry.id, expiresAtEpochMs: result.entry.expiresAtEpochMs, label: compactInlineText(result.entry.label, { maxChars: 120 }), mode: params.mode } };
+			return { content: [{ type: "text" as const, text: `Armed ${result.entry.id} (${compactInlineText(result.entry.label, { maxChars: 120 })}); wakes on relevant stdout lines. Deadline ${new Date(result.entry.expiresAtEpochMs).toISOString()}. ${armWakeAdvice(ctx, "watch", "condition", "Keep this session open. Continue independent work, or end your turn; it wakes you by itself, so never sleep, poll, or arm a `timer` to wait for it.")}` }], details: { ok: true, id: result.entry.id, expiresAtEpochMs: result.entry.expiresAtEpochMs, label: compactInlineText(result.entry.label, { maxChars: 120 }) } };
 		},
 		renderCall(args, theme, context) {
 			return renderWakeToolCall("monitor", args, theme, context);
 		},
 		renderResult(result, { expanded }, theme, context) {
-			const details = (result.details ?? {}) as { ok?: boolean; label?: string; mode?: string; expiresAtEpochMs?: number };
+			const details = (result.details ?? {}) as { ok?: boolean; label?: string; expiresAtEpochMs?: number };
 			// A successful arm always had a label, and the call line above already shows it.
 			return renderProcessStartResult(result, { expanded, hasDetails: !!context?.isError && !!wakeCallBody("monitor", context.args) }, theme, context,
-				typeof details.label === "string" && (details.mode === "output" || details.mode === "exit")
-					? { verb: "armed", mode: details.mode, ...(details.expiresAtEpochMs === undefined ? {} : { expiresAtEpochMs: details.expiresAtEpochMs }) }
+				typeof details.label === "string"
+					? { verb: "armed", ...(details.expiresAtEpochMs === undefined ? {} : { expiresAtEpochMs: details.expiresAtEpochMs }) }
 					: undefined);
 		},
 	});

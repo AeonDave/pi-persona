@@ -9,6 +9,7 @@ import { Semaphore } from "../../../src/orchestration/parallel.ts";
 import { createBackgroundRuns } from "../../../src/tools/background-run.ts";
 import { registerDelegateTool } from "../../../src/tools/delegate-tool.ts";
 import { runInFlow, type FlowScope } from "../../../src/flow/scope.ts";
+import { createRunBudget } from "../../../src/orchestration/run-budget.ts";
 import { AgentTree } from "../../../src/ui/agent-tree.ts";
 import { settleAsyncTreeNode } from "../../../src/ui/async-settlement.ts";
 
@@ -73,7 +74,7 @@ function harness() {
 		gates.get(task)!.resolve();
 		await new Promise<void>((resolve) => setImmediate(resolve));
 	};
-	return { tree, launch, settle, gates, drains: () => drains };
+	return { tree, tracker, launch, settle, gates, drains: () => drains };
 }
 
 const header = (tree: AgentTree) => tree.snapshot().find((node) => node.id.startsWith("delegate:"));
@@ -152,7 +153,7 @@ test("single legs, one-task batches and headless fan-outs stay ungrouped", async
 
 test("a delegate a flow's script calls waits for its worker and leaves the supervisor's unread notes alone", async () => {
 	const h = harness();
-	const flow: FlowScope = { callId: "call-1", rootId: "async:run-9", onProgress() {}, joined: [] };
+	const flow: FlowScope = { callId: "call-1", rootId: "async:run-9", onProgress() {}, joined: [], budget: createRunBudget({ maxChildren: 64, budgetTokens: 0, maxConcurrency: 4, timeoutMs: 1_000 }) };
 	// Interactive, yet joined: the script needs the answer. The result goes to the script, so a note
 	// drained into it would be lost to the supervisor.
 	const joined = runInFlow(flow, async () => h.launch(1, true, "call-1/1"));
@@ -170,4 +171,27 @@ test("a delegate a flow's script calls waits for its worker and leaves the super
 	await h.settle("leg-0");
 	assert.match((await own).content[0].text, /unread note/);
 	assert.equal(h.drains(), 1);
+});
+
+test("a delegate call that does not fit a flow's budget starts no worker and tells the script", async () => {
+	const h = harness();
+	const flow: FlowScope = { callId: "call-1", rootId: "async:run-9", onProgress() {}, joined: [], budget: createRunBudget({ maxChildren: 1, budgetTokens: 0, maxConcurrency: 4, timeoutMs: 1_000 }) };
+	await runInFlow(flow, async () => {
+		const refused = await h.launch(2, true, "call-1/1");
+		assert.equal(refused.isError, true);
+		assert.match(refused.content[0].text, /^flow: this call would start 2 runs and the flow's budget has 1 of 1 left/);
+		assert.equal(h.tracker.running().length, 0, "nothing was launched");
+
+		const admitted = h.launch(1, true, "call-1/2");
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		await h.settle("leg-0");
+		assert.equal((await admitted).isError, false);
+
+		const spent = await h.launch(1, true, "call-1/3");
+		assert.match(spent.content[0].text, /^flow: the script has started its 1 run/);
+	});
+	// The same call from the supervisor is not the flow's: no budget applies.
+	const own = h.launch(2, true, "call-2");
+	assert.equal((await own).isError, false);
+	for (const task of ["leg-0", "leg-1"]) await h.settle(task);
 });

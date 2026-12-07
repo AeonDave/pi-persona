@@ -7,6 +7,7 @@ import { PollGuard } from "../../../src/core/nudge.ts";
 import { AsyncRunTracker } from "../../../src/engine/async.ts";
 import { emptyUsage } from "../../../src/engine/stream.ts";
 import { runInFlow, type FlowScope } from "../../../src/flow/scope.ts";
+import { createRunBudget } from "../../../src/orchestration/run-budget.ts";
 import { registerIntercomTool } from "../../../src/tools/intercom-tool.ts";
 import { ChildUsageLedger } from "../../../src/ui/usage.ts";
 
@@ -32,7 +33,7 @@ test("intercom result called by a flow's script bills nothing: the flow's own re
 	const collect = (callId: string) => tool.execute(callId, { action: "result", to: id } as never, undefined, undefined, {} as never);
 
 	// A nested result never reaches the transcript: usage billed on it would vanish from every total.
-	const flow: FlowScope = { callId: "call-1", rootId: "async:run-9", onProgress() {}, joined: [] };
+	const flow: FlowScope = { callId: "call-1", rootId: "async:run-9", onProgress() {}, joined: [], budget: createRunBudget({ maxChildren: 64, budgetTokens: 0, maxConcurrency: 4, timeoutMs: 1_000 }) };
 	const nested = await runInFlow(flow, () => collect("call-1/1"));
 	assert.equal(nested.isError, false);
 	assert.equal((nested as { usage?: unknown }).usage, undefined);
@@ -62,7 +63,7 @@ test("a script's status checks are not the supervisor's polling, and its result 
 		completionNotifier: { discard() {}, peekPending: () => [] },
 	} as unknown as Parameters<typeof registerIntercomTool>[1]);
 	const call = (callId: string, params: object) => tool.execute(callId, params as never, undefined, undefined, {} as never);
-	const flow: FlowScope = { callId: "call-1", rootId: "async:run-9", onProgress() {}, joined: [] };
+	const flow: FlowScope = { callId: "call-1", rootId: "async:run-9", onProgress() {}, joined: [], budget: createRunBudget({ maxChildren: 64, budgetTokens: 0, maxConcurrency: 4, timeoutMs: 1_000 }) };
 
 	// The guard protects the supervisor's turn; a script holds no turn, and "end your turn" means nothing to it.
 	const peeks = await runInFlow(flow, async () => [await call("call-1/1", { action: "peek" }), await call("call-1/2", { action: "peek" }), await call("call-1/3", { action: "result", to: running }), await call("call-1/4", { action: "result", to: running })]);

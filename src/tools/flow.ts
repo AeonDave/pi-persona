@@ -7,12 +7,14 @@ import type { ExtensionAPI, ExtensionContext, ExtensionToolContext } from "@eare
 import type { AgentToolCallOutcome } from "@earendil-works/pi-agent-core";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+import type { RunLimits } from "../core/capabilities.ts";
 import { extractJsonCandidate } from "../core/contract.ts";
 import { fenceUntrusted } from "../core/fence.ts";
 import { emptyUsage } from "../engine/stream.ts";
 import { expandDetailHint, failureDetails, isInline } from "../extension/shared.ts";
 import { HostStop, runScript, type HostFunction } from "../flow/sandbox.ts";
 import { runInFlow, type FlowResultDetails } from "../flow/scope.ts";
+import { createRunBudget } from "../orchestration/run-budget.ts";
 import type { AgentResult } from "../orchestration/types.ts";
 import { resultReceiptHint } from "../results/retrieval.ts";
 import type { AgentTree } from "../ui/agent-tree.ts";
@@ -23,7 +25,8 @@ import { compactInlineText, compactVisibleText, sanitizeTerminalText } from "../
 import { toolUsageField } from "../ui/usage.ts";
 import { launchReceipt, type BackgroundRuns, type TrackedRun } from "./background-run.ts";
 
-/** Tool calls one script may make. One ceiling ends a runaway loop over any tool. */
+/** Tool calls one script may make. It ends a runaway loop over any tool; the runs a script starts
+ *  draw on the flow's own budget (`FlowScope.budget`). */
 export const FLOW_MAX_CALLS = 256;
 
 export interface FlowToolDeps {
@@ -32,6 +35,8 @@ export interface FlowToolDeps {
 	/** Launch/join: a flow is one tracked run (see background-run.ts). */
 	runs: BackgroundRuns;
 	agentTree: Pick<AgentTree, "update">;
+	/** The limits of one tool run. A flow's script draws on one budget of them for every run it starts. */
+	RUN_LIMITS: RunLimits;
 }
 
 interface FlowParams {
@@ -91,7 +96,7 @@ async function runFlow(ctx: ExtensionToolContext, d: FlowToolDeps, label: string
 		return null;
 	};
 	try {
-		const scope = { callId, rootId: run.rootId, onProgress: run.onProgress, joined };
+		const scope = { callId, rootId: run.rootId, onProgress: run.onProgress, joined, budget: createRunBudget(d.RUN_LIMITS) };
 		const ran = await runInFlow(scope, () => runScript(TOOLS + params.script, { host: { tool, log }, args: params.args, signal: stop.signal }));
 		// A stop wins over a script that returned while it arrived.
 		if (ran.ok && !run.signal.aborted) return { agent: label, output: typeof ran.value === "string" ? ran.value : JSON.stringify(ran.value, null, 2), usage: emptyUsage(), ok: true };
@@ -103,6 +108,7 @@ async function runFlow(ctx: ExtensionToolContext, d: FlowToolDeps, label: string
 }
 
 export function registerFlowTool(pi: ExtensionAPI, d: FlowToolDeps): void {
+	const tokens = d.RUN_LIMITS.budgetTokens > 0 ? `, ${d.RUN_LIMITS.budgetTokens.toLocaleString("en-US")} tokens` : "";
 	pi.registerTool({
 		name: "flow",
 		label: "Flow",
@@ -119,6 +125,7 @@ export function registerFlowTool(pi: ExtensionAPI, d: FlowToolDeps): void {
 			"  `data` is the parsed value when `output` is JSON.",
 			"- `tools.delegate` and `tools.council` wait for their workers and resolve with the worker's own answer;",
 			"  `results` has one entry per `delegate` task, one for a whole `council`. Every delegation rule still applies, a required `brief` included.",
+			`  A flow's runs share one budget (${d.RUN_LIMITS.maxChildren} runs${tokens}); past it a launch is \`ok: false\`, so return what you have.`,
 			"- `log(text)` shows progress; `args` is this call's `args`. Use `Promise.all` for parallel calls and",
 			"  `return` the result.",
 			"Interactive sessions get a run id at once and ONE completion when the script ends, so end your turn and",

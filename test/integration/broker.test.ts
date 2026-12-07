@@ -68,7 +68,7 @@ test("a duplicate broker fails its start and leaves the incumbent reachable", as
 		assert.deepEqual(host.connectedHandles(), []);
 		await client.register();
 		assert.equal(await client.send("supervisor", "progress", "incumbent still reachable"), true);
-		assert.equal(bus.take("supervisor")[0]?.text, "incumbent still reachable");
+		assert.equal(bus.takeWhere("supervisor", () => true)[0]?.text, "incumbent still reachable");
 		assert.equal(activeSubscriptions, 0, "the rejected host retained no subscription to its own bus");
 	} finally { client.close(); await other.close(); await host.close(); }
 });
@@ -154,7 +154,7 @@ test("broker round-trip over a REAL socket/pipe: register, send, deliver, steer,
 
 		client.send("supervisor", "progress", "on my way");
 		await waitFor(() => bus.hasPending("supervisor"));
-		const [env] = bus.take("supervisor");
+		const [env] = bus.takeWhere("supervisor", () => true);
 		assert.equal(env?.from, "child#1");
 		assert.equal(env?.text, "on my way");
 
@@ -188,7 +188,7 @@ test("REAL one-way receipts distinguish bus admission from a full or missing inb
 	try {
 		await client.register();
 		assert.equal(await client.send("supervisor", "progress", "accepted"), true);
-		assert.equal(bus.take("supervisor")[0]?.text, "accepted");
+		assert.equal(bus.takeWhere("supervisor", () => true)[0]?.text, "accepted");
 		ask = bus.ask("other", "supervisor", "pending decision", { signal: ac.signal }).catch(() => {});
 		assert.equal(bus.send("other", "supervisor", "full"), false);
 		assert.equal(await client.send("supervisor", "progress", "full"), false);

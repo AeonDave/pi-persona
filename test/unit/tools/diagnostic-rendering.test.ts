@@ -26,7 +26,7 @@ function tools(): Map<string, ToolDefinition> {
 		RUN_LIMITS: { maxChildren: 4, maxConcurrency: 2 }, config: { ledgerV2: false }, tracker: { onComplete() {} },
 	} as unknown as DelegateToolDeps);
 	registerCouncilTool(pi, {} as CouncilToolDeps);
-	registerFlowTool(pi, {} as FlowToolDeps);
+	registerFlowTool(pi, { RUN_LIMITS: { maxChildren: 4, maxConcurrency: 2, timeoutMs: 1_000, budgetTokens: 0 } } as FlowToolDeps);
 	return registered;
 }
 
@@ -96,14 +96,14 @@ for (const [name, tool] of tools()) {
 	});
 }
 
-test("both delegate model parameters distinguish omission from deliberately selecting the supervisor", () => {
+test("both delegate model parameters say what omission keeps and forbid a silent provider change", () => {
 	const schema = tools().get("delegate")!.parameters as any;
 	const descriptions = [schema.properties.model.description, schema.properties.tasks.items.properties.model.description];
 	for (const description of descriptions) {
-		assert.match(description, /omission retains saved\/agent selections and defaults/i);
-		assert.match(description, /explicit current supervisor provider\/id selects it deliberately/i);
-		assert.match(description, /provider\/billing authorization/i);
-		assert.doesNotMatch(description, /omit to inherit the working session model/i);
+		assert.match(description, /Omit to keep the saved or agent default/);
+		assert.match(description, /Never change provider or billing route unless the user asked/);
+		// Choosing the supervisor's own model on purpose is the per-turn brief's rule (core/brief.ts).
+		assert.doesNotMatch(description, /inherit/i);
 	}
 });
 

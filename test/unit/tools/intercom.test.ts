@@ -5,18 +5,18 @@ import { InProcessBus, MAX_RETAINED_MESSAGE_CHARS } from "../../../src/bus/inpro
 import { formatInbox, MAX_INTERCOM_LIST_PEERS, MAX_INTERCOM_MESSAGE_CHARS, runIntercom } from "../../../src/tools/intercom.ts";
 import { fenceIntercomToolOutcome } from "../../../src/tools/intercom-tool.ts";
 
-test("same-named senders retain distinct handles in inbox and retrieved-message diagnostics", () => {
+test("same-named senders retain distinct handles in delivered text and retrieved-message diagnostics", () => {
 	const bus = new InProcessBus();
 	bus.register("supervisor");
 	bus.register("operator#1", "Moss");
 	bus.register("operator#2", "Moss");
 	bus.send("operator#1", "supervisor", "first");
 	bus.send("operator#2", "supervisor", "second");
-	const outcome = runIntercom({ action: "inbox" }, bus, "supervisor");
-	assert.match(outcome.text, /\[Moss\] \[operator#1\]/);
-	assert.match(outcome.text, /\[Moss\] \[operator#2\]/);
-	const first = outcome.details.messages?.[0];
-	assert.ok(first);
+	const [first, second] = bus.takeWhere("supervisor", () => true);
+	assert.ok(first && second);
+	const delivered = formatInbox([first, second]);
+	assert.match(delivered, /\[Moss\] \[operator#1\]/);
+	assert.match(delivered, /\[Moss\] \[operator#2\]/);
 	assert.match(runIntercom({ action: "message", messageId: first.id }, bus, "supervisor").text, /\[Moss\] \[operator#1\]/);
 });
 
@@ -42,32 +42,51 @@ test("intercom list bounds a very large live peer set", () => {
 	assert.match(result.text, /more reachable sub-agents omitted/i);
 });
 
-test("intercom inbox drains the supervisor's messages", () => {
-	const bus = new InProcessBus();
-	bus.register("supervisor");
-	bus.send("scout#1", "supervisor", "found the bug in stream.ts");
-	const r = runIntercom({ action: "inbox" }, bus, "supervisor");
-	assert.equal(r.details.messages?.length, 1);
-	assert.equal(r.details.messages?.[0]?.from, "scout#1");
-	assert.match(r.text, /found the bug/);
-	assert.equal(bus.hasPending("supervisor"), false, "inbox drained the queue");
-});
-
-test("intercom message retrieves the exact body after inbox truncation, including one-way messages", () => {
+test("intercom message retrieves the exact body after delivery truncation, including one-way messages", () => {
 	const bus = new InProcessBus();
 	bus.register("supervisor");
 	const body = "HEAD-" + "x".repeat(4_000) + "-TAIL";
 	bus.send("scout#1", "supervisor", body);
-	const inbox = runIntercom({ action: "inbox" }, bus, "supervisor");
-	const messageId = inbox.details.messages?.[0]?.id;
+	const delivered = bus.takeWhere("supervisor", () => true);
+	const messageId = delivered[0]?.id;
 
 	assert.ok(messageId);
-	assert.match(inbox.text, new RegExp(`message id ${messageId}`));
+	assert.match(formatInbox(delivered), new RegExp(`message id ${messageId}`));
 	const recovered = runIntercom({ action: "message", messageId }, bus, "supervisor");
 	assert.equal(recovered.details.ok, true);
 	assert.equal(recovered.details.message?.text, body);
 	assert.match(recovered.text, /HEAD-/);
 	assert.match(recovered.text, /-TAIL$/);
+});
+
+test("intercom message returns a still-pending ask whole without draining it, and reply still answers it", async () => {
+	const bus = new InProcessBus();
+	bus.register("supervisor");
+	bus.register("scout#1");
+	const body = `HEAD-${"q".repeat(7_000)}-TAIL`;
+	const waiting = bus.ask("scout#1", "supervisor", body, { kind: "decision" });
+	const [ask] = bus.pending("supervisor");
+	assert.ok(ask);
+	const read = runIntercom({ action: "message", messageId: ask.id }, bus, "supervisor");
+	assert.equal(read.details.ok, true);
+	assert.equal(read.details.message?.text, body, "the whole body, not a clipped view");
+	assert.match(read.text, new RegExp(`reply with id ${ask.id}`));
+	assert.deepEqual(bus.pending("supervisor"), [ask], "reading a pending ask never drains it");
+	assert.equal(bus.hasPendingAskFrom("scout#1"), true);
+	const replied = runIntercom({ action: "reply", askId: ask.id, message: "go" }, bus, "supervisor");
+	assert.equal(replied.details.ok, true);
+	assert.equal(await waiting, "go");
+});
+
+test("intercom message reads a pending message of the supervisor's own inbox, never another recipient's", () => {
+	const bus = new InProcessBus();
+	bus.register("supervisor");
+	bus.register("worker#1");
+	bus.send("supervisor", "worker#1", "private to the worker");
+	const foreign = bus.pending("worker#1")[0]!;
+	const result = runIntercom({ action: "message", messageId: foreign.id }, bus, "supervisor");
+	assert.equal(result.details.ok, false);
+	assert.doesNotMatch(result.text, /private to the worker/);
 });
 
 test("intercom message reports expired ids and never treats run ids as messages", () => {
@@ -76,6 +95,7 @@ test("intercom message reports expired ids and never treats run ids as messages"
 	const missing = runIntercom({ action: "message", messageId: "run-1" }, bus, "supervisor");
 	assert.equal(missing.details.ok, false);
 	assert.match(missing.text, /no retained message|expired|never delivered/i);
+	assert.doesNotMatch(missing.text, /inbox/i, "no pointer to a removed action");
 
 	const malformed = runIntercom({ action: "message" }, bus, "supervisor");
 	assert.equal(malformed.details.ok, false);
@@ -86,7 +106,7 @@ test("intercom message explains when a body exceeded the retention limit", () =>
 	const bus = new InProcessBus();
 	bus.register("supervisor");
 	bus.send("scout#1", "supervisor", "x".repeat(MAX_RETAINED_MESSAGE_CHARS + 1));
-	const id = bus.take("supervisor")[0]!.id;
+	const id = bus.takeWhere("supervisor", () => true)[0]!.id;
 	const result = runIntercom({ action: "message", messageId: id }, bus, "supervisor");
 
 	assert.equal(result.details.ok, false);
@@ -109,10 +129,10 @@ test("intercom reply snapshots the original sender even after the inbox and rete
 	bus.register("supervisor");
 	bus.register("scout#1", "Larch-parser");
 	const waiting = bus.ask("scout#1", "supervisor", "Choose the parsing mode", { kind: "decision" });
-	const [ask] = bus.take("supervisor");
+	const [ask] = bus.takeWhere("supervisor", () => true);
 	assert.ok(ask);
 	for (let i = 0; i < 40; i++) bus.send("scout#1", "supervisor", "z".repeat(8_000));
-	bus.take("supervisor");
+	bus.takeWhere("supervisor", () => true);
 	assert.equal(bus.retrieve(ask.id, "supervisor"), undefined);
 	const message = "Keep the current parser.\nRecord the decision.";
 	const result = runIntercom({ action: "reply", askId: ask.id, message }, bus, "supervisor");
@@ -130,6 +150,7 @@ test("intercom reply to an unknown/expired ask id reports failure (not a false '
 	assert.match(r.text, /no pending ask/i);
 	assert.match(r.text, /only pending asks/i);
 	assert.match(r.text, /progress messages cannot/i);
+	assert.doesNotMatch(r.text, /inbox/i, "no pointer to a removed action");
 });
 
 test("intercom reply does not turn a progress message into a pending ask", () => {
@@ -150,7 +171,7 @@ test("intercom send delivers a one-way message to a child", () => {
 	bus.register("scout#1");
 	const r = runIntercom({ action: "send", to: "scout#1", message: "focus on the parser" }, bus, "supervisor");
 	assert.match(r.text, /sent/i);
-	assert.equal(bus.take("scout#1")[0]?.text, "focus on the parser");
+	assert.equal(bus.takeWhere("scout#1", () => true)[0]?.text, "focus on the parser");
 });
 
 test("intercom send snapshots the canonical bus alias and exact accepted message without rerouting", () => {
@@ -239,14 +260,7 @@ test("intercom rejects an oversized supervisor message before bus delivery", () 
 	);
 	assert.equal(result.details.ok, false);
 	assert.match(result.text, /exceeds.*character limit/i);
-	assert.equal(bus.take("worker").length, 0);
-});
-
-test("intercom inbox with an empty queue says so", () => {
-	const bus = new InProcessBus();
-	bus.register("supervisor");
-	const r = runIntercom({ action: "inbox" }, bus, "supervisor");
-	assert.match(r.text, /no (new )?messages|empty/i);
+	assert.equal(bus.takeWhere("worker", () => true).length, 0);
 });
 
 test("formatInbox renders decision messages with their id (so the supervisor can reply)", () => {
@@ -273,20 +287,14 @@ test("formatInbox renders an actionable id for a one-way message", () => {
 	assert.match(rendered, /characters omitted/);
 });
 
-test("intercom fences a recovered child payload but leaves missing-message diagnostics actionable", () => {
+test("intercom fences a recovered child payload and nothing else", () => {
 	const fence = (text: string): string => `<fenced>${text}</fenced>`;
-	const success = fenceIntercomToolOutcome(
-		{ text: "child payload", details: { action: "message", ok: true } },
-		"message",
-		fence,
-	);
-	const failure = fenceIntercomToolOutcome(
-		{ text: "No retained message with id \"m1\".", details: { action: "message", ok: false } },
-		"message",
-		fence,
-	);
+	const success = fenceIntercomToolOutcome({ text: "child payload", details: { action: "message", ok: true } }, fence);
+	const failure = fenceIntercomToolOutcome({ text: "No retained message with id \"m1\".", details: { action: "message", ok: false } }, fence);
+	const list = fenceIntercomToolOutcome({ text: "Reachable sub-agents (1):", details: { action: "list", ok: true } }, fence);
 	assert.equal(success, "<fenced>child payload</fenced>");
-	assert.equal(failure, "No retained message with id \"m1\".");
+	assert.equal(failure, "No retained message with id \"m1\".", "missing-message diagnostics stay actionable");
+	assert.equal(list, "Reachable sub-agents (1):", "the reachable-handles list is supervisor-side data");
 });
 
 test("a message call without a messageId points a model that wanted to talk to a running child at steer", () => {

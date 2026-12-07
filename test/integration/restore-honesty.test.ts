@@ -163,7 +163,7 @@ async function harness(root: string, persistentSession?: SessionManager): Promis
 	const step = {
 		delegate: () => fauxAssistantMessage(fauxToolCall("delegate", { agent: "scout", task: `scan area ${++tasks}` }, { id: `d-${tasks}` }), { stopReason: "toolUse" }),
 		timer: () => fauxAssistantMessage(fauxToolCall("timer", { action: "arm", message: "check in", delaySeconds: 3600 }, { id: `t-${tasks}` }), { stopReason: "toolUse" }),
-		monitor: () => fauxAssistantMessage(fauxToolCall("monitor", { action: "arm", command: process.execPath, args: ["-e", "setTimeout(() => {}, 60000)"], label: "restore probe", mode: "exit", timeoutSeconds: 120 }, { id: "m-1" }), { stopReason: "toolUse" }),
+		monitor: () => fauxAssistantMessage(fauxToolCall("monitor", { action: "arm", command: process.execPath, args: ["-e", "setTimeout(() => {}, 60000)"], label: "restore probe", timeoutSeconds: 120 }, { id: "m-1" }), { stopReason: "toolUse" }),
 		script: () => fauxAssistantMessage(fauxToolCall("script", { action: "run", command: process.execPath, args: ["-e", "setTimeout(() => {}, 60000)"], label: "script restore probe", timeoutSeconds: 120 }, { id: "s-1" }), { stopReason: "toolUse" }),
 		"quick-script": () => fauxAssistantMessage(fauxToolCall("script", { action: "run", command: process.execPath, args: ["-e", "console.log('retained result')"], label: "quick script", timeoutSeconds: 120 }, { id: "s-fast" }), { stopReason: "toolUse" }),
 		peek: () => fauxAssistantMessage(fauxToolCall("intercom", { action: "peek" }, { id: "peek" }), { stopReason: "toolUse" }),

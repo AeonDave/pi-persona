@@ -131,7 +131,7 @@ test("contact_supervisor progress_update sends a one-way message and returns imm
 	assert.equal(details(r).delivered, true);
 	assert.equal(details(r).outcome, "reported");
 	assert.match(textOf(r), /progress reported/i);
-	const inbox = bus.take("supervisor");
+	const inbox = bus.takeWhere("supervisor", () => true);
 	assert.equal(inbox.length, 1);
 	assert.equal(inbox[0]?.from, "scout");
 	assert.equal(inbox[0]?.kind, "progress");
@@ -154,7 +154,7 @@ test("contact_supervisor does not call a false progress receipt proof that the m
 	assert.equal(details(r).outcome, "unavailable");
 	assert.equal(textOf(r), "Progress delivery could not be confirmed. The supervisor may already have received the update.");
 	assert.doesNotMatch(textOf(r), /dropped|not sent|not delivered/i, "the false receipt cannot prove the bus rejected the update");
-	assert.deepEqual(bus.take("supervisor").map(({ from, kind, text }) => ({ from, kind, text })), [
+	assert.deepEqual(bus.takeWhere("supervisor", () => true).map(({ from, kind, text }) => ({ from, kind, text })), [
 		{ from: "scout", kind: "progress", text: "finished compile" },
 	]);
 });
@@ -169,7 +169,7 @@ test("contact_supervisor does not call an observer failure proof that an admitte
 	assert.equal(details(r).outcome, "failed");
 	assert.equal(textOf(r), "Progress delivery could not be confirmed. The supervisor may already have received the update.");
 	assert.doesNotMatch(textOf(r), /could not be sent|not sent|dropped/i);
-	assert.deepEqual(bus.take("supervisor").map(({ from, kind, text }) => ({ from, kind, text })), [
+	assert.deepEqual(bus.takeWhere("supervisor", () => true).map(({ from, kind, text }) => ({ from, kind, text })), [
 		{ from: "scout", kind: "progress", text: "published report" },
 	]);
 });
@@ -193,7 +193,7 @@ test("contact_supervisor sync questions keep unresolved guidance when an admitte
 		assert.match(text, /blocked\/partial/i);
 		assert.doesNotMatch(text, /could not be sent|not sent|dropped/i);
 	}
-	assert.deepEqual(bus.take("supervisor").map(({ from, kind, text, expectsReply }) => ({ from, kind, text, expectsReply })), [
+	assert.deepEqual(bus.takeWhere("supervisor", () => true).map(({ from, kind, text, expectsReply }) => ({ from, kind, text, expectsReply })), [
 		{ from: "scout", kind: "decision", text: "choose strategy", expectsReply: false },
 		{ from: "scout", kind: "interview", text: "clarify acceptance", expectsReply: false },
 	]);
@@ -205,7 +205,7 @@ test("contact_supervisor need_decision blocks until the supervisor replies, retu
 	const tool = makeContactSupervisorTool(bus, "scout", "supervisor");
 	const pending = tool.execute("t2", { kind: "decision", message: "default ON or OFF?" }, undefined, undefined, CTX);
 	// The supervisor sees the blocking ask and answers it.
-	const inbox = bus.take("supervisor");
+	const inbox = bus.takeWhere("supervisor", () => true);
 	assert.equal(inbox[0]?.expectsReply, true);
 	assert.equal(inbox[0]?.kind, "decision");
 	bus.reply(inbox[0]!.id, "OFF — too risky to default on");
@@ -261,7 +261,7 @@ test("contact_supervisor decision downgrades to one-way (no block) when blocking
 	assert.match(text, /independent work already authorized/i);
 	assert.match(text, /blocked\/partial/i);
 	assert.doesNotMatch(text, /proceed using your best judgement/i);
-	const inbox = bus.take("supervisor");
+	const inbox = bus.takeWhere("supervisor", () => true);
 	assert.equal(inbox[0]?.kind, "decision", "the question is still posted (one-way) for the supervisor to see");
 	assert.equal(inbox[0]?.expectsReply, false, "but it does not expect a reply (no deadlock)");
 });
@@ -425,7 +425,7 @@ test("contact_supervisor answered ask: bounded collapsed card, full reply on exp
 	bus.register("supervisor");
 	const tool = makeContactSupervisorTool(bus, "scout", "supervisor");
 	const pending = tool.execute("t-r1", { kind: "decision", message: "ON or OFF?" }, undefined, undefined, CTX);
-	const inbox = bus.take("supervisor");
+	const inbox = bus.takeWhere("supervisor", () => true);
 	bus.reply(inbox[0]!.id, `OFF — ${"filler ".repeat(30)}TAILMARKER`);
 	const r = await pending;
 	assert.equal(details(r).outcome, "answered");

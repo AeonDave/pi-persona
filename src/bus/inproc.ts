@@ -249,14 +249,6 @@ export class InProcessBus {
 		return this.settleAsk(askId, "replied", text);
 	}
 
-	/** Drain and return a participant's inbox. */
-	take(name: string): Envelope[] {
-		const box = this.inboxes.get(name) ?? [];
-		this.inboxes.set(name, []);
-		this.retainAll(box);
-		return box;
-	}
-
 	/** Drain and return only the messages matching `pred`, leaving the rest in the inbox. */
 	takeWhere(name: string, pred: (env: Envelope) => boolean): Envelope[] {
 		const box = this.inboxes.get(name);

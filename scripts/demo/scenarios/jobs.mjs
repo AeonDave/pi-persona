@@ -11,7 +11,7 @@ export async function respond(view, { act, call, say, sleep, text }) {
 		return act(
 			text("Three things to keep an eye on, none of them worth blocking for."),
 			call("script", { action: "run", command: "node", args: ["scripts/build.mjs"], label: "build", timeoutSeconds: 120 }),
-			call("monitor", { action: "arm", command: "node", args: ["scripts/watch-deploy.mjs"], label: "deploy status", mode: "output", maxEvents: 1, timeoutSeconds: 120 }),
+			call("monitor", { action: "arm", command: "node", args: ["scripts/watch-deploy.mjs"], label: "deploy status", maxEvents: 1, timeoutSeconds: 120 }),
 			call("timer", { action: "arm", delaySeconds: 22, label: "error dashboard", message: "Remind the user to check the error dashboard." }),
 		);
 	}
