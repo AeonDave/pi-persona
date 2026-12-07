@@ -97,6 +97,11 @@
   "engines": {
     "node": ">=22.19.0"
   },
+  "overrides": {
+    "@earendil-works/pi-coding-agent@1.8.0": {
+      "minimatch": "11.0.10"
+    }
+  },
   "devDependencies": {
     "@earendil-works/pi-agent-core": "1.8.0",
     "@earendil-works/pi-ai": "1.8.0",
