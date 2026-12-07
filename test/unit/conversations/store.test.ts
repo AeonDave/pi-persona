@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import fs from "node:fs";
 import type { PathLike } from "node:fs";
 import { existsSync, mkdtempSync, readdirSync, rmSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { CONVERSATION_ENTRY, CONVERSATION_MAX_FILE_BYTES, CONVERSATION_MAX_LINEAGES, CONVERSATION_RETENTION_MS, ConversationStore } from "../../../src/conversations/store.ts";
 
@@ -447,4 +449,103 @@ test("the saved chat reader follows the native leaf, verifies settlement and ref
 	h.advance(CONVERSATION_RETENTION_MS + 1);
 	assert.equal((await read()).ok, false);
 	assert.deepEqual(h.store.chatCandidates(), []);
+});
+
+test("a resumed turn waits for a peer window's admission instead of losing the saved conversation", { timeout: 30_000 }, async () => {
+	const h = storeFixture("persona-conversation-commit-wait-");
+	let peer: ReturnType<typeof spawn> | undefined;
+	try {
+		const { runId } = h.commit();
+		const resumed = h.store.acquire(runId);
+		assert.ok(resumed.ok, resumed.ok ? "" : resumed.error);
+		writeFileSync(resumed.value.lease.file, "saved and continued");
+		// A window fanning out delegations holds admission while this one settles its turn.
+		peer = spawn(process.execPath, ["--input-type=module", "-e", `
+			import { unlinkSync, writeFileSync } from "node:fs";
+			const [lock] = process.argv.slice(1);
+			writeFileSync(lock, JSON.stringify({ pid: process.pid, token: "peer" }), { flag: "wx" });
+			process.once("message", () => { setTimeout(() => unlinkSync(lock), 150); });
+			process.send("ready");
+		`, join(dirname(resumed.value.lease.file), "admission.lock")], { stdio: ["ignore", "ignore", "inherit", "ipc"], windowsHide: true });
+		await once(peer, "message");
+		peer.send("release soon");
+		const saved = resumed.value.lease.commit({ ...resumed.value.record, runId: "run-2", previousRunId: runId });
+		assert.ok(saved.ok, saved.ok ? "" : `${saved.code}: ${saved.error}`);
+		resumed.value.lease.release();
+		assert.equal(h.store.list()[0]?.runId, "run-2");
+	} finally {
+		if (peer && peer.exitCode === null && peer.signalCode === null) { peer.kill(); await once(peer, "exit"); }
+		h.close();
+	}
+});
+
+test("a lock whose owner record could not be written is not left behind", () => {
+	const h = storeFixture("persona-conversation-lock-write-");
+	try {
+		const realWrite = fs.writeFileSync;
+		let failed = false;
+		fs.writeFileSync = ((target: unknown, ...rest: unknown[]) => {
+			if (!failed && (typeof target === "number" || /\.lock\./.test(String(target)))) {
+				failed = true;
+				throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+			}
+			return (realWrite as (...args: unknown[]) => void)(target, ...rest);
+		}) as typeof fs.writeFileSync;
+		syncBuiltinESMExports();
+		try { assert.equal(h.store.create().ok, false); }
+		finally { fs.writeFileSync = realWrite; syncBuiltinESMExports(); }
+		assert.ok(failed, "the admission lock's owner record must fail to write");
+		const created = h.store.create();
+		assert.ok(created.ok, created.ok ? "" : `${created.code}: ${created.error}`);
+		created.value.release();
+	} finally { h.close(); }
+});
+
+test("admission reads the session file once however many orphans it reclaims", () => {
+	const h = storeFixture("persona-conversation-reclaim-once-");
+	try {
+		h.commit();
+		const orphans = [h.orphan(DEAD), h.orphan(DEAD), h.orphan(DEAD), h.orphan(undefined)];
+		const sessionFile = join(h.dir, "parent");
+		const realRead = fs.readFileSync;
+		let reads = 0;
+		fs.readFileSync = ((target: unknown, ...rest: unknown[]) => {
+			if (target === sessionFile) reads++;
+			return (realRead as (...args: unknown[]) => unknown)(target, ...rest);
+		}) as typeof fs.readFileSync;
+		syncBuiltinESMExports();
+		let created;
+		try { created = h.store.create(); }
+		finally { fs.readFileSync = realRead; syncBuiltinESMExports(); }
+		assert.ok(created.ok, created.ok ? "" : created.error);
+		created.value.release();
+		for (const orphan of orphans) assert.equal(existsSync(orphan), false, `${orphan} must be reclaimed`);
+		assert.equal(reads, 1, "one session file read confirms every unindexed key");
+	} finally { h.close(); }
+});
+
+test("a crash while writing a lock's owner record never leaves an ownerless lock", () => {
+	const h = storeFixture("persona-conversation-lock-crash-");
+	try {
+		h.commit();
+		const realWrite = fs.writeFileSync, realUnlink = fs.unlinkSync;
+		let crashed = false;
+		// The process dies mid-write: the write fails and no cleanup code runs after it.
+		fs.writeFileSync = ((target: unknown, ...rest: unknown[]) => {
+			if (!crashed && (typeof target === "number" || /\.lock/.test(String(target)))) {
+				crashed = true;
+				fs.unlinkSync = (() => {}) as typeof fs.unlinkSync;
+				syncBuiltinESMExports();
+				throw Object.assign(new Error("simulated crash"), { code: "EIO" });
+			}
+			return (realWrite as (...args: unknown[]) => void)(target, ...rest);
+		}) as typeof fs.writeFileSync;
+		syncBuiltinESMExports();
+		try { assert.equal(h.store.create().ok, false); }
+		finally { fs.writeFileSync = realWrite; fs.unlinkSync = realUnlink; syncBuiltinESMExports(); }
+		assert.ok(crashed, "the owner record write must have been interrupted");
+		const created = h.store.create();
+		assert.ok(created.ok, created.ok ? "" : `${created.code}: ${created.error}`);
+		created.value.release();
+	} finally { h.close(); }
 });

@@ -697,10 +697,22 @@ function isMissing(error: unknown): boolean {
 	return (error as NodeJS.ErrnoException).code === "ENOENT";
 }
 
+/** Place `from` at `to` without ever replacing an existing entry (EEXIST propagates). A hard link
+ * does it atomically; a filesystem without hard links (exFAT, some network shares) gets an
+ * exclusive copy instead of losing the file. */
+function placeExclusive(from: string, to: string, io: ResolvedSeedMigrationIO): void {
+	try {
+		io.link(from, to);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "EEXIST") throw error;
+		io.copyFile(from, to, constants.COPYFILE_EXCL);
+	}
+}
+
 function restoreBackupIfTargetMissing(target: string, backup: string, io: ResolvedSeedMigrationIO): boolean {
 	try {
 		// Exclusive placement: an edit that arrives during recovery must keep its name and contents.
-		io.link(backup, target);
+		placeExclusive(backup, target, io);
 		io.remove(backup);
 		return true;
 	} catch {
@@ -741,7 +753,7 @@ function installMissingAddition(
 			return { kind: "failed", detail: `staging failed: ${errorText(error)}` };
 		}
 		try {
-			io.link(staged, target);
+			placeExclusive(staged, target, io);
 			return { kind: "installed" };
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code === "EEXIST") return { kind: "present" };
@@ -888,7 +900,7 @@ export function migratePristineSeededDefaults(
 			}
 			options.beforeInstall?.(target, backup, staged);
 			try {
-				io.link(staged, target);
+				placeExclusive(staged, target, io);
 			} catch (error) {
 				if ((error as NodeJS.ErrnoException).code === "EEXIST") {
 					// A concurrent custom edit won the path. Leave it untouched and discard only

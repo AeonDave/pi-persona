@@ -282,3 +282,13 @@ test("aborting a headless flow call stops the run it joined and returns once the
 	assert.equal(result.isError, true, "a cancelled flow is a failed tool call, exactly as before");
 	assert.match(result.content[0]!.text, /partial/);
 });
+
+test("a headless flow returns a final checkpoint's operator note outside the fenced report", async () => {
+	// A headless run cannot approve a checkpoint, but it can resume a journal whose final plan was approved with a note.
+	const { tool } = register({ ok: true, results: {}, output: "the plan", operatorNotes: 'Plan checkpoint "plan"\nOperator note:\nRun the Windows tests first.' });
+	const result = await run(tool);
+	const text = result.content[0].text as string;
+	assert.match(text, /^Operator note:\nRun the Windows tests first\.$/m);
+	assert.match(text, /^> the plan$/m);
+	assert.ok(text.indexOf("Operator note:") < text.indexOf("> the plan"));
+});

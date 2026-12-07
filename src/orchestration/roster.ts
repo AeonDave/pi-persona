@@ -3,7 +3,7 @@
  * Referenced by a persona's `orchestration.roster` or `council.roster`.
  *
  * A member is either a bare agent name (`- scout`) OR a map that specialises ONE
- * agent inline — `{ agent, role?, model?, thinking?, skills? }` — so an ensemble of distinct
+ * agent inline — `{ agent, role?, model?, thinking?, skills?, timeoutMs? }` — so an ensemble of distinct
  * perspectives can be built from a SINGLE agent (e.g. one `reviewer` run three times
  * with different `role`s and models) instead of one .md file per perspective. That is
  * the "skills + role provide specialisation, not files" principle applied to rosters.
@@ -13,6 +13,7 @@
  * SDK's `Roster` interface (unknown team → empty list).
  */
 
+import { isPositiveFiniteMs } from "../core/config.ts";
 import { asBoolean, asStringArray, parseYamlSubset } from "../core/frontmatter.ts";
 import { stripTerminalControls } from "../core/fence.ts";
 import { parseLegThinking } from "../core/leg-thinking.ts";
@@ -36,6 +37,8 @@ export interface RosterSpec {
 	tools?: string[];
 	isolation?: "none" | "worktree";
 	mcp?: boolean;
+	/** This member's idle window in ms, for a leg whose tools are legitimately silent for longer than the run default. */
+	timeoutMs?: number;
 }
 
 /** Normalise a member into the fields `sdk.agent()` accepts (a bare name → just `agent`).
@@ -53,6 +56,7 @@ export function rosterSpec(member: RosterMember): RosterSpec {
 	if (member.tools !== undefined) spec.tools = member.tools;
 	if (member.isolation !== undefined) spec.isolation = member.isolation;
 	if (member.mcp !== undefined) spec.mcp = member.mcp;
+	if (isPositiveFiniteMs(member.timeoutMs)) spec.timeoutMs = member.timeoutMs;
 	return spec;
 }
 
@@ -166,13 +170,14 @@ export function parseRosterMember(raw: unknown): RosterMember | undefined {
 		if (o.isolation === "worktree" || o.isolation === "none") m.isolation = o.isolation;
 		const mcp = asBoolean(o.mcp);
 		if (mcp !== undefined) m.mcp = mcp;
+		if (isPositiveFiniteMs(o.timeoutMs)) m.timeoutMs = o.timeoutMs;
 		return m;
 	}
 	return undefined;
 }
 
 /** Every field a member map may carry — anything else is a typo, not a silent no-op. */
-const MEMBER_FIELDS = new Set(["agent", "role", "model", "thinking", "skills", "tools", "isolation", "mcp"]);
+const MEMBER_FIELDS = new Set(["agent", "role", "model", "thinking", "skills", "tools", "isolation", "mcp", "timeoutMs"]);
 
 export type RuntimeMember = { ok: true; member: RosterMember } | { ok: false; error: string };
 
@@ -201,7 +206,7 @@ export function parseRuntimeRosterMember(raw: unknown): RuntimeMember {
 	}
 	const unknownKeys = Object.keys(o).filter((k) => !MEMBER_FIELDS.has(k));
 	if (unknownKeys.length > 0) {
-		return { ok: false, error: `unknown member field(s) ${unknownKeys.join(", ")} — expected agent, role, model, thinking, skills, tools, isolation, mcp` };
+		return { ok: false, error: `unknown member field(s) ${unknownKeys.join(", ")} — expected agent, role, model, thinking, skills, tools, isolation, mcp, timeoutMs` };
 	}
 	const member: RosterSpec = { agent: o.agent.trim() };
 	if (o.thinking !== undefined) {
@@ -232,6 +237,11 @@ export function parseRuntimeRosterMember(raw: unknown): RuntimeMember {
 	if (o.mcp !== undefined) {
 		if (typeof o.mcp !== "boolean") return { ok: false, error: '"mcp" must be a boolean' };
 		member.mcp = o.mcp;
+	}
+	if (o.timeoutMs !== undefined) {
+		// The delegate rule: a finite number, where a nonpositive one keeps the run's default window.
+		if (typeof o.timeoutMs !== "number" || !Number.isFinite(o.timeoutMs)) return { ok: false, error: '"timeoutMs" must be a finite number' };
+		member.timeoutMs = o.timeoutMs;
 	}
 	return { ok: true, member };
 }

@@ -17,7 +17,7 @@ import { tempDir } from "../../setup/temp-dir.ts";
 import { tryFileClaim } from "../../../src/io/file-claim.ts";
 import { flowHash, flowRunHash, parseFlow, topoOrder, verifyFlowRefs } from "../../../src/orchestration/flow.ts";
 import { clearJournal, journalFileName, journalWriter, parseJournal, readJournal } from "../../../src/orchestration/flow-journal.ts";
-import { flowDisposition, runFlow } from "../../../src/orchestration/flow-run.ts";
+import { flowDisposition, flowParked, runFlow } from "../../../src/orchestration/flow-run.ts";
 import type { FlowJournalEntry } from "../../../src/orchestration/flow-run.ts";
 import type { AgentResult } from "../../../src/orchestration/types.ts";
 
@@ -88,7 +88,7 @@ test("a checkpoint note reaches every descendant exactly once through a diamond 
 	assert.doesNotMatch(tasks.get("extra")!, /^Operator note:/m, "worker prose and metadata cannot confer operator attribution");
 });
 
-test("a note approved on a terminal plan accompanies that sink's frozen report in the supervisor outcome", async () => {
+test("a note approved on a terminal plan reaches the supervisor apart from the worker report", async () => {
 	const parsed = parseFlow(flow([{ id: "plan", strategy: "s", gate: "plan" }, { id: "other", strategy: "s" }]));
 	assert.ok(parsed.ok);
 	const operatorNote = "Preserve the quotation marks.";
@@ -99,11 +99,9 @@ test("a note approved on a terminal plan accompanies that sink's frozen report i
 	assert.ok(result.ok);
 	assert.equal(result.results.plan?.output, "Reviewed plan");
 	assert.equal(result.results.other?.output, "Other report");
-	assert.equal(result.output.split(operatorNote).length, 2);
-	const [annotated, independent] = result.output.split("\n\n---\n\n");
-	assert.match(annotated!, /Plan checkpoint "plan"\nOperator note:\nPreserve the quotation marks\./);
-	assert.match(annotated!, /> Reviewed plan/);
-	assert.doesNotMatch(independent!, /Preserve the quotation marks/);
+	// Callers fence `output` as untrusted worker prose; an operator instruction inside it would read as a worker's claim.
+	assert.equal(result.output, "Reviewed plan\n\n---\n\nOther report");
+	assert.equal(result.operatorNotes, 'Plan checkpoint "plan"\nOperator note:\nPreserve the quotation marks.');
 });
 
 test("saving a plan stops every remaining old-session phase and keeps the reviewed work without journaling a release", async () => {
@@ -126,6 +124,32 @@ test("saving a plan stops every remaining old-session phase and keeps the review
 	assert.match(outcome.output, /\/plans a{64}/);
 	assert.doesNotMatch(outcome.output, /not approved/);
 	assert.equal(journal.some(entry => entry.gateApproved), false);
+});
+
+test("a saved plan keeps its handoff when a sibling phase of the same stage failed", async () => {
+	const parsed = parseFlow(flow([
+		{ id: "plan", strategy: "s", gate: "plan" }, { id: "lint", strategy: "s" },
+		{ id: "build", strategy: "s", needs: ["plan"] },
+	]));
+	assert.ok(parsed.ok);
+	const ran: string[] = [];
+	const outcome = await runFlow(parsed.flow, "objective", {
+		hash: "test",
+		runPhase: async ({ phase }) => {
+			ran.push(phase.id);
+			return phase.id === "lint" ? { ...ok("lint", "partial lint"), ok: false, error: "lint exited 1", failureKind: "agent" as const } : ok(phase.id, "whole " + phase.id);
+		},
+		approveGate: async () => ({ planId: "b".repeat(64), open: "fresh" }),
+	});
+	assert.deepEqual(ran, ["plan", "lint"]);
+	assert.equal(outcome.ok, false);
+	// The failure stays the run's classification, and the operator's saved plan still travels with it.
+	assert.equal(outcome.failedPhase, "lint");
+	assert.equal(outcome.stoppedAtGate, undefined);
+	assert.equal(flowDisposition(outcome), "failed");
+	assert.deepEqual(outcome.approvedPlan, { planId: "b".repeat(64), open: "fresh" });
+	assert.match(outcome.output, /\/plans b{64}/);
+	assert.match(outcome.output, /Flow failed at phase "lint": lint exited 1/);
 });
 
 test("plan gates hash independently from ordinary gates, fail closed without an approver, and retain save failures", async () => {
@@ -1215,4 +1239,39 @@ test("runFlow states the failure beside a failed terminal phase's own partial ou
 	});
 	assert.equal(outcome.output.split("half a report").length, 2, "the terminal's output is not duplicated");
 	assert.match(outcome.output, /Flow failed at phase "only": the synthesizer failed/);
+});
+
+test("a saved plan stays parked when the only other casualty is a phase the operator's own rejection blocked", async () => {
+	const parsed = parseFlow(flow([
+		{ id: "a", strategy: "s", gate: true }, { id: "c", strategy: "s" },
+		{ id: "b", strategy: "s", needs: ["a"] }, { id: "plan", strategy: "s", gate: "plan", needs: ["c"] },
+		{ id: "build", strategy: "s", needs: ["plan"] },
+	]));
+	assert.ok(parsed.ok);
+	const outcome = await runFlow(parsed.flow, "objective", {
+		hash: "test", runPhase: async ({ phase }) => ok(phase.id, "whole " + phase.id),
+		approveGate: async (phase) => phase.id === "a" ? false : { planId: "c".repeat(64), open: "later" },
+	});
+	assert.equal(outcome.stoppedAtGate, "plan");
+	assert.equal(flowParked(outcome), true, "a blocked dependent is not a failed phase");
+	const failed = await runFlow(parsed.flow, "objective", {
+		hash: "test", approveGate: async () => ({ planId: "c".repeat(64), open: "later" }),
+		runPhase: async ({ phase }) => phase.id === "c" ? ok(phase.id, "fine") : phase.id === "a" ? { ...ok("a", ""), ok: false, error: "a exited 1" } : ok(phase.id, "fine"),
+	});
+	assert.equal(failed.approvedPlan?.open, "later");
+	assert.equal(flowParked(failed), false, "a phase that really failed is still reported");
+	assert.equal(flowParked({ ...failed, approvedPlan: { planId: "c".repeat(64), open: "fresh" } }), true, "the operator is leaving this session");
+});
+
+test("a resumed flow still yields the note approved on its final checkpoint", async () => {
+	// The only way a headless run meets an approved checkpoint: the journal of an interactive one.
+	const spec = { name: "test", phases: [{ id: "plan", strategy: "s", gate: "plan" as const }] };
+	const resume = parseJournal(JSON.stringify({ phase: "plan", hash: "h", ok: true, output: "saved plan", gateApproved: true, operatorNote: "Run the suite" }), "h", spec.phases);
+	const outcome = await runFlow(spec, "task", { hash: "h", resume,
+		runPhase: async ({ phase }) => ok(phase.id, "draft text"),
+		approveGate: async () => assert.fail("approved checkpoint was lost"),
+	});
+	assert.ok(outcome.ok);
+	assert.equal(outcome.operatorNotes, 'Plan checkpoint "plan"\nOperator note:\nRun the suite');
+	assert.ok(!outcome.output.includes("Run the suite"));
 });

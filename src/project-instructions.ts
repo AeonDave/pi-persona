@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { DEFAULT_MAX_BYTES, getAgentDir, type ContextEventResult, type ContextWithSystemEvent, type ExtensionAPI, type ExtensionContext, type ToolCallEventResult } from "@earendil-works/pi-coding-agent";
 import { cliContextFilesDisabled } from "./extension/pi-cli-args.ts";
 import {
-	addressesRegularInstruction, displayPath, instructionIn, instructionsFor, isInstructionName, isWithin, pathKey, resolveTarget,
+	addressesRegularInstruction, displayPath, instructionIn, instructionsFor, isInstructionName, isWithin, MAX_INSTRUCTION_BYTES, pathKey, resolveTarget,
 	type InstructionFile,
 } from "./project-instructions/files.ts";
 import { readPage } from "./project-instructions/read-page.ts";
@@ -13,7 +13,7 @@ const ACCESS_TOOLS = new Set(["read", "ls", "find", "grep"]);
 const MUTATION_TOOLS = new Set(["edit", "write"]);
 const MAX_IN_FLIGHT = 32;
 const RECENT_SCOPES = 4;
-const MAX_REPLAY_BYTES = RECENT_SCOPES * DEFAULT_MAX_BYTES;
+const MAX_REPLAY_BYTES = MAX_INSTRUCTION_BYTES;
 const MARKER = "[Nested project instructions]";
 
 interface LoadedPage {
@@ -66,6 +66,8 @@ export default function projectInstructions(pi: ExtensionAPI): void {
 	let workspace: { cwd: string; root: string } | undefined;
 	const active = new Map<string, ActiveInstructions>();
 	let activeLimit = RECENT_SCOPES;
+	/** Guidance the current model request's edits wait for, so parallel edits cannot evict each other's chain. */
+	const awaited = new Set<string>();
 	const preRead = new Map<string, InstructionFile>();
 	const observed = new Map<string, ReadAccess>();
 	const delivered = new Map<string, string>();
@@ -86,6 +88,7 @@ export default function projectInstructions(pi: ExtensionAPI): void {
 		workspace = undefined;
 		active.clear();
 		activeLimit = RECENT_SCOPES;
+		awaited.clear();
 		preRead.clear();
 		observed.clear();
 		delivered.clear();
@@ -163,10 +166,12 @@ export default function projectInstructions(pi: ExtensionAPI): void {
 				if (candidate?.key === pathKey(target) && !candidate.problem) remember(preRead, toolCallId, candidate, MAX_IN_FLIGHT);
 				return;
 			}
-			// A regular instruction file can itself need repair. Its ancestors and any
-			// different, higher-priority file in the same directory still govern that edit.
+			// A regular instruction file can itself need repair, including an oversized one. Its ancestors
+			// and any different, higher-priority file in the same directory still govern that edit.
 			const selected = files.at(-1);
-			if (selected?.key === pathKey(target) && !selected.problem && addressesRegularInstruction(workspace.cwd, input.path)) files.pop();
+			if (selected?.key === pathKey(target) && addressesRegularInstruction(workspace.cwd, input.path)) files.pop();
+			for (const file of files) awaited.add(file.key);
+			activeLimit = Math.max(activeLimit, awaited.size);
 			const scheduled = files.map(schedule);
 			if (scheduled.length === 0) return;
 			if (!nativeReadAvailable(pi)) {
@@ -242,6 +247,7 @@ export default function projectInstructions(pi: ExtensionAPI): void {
 
 	function project({ messages }: ContextWithSystemEvent, ctx: ExtensionContext): ContextEventResult | undefined {
 		delivered.clear();
+		awaited.clear();
 		if (!workspace || !ctx.isProjectTrusted() || (active.size === 0 && !mutationProblem)) return;
 		const lines: string[] = [];
 		const readAvailable = nativeReadAvailable(pi);

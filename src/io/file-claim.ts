@@ -34,6 +34,24 @@ export function tryFileClaim(directory: string, name: string): (() => void) | un
 	}
 }
 
+/**
+ * A refusal that names each marker still held by a process that is not provably dead. A reused
+ * PID keeps a crashed holder's marker live, so the operator gets the exact file to remove.
+ */
+export function fileClaimRefusal(message: string, directory: string, name: string): Error {
+	const prefix = `${name}.claim-`;
+	const holders: string[] = [];
+	try {
+		for (const other of readdirSync(directory)) {
+			if (!other.startsWith(prefix)) continue;
+			const pid = /^(\d+)-/.exec(other.slice(prefix.length))?.[1];
+			if (pid === undefined || processState(Number(pid)) !== "dead") holders.push(`${join(directory, other)} (pid ${pid ?? "unknown"})`);
+		}
+	} catch { /* the refusal stands without detail */ }
+	if (!holders.length) return new Error(message);
+	return new Error(`${message}. Held by ${holders.join(", ")}; if that process is not a Pi session using this file, delete the marker.`);
+}
+
 const claimWait = new Int32Array(new SharedArrayBuffer(4));
 
 /** Bound synchronous contention in the few native append transactions that require progress. */

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { MAX_ISSUED_RUN } from "../core/session-runs.ts";
-import { waitForFileClaim } from "../io/file-claim.ts";
+import { fileClaimRefusal, waitForFileClaim } from "../io/file-claim.ts";
 import { nativeSessionStorage, prepareSessionStorage } from "../io/session-storage.ts";
 
 function readWatermark(file: string): number {
@@ -25,7 +25,7 @@ export function nativeRunOrdinals(sessionFile: string | undefined, sessionId: st
 		const { directory } = nativeSessionStorage(sessionFile, sessionId)!;
 		if (!prepareSessionStorage(directory)) throw new Error("Run id storage directory is unsafe");
 		const release = waitForFileClaim(directory, "run-ordinal");
-		if (!release) throw new Error("This session is reserving another run id; retry the launch");
+		if (!release) throw fileClaimRefusal("This session is reserving another run id; retry the launch", directory, "run-ordinal");
 		try {
 			const file = join(directory, "run-ordinal");
 			const first = Math.max(minimum, readWatermark(file) + 1);

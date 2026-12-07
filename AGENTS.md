@@ -175,7 +175,7 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   mandated `orchestration:` path stays pre-turn and inline, and `/orchestrate`, `/flow` and that path
   register their own abort under their root row (`visibleRoot`). A rejected `gate: true` returns
   `stoppedAtGate` (`ok` stays false, so mandatory flows still fail closed; a tracker run settles
-  `stopped`). Every `session_shutdown` (reload included) stops everything: it cancels timers, monitors
+  `stopped`); on a phase with no dependents a rejection blocks nothing and the flow stays `ok`. Every `session_shutdown` (reload included) stops everything: it cancels timers, monitors
   and scripts, aborts every run, waits up to one 12 s deadline for workers to settle with their own
   results, then force-settles stragglers and closes the broker. Stop-all, checkpoint waits,
   operator-result hand-off, run ids, restore honesty, flow journal identity (`flowRunHash`) and
@@ -469,12 +469,17 @@ of a service other Pi sessions are using. Skill Optimizer remains independent.
    tools work — the default in-process engine leaves them "not initialized"; also settable per-leg
    via `delegate`'s `mcp: true` / `AgentRunSpec.mcp`. Pass a server session id in the task to share
    an HTTP backend's state).
-4. **Team**: one line in `teams.yaml` (`name: [agent, ...]`), or per-member `- { agent, role, model?, skills? }` to build an ensemble of perspectives from ONE agent (e.g. `review` is one `reviewer` × 4 lens roles; `design` pairs `architect` + `reviewer` for `critic-loop`). Same-agent members are disambiguated in the live tree by a role hint (`reviewer · SECURITY`) via `rosterNodeKeys`/`roleHint` (`roster.ts`) + the SDK's per-run key (`sdk.ts`), so four lenses show as four steerable nodes — keep the seeding loops and the SDK key derivation in lockstep if you touch either.
+4. **Team**: one line in `teams.yaml` (`name: [agent, ...]`), or per-member `- { agent, role, model?, skills?, timeoutMs? }` (`timeoutMs` = that member's idle window, the council/flow counterpart of `delegate`'s) to build an ensemble of perspectives from ONE agent (e.g. `review` is one `reviewer` × 4 lens roles; `design` pairs `architect` + `reviewer` for `critic-loop`). Same-agent members are disambiguated in the live tree by a role hint (`reviewer · SECURITY`) via `rosterNodeKeys`/`roleHint` (`roster.ts`) + the SDK's per-run key (`sdk.ts`), so four lenses show as four steerable nodes — keep the seeding loops and the SDK key derivation in lockstep if you touch either.
 5. **Flow**: `flows/<name>.flow.json` — phases + `needs`, optional `gate: true` (checkpoint)
    or `gate: "plan"` (review and transfer an approved plan). Keep the saved receipt bound to
    the displayed content and the workspace. Keep operator notes separate from worker prose,
    deliver each checkpoint's note once to its descendants, and retain inherited notes when
-   parking a later plan. A parked flow must never release its old dependents.
+   parking a later plan. A parked flow must never release its old dependents. A final checkpoint's
+   note travels as `FlowOutcome.operatorNotes`, beside the fenced report and never inside it: each
+   supervisor hand-off (inline `flow` result, mandated prompt, `/flow` report, the turn that reads a
+   background completion) delivers it once, and the archived report stays worker prose. A phase that failed beside a saved plan is still
+   reported as a failure unless the operator opens the plan in a clean session (`flowParked`); a
+   phase blocked by a rejected checkpoint is not a failure.
 6. **Contract**: `contracts/<name>.contract.json` (request via `outputContract`). **Preset**: `presets/<name>.preset.json`.
 
 ## Boundaries / deferred (do NOT rebuild as "missing")

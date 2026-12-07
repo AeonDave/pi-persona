@@ -166,3 +166,24 @@ test("rosterSpec regression-pins the no-new-fields path: absent tools/isolation/
 	assert.deepEqual(spec, { agent: "reviewer", role: "sec lens" });
 	assert.deepEqual(Object.keys(spec).sort(), ["agent", "role"], "no tools/isolation/mcp key present when unset");
 });
+
+test("a roster member carries its own idle window to the run spec", () => {
+	const t = parseTeams(["build:", "  - { agent: verifier, timeoutMs: 900000 }", "  - operator"].join("\n"));
+	assert.deepEqual(rosterSpec(t.build![0]!), { agent: "verifier", timeoutMs: 900000 });
+	assert.deepEqual(rosterSpec(t.build![1]!), { agent: "operator" });
+	const runtime = parseRuntimeRosterMember({ agent: "verifier", timeoutMs: 900000 });
+	assert.deepEqual(runtime.ok && rosterSpec(runtime.member), { agent: "verifier", timeoutMs: 900000 });
+});
+
+test("a runtime member refuses an idle window that is not a finite number, as delegate does", () => {
+	for (const timeoutMs of [Number.NaN, Number.POSITIVE_INFINITY, "900000", null]) {
+		const parsed = parseRuntimeRosterMember({ agent: "verifier", timeoutMs });
+		assert.equal(parsed.ok, false, String(timeoutMs));
+		assert.match(parsed.ok ? "" : parsed.error, /timeoutMs/);
+	}
+});
+
+test("an authored team drops an unusable idle window instead of the member", () => {
+	const t = parseTeams(["build:", "  - { agent: verifier, timeoutMs: soon }"].join("\n"));
+	assert.deepEqual(rosterSpec(t.build![0]!), { agent: "verifier" });
+});

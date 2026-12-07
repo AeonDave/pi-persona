@@ -1003,8 +1003,9 @@ export function makeInProcessEngine(deps: InProcessDeps): StrategyEngine {
 				disarmIdle();
 				disarmHard();
 				disarmStartup();
-				if (spec.session) shutdownComplete = await shutdownWithin(session);
+				// A stop cannot shorten the handshake, so one arriving now must not relabel a finished run.
 				if (signal) signal.removeEventListener("abort", onAbort);
+				if (spec.session) shutdownComplete = await shutdownWithin(session);
 				unsubBridge?.();
 				releaseHandle();
 				unsub?.();

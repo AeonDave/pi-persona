@@ -207,6 +207,40 @@ test("a session run cancelled during initialization waits for the late session's
 	}
 });
 
+test("a stop that arrives during the shutdown handshake keeps the completed run's own result", async () => {
+	const cwd = mkdtempSync(join(tmpdir(), "persona-worker-late-stop-"));
+	const file = join(cwd, "worker.jsonl");
+	const controller = new AbortController();
+	let aborts = 0;
+	let handshakeBegun!: () => void;
+	const begun = new Promise<void>((resolve) => { handshakeBegun = resolve; });
+	let finishHandshake!: () => void;
+	const handshake = new Promise<void>((resolve) => { finishHandshake = resolve; });
+	try {
+		const engine = makeInProcessEngine({ cwd, agentDir: cwd, resolveAgent: testAgent, modelRegistry: testModels,
+			createSession: async () => {
+				const manager = SessionManager.open(file, undefined, cwd);
+				let listener: ((event: unknown) => void) | undefined;
+				return { subscribe: (fn) => { listener = fn; return () => {}; },
+					prompt: async (input) => { manager.appendMessage({ role: "user", content: input, timestamp: Date.now() }); const message = fauxAssistantMessage("completed"); manager.appendMessage(message); listener?.({ type: "message_end", message }); },
+					agent: { abort() { aborts++; }, waitForIdle: async () => {}, steer() {} },
+					shutdown: async () => { handshakeBegun(); await handshake; }, dispose: () => {} };
+			} });
+		const pending = engine.run({ agent: "a", task: "first", model: "test/m", session: { file, resume: false } }, undefined, controller.signal);
+		await begun;
+		controller.abort();
+		finishHandshake();
+		const result = await pending;
+		assert.equal(result.ok, true, result.error);
+		assert.equal(result.failureKind, undefined);
+		assert.equal(result.output, "completed");
+		assert.equal(result.sessionSaved, true, "the finished turn stays resumable");
+		assert.equal(aborts, 0, "an idle, finished session is not aborted");
+	} finally {
+		rmSync(cwd, { recursive: true, force: true });
+	}
+});
+
 test("a session run cancelled during initialization whose factory rejects is quiescent: no session ever existed", async () => {
 	const cwd = mkdtempSync(join(tmpdir(), "persona-worker-init-reject-"));
 	const controller = new AbortController();

@@ -183,9 +183,11 @@ and tries to write in the same request must retry from the following request. Na
 take precedence. Per directory, `AGENTS.override.md` takes priority over `AGENTS.md` and `AGENTS.MD`.
 
 The extension uses filesystem metadata to discover instruction files and relies on Pi's read tool
-and policy hooks for content. Missing read permissions, filtered output, and symlinked instruction
-files can prevent scoped edits. To repair a regular instruction file, edit it directly. Applicable
-parent instructions, higher-priority overrides, and the session's tool permissions still apply.
+and policy hooks for content. Missing read permissions, filtered output, symlinked instruction
+files, and instruction files larger than four native read windows (200 KiB) can prevent scoped
+edits. To repair a regular instruction file, including one that is too large, edit it directly.
+Applicable parent instructions, higher-priority overrides, and the session's tool permissions
+still apply.
 The extension checks every applicable ancestor, including in deep worktrees. It keeps a bounded
 text cache for compaction. Each file can use up to one native read window, with four windows
 shared across all files. For guidance outside that cache, each page must remain visible in the
@@ -195,7 +197,9 @@ a line count small enough to display the entire result. If a single line is too 
 Pi to display, split that line in the instruction file.
 Changes to the instructions, reloads, and session tree navigation require a fresh read.
 The checks cover paths reported by native tools and resolved within
-the real workspace. Shell commands and recursive searches may touch paths outside that view. When
+the real workspace. Another alias of a workspace path that does not resolve back to it, such as a
+Windows loopback share (`\\localhost\C$\...`), is not checked. Shell commands and recursive
+searches may touch paths outside that view. When
 an installed extension rewrites native tool paths, load the rewrite before this entry so the final
 path is checked. Extensions that transform subsequent model requests must preserve the guidance.
 
@@ -395,6 +399,10 @@ For a worker expected to be quiet for up to five minutes, for example, set `time
 on that single delegation or on the specific `tasks[]` entry. The extra minute allows for variability.
 The other workers keep their own windows. Review partial results and the state of any external job
 before deciding whether a failed delegation needs another attempt.
+
+`council` and `flow` legs take the same window from their roster member: write the member as
+`{ agent: verifier, timeoutMs: 900000 }` in `teams.yaml`, or pass it in a council call's `members`
+or inline actor param. A bare agent name keeps the 180-second default.
 
 ### Structured results
 
@@ -784,7 +792,7 @@ A fresh install has no installed personas until `/persona seed`,
 |---|---|---|
 | Persona | `personas/*.md` or installed `agents/*.md` with `persona: true` | supervisor prompt, capabilities, delegation, council, orchestration, and coaching |
 | Agent | `agents/*.md` or project `.pi/agents/*.md` | worker prompt, optional tools/model/isolation/MCP/writeSet |
-| Team | `teams.yaml` | named roster of bare agent names or inline `{ agent, role, model, skills }` members |
+| Team | `teams.yaml` | named roster of bare agent names or inline `{ agent, role, model, skills, timeoutMs }` members |
 | Flow | `flows/*.flow.json` | strategy phases connected by `needs`, optionally gated |
 | Contract | `contracts/*.contract.json` | structured output fields requested by name and pinned per run |
 | Preset | `presets/*.preset.json` | reusable council strategy, roster, and parameter bundle |
@@ -1202,7 +1210,7 @@ For example, enter “Run the Windows tests first.” The checkpoint shows the n
 review page, where you can replace or remove it. The original plan keeps its wording.
 Work that depends on the approved plan receives the note as an instruction from you. If it
 reaches another plan checkpoint, that checkpoint shows the inherited notes before you approve.
-A note on the flow's final checkpoint appears in the report.
+A note on the flow's final checkpoint reaches the supervisor as your instruction, apart from the workers' report.
 
 The two handoff choices save the approved text and stop the old flow before the build phase.
 In the same workspace and Pi profile, use `/plans` to pick a saved plan or `/plans <receipt>`

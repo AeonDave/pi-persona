@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows the version scheme
 used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
+## [Unreleased]
+
+- Give one council or flow member a longer idle window with `timeoutMs` on its roster entry
+  (`teams.yaml`, a council call's `members`, or an inline actor). The timeout message already
+  named this setting; it now exists for those runs.
+- Report a flow phase that failed beside a saved plan. The plan is still saved, and the supervisor
+  is woken with the failure unless you chose to open the plan in a clean session. A phase that a
+  rejected checkpoint blocked is not a failure.
+- Deliver a note written on a flow's final checkpoint as your instruction, beside the report and
+  not inside the quoted worker text.
+- Shorten the `delegate` tool schema by about 2,900 characters per request. Each worker field is
+  described once and applies to `tasks[]` entries unchanged.
+- Refuse nested project instruction files over 200 KiB with a message that says how to repair
+  them, instead of asking for a read that cannot complete. Parallel edits in one request no longer
+  displace each other's guidance.
+- Conversation storage: a crash cannot leave a lock without an owner, admission reads the session
+  file once however many leftover transcripts it reclaims, and a settled turn waits briefly for a
+  peer window instead of losing its saved conversation.
+- When another process holds a session's claim, the error names the marker file and process id.
+  A leftover marker costs a shutdown one long wait in total, not one per archived run.
+- Restore bundled personas and agents on filesystems without hard links.
+- Stopping an `mcp: true` worker before its first turn no longer reports an authentication hint,
+  and a stop that arrives during shutdown no longer relabels a finished worker.
+
 ## [1.20.6](https://github.com/AeonDave/pi-persona/releases/tag/v1.20.6) - 2026-12-04
 
 - Update to Pi 1.8.0. Inline scripts and worktree verification now execute the complete command

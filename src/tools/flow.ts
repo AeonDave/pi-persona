@@ -139,7 +139,7 @@ export function registerFlowTool(pi: ExtensionAPI, d: FlowToolDeps): void {
 				// An unapproved checkpoint is the operator's choice: the flow stopped, it did not fail.
 				const failed = flowDisposition(outcome) === "failed";
 				return {
-					content: [{ type: "text", text: `${fenceUntrusted(outcome.output || "(flow produced no output)")}${failed ? `\n\n${flowFailureLine(outcome)}` : ""}${run?.resultReceipt ? `\n\n${resultReceiptHint(run.resultReceipt)}` : ""}` }],
+					content: [{ type: "text", text: `${outcome.operatorNotes ? `${outcome.operatorNotes}\n\n` : ""}${fenceUntrusted(outcome.output || "(flow produced no output)")}${failed ? `\n\n${flowFailureLine(outcome)}` : ""}${run?.resultReceipt ? `\n\n${resultReceiptHint(run.resultReceipt)}` : ""}` }],
 					details: failed ? failureDetails(details) : details,
 					isError: failed,
 					...toolUsageField(usage),

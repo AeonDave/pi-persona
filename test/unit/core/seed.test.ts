@@ -669,6 +669,26 @@ test("migration stages exclusively and installs with an atomic hard-link", () =>
 	assert.equal(read(target), "CURRENT DEFAULT\n");
 });
 
+test("migration still installs exclusively on a filesystem without hard links", () => {
+	const b = tempDir("pi-persona-migration-bundled-");
+	const u = userDir();
+	fs.mkdirSync(path.join(b, "personas"), { recursive: true });
+	fs.mkdirSync(path.join(u, "agents"), { recursive: true });
+	const old = "OLD DEFAULT\n";
+	const target = path.join(u, "agents", "dev.md");
+	fs.writeFileSync(path.join(b, "personas", "dev.md"), "CURRENT DEFAULT\n");
+	fs.writeFileSync(target, old);
+	const result = migratePristineSeededDefaults(b, u, {
+		legacyDefaults: { "personas/dev.md": { size: Buffer.byteLength(old), sha256: createHash("sha256").update(old).digest("hex") } },
+		// exFAT and some network shares refuse link(2) outright.
+		io: { link: () => { throw Object.assign(new Error("operation not permitted"), { code: "EPERM" }); } },
+	});
+	assert.deepEqual(result.migrated, [target]);
+	assert.deepEqual(result.warnings, []);
+	assert.equal(read(target), "CURRENT DEFAULT\n");
+	assert.deepEqual(fs.readdirSync(path.join(u, "agents")), ["dev.md"], "no staging or backup file is left behind");
+});
+
 test("a preexisting random staging path is never followed, overwritten, or removed", () => {
 	const b = tempDir("pi-persona-migration-bundled-");
 	const u = userDir();

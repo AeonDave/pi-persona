@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, linkSync, mkdirSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import fs, { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { CONVERSATION_ENTRY, ConversationStore } from "../../src/conversations/store.ts";
+import { withCurrentRunHistory } from "../../src/extension/run-history.ts";
 import { nativeRunOrdinals } from "../../src/extension/run-ordinals.ts";
 import { NativeAppendBudget } from "../../src/io/native-append-budget.ts";
 import { nativeSessionStorage } from "../../src/io/session-storage.ts";
@@ -105,4 +109,93 @@ test("a session reopened with its original spelling retains an existing worker t
 		assert.equal((await unrelated.forget("run-1")).ok, false);
 	}
 	assert.ok(existsSync(transcript));
+});
+
+function nativeSessionFile(dir: string, sessionId: string, entries: readonly unknown[]): string {
+	const file = join(dir, "session.jsonl");
+	writeFileSync(file, [{ type: "session", id: sessionId }, ...entries].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+	return file;
+}
+
+test("run history and the archive budget read the existing session file before taking their claim", () => {
+	const dir = tempDir("persona-claim-prescan-");
+	const file = nativeSessionFile(dir, "s", [{ type: "custom", customType: "test", data: 3 }, { type: "custom", customType: "test", data: 4 }]);
+	const claims = dirname(nativeSessionStorage(file, "s")!.file);
+	const manager = { getSessionId: () => "s", getSessionFile: () => file, getEntries: () => [] } as unknown as Parameters<typeof withCurrentRunHistory>[0];
+	const budget = new NativeAppendBudget(file, "s", { customType: "test", maxEntries: 8, maxBytes: 64, cost: Number });
+	const realRead = fs.readSync;
+	let total = 0;
+	let underClaim = 0;
+	fs.readSync = ((...args: Parameters<typeof realRead>) => {
+		const bytes = realRead(...args);
+		total += bytes;
+		if (readdirSync(claims).some((name) => name.includes(".claim-"))) underClaim += bytes;
+		return bytes;
+	}) as typeof fs.readSync;
+	syncBuiltinESMExports();
+	let recorded = false;
+	let appended = false;
+	try {
+		withCurrentRunHistory(manager, () => { recorded = true; });
+		assert.equal(budget.append(1, () => { appended = true; }), true);
+	} finally { fs.readSync = realRead; syncBuiltinESMExports(); }
+	assert.ok(recorded && appended);
+	assert.ok(total > 0, "both transactions read the session file");
+	assert.equal(underClaim, 0, "a peer window waits only for a read of what was appended since");
+});
+
+test("run history reads a session file that was replaced after its unclaimed read", () => {
+	const dir = tempDir("persona-claim-replaced-");
+	const runs = (issued: number) => ({ type: "custom", customType: "pi-persona:runs", data: { version: 1, sessionId: "s", issued, lost: {} } });
+	const file = nativeSessionFile(dir, "s", [runs(3)]);
+	const manager = { getSessionId: () => "s", getSessionFile: () => file, getEntries: () => [] } as unknown as Parameters<typeof withCurrentRunHistory>[0];
+	const realWrite = fs.writeFileSync;
+	let replaced = false;
+	fs.writeFileSync = ((...args: Parameters<typeof realWrite>) => {
+		// The claim marker is published after the unclaimed read: swap the file in between.
+		if (!replaced && String(args[0]).includes(".claim-")) {
+			replaced = true;
+			const next = join(dir, "next.jsonl");
+			realWrite(next, [{ type: "session", id: "s" }, runs(7)].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+			fs.renameSync(next, file);
+		}
+		return realWrite(...args);
+	}) as typeof fs.writeFileSync;
+	syncBuiltinESMExports();
+	let issued: number | undefined;
+	try { withCurrentRunHistory(manager, (stored) => { issued = stored?.issued; }); }
+	finally { fs.writeFileSync = realWrite; syncBuiltinESMExports(); }
+	assert.ok(replaced);
+	assert.equal(issued, 7, "the replacement is read whole instead of refusing the update");
+});
+
+test("two windows closing one large session at once both record their interrupted work", { timeout: 60_000 }, async () => {
+	const dir = tempDir("persona-run-history-race-");
+	// Large enough that one whole-file read outlasts the 50 ms claim wait several times over.
+	const filler = { type: "message", message: { role: "user", content: "x".repeat(64 * 1024) } };
+	const file = nativeSessionFile(dir, "s", Array.from({ length: 640 }, () => filler));
+	const source = `
+		import { withCurrentRunHistory } from "./src/extension/run-history.ts";
+		const [file] = process.argv.slice(1);
+		const manager = { getSessionId: () => "s", getSessionFile: () => file, getEntries: () => [] };
+		process.once("message", () => {
+			withCurrentRunHistory(manager, () => {});
+			process.disconnect();
+		});
+		process.send("ready");
+	`;
+	const children = [0, 1].map(() => spawn(process.execPath, ["--input-type=module", "-e", source, file],
+		{ stdio: ["ignore", "ignore", "inherit", "ipc"], windowsHide: true }));
+	const exits = children.map((child) => once(child, "exit"));
+	try {
+		await Promise.all(children.map((child, index) => Promise.race([
+			once(child, "message"),
+			exits[index]!.then(([code]) => { throw new Error(`Run-history worker exited before readiness (${code})`); }),
+		])));
+		for (const child of children) child.send("start");
+		assert.deepEqual((await Promise.all(exits)).map(([code]) => code), [0, 0]);
+	} finally {
+		for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill();
+		await Promise.allSettled(exits);
+	}
 });

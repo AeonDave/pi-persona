@@ -36,6 +36,7 @@ import {
 import type { TimerEntry } from "../core/timer.ts";
 import type { MonitorSession } from "../monitor/session.ts";
 import type { FlowSpec } from "../orchestration/flow.ts";
+import { flowParked, type ApprovedPlanHandoff } from "../orchestration/flow-run.ts";
 import { resolveStrategyName } from "../persona/orchestrate.ts";
 import type { PersonaController, PersonaHost } from "../persona/controller.ts";
 import type { OrchestrationGrammar, Persona } from "../persona/persona.ts";
@@ -56,7 +57,7 @@ import { resultReceiptHint, type ResultReceipt } from "../results/retrieval.ts";
  *  kill grace (5000 ms) plus its last-resort kill (5000 ms), and the in-process shutdown handshake. */
 export const SHUTDOWN_DRAIN_MS = 12_000;
 
-type MandatoryOutcome = { label: string; output: string; ok: boolean; error?: string; failureKind?: FailureKind; resultReceipt?: ResultReceipt };
+type MandatoryOutcome = { label: string; output: string; ok: boolean; error?: string; failureKind?: FailureKind; resultReceipt?: ResultReceipt; operatorNotes?: string };
 
 export interface HookHost {
 	readonly companionActivities: ActivityIngress;
@@ -132,7 +133,7 @@ export interface HookHost {
 	reportNativeToolDefaults(ctx: ExtensionContext): void;
 	userAgentDir(): string;
 	loadFlow(cwd: string, name: string): { ok: true; flow: FlowSpec } | { ok: false; error: string } | undefined;
-	runFlowVisible(ctx: ExtensionContext, spec: FlowSpec, task: string): Promise<{ output: string; ok: boolean; cancelled?: boolean; error?: string; failureKind?: FailureKind; resultReceipt?: ResultReceipt; approvedPlan?: { planId: string } }>;
+	runFlowVisible(ctx: ExtensionContext, spec: FlowSpec, task: string): Promise<{ output: string; ok: boolean; cancelled?: boolean; error?: string; failureKind?: FailureKind; resultReceipt?: ResultReceipt; stoppedAtGate?: string; approvedPlan?: ApprovedPlanHandoff; operatorNotes?: string }>;
 	runStrategyVisible(ctx: ExtensionContext, orch: OrchestrationGrammar, task: string, label: string): Promise<{ output: string; ok: boolean; error?: string; failureKind?: FailureKind; resultReceipt?: ResultReceipt } | undefined>;
 	personaGrammarError(err: unknown): string;
 	intercomRecipient(input: Record<string, unknown>, askId: string | undefined): string;
@@ -605,6 +606,8 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 					: `${prompt}\n\n[orchestration: ${h.pendingOrchestration.label}] The mandated multi-agent orchestration FAILED or remained unresolved. Do not present its output as approved or claim completion. Report the blocker, then repair and verify before declaring success:\n\n${fenceUntrusted(evidence)}`;
 				reportMandatoryFailure(ctx, h.pendingOrchestration);
 			}
+			// A final checkpoint's note is the operator's own text: it follows the fenced result, never inside it.
+			if (h.pendingOrchestration.operatorNotes) prompt += `\n\nThe operator approved it with these instructions:\n\n${h.pendingOrchestration.operatorNotes}`;
 			const receipt = resultReceiptHint(h.pendingOrchestration.resultReceipt);
 			if (receipt) prompt += `\n\n${receipt}`;
 			h.pendingOrchestration = undefined;
@@ -930,14 +933,15 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 					return mandatoryFailure(label, error, error, "contract");
 				}
 				const outcome = await h.runFlowVisible(ctx, parsed.flow, task);
-				if (outcome.approvedPlan) return undefined; // operator parked the task; no supervisor turn
+				if (flowParked(outcome)) return undefined; // operator parked the task; no supervisor turn
 				const output = outcome.output || "(the flow returned no output)";
-				if (outcome.ok) return { label, output, ok: true, ...(outcome.resultReceipt ? { resultReceipt: outcome.resultReceipt } : {}) };
+				const notes = outcome.operatorNotes ? { operatorNotes: outcome.operatorNotes } : {};
+				if (outcome.ok) return { label, output, ok: true, ...(outcome.resultReceipt ? { resultReceipt: outcome.resultReceipt } : {}), ...notes };
 				const error = outcome.cancelled
 					? "the mandatory flow was aborted"
 					: (outcome.error ?? "the mandatory flow did not complete successfully");
 				const failureKind = outcome.cancelled ? "abort" : (outcome.failureKind ?? "agent");
-				return mandatoryFailure(label, output, error, failureKind, outcome.resultReceipt);
+				return { ...mandatoryFailure(label, output, error, failureKind, outcome.resultReceipt), ...notes };
 			}
 
 			const result = await h.runStrategyVisible(ctx, orch, task, "strategy");

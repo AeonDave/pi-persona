@@ -44,6 +44,18 @@ test("delegate publishes canonical nested objects and lists instead of JSON-stri
 	}
 });
 
+test("a worker field is described once: batch entries take the top-level meaning without repeating it", () => {
+	type Described = { description?: string; properties?: Record<string, Described> };
+	const { properties } = registeredDelegate().parameters as unknown as { properties: Record<string, Described> & { tasks: Described & { items: { properties: Record<string, Described> } } } };
+	const entry = properties.tasks.items.properties;
+	// The idle window and the model stay on both copies; agent and task differ between the two modes.
+	const repeated = Object.keys(entry).filter((field) => entry[field]!.description !== undefined);
+	assert.deepEqual(repeated.sort(), ["agent", "model", "task", "timeoutMs"]);
+	for (const field of Object.keys(entry)) assert.ok(properties[field]?.description, `${field} is described at the top level`);
+	assert.ok(Object.values(entry.brief!.properties!).every((part) => part.description === undefined));
+	assert.match(properties.tasks.description!, /top-level fields of the same names, applied to that worker only/);
+});
+
 test("single and batch workers advertise the effective idle window and how to size a quiet tool call", () => {
 	const { properties } = registeredDelegate().parameters as unknown as {
 		properties: { timeoutMs: { description: string }; tasks: { items: { properties: { timeoutMs: { description: string } } } } };

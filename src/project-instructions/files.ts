@@ -2,7 +2,10 @@ import { lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DEFAULT_MAX_BYTES } from "@earendil-works/pi-coding-agent";
 
+/** Four native read windows: the most guidance one file may require a request to carry, and the replay cache size. */
+export const MAX_INSTRUCTION_BYTES = 4 * DEFAULT_MAX_BYTES;
 const FILENAMES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD"] as const;
 
 export interface InstructionFile {
@@ -26,8 +29,9 @@ export function displayPath(root: string, path: string): string {
 	return JSON.stringify(relative(root, path).split(sep).join("/") || ".");
 }
 
-// Pi's tool path resolver is internal. Keep its input normalization at this boundary so a
-// prefixed, tilde, file-URL, or Windows shell spelling cannot select a different write target.
+// Pi's tool path resolver is internal. Mirror its input normalization (prefix, tilde, file URL,
+// Windows shell drive) so those spellings select Pi's target. Other aliases that the real path
+// does not map back into the workspace, such as a Windows loopback share, are not gated.
 function toolPath(cwd: string, raw: string): string {
 	let path = raw.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ").replace(/^@/, "");
 	if (process.platform === "win32" && !path.includes("\\")) {
@@ -87,7 +91,10 @@ function snapshot(path: string): InstructionFile | undefined {
 			key: pathKey(path),
 			bytes: Number(stats.size),
 			revision: `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeNs}:${stats.ctimeNs}`,
-			...(!stats.isFile() ? { problem: "is not a regular file" } : {}),
+			...(!stats.isFile() ? { problem: "is not a regular file" }
+				: stats.size > MAX_INSTRUCTION_BYTES
+					? { problem: `exceeds ${MAX_INSTRUCTION_BYTES} bytes (four native read windows). Shorten it by editing it directly; narrower instruction files can take the moved rules once it fits` }
+				: {}),
 		};
 	} catch (error) {
 		if (!isMissing(error)) throw error;

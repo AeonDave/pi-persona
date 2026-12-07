@@ -31,7 +31,7 @@ export type AuxActor = { ok: true; spec: RosterSpec } | { ok: false; error: stri
 
 /**
  * Parse an aux actor param — a bare agent name OR an inline roster member
- * (`{ agent, role?, model?, skills?, tools?, isolation?, mcp? }`), so an arbiter, critic,
+ * (`{ agent, role?, model?, skills?, tools?, isolation?, mcp?, timeoutMs? }`), so an arbiter, critic,
  * generator or synthesiser can be SPECIALISED for one call exactly like a roster member.
  *
  * `undefined` means "not supplied" (absent/null/blank ⇒ the strategy's own default applies).

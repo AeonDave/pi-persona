@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { contentText, fauxAssistantMessage, fauxProvider, fauxToolCall, type TranscriptContext } from "@earendil-works/pi-ai";
-import { createAgentSession, createCodemodeExtension, DefaultResourceLoader, ModelRegistry, ModelRuntime, SessionManager, SettingsManager, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, createCodemodeExtension, DEFAULT_MAX_BYTES, DefaultResourceLoader, ModelRegistry, ModelRuntime, SessionManager, SettingsManager, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { makeInProcessEngine } from "../../src/engine/inproc.ts";
 import projectInstructions from "../../src/project-instructions.ts";
 import { readPage } from "../../src/project-instructions/read-page.ts";
@@ -211,6 +211,21 @@ test("repairing the selected regular guidance itself still requires its parent's
 	assert.match(result(requests.at(-1)!, "still-gated").text, /child\/AGENTS\.md/);
 });
 
+test("guidance beyond four native read windows asks for repair instead of an unsatisfiable read", async (t) => {
+	const { cwd, requests, promptWith } = await fixture(t);
+	const guidance = "nested/AGENTS.md";
+	await writeFile(join(cwd, guidance), ("x".repeat(99) + "\n").repeat(Math.ceil((4 * DEFAULT_MAX_BYTES + 1) / 100)));
+	await promptWith(write("nested/widget.ts", "oversized"), write(guidance, "repair"),
+		call("read", { path: guidance }, "repaired-read"), write("nested/widget.ts", "after-repair"));
+	const messages = requests.at(-1)!;
+	assert.equal(result(messages, "oversized").error, true);
+	assert.match(result(messages, "oversized").text, /exceeds/);
+	assert.match(JSON.stringify(requests[1]), /\[Nested project instructions\].*exceeds/);
+	assert.equal(result(messages, "repair").error, false);
+	assert.equal(result(messages, "after-repair").error, false, result(messages, "after-repair").text);
+	assert.equal(await readFile(join(cwd, "nested", "widget.ts"), "utf8"), "updated");
+});
+
 test("scoped edits wait for contiguous native pages from the same guidance revision", async (t) => {
 	const { cwd, requests, promptWith } = await fixture(t);
 	const guidance = "nested/AGENTS.md";
@@ -387,4 +402,26 @@ test("a worktree can apply every inherited instruction across six nested scopes"
 	assert.equal(result(messages, "missing-last").error, true);
 	assert.equal(result(messages, "after").error, false);
 	assert.equal(await readFile(join(cwd, target), "utf8"), "updated");
+});
+
+test("parallel edits under two nested guidance chains both proceed after one round of reads", async (t) => {
+	const { cwd, requests, promptWith } = await fixture(t);
+	const chains = ["left", "right"].map((side) => Array.from({ length: 3 }, (_, depth) => [side, ...Array<string>(depth).fill("child")].join("/")));
+	for (const directory of chains.flat()) {
+		await mkdir(join(cwd, directory), { recursive: true });
+		await writeFile(join(cwd, directory, "AGENTS.md"), `RULE_${directory}`);
+	}
+	const together = (tool: string, id: string, inputs: Parameters<typeof fauxToolCall>[1][]) => fauxAssistantMessage(
+		inputs.map((input, index) => fauxToolCall(tool, input, { id: `${id}-${index}` })), { stopReason: "toolUse" });
+	const writes = chains.map((chain) => ({ path: chain.at(-1)! + "/source.ts", content: "updated" }));
+	await promptWith(
+		together("write", "blocked", writes),
+		together("read", "guidance", chains.flat().map((directory) => ({ path: directory + "/AGENTS.md" }))),
+		together("write", "after", writes),
+	);
+	const messages = requests.at(-1)!;
+	for (const index of [0, 1]) {
+		assert.equal(result(messages, `blocked-${index}`).error, true);
+		assert.equal(result(messages, `after-${index}`).error, false, result(messages, `after-${index}`).text);
+	}
 });

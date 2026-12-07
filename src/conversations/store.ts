@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, existsSync, fstatSync, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, linkSync, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { isThinkingLevel } from "../core/types.ts";
 import { parseVerification } from "../core/worktree-verification.ts";
@@ -19,6 +19,8 @@ export const CONVERSATION_MAX_LINEAGES = 64;
 export const CONVERSATION_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_METADATA_BYTES = 64 * 1024;
 const RECLAIM_SCAN_LIMIT = 256;
+const COMMIT_ADMISSION_WAIT_MS = 1000;
+const lockWait = new Int32Array(new SharedArrayBuffer(4));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const RUN = /^run-[a-z0-9-]{1,80}$/i;
 const HASH = /^[a-f0-9]{64}$/i;
@@ -50,6 +52,28 @@ function validRecord(value: unknown, owner: string): value is ConversationRecord
 		if (r.worktree && (!isAbsolute(r.worktree.path) || !isAbsolute(r.worktree.root) || !/^[a-f0-9]{40,64}$/i.test(r.worktree.baseCommit))) return false;
 		return true;
 	} catch { return false; }
+}
+
+/**
+ * Creates `path` holding `record`, or throws EEXIST. A lock visible without its owner record
+ * could never be proved stale, so the record is written to a private file and hard-linked into
+ * place. Filesystems without hard links fall back to an exclusive create followed by the write.
+ */
+function publishLock(path: string, record: string): void {
+	const temp = `${path}.${randomUUID()}.tmp`;
+	writeFileSync(temp, record, { flag: "wx", mode: 0o600 });
+	try {
+		linkSync(temp, path);
+		return;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "EEXIST") throw error;
+	} finally { try { unlinkSync(temp); } catch { /* left for manual cleanup */ } }
+	const fd = openSync(path, "wx", 0o600);
+	try { writeFileSync(fd, record); }
+	catch (error) {
+		try { unlinkSync(path); } catch { /* reported by the caller */ }
+		throw error;
+	} finally { closeSync(fd); }
 }
 
 /** A previously saved transcript can belong to the spelling originally opened by Pi.
@@ -90,6 +114,8 @@ export class ConversationStore {
 		try {
 			const prepared = this.prepare();
 			if (!prepared.ok) return prepared;
+			// Read history before admission, so the guarded read covers only appended bytes.
+			try { this.entries(); } catch { /* reclaim reads it again under the guard */ }
 			const guard = this.lock("admission");
 			if (!guard.ok) return guard;
 			try {
@@ -329,26 +355,46 @@ export class ConversationStore {
 			forgotten = this.forgotten(entries);
 		} catch { return; }
 		const seen = new Set<string>();
-		for (const name of readdirSync(this.directory!).slice(0, RECLAIM_SCAN_LIMIT)) {
-			const match = /^(.+)\.(?:jsonl|lock)$/.exec(name);
-			const key = match?.[1];
-			if (!key || !UUID.test(key) || seen.has(key)) continue;
-			seen.add(key);
-			const record = latest.get(key);
-			if (record && !(this.expired(record) && !record.worktree)) continue;
-			if (forgotten.has(key) || existsSync(join(this.directory!, `${key}.forgotten`))) continue;
-			const held = this.lock(key);
-			if (!held.ok) continue;
-			const file = join(this.directory!, `${key}.jsonl`);
-			try { if (existsSync(file) && regularPath(file) && lstatSync(file).isFile() && (record || !this.sessionFileMentions(key))) unlinkSync(file); }
-			catch { /* Retained for the next admission. */ }
-			finally { held.value(); }
-		}
+		const unindexed: { key: string; file: string }[] = [];
+		const held: (() => void)[] = [];
+		const removable = (file: string): boolean => existsSync(file) && regularPath(file) && lstatSync(file).isFile();
+		try {
+			for (const name of readdirSync(this.directory!).slice(0, RECLAIM_SCAN_LIMIT)) {
+				const match = /^(.+)\.(?:jsonl|lock)$/.exec(name);
+				const key = match?.[1];
+				if (!key || !UUID.test(key) || seen.has(key)) continue;
+				seen.add(key);
+				const record = latest.get(key);
+				if (record && !(this.expired(record) && !record.worktree)) continue;
+				if (forgotten.has(key) || existsSync(join(this.directory!, `${key}.forgotten`))) continue;
+				const locked = this.lock(key);
+				if (!locked.ok) continue;
+				const file = join(this.directory!, `${key}.jsonl`);
+				if (record) {
+					try { if (removable(file)) unlinkSync(file); }
+					catch { /* Retained for the next admission. */ }
+					finally { locked.value(); }
+					continue;
+				}
+				held.push(locked.value);
+				unindexed.push({ key, file });
+			}
+			// One session file read, taken under every unindexed key's lock, confirms them all.
+			const present = unindexed.filter(({ file }) => { try { return removable(file); } catch { return false; } });
+			if (!present.length) return;
+			let session: Buffer;
+			try { session = readFileSync(this.sessionFile!); }
+			catch { return; } // unreadable: fails closed
+			for (const { key, file } of present) {
+				try { if (!session.includes(key)) unlinkSync(file); }
+				catch { /* Retained for the next admission. */ }
+			}
+		} finally { for (const release of held) release(); }
 	}
-	/** Fails closed: a session file that cannot be read counts as mentioning the key. */
-	private sessionFileMentions(key: string, permitMissing = false): boolean {
+	/** Fails closed: a session file that exists but cannot be read counts as mentioning the key. */
+	private sessionFileMentions(key: string): boolean {
 		try { return readFileSync(this.sessionFile!).includes(key); }
-		catch (error) { return !permitMissing || (error as NodeJS.ErrnoException).code !== "ENOENT"; }
+		catch (error) { return (error as NodeJS.ErrnoException).code !== "ENOENT"; }
 	}
 	private quota(): { count: number; bytes: number } {
 		let count = 0, bytes = 0;
@@ -382,8 +428,7 @@ export class ConversationStore {
 		const path = join(this.directory!, `${name}.lock`);
 		for (let attempt = 0; attempt < 2; attempt++) {
 			try {
-				const fd = openSync(path, "wx", 0o600);
-				try { writeFileSync(fd, JSON.stringify({ pid: process.pid, token })); } finally { closeSync(fd); }
+				publishLock(path, JSON.stringify({ pid: process.pid, token }));
 				return { ok: true, value: () => { try { if (!lstatSync(path).isSymbolicLink() && JSON.parse(readFileSync(path, "utf8")).token === token) unlinkSync(path); } catch { /* already released */ } } };
 			} catch (e) {
 				if ((e as NodeJS.ErrnoException).code !== "EEXIST") return fail("storage", String(e));
@@ -402,6 +447,16 @@ export class ConversationStore {
 			}
 		}
 		return fail("busy", "Conversation is already in use");
+	}
+	/** A settled turn cannot be replayed, so its commit outwaits a peer window's brief admission. */
+	private lockWithin(name: string, timeoutMs: number): ConversationResult<() => void> {
+		const deadline = performance.now() + timeoutMs;
+		for (;;) {
+			const locked = this.lock(name);
+			const left = deadline - performance.now();
+			if (locked.ok || locked.code !== "busy" || left <= 0) return locked;
+			Atomics.wait(lockWait, 0, 0, Math.min(left, 10));
+		}
 	}
 	private makeLease(key: string, previous?: ConversationRecord): ConversationResult<ConversationLease> {
 		const token = randomUUID();
@@ -443,7 +498,7 @@ export class ConversationStore {
 					// Unsettled fresh attempts have no index entry through which forget could reach
 					// them. An append failure may still have written the record to the native file.
 					// Read the file only for uncertain appends: the originating context may be stale.
-					if (!previous && !committed && (!attemptedAppend || !this.sessionFileMentions(key, true))
+					if (!previous && !committed && (!attemptedAppend || !this.sessionFileMentions(key))
 						&& existsSync(file) && regularPath(file) && lstatSync(file).isFile()) unlinkSync(file);
 				} catch { /* A path or ownership that cannot be verified is retained. */ }
 				finally { released = true; locked.value(); }
@@ -454,7 +509,7 @@ export class ConversationStore {
 					if (!this.usableFile(file)) return fail("unavailable", "Conversation transcript missing or exceeds per-conversation quota");
 					const record: ConversationRecord = { ...fields, key, owner: this.owner, transcriptHash: this.hashFile(file).digest, updatedAt: this.deps.now?.() ?? Date.now() };
 					if (!validRecord(record, this.owner) || (previous ? record.rootRunId !== previous.rootRunId || record.previousRunId !== previous.runId : record.rootRunId !== record.runId || record.previousRunId !== undefined)) return fail("invalid", "Invalid conversation metadata or lineage");
-					const guard = this.lock("admission");
+					const guard = this.lockWithin("admission", COMMIT_ADMISSION_WAIT_MS);
 					if (!guard.ok) return guard;
 					try {
 						if (this.quota().bytes > CONVERSATION_MAX_TOTAL_BYTES) return fail("quota", "Conversation total storage quota exceeded");

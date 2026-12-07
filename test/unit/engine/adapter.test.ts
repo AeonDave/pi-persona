@@ -185,6 +185,17 @@ test("child adapter names an mcp:true leg that fails with no output (MCP-init di
 	assert.match(r.error ?? "", /PI_PERSONA_AGENT_STARTUP_MS/, "names the tuning knob");
 });
 
+test("child adapter does NOT add the MCP hint to an mcp:true leg the operator stopped", async () => {
+	const engine = makeEngine({ resolveAgent, contracts, childOptions: { resolveInvocation: resolveFake, startupTimeoutMs: 60_000, killGraceMs: 150 } });
+	const controller = new AbortController();
+	const pending = engine.run({ agent: "a", task: "hang [sleep]", mcp: true }, undefined, controller.signal);
+	setTimeout(() => controller.abort(), 150);
+	const r = await pending;
+	assert.equal(r.ok, false);
+	assert.equal(r.failureKind, "abort");
+	assert.doesNotMatch(r.error ?? "", /mcp:true leg/, "a stop is the operator's choice, not a hung MCP adapter");
+});
+
 test("child adapter does NOT add the MCP hint when the leg is not mcp:true", async () => {
 	const engine = makeEngine({ resolveAgent, contracts, childOptions: { resolveInvocation: resolveFake, startupTimeoutMs: 120, killGraceMs: 150 } });
 	const r = await engine.run({ agent: "a", task: "hang [sleep]" });

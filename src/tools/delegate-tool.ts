@@ -266,88 +266,71 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 		return normalize(info.sourceInfo.path) === normalize(d.ownExtensionPath);
 	};
 	// ── delegate tool (opportunistic L0) ────────────────────────────────────────
-	const ThinkingSchema = StringEnum(THINKING_LEVELS, {
-		description: "Requested effort for this leg (off, minimal, low, medium, high, xhigh, max). Overrides the agent and shared child defaults; Pi clamps to the selected model's capabilities. Results distinguish requested from observed Pi effort, not provider cognition.",
-	});
-	const SkillsSchema = Type.Array(Type.String(), {
-		description: "Exact installed skill names to preload for this worker. A nonempty selection supplies those instructions once instead of the full skill catalog; missing or model-disabled names fail before inference. Does not grant tools. Omit or use [] for normal discovery.",
-	});
-	const RoleSchema = Type.String({
-		description:
-			"On-the-fly specialist persona: extra system-prompt text appended to the agent's own (e.g. 'You are a Rust unsafe-code auditor…') — combine with `skills` to shape a dynamic sub-agent without authoring a file",
-	});
-	const LeaderNameDescription = `${inventedLegNameHint()} As the supervisor, assign and pass this name before launch so the worker sees it from its first turn; omission remains valid and uses the configured agent's generic fallback.`;
+	// A worker field means the same in `tasks[]` as at the top level, so the model reads each description
+	// once: the top-level copy carries it, and the `tasks` description says the entries share it.
+	const told = <T extends object>(schema: T, description: string): T => ({ ...schema, description });
+	const ThinkingSchema = StringEnum(THINKING_LEVELS);
+	const SkillsSchema = Type.Array(Type.String());
 	const BriefListSchema = Type.Union([Type.String(), Type.Array(Type.String())]);
-	const DelegationBriefSchema = Type.Object({
-		objective: Type.String({ description: "Verifiable objective and success signal" }),
-		scopeRoe: Type.String({ description: "In-scope targets plus hard scope/authorization boundaries" }),
-		position: Type.String({ description: "Minimum starting state, foothold, credentials, or assumptions the worker may rely on" }),
-		constraints: BriefListSchema,
-		requiredArtifacts: BriefListSchema,
-		stopConditions: BriefListSchema,
+	const BriefSchema = Type.Object({
+		objective: Type.String(), scopeRoe: Type.String(), position: Type.String(),
+		constraints: BriefListSchema, requiredArtifacts: BriefListSchema, stopConditions: BriefListSchema,
 	});
-	const WriteSetSchema = Type.Array(Type.String(), {
-		description: "Repository-relative files/directories this leg alone may modify. Required for each parallel writer when the persona requires disjoint writes. bash/powershell/script/monitor, MCP and unknown tools may write even if the task says read-only. For temp-only shell work, omit writeSet and run without other writers. Parallel overlaps are rejected.",
-	});
+	const WriteSetSchema = Type.Array(Type.String());
+	const ToolsSchema = Type.Array(Type.String());
+	const IsolationSchema = Type.Union([Type.Literal("none"), Type.Literal("worktree")]);
 	const VerificationSchema = Type.Object({
 		command: Type.String({ minLength: 1, maxLength: VERIFICATION_MAX_COMMAND_CHARS }),
 		timeoutMs: Type.Optional(Type.Integer({ minimum: 1, maximum: VERIFICATION_MAX_TIMEOUT_MS })),
-	}, { additionalProperties: false, description: "Optional foreground shell check after this worker succeeds, before exporting its isolated worktree. Requires isolation worktree and bash permission for supervisor and worker. Default deadline 120000 ms. A failed check fails the run and retains recovery files; no automatic retry. Never start background services." });
+	}, { additionalProperties: false });
+	// Both copies keep these two: a batch that misses them launches with the wrong window or provider.
 	const IdleWindowSchema = Type.Optional(Type.Number({
 		description: `Maximum silence between worker events in ms. For a quiet tool, allow more than its longest expected silence. Omitted or nonpositive uses ${d.RUN_LIMITS.timeoutMs} ms. Set per worker in tasks[].`,
 	}));
+	const ModelSchema = Type.Optional(Type.String({ description: "Optional exact provider/id. Prefer cached nearby family/generation candidates; use `models` for targeted lookup or refresh only when needed. Omission retains saved/agent selections and defaults; an explicit current supervisor provider/id selects it deliberately, maintaining provider/billing authorization. Explicit user selections win." }));
 	const DelegateTaskItem = Type.Object({
 		agent: Type.String({ description: 'Agent to run — use "operator" for a dynamic, skill-driven executor' }),
 		task: Type.String({ description: "Self-contained packet: objective, scope, allowed tools, success signal, non-goals" }),
-		brief: Type.Optional(Type.Object(DelegationBriefSchema.properties, {
-			description: "This worker's structured brief. Required when the active persona has requireBrief, including read-only scouts. Supply all six fields here in each tasks[] entry; task prose and a top-level brief do not replace it.",
-		})),
-		name: Type.Optional(
-			Type.String({ description: LeaderNameDescription }),
-		),
+		brief: Type.Optional(BriefSchema),
+		name: Type.Optional(Type.String()),
 		skills: Type.Optional(SkillsSchema),
-		role: Type.Optional(RoleSchema),
+		role: Type.Optional(Type.String()),
 		thinking: Type.Optional(ThinkingSchema),
-		model: Type.Optional(
-			Type.String({ description: "Optional exact provider/id. Prefer cached nearby family/generation candidates; use `models` for targeted lookup or refresh only when needed. Omission retains saved/agent selections and defaults; an explicit current supervisor provider/id selects it deliberately, maintaining provider/billing authorization. Explicit user selections win." }),
-		),
-		tools: Type.Optional(Type.Array(Type.String(), { description: "Tool allowlist override for this sub-agent; [] explicitly grants no tools" })),
-		isolation: Type.Optional(
-			Type.Union([Type.Literal("none"), Type.Literal("worktree")], { description: "worktree = run in an isolated git worktree (edits never touch the main tree)" }),
-		),
-		mcp: Type.Optional(
-			Type.Boolean({ description: "true = give this sub-agent working MCP tools (runs it on the child engine so pi-mcp-adapter initializes; the default engine leaves MCP tools 'not initialized'). Pass any server session id in the task to share a server-keyed backend's state." }),
-		),
+		model: ModelSchema,
+		tools: Type.Optional(ToolsSchema),
+		isolation: Type.Optional(IsolationSchema),
+		mcp: Type.Optional(Type.Boolean()),
 		timeoutMs: IdleWindowSchema,
 		writeSet: Type.Optional(WriteSetSchema),
 		verification: Type.Optional(VerificationSchema),
-		outputContract: Type.Optional(Type.String({ description: "Name of an installed output contract (see /doctor; built-in: default). Omit for free-form output — describe the report shape in requiredArtifacts instead." })),
+		outputContract: Type.Optional(Type.String()),
 	});
 	const DelegateParams = Type.Object({
 		resume: Type.Optional(Type.String({ description: "Exact latest run id of a completed worker to continue with its saved conversation. Supply only resume, task and optionally brief; configuration stays pinned. Use intercom conversations to discover available workers." })),
 		agent: Type.Optional(Type.String({ description: "Agent to delegate to (single mode)" })),
 		task: Type.Optional(Type.String({ description: "Task for the agent (single mode)" })),
-		brief: Type.Optional(Type.Object(DelegationBriefSchema.properties, {
-			description: "Single-mode structured brief. Required when the active persona has requireBrief. For parallel mode, provide a separate complete brief inside every tasks[] entry instead; this top-level field is not shared with the batch.",
+		brief: Type.Optional(Type.Object({
+			objective: Type.String({ description: "Verifiable objective and success signal" }),
+			scopeRoe: Type.String({ description: "In-scope targets plus hard scope/authorization boundaries" }),
+			position: Type.String({ description: "Minimum starting state, foothold, credentials, or assumptions the worker may rely on" }),
+			constraints: BriefListSchema, requiredArtifacts: BriefListSchema, stopConditions: BriefListSchema,
+		}, {
+			description: "This worker's structured brief. Required when the active persona has requireBrief, including read-only scouts. A batch needs a separate complete brief inside every tasks[] entry; task prose and this top-level field do not replace it.",
 		})),
-		name: Type.Optional(Type.String({ description: LeaderNameDescription })),
-		skills: Type.Optional(SkillsSchema),
-		role: Type.Optional(RoleSchema),
-		thinking: Type.Optional(ThinkingSchema),
-		model: Type.Optional(Type.String({ description: "Optional exact provider/id (single mode). Prefer cached nearby family/generation candidates; use `models` for targeted lookup or refresh only when needed. Omission retains saved/agent selections and defaults; an explicit current supervisor provider/id selects it deliberately, maintaining provider/billing authorization. Explicit user selections win." })),
-		tools: Type.Optional(Type.Array(Type.String(), { description: "Tool allowlist override (single mode); [] explicitly grants no tools" })),
-		isolation: Type.Optional(
-			Type.Union([Type.Literal("none"), Type.Literal("worktree")], { description: "worktree = run the single sub-agent in an isolated git worktree" }),
-		),
-		mcp: Type.Optional(
-			Type.Boolean({ description: "true = give the single sub-agent working MCP tools (runs it on the child engine; the default engine leaves MCP tools 'not initialized')" }),
-		),
+		name: Type.Optional(Type.String({ description: `${inventedLegNameHint()} As the supervisor, assign and pass this name before launch so the worker sees it from its first turn; omission remains valid and uses the configured agent's generic fallback.` })),
+		skills: Type.Optional(told(SkillsSchema, "Exact installed skill names to preload for this worker. A nonempty selection supplies those instructions once instead of the full skill catalog; missing or model-disabled names fail before inference. Does not grant tools. Omit or use [] for normal discovery.")),
+		role: Type.Optional(Type.String({ description: "On-the-fly specialist persona: extra system-prompt text appended to the agent's own (e.g. 'You are a Rust unsafe-code auditor…') — combine with `skills` to shape a dynamic sub-agent without authoring a file" })),
+		thinking: Type.Optional(told(ThinkingSchema, "Requested effort for this leg (off, minimal, low, medium, high, xhigh, max). Overrides the agent and shared child defaults; Pi clamps to the selected model's capabilities. Results distinguish requested from observed Pi effort, not provider cognition.")),
+		model: ModelSchema,
+		tools: Type.Optional(told(ToolsSchema, "Tool allowlist override for this sub-agent; [] explicitly grants no tools")),
+		isolation: Type.Optional(told(IsolationSchema, "worktree = run the sub-agent in an isolated git worktree (edits never touch the main tree)")),
+		mcp: Type.Optional(Type.Boolean({ description: "true = give the sub-agent working MCP tools (runs it on the child engine so pi-mcp-adapter initializes; the default engine leaves MCP tools 'not initialized'). Pass any server session id in the task to share a server-keyed backend's state." })),
 		timeoutMs: IdleWindowSchema,
-		writeSet: Type.Optional(WriteSetSchema),
-		verification: Type.Optional(VerificationSchema),
+		writeSet: Type.Optional(told(WriteSetSchema, "Repository-relative files/directories this leg alone may modify. Required for each parallel writer when the persona requires disjoint writes. bash/powershell/script/monitor, MCP and unknown tools may write even if the task says read-only. For temp-only shell work, omit writeSet and run without other writers. Parallel overlaps are rejected.")),
+		verification: Type.Optional(told(VerificationSchema, "Optional foreground shell check after this worker succeeds, before exporting its isolated worktree. Requires isolation worktree and bash permission for supervisor and worker. Default deadline 120000 ms. A failed check fails the run and retains recovery files; no automatic retry. Never start background services.")),
 		outputContract: Type.Optional(Type.String({ description: "Name of an installed output contract (see /doctor; built-in: default). Omit for free-form output — describe the report shape in requiredArtifacts instead." })),
 		tasks: Type.Optional(Type.Array(DelegateTaskItem, {
-			description: `Independent tasks as an array of objects (at most ${d.RUN_LIMITS.maxChildren} workers per call; split larger batches). Each entry carries its own agent, task, and any policy-required brief; top-level single-mode fields are not inherited. Give each a bounded scope; parallel writers need disjoint writeSet values.`,
+			description: `Independent tasks as an array of objects (at most ${d.RUN_LIMITS.maxChildren} workers per call; split larger batches). Each entry carries its own agent, task, and any policy-required brief; top-level single-mode fields are not inherited. Its other fields are the top-level fields of the same names, applied to that worker only. Give each a bounded scope; parallel writers need disjoint writeSet values.`,
 		})),
 		concurrency: Type.Optional(
 			Type.Integer({ minimum: 1, description: `Max children to run at once (default ${d.RUN_LIMITS.maxConcurrency}; larger requests are clamped)` }),

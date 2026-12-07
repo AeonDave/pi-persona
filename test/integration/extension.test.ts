@@ -1667,15 +1667,19 @@ test("flow checkpoints fail closed in headless mode and when the TUI chooser is 
 });
 
 test("plan gates preserve the displayed objective and full report, release only on local approval, and park without a wake", async () => {
-	for (const mode of ["later", "fresh", "busy", "continue", "reject", "shutdown", "headless", "save-error", "mandatory", "note-later", "note-continue", "note-cancel", "note-error"] as const) {
+	for (const mode of ["later", "later-failed", "fresh", "fresh-failed", "busy", "continue", "reject", "shutdown", "headless", "save-error", "mandatory", "mandatory-failed", "note-later", "note-continue", "note-terminal", "note-command", "note-mandatory", "note-cancel", "note-error"] as const) {
 		const cwd = tempDir("pi-persona-approved-flow-");
 		const directory = path.join(cwd, ".pi", "flows");
 		fs.mkdirSync(directory, { recursive: true });
 		fs.writeFileSync(path.join(directory, "transfer.flow.json"), JSON.stringify({ name: "transfer", phases: [
 			{ id: "review", strategy: "fanout", roster: "review", gate: "plan" },
-			{ id: "build", strategy: "fanout", roster: "review", needs: ["review"] },
+			...(mode === "note-terminal" || mode === "note-command" || mode === "note-mandatory" ? [] : [{ id: "build", strategy: "fanout", roster: "review", needs: ["review"] }]),
+			// A sibling of the plan checkpoint that fails beside it: the plan is saved either way, and the
+			// failure still reaches the supervisor unless the operator leaves for a clean session.
+			...(mode.endsWith("-failed") ? [{ id: "lint", strategy: "fanout", roster: "review" }] : []),
 		] }));
-		if (mode === "mandatory") {
+		const mandatory = mode === "mandatory" || mode === "mandatory-failed" || mode === "note-mandatory";
+		if (mandatory) {
 			const agents = path.join(cwd, ".pi", "agents");
 			fs.mkdirSync(agents);
 			fs.writeFileSync(path.join(agents, "planner.md"), "---\nname: planner\npersona: true\norchestration:\n  mode: flow\n  flow: transfer\n---\nPlanning probe.");
@@ -1685,6 +1689,7 @@ test("plan gates preserve the displayed objective and full report, release only 
 		const calls: string[] = [];
 		const engine: StrategyEngine = { async run(spec) {
 			calls.push(spec.task);
+			if (spec.task.includes('phase "lint"')) return { agent: spec.agent, usage: emptyUsage(), ok: false, output: "", error: "lint exited 1", failureKind: "agent" };
 			return { agent: spec.agent, usage: emptyUsage(), ok: true, output: "review line\n".repeat(20) + tail };
 		} };
 		const manager = nativeSessionManager("plan-" + mode);
@@ -1708,13 +1713,13 @@ test("plan gates preserve the displayed objective and full report, release only 
 					return "Add operator note";
 				}
 				switch (mode) {
-					case "note-later": case "note-continue":
+					case "note-later": case "note-continue": case "note-terminal": case "note-command": case "note-mandatory":
 						assert.ok(title.includes(operatorNote));
 						return mode === "note-later" ? "Save for later" : "Approve and continue here";
-					case "fresh": case "busy": return "Save and open in a clean session";
+					case "fresh": case "fresh-failed": case "busy": return "Save and open in a clean session";
 					case "save-error": missingWorkspace = true; return "Save for later";
-					case "mandatory": assert.ok(!options.includes("Save and open in a clean session")); return "Save for later";
-					case "later": return "Save for later";
+					case "mandatory": case "mandatory-failed": assert.ok(!options.includes("Save and open in a clean session")); return "Save for later";
+					case "later": case "later-failed": return "Save for later";
 					case "continue": return "Approve and continue here";
 					default: return "Reject";
 				}
@@ -1738,10 +1743,24 @@ test("plan gates preserve the displayed objective and full report, release only 
 		await m.fire("session_start", {}, ctx);
 		try {
 			const tool = m.tool("flow") as { execute: AnyFn };
-			if (mode === "mandatory") {
+			if (mandatory) {
 				await m.cmd("persona", "planner", ctx);
-				assert.deepEqual(await m.fire("input", { source: "interactive", text: task }, ctx), { action: "handled" });
-			} else await tool.execute("plan-test", { name: "transfer", task }, undefined, undefined, ctx);
+				const handled = await m.fire("input", { source: "interactive", text: task }, ctx);
+				if (mode === "mandatory") assert.deepEqual(handled, { action: "handled" });
+				else if (mode === "note-mandatory") {
+					// The mandated turn reads the note in its own hand-off, outside the fenced plan.
+					const prompt = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt as string;
+					assert.match(prompt, /^Operator note:\nCheck trailing empty columns\.$/m);
+					assert.match(prompt, /^> LAST VERIFICATION STEP$/m);
+					assert.equal(m.sentMessages().length, 0, "nothing is left queued for a later turn");
+				} else {
+					assert.equal(handled, undefined, "a failed mandatory flow still gets its supervisor turn");
+					const prompt = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt as string;
+					assert.match(prompt, /FAILED or remained unresolved[\s\S]*lint exited 1/);
+					assert.match(prompt, /Approved plan saved/);
+				}
+			} else if (mode === "note-command") await m.cmd("flow", "transfer " + task, ctx);
+			else await tool.execute("plan-test", { name: "transfer", task }, undefined, undefined, ctx);
 			if (mode === "shutdown") {
 				await waitUntil(() => !!lateAnswer, "open plan selector");
 				await m.cmd("plans", "", ctx);
@@ -1751,14 +1770,39 @@ test("plan gates preserve the displayed objective and full report, release only 
 				assert.equal(dialogSignal?.aborted, true);
 				lateAnswer?.("Save and open in a clean session");
 				await new Promise(resolve => setImmediate(resolve));
-			} else if (mode !== "headless") await waitUntil(() => m.sentMessages().length > 0, "settlement of the plan gate");
+				} else if (mode !== "headless" && mode !== "mandatory-failed" && mode !== "note-mandatory") await waitUntil(() => m.sentMessages().length > 0, "settlement of the plan gate");
 			const saved = listApprovedPlans(cwd);
-			const parks = mode === "fresh" || mode === "later" || mode === "busy" || mode === "mandatory" || mode === "note-later";
-			assert.equal(saved.length, parks ? 1 : 0, mode);
+			const parks = mode === "fresh" || mode === "fresh-failed" || mode === "later" || mode === "busy" || mode === "mandatory" || mode === "note-later";
+			assert.equal(saved.length, parks || mode === "later-failed" || mode === "mandatory-failed" ? 1 : 0, mode);
+			if (mode === "later-failed") {
+				assert.deepEqual(m.sentMessages().map(sent => sent.options), [{ deliverAs: "followUp", triggerTurn: true }], "a failed phase wakes the supervisor");
+				assert.match(JSON.stringify(m.sentMessages()), /lint exited 1/);
+				assert.match(JSON.stringify(m.sentMessages()), /Approved plan saved/);
+			}
+			if (mode === "note-terminal") {
+				// Nothing downstream carries a final checkpoint's note: it reaches the supervisor as the operator's
+				// own text, outside the report that is fenced as untrusted worker output.
+				await waitUntil(() => m.sentMessages().length === 2, "the note and the completion");
+				const [note, completion] = m.sentMessages();
+				assert.deepEqual(note!.options, { deliverAs: "nextTurn" });
+				assert.match((note!.message as { content: string }).content, /operator[\s\S]*Plan checkpoint "review"\nOperator note:\nCheck trailing empty columns\./);
+				assert.deepEqual(completion!.options, { deliverAs: "followUp", triggerTurn: true });
+				assert.ok(!(completion!.message as { content: string }).content.includes(operatorNote));
+			}
+			if (mode === "note-command") {
+				// `/flow` hands its report to the next turn in one message: the note leads it, outside the fence.
+				assert.deepEqual(m.sentMessages().map(sent => sent.options), [{ deliverAs: "nextTurn" }]);
+				const content = (m.sentMessages()[0]!.message as { content: string }).content;
+				assert.match(content, /^Operator note:\nCheck trailing empty columns\.$/m);
+				assert.match(content, /^> LAST VERIFICATION STEP$/m);
+				assert.ok(content.indexOf("Operator note:") < content.indexOf("> "));
+			}
+			if (mode === "mandatory-failed") assert.equal(m.sentMessages().length, 0, "the failure travels in the supervisor turn, not as a parked result");
 			assert.equal(noteInputs, mode.startsWith("note-") ? 1 : 0, mode);
 			assert.equal(calls.some(task => task.includes('phase "build"')), mode === "continue" || mode === "note-continue", mode);
 			if (mode === "note-continue") assert.ok(calls.filter(task => task.includes('phase "build"')).every(task => task.includes("Operator note:\n" + operatorNote)));
-			assert.deepEqual(dispatches, mode === "fresh" ? ["/plans " + saved[0]!.id] : [], mode);
+			assert.deepEqual(dispatches, mode === "fresh" || mode === "fresh-failed" ? ["/plans " + saved[0]!.id] : [], mode);
+			if (mode === "fresh-failed") assert.match(JSON.stringify(m.sentMessages()), /lint exited 1/, "the failed sibling stays in the old session's settlement");
 			if (parks) {
 				assert.equal(saved[0]!.operatorNote, mode === "note-later" ? operatorNote : undefined);
 				assert.match(saved[0]!.text, /^Objective\nPreserve all constraints 🧪\n\nPlan\n/);

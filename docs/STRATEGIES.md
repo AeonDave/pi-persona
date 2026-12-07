@@ -101,7 +101,7 @@ Dependents stay blocked, the flow stays `ok: false` and the phase is journaled f
 
 ## Roster-role ensembles
 
-A team member is a bare agent name OR an inline `{ agent, role, model, skills }` map that specialises
+A team member is a bare agent name OR an inline `{ agent, role, model, skills, timeoutMs }` map that specialises
 ONE agent (`roster.ts` · `rosterSpec` normalises both). So `review` is one `reviewer` agent run under
 four lens roles (CORRECTNESS · SECURITY · PERFORMANCE · TESTS), not four files. Every strategy must run members
 through `rosterSpec` to honour the specialisation — **`critic-loop` is the one to watch**: it resolves

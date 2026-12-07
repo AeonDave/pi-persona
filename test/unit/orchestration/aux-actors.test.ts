@@ -229,3 +229,14 @@ test("an agent param declares rosterIndex (not a phony agent name) and only a RE
 		assert.equal(param?.default, undefined, `${name}.judge has no default arbiter`);
 	}
 });
+
+test("a member's idle window reaches the engine for panel legs and for an inline arbiter", async () => {
+	const specs: AgentRunSpec[] = [];
+	const sdk = makeSDK({
+		engine: { run: async (spec) => { specs.push(spec); return { agent: spec.agent, output: `out:${spec.agent}`, usage: usage(), ok: true, ...votes(spec) }; } },
+		roster: { team: () => [{ agent: "a", timeoutMs: 600_000 }, "b"] },
+		limits: LIMITS,
+	});
+	await judge.run({ task: "decide", roster: "team", params: { judge: { agent: "arbiter", timeoutMs: 900_000 } } }, sdk);
+	assert.deepEqual(specs.map((s) => [s.agent, s.timeoutMs]), [["a", 600_000], ["b", undefined], ["arbiter", 900_000]]);
+});

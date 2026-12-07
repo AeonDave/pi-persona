@@ -9,15 +9,19 @@ import { fileURLToPath } from "node:url";
 import { ConversationStore } from "../../src/conversations/store.ts";
 import { processState } from "../../src/io/process-state.ts";
 
-async function waitForFile(path: string): Promise<void> {
-	const deadline = Date.now() + 10_000;
+// Two cold strip-types loads of the engine take ~2.5 s idle and ~24 s beside 32 busy cores.
+const TEST_TIMEOUT_MS = 90_000;
+
+/** Wait until the test's own deadline, so machine load alone cannot fail the readiness wait. */
+async function waitForFile(path: string, deadline: number): Promise<void> {
 	while (!existsSync(path) && Date.now() < deadline) {
 		await new Promise((resolve) => setTimeout(resolve, 20));
 	}
 	assert.equal(existsSync(path), true, `${path} was not published`);
 }
 
-test("admission after supervisor death cannot reclaim a live child engine's transcript", { timeout: 30_000 }, async () => {
+test("admission after supervisor death cannot reclaim a live child engine's transcript", { timeout: TEST_TIMEOUT_MS }, async () => {
+	const deadline = Date.now() + TEST_TIMEOUT_MS - 5_000;
 	const dir = mkdtempSync(join(tmpdir(), "persona-orphan-writer-"));
 	const sessionFile = join(dir, "parent.jsonl");
 	const sessionId = "test-owner";
@@ -32,7 +36,7 @@ test("admission after supervisor death cannot reclaim a live child engine's tran
 	supervisor.stderr.on("data", (chunk: Buffer) => { diagnostic += chunk.toString("utf8"); });
 	let workerPid: number | undefined;
 	try {
-		await Promise.race([waitForFile(ready), exited.then(() => { throw new Error(diagnostic || "The fixture supervisor exited"); })]);
+		await Promise.race([waitForFile(ready, deadline), exited.then(() => { throw new Error(diagnostic || "The fixture supervisor exited"); })]);
 		const { pid, transcript } = JSON.parse(readFileSync(ready, "utf8")) as { pid: number; transcript: string };
 		workerPid = pid;
 		assert.equal(supervisor.kill("SIGKILL"), true);
@@ -49,7 +53,7 @@ test("admission after supervisor death cannot reclaim a live child engine's tran
 		assert.equal(workerState, "alive", "the worker survives the supervisor process");
 		assert.equal(existsSync(transcript), true, "an active writer's transcript must survive orphan reclamation");
 		writeFileSync(proceed, "continue");
-		await waitForFile(written);
+		await waitForFile(written, deadline);
 		assert.match(readFileSync(transcript, "utf8"), /began\nworker continued after loss of supervisor/);
 	} finally {
 		if (supervisor.exitCode === null && supervisor.signalCode === null) supervisor.kill("SIGKILL");

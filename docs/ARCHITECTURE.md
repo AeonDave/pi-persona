@@ -132,7 +132,8 @@ These are the guardrails a contributor must not violate. They are enforced in co
   journal file. Checkpoint approval belongs to the latest recorded result for its phase.
   A `gate: true` phase shows its
   output and its dependents to the operator; a rejection returns `stoppedAtGate` (not a failure, though
-  `ok` stays false so mandatory orchestration still fails closed).
+  `ok` stays false so mandatory orchestration still fails closed). A rejected `gate: true` on a
+  phase with no dependents blocks nothing: the flow stays `ok` and is not stopped.
 - **I6 — Spawning is opportunistic by default; mandatory only when the persona declares it.** Two
   first-class cases: *opportunistic* (`mode: solo` / no block — the supervisor MAY delegate by its own
   judgement; never forced) and *mandatory* (`mode: strategy|flow|parallel|pipeline` with a roster —
@@ -1431,10 +1432,17 @@ There is no `sync`/`async` switch on `delegate` and no `intercom wait`; the mode
   rejected checkpoint settles the run `stopped` and the plan reaches the model as its partial output.
   A saved plan checkpoint stops all downstream phases. The operator receives its workspace-scoped
   receipt and can start a new session once the current one has no other work. The original session
-  retains the flow result without waking its supervisor to carry out the saved plan.
+  retains the flow result without waking its supervisor to carry out the saved plan. A phase that
+  failed beside the checkpoint is still reported as a failure (the wake, the failure card, the
+  mandated fail-closed hand-off), with the saved receipt in the report; only "open in a clean
+  session" parks it, because the operator is leaving that session. A phase that a rejected
+  checkpoint blocked is not a failure, and the flow stays parked.
   A plan approval can include a separate operator note. Its receipt binds the note to the
   reviewed plan. Continuing in the same flow carries that note to dependent phases, including
-  after a journal resume. In a fresh session the worker's plan and the operator's note retain
+  after a journal resume. A final checkpoint has no dependent: its note travels as
+  `FlowOutcome.operatorNotes`, operator text placed beside the fenced flow report and never inside
+  it. Inline callers (a headless `flow`, the mandated hand-off, `/flow`) put it in the same message
+  as the report; a background run queues it for the turn that reads the completion. In a fresh session the worker's plan and the operator's note retain
   their respective attribution.
   [Approved plans](REFERENCE.md#approved-plans)
   A persona's `council:` defaults resolve unchanged when the call omits strategy, roster and params. The

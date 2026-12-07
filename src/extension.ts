@@ -134,7 +134,7 @@ import { InProcessBus } from "./bus/inproc.ts";
 import { loadContracts, loadDefinitions, loadPresets, loadTeams, type LoadResult, type ScopedDir } from "./loader.ts";
 import { type FlowSpec, flowRunHash, parseFlow, verifyFlowRefs } from "./orchestration/flow.ts";
 import { claimFlowJournal, clearJournal, journalFileName, journalWriter, readJournal } from "./orchestration/flow-journal.ts";
-import { runFlow } from "./orchestration/flow-run.ts";
+import { flowParked, runFlow } from "./orchestration/flow-run.ts";
 import { Semaphore } from "./orchestration/parallel.ts";
 import { flowDisposition, type FlowOutcome } from "./orchestration/flow-run.ts";
 import { type RosterMember, rosterNodeKeys, rosterSpec } from "./orchestration/roster.ts";
@@ -261,12 +261,13 @@ export function announceAsyncRunSettlement(
 }
 
 /** An operator-run `/flow` or `/orchestrate` result as the supervisor's NEXT turn sees it: one header
- *  line, then the output fenced as data (it is sub-agent text) and bounded like a completion. */
-export function renderOperatorResult(label: string, output: string, ok: boolean, stoppedAtGate?: string): string {
+ *  line, then the output fenced as data (it is sub-agent text) and bounded like a completion. A final
+ *  checkpoint's note is the operator's own text: it leads, outside the fence and ahead of the bound. */
+export function renderOperatorResult(label: string, output: string, ok: boolean, stoppedAtGate?: string, operatorNotes?: string): string {
 	const disposition = flowDisposition({ ok, stoppedAtGate });
 	const state = disposition === "done" ? "finished" : disposition === "stopped" ? `stopped at checkpoint "${compactInlineText(stoppedAtGate ?? "", { maxChars: 64 })}"` : "failed";
 	return boundCompletionSurface(
-		`[pi-persona] The operator ran ${compactInlineText(label, { maxChars: 96 })} (${state}); its output:\n${fenceUntrusted(output)}`,
+		`[pi-persona] The operator ran ${compactInlineText(label, { maxChars: 96 })} (${state})${operatorNotes ? ` and approved it with these instructions:\n\n${operatorNotes}\n\nIts output:` : "; its output:"}\n${fenceUntrusted(output)}`,
 		"operator result truncated at 12000 characters; only the operator can see the rest (ask them to paste what you need)",
 	);
 }
@@ -394,10 +395,10 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	/** An operator-run `/flow` or `/orchestrate` result: the card for the operator, and the same text for the
 	 *  supervisor's NEXT turn — `nextTurn` is passive (it never starts one), so "now implement the plan" or
 	 *  "apply the winning diff" finds the result in context instead of nothing. */
-	const appendOperatorResult: typeof appendCommandResult = (label, content, ok, meta = {}) => {
+	const appendOperatorResult = (label: string, content: string, ok: boolean, meta: Parameters<typeof appendCommandResult>[3] = {}, operatorNotes?: string): void => {
 		appendCommandResult(label, content, ok, meta);
 		try {
-			pi.sendMessage({ customType: "pi-persona", content: renderOperatorResult(label, content, ok, meta.stoppedAtGate), display: false }, { deliverAs: "nextTurn" });
+			pi.sendMessage({ customType: "pi-persona", content: renderOperatorResult(label, content, ok, meta.stoppedAtGate, operatorNotes), display: false }, { deliverAs: "nextTurn" });
 		} catch {
 			/* the card above is the operator's copy; a host that cannot queue the hand-off must not fail the command */
 		}
@@ -408,7 +409,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			...(outcome.stoppedAtGate !== undefined ? { stoppedAtGate: outcome.stoppedAtGate } : {}),
 			...(outcome.failureKind ? { failureKind: outcome.failureKind } : {}),
 			...(outcome.error ? { error: outcome.error } : {}),
-		});
+		}, outcome.operatorNotes);
 	const enabledSpineRoles = (): SpineLegacySelection => ({
 		supervisor: config.spine === "on",
 		worker: config.spineLegs === "on",
@@ -1407,7 +1408,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		const saved = savedPlanRuns.get(run.id);
 		savedPlanRuns.delete(run.id);
 		if (disposed) return; // instance torn down — don't notify the next session or re-arm a cancelled timer
-		if (saved && saved.isCurrent() && run.status === "stopped") {
+		if (saved && saved.isCurrent()) {
 			if (tracker.running().length === 0) stopPeek();
 			// The operator explicitly moved execution out of this session. Persist the normal
 			// settlement here without starting another model turn on the old branch.
@@ -2291,11 +2292,21 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			// A rejected checkpoint is a pause the operator chose, not a failure (same call as the flow tool).
 			const disposition = flowDisposition(outcome);
 			agentTree.update(flowRoot, { status: disposition === "failed" && signal.aborted ? "stopped" : disposition });
-			if (tracked?.background && outcome.approvedPlan && !disposed && !signal.aborted) {
-				savedPlanRuns.set(tracked.rootId.slice("async:".length), { handoff: outcome.approvedPlan, ctx, isCurrent: () => !signal.aborted && onOriginalBranch() });
+			if (outcome.operatorNotes && tracked?.background && !disposed && !signal.aborted) {
+				// A final checkpoint has no next worker. Its note is the operator's own text, so it travels apart
+				// from the report, which is fenced as untrusted worker output: queued here for the turn that
+				// reads a background completion, and placed beside the report by every other caller.
+				try {
+					pi.sendMessage({ customType: "pi-persona", display: false,
+						content: `The operator approved flow ${JSON.stringify(compactInlineText(spec.name, { maxChars: 64 }))} with these instructions, which apply to its report:\n\n${outcome.operatorNotes}` }, { deliverAs: "nextTurn" });
+				} catch { /* a host that cannot queue the note must not fail the flow */ }
+			}
+			const parked = flowParked(outcome) ? outcome.approvedPlan : undefined;
+			if (tracked?.background && parked && !disposed && !signal.aborted) {
+				savedPlanRuns.set(tracked.rootId.slice("async:".length), { handoff: parked, ctx, isCurrent: () => !signal.aborted && onOriginalBranch() });
 			}
 			const finished = finish(outcome);
-			if (!tracked && !command && outcome.approvedPlan && !disposed) appendFlowResult(spec.name, finished);
+			if (!tracked && !command && parked && !disposed) appendFlowResult(spec.name, finished);
 			return finished;
 		} catch (error) {
 			finish({ ok: false, results: {}, output: "", error: error instanceof Error ? error.message : String(error), failureKind: signal.aborted ? "abort" : "agent" });

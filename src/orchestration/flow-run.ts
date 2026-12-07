@@ -107,12 +107,22 @@ export interface FlowOutcome {
 	 *  phase's own answer plus a stop note. */
 	stoppedAtGate?: string;
 	approvedPlan?: ApprovedPlanHandoff;
+	/** Notes approved on terminal checkpoints, which have no next worker to carry them. Operator-authored:
+	 *  kept out of `output`, which every caller fences as untrusted worker prose, and delivered beside it. */
+	operatorNotes?: string;
 }
 
 /** What a finished flow IS to a reader. A checkpoint the operator declined is a STOP, their choice, never a
  *  failure: the one predicate the tool result, the tree row and the cards share. */
 export function flowDisposition(outcome: { ok: boolean; stoppedAtGate?: string | undefined }): "done" | "stopped" | "failed" {
 	return outcome.ok ? "done" : outcome.stoppedAtGate !== undefined ? "stopped" : "failed";
+}
+
+/** The operator moved this work out of the session, so nothing here reports or continues it. A phase
+ *  that failed beside the checkpoint (the flow then has no `stoppedAtGate`) is still this session's
+ *  news, unless the operator is leaving it. */
+export function flowParked(outcome: { approvedPlan?: ApprovedPlanHandoff | undefined; stoppedAtGate?: string | undefined }): boolean {
+	return outcome.approvedPlan !== undefined && (outcome.stoppedAtGate !== undefined || outcome.approvedPlan.open === "fresh");
 }
 
 /** How long an aborted flow is given to unwind COOPERATIVELY before its still-running phases are
@@ -411,18 +421,14 @@ export async function runFlow(spec: FlowSpec, baseTask: string, deps: FlowRunDep
 	);
 	const needed = new Set(spec.phases.flatMap((p) => p.needs ?? []));
 	const terminals = spec.phases.filter((p) => !needed.has(p.id));
-	// A terminal checkpoint has no next worker. Carry its approval to the supervisor in
-	// the report, with worker prose quoted separately from operator-authored text.
-	const terminalHasNote = terminals.some(p => approvedNotes.has(p.id));
-	function phaseReport(id: string, output: string): string {
-		if (!terminalHasNote) return output;
-		const note = !needed.has(id) ? approvedNotes.get(id) : undefined;
-		return [note && checkpointNote(id, note), output && fenceUntrusted(output)].filter(Boolean).join("\n\n");
-	}
+	const operatorNotes = terminals.flatMap((p) => {
+		const note = approvedNotes.get(p.id);
+		return note === undefined ? [] : [checkpointNote(p.id, note)];
+	}).join("\n\n");
 	const terminalOutput = terminals
 		.map((p) => {
 			const result = done.get(p.id);
-			return `${phaseReport(p.id, result?.output ?? "")}${result?.resultReceipt?.truncated ? "\n[pi-persona] Archive retention truncated this report; this is the partial stored body." : ""}`;
+			return `${result?.output ?? ""}${result?.resultReceipt?.truncated ? "\n[pi-persona] Archive retention truncated this report; this is the partial stored body." : ""}`;
 		})
 		.filter((s) => s.trim())
 		.join("\n\n---\n\n");
@@ -457,14 +463,14 @@ export async function runFlow(spec: FlowSpec, baseTask: string, deps: FlowRunDep
 	const terminalReport = (): string => {
 		if (planStop) {
 			const message = handoff ? `Approved plan saved. Open it in a clean session with /plans ${handoff.planId}. This flow stopped before the next phase.` : saveError;
-			return [...spec.phases.map(p => phaseReport(p.id, done.get(p.id)?.output ?? "")), message, ...(failure ? [failureText] : [])].filter(Boolean).join("\n\n");
+			return [...spec.phases.map(p => done.get(p.id)?.output ?? ""), message, ...(failure ? [failureText] : [])].filter(Boolean).join("\n\n");
 		}
 		// A rejected checkpoint answers with the gated phase's own output: that is what the operator was
 		// asked to approve, and dropping it on a "no" would throw away work already paid for. Another
 		// branch that finished keeps its answer beside it.
 		if (stoppedAtGate !== undefined) {
 			return [
-				terminals.some(p => p.id === stoppedAtGate) ? "" : phaseReport(stoppedAtGate, done.get(stoppedAtGate)?.output ?? ""),
+				terminals.some(p => p.id === stoppedAtGate) ? "" : done.get(stoppedAtGate)?.output ?? "",
 				terminalOutput,
 				`- flow stopped at checkpoint "${stoppedAtGate}": not approved (declined, dismissed, or no interactive session).${needed.has(stoppedAtGate) ? " Dependent phases were blocked." : ""}`,
 			].filter((part) => part.trim()).join("\n\n");
@@ -479,7 +485,7 @@ export async function runFlow(spec: FlowSpec, baseTask: string, deps: FlowRunDep
 		// can fail at once; each keeps its own. A failed terminal is already in `terminalOutput`.
 		const partials = rootFailures
 			.filter((entry) => !terminals.includes(entry.phase))
-			.map((entry) => phaseReport(entry.phase.id, entry.result.output));
+			.map((entry) => entry.result.output);
 		return [...partials, terminalOutput, failureText].filter((part) => part.trim()).join("\n\n");
 	};
 	return {
@@ -491,6 +497,8 @@ export async function runFlow(spec: FlowSpec, baseTask: string, deps: FlowRunDep
 		...(failureKind ? { failureKind } : {}),
 		...(cancelled ? { cancelled: true } : {}),
 		...(stoppedAtGate !== undefined ? { stoppedAtGate } : {}),
-		...(handoff && stoppedAtGate ? { approvedPlan: handoff } : {}),
+		// The operator saved the plan whether or not a sibling phase failed beside it.
+		...(handoff && !cancellation ? { approvedPlan: handoff } : {}),
+		...(operatorNotes ? { operatorNotes } : {}),
 	};
 }
