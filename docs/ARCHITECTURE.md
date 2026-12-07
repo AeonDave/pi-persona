@@ -1523,12 +1523,12 @@ User-facing contract: [REFERENCE.md#flows](REFERENCE.md#flows).
   An Exocom ask that arrives while a flow runs holds the model's own calls, not the script's (work admitted
   before the ask continues, like a running worker; an unreadable ledger still fails mutation closed). `intercom peek`/`result` from a script skip the poll
   guard and its state, and a script's `result` read carries no reminder for the model. Telemetry leaves a
-  running script's open call to its own result (`inRunningFlow`); what a script leaves open closes with
+  running script's open call, and a send it has not finished, to its own result (`inRunningFlow`); what a script leaves open closes with
   the next turn. Pi restarts nested ids at each turn boundary, so a reissued id gets a telemetry id of
   its own (`<id>#<n>`).
 - **Joined runs**: `delegate` and `council` called by a script wait through the existing `runs.settle` and
   return the worker's own text in the nested result's `details` (`flowResults`), never the fenced report;
-  the script's value has `results`, one entry per worker at any count. A call is the script's when it runs in the flow's `AsyncLocalStorage` scope AND its id has the flow
+  the script's value has `results`, one entry per run at any count (one per `delegate` task, one for a whole `council`). A call is the script's when it runs in the flow's `AsyncLocalStorage` scope AND its id has the flow
   call's id as prefix (`flow/scope.ts`, `flowOf`): nested ids restart at every `agent_end`, and the scope
   alone also covers what a tool the script called left running, such as a timer that later wakes the
   supervisor. A joined run is an ordinary tracked run under the flow's row (steer, stop, archive;

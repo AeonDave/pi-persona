@@ -1222,7 +1222,7 @@ refused (a missing `brief`, for example) reads as an empty result.
 | In a script | Meaning |
 |---|---|
 | `await tools.<name>(args)` | Calls a tool the persona can call, with the same arguments, hooks and permission checks as a call from the model. Resolves to `{ ok, output, data }`; a failed or blocked call is `ok: false`, never an exception. `data` is the parsed value when `output` is JSON. |
-| `tools.delegate`, `tools.council` | Wait for their workers. `output` is the worker's own answer, with `runId`, and `error` and `failureKind` on failure. `results` has one entry per worker, at any count. Every delegation rule applies, including required briefs and write ownership. |
+| `tools.delegate`, `tools.council` | Wait for their workers. `output` is the worker's own answer, with `runId`, and `error` and `failureKind` on failure. `results` has one entry per `delegate` task at any count, and one for a whole `council`. Every delegation rule applies, including required briefs and write ownership. |
 | `log(text)` | Shows a progress line on the flow's row. |
 | `args` | The `args` value of the `flow` call. |
 | `return value` | The flow's report. The supervisor receives it quoted as untrusted worker output; the full body stays in the result archive. |

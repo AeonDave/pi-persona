@@ -8945,6 +8945,54 @@ test("active exocom tools follow session lifecycle and canUseBus denial", async 
 	}
 });
 
+test("agent_name hidden by Exocom comes back even when the persona active at the exit denies it", async () => {
+	const prev = process.env.PI_PERSONA_EXOCOM;
+	process.env.PI_PERSONA_EXOCOM = "1";
+	const cwd = exocomWorkspace();
+	fs.mkdirSync(path.join(cwd, ".pi", "agents"), { recursive: true });
+	const persona = (name: string, deny: string) => fs.writeFileSync(
+		path.join(cwd, ".pi", "agents", `${name}.md`),
+		`---\nname: ${name}\nlabel: ${name}\npersona: true\ntools:\n  deny: [${deny}]\n---\nA persona.`,
+	);
+	persona("leaver", "agent_name, exocom_answer, exocom_decline");
+	persona("answerless", "exocom_answer, exocom_decline");
+	persona("unnamed", "agent_name");
+	fs.writeFileSync(path.join(cwd, ".pi", "agents", "ready.md"), "---\nname: ready\nlabel: ready\npersona: true\n---\nA persona.");
+	const m = makeMockPi();
+	const { ctx } = makeExocomCtx(cwd, "agent-name-session");
+	try {
+		piPersona(m.pi);
+		m.pi.setActiveTools([...m.activeToolNames(), "agent_name"]);
+		await m.fire("session_start", undefined, ctx);
+		assert.ok(!m.activeToolNames().includes("agent_name"), "hidden while joined");
+
+		await m.cmd("persona", "leaver", ctx);
+		assert.ok(!m.activeToolNames().includes("agent_name"), "outside Exocom, a persona that denies it still does not get it");
+		await m.cmd("persona", "answerless", ctx);
+		assert.ok(m.activeToolNames().includes("agent_name"), "the next persona that allows it gets it back");
+
+		// A reload snapshots the loadout without the persona: what Exocom hid belongs in it.
+		await m.cmd("persona", "ready", ctx);
+		assert.ok(!m.activeToolNames().includes("agent_name"), "hidden again once rejoined");
+		await m.cmd("persona", "unnamed", ctx);
+		await m.fire("session_shutdown", { reason: "reload" }, ctx);
+		assert.ok(m.activeToolNames().includes("agent_name"), "the reload snapshot keeps the tool Exocom hid");
+
+		// Also when the session had already left Exocom under a persona that denies the tool.
+		await m.fire("session_start", undefined, ctx);
+		await m.cmd("persona", "ready", ctx);
+		await m.cmd("persona", "leaver", ctx);
+		assert.ok(!m.activeToolNames().includes("agent_name"));
+		await m.fire("session_shutdown", { reason: "reload" }, ctx);
+		assert.ok(m.activeToolNames().includes("agent_name"), "a reload outside Exocom keeps it too");
+	} finally {
+		await m.fire("session_shutdown", undefined, ctx);
+		if (prev === undefined) delete process.env.PI_PERSONA_EXOCOM;
+		else process.env.PI_PERSONA_EXOCOM = prev;
+		fs.rmSync(cwd, { recursive: true, force: true });
+	}
+});
+
 test("a persona that cannot answer or decline leaves Exocom instead of advertising a deadlocking ask target", async () => {
 	const prev = process.env.PI_PERSONA_EXOCOM;
 	process.env.PI_PERSONA_EXOCOM = "1";
@@ -8957,6 +9005,10 @@ test("a persona that cannot answer or decline leaves Exocom instead of advertisi
 	fs.writeFileSync(
 		path.join(cwd, ".pi", "agents", "bus-ready.md"),
 		"---\nname: bus-ready\nlabel: Bus Ready\npersona: true\n---\nCan settle peer asks.",
+	);
+	fs.writeFileSync(
+		path.join(cwd, ".pi", "agents", "answerless-too.md"),
+		"---\nname: answerless-too\nlabel: Answerless Too\npersona: true\ntools:\n  deny: [exocom_answer, exocom_decline]\n---\nCannot settle peer asks either.",
 	);
 	fs.writeFileSync(
 		path.join(cwd, ".pi", "agents", "nameless.md"),
@@ -8980,6 +9032,8 @@ test("a persona that cannot answer or decline leaves Exocom instead of advertisi
 			assert.ok(!m.activeToolNames().includes(name), `${name} is inactive while protocol admission fails`);
 		}
 		assert.ok(m.activeToolNames().includes("agent_name"), "outside Exocom the standalone handle tool is back");
+		await m.cmd("persona", "answerless-too", ctx);
+		assert.ok(m.activeToolNames().includes("agent_name"), "and it stays through a later persona change outside Exocom");
 
 		await m.cmd("persona", "bus-ready", ctx);
 		assert.ok(fs.existsSync(entry), "switching to a participant with a closer rejoins the same session");
@@ -10509,6 +10563,53 @@ test("an exocom send Pi resolves as \"immediate\" is closed at the turn boundary
 		assert.equal(sends.length, 2, `the send is opened once and closed once: ${JSON.stringify(sends.map((event) => event.payload))}`);
 		assert.equal(sends[0]?.payload.status, "queued");
 		assert.equal(sends[1]?.payload.status, "failed", "a send that never completed is not delivered");
+	} finally {
+		if (prev === undefined) delete process.env.PI_PERSONA_EXOCOM;
+		else process.env.PI_PERSONA_EXOCOM = prev;
+		fs.rmSync(cwd, { recursive: true, force: true });
+	}
+});
+
+test("a message a running flow's script is still sending is not reported failed at the turn boundary", async () => {
+	const prev = process.env.PI_PERSONA_EXOCOM;
+	process.env.PI_PERSONA_EXOCOM = "1";
+	const cwd = exocomWorkspace();
+	const agentDir = process.env.PI_CODING_AGENT_DIR as string;
+	const hash = workspaceHash(cwd);
+	const m = makeMockPi();
+	const { ctx } = makeExocomCtx(cwd, "flow-send-session");
+	try {
+		piPersona(m.pi);
+		await m.fire("session_start", undefined, ctx);
+		writeEntry(agentDir, hash, registryEntryFixture({
+			session_id: "flow-send-peer",
+			name: "peer0",
+			pid: process.pid,
+			endpoint: endpointFor(agentDir, hash, "flow-send-peer", process.platform),
+			cwd,
+			heartbeat_at: new Date().toISOString(),
+		}));
+		const intercom = { toolCallId: "flow-1/1", parentToolCallId: "flow-1", toolName: "intercom", input: { action: "send", to: "scout", message: "hi" } };
+		const exo = { toolCallId: "flow-1/2", parentToolCallId: "flow-1", toolName: "exocom_send", input: { target: "*", message: "hi" } };
+		await runInFlow({ callId: "flow-1", rootId: "async:run-1", onProgress() {}, joined: [] }, async () => {
+			m.fire("tool_call", intercom, ctx);
+			m.fire("tool_call", exo, ctx);
+			await m.fire("agent_settled", undefined, ctx);
+		});
+		// The script has ended. A marker call separates its turn boundary from the next one.
+		m.fire("tool_call", { toolCallId: "marker", toolName: "read", input: {} }, ctx);
+		m.fire("tool_result", { toolCallId: "marker", toolName: "read", input: {}, content: [], isError: false }, ctx);
+		await m.fire("agent_settled", undefined, ctx);
+		await m.fire("session_shutdown", undefined, ctx);
+
+		const seen = readTelemetryEvents(cwd).flatMap((event) => {
+			if (event.type === "tool.started" && event.payload.callId === "marker") return ["marker"];
+			const mine = event.type === "message.sent" && (event.payload.channel === "intercom" || event.payload.to === "flow-send-peer");
+			return mine ? [`${event.payload.channel} ${event.payload.status}`] : [];
+		});
+		assert.deepEqual(seen.slice(0, 3), ["intercom queued", "exocom queued", "marker"], "while the script runs, nothing is closed for it");
+		// What it left open closes with the next turn, like any orphan.
+		assert.deepEqual(seen.slice(3).sort(), ["exocom failed", "intercom failed"]);
 	} finally {
 		if (prev === undefined) delete process.env.PI_PERSONA_EXOCOM;
 		else process.env.PI_PERSONA_EXOCOM = prev;

@@ -919,9 +919,14 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 		}
 	}
 
-	/** `agent_name` refuses a joined session (`exocom_name` names it), so it is not offered there. */
+	/**
+	 * `agent_name` refuses a joined session (`exocom_name` names it), so it is not offered there.
+	 * The flag stays set until the tool is actually back: a persona that denies it at the exit must
+	 * not lose it for the next one. `forSnapshot` restores it whatever the persona allows, for the
+	 * loadout Pi saves at a reload (the persona controller has already restored its own part).
+	 */
 	let agentNameHidden = false;
-	function syncExocomActiveTools(): void {
+	function syncExocomActiveTools(forSnapshot = false): void {
 		try {
 			const available = new Set(pi.getAllTools().map((tool) => tool.name));
 			const active = new Set(pi.getActiveTools());
@@ -941,10 +946,10 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 			}
 			if (exocomPlane !== undefined) {
 				if (active.delete("agent_name")) agentNameHidden = changed = true;
-			} else if (agentNameHidden) {
-				// Only what this function hid comes back, and only where the persona may call it.
+			} else if (agentNameHidden && (forSnapshot || !caps || canCallTool(caps, "agent_name"))) {
+				// Only what this function hid comes back.
 				agentNameHidden = false;
-				if (available.has("agent_name") && !active.has("agent_name") && (!caps || canCallTool(caps, "agent_name"))) {
+				if (available.has("agent_name") && !active.has("agent_name")) {
 					active.add("agent_name");
 					changed = true;
 				}
@@ -1105,7 +1110,7 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 		} catch {
 			/* cosmetic */
 		}
-		syncExocomActiveTools();
+		syncExocomActiveTools(reloadCtx !== undefined);
 	}
 	return {
 		refreshIdentity() { refreshIdentity?.(); },

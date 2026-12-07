@@ -437,7 +437,9 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		// reported failed, never delivered: the call never reached a result, so nothing observed a send.
 		if (h.lastCtx) {
 			const from = exocom.telemetrySessionId(h.lastCtx);
-			for (const pending of h.telemetryExocomPending.values()) {
+			for (const [callId, pending] of h.telemetryExocomPending) {
+				if (inRunningFlow(callId)) continue;
+				h.telemetryExocomPending.delete(callId);
 				for (const message of pending) h.telemetry?.publish("message.sent", {
 					id: message.id,
 					channel: "exocom",
@@ -452,8 +454,9 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 				});
 			}
 		}
-		h.telemetryExocomPending.clear();
 		for (const [callId, message] of h.telemetryIntercomPending) {
+			if (inRunningFlow(callId)) continue;
+			h.telemetryIntercomPending.delete(callId);
 			h.telemetry?.publish(message.kind === "reply" ? "message.replied" : "message.sent", {
 				id: callId,
 				channel: "intercom",
@@ -466,7 +469,6 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 				...(message.replyTo ? { replyTo: message.replyTo } : {}),
 			});
 		}
-		h.telemetryIntercomPending.clear();
 		if (await processNextDeferredOrchestration()) return;
 		h.completionNotifier.kick();
 		h.intercomNotifier.kick();
@@ -626,18 +628,12 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		return callId;
 	};
 	const closeTelemetryCall = (id: string, name: string): { callId: string; startedAt: number } | undefined => {
-		let callId: string | undefined;
-		for (const [key, open] of h.telemetryToolStartedAt) {
-			if (key !== id && !key.startsWith(`${id}#`)) continue;
-			callId ??= key;
-			if (open.name !== name) continue;
-			callId = key;
-			break;
+		for (const [callId, open] of h.telemetryToolStartedAt) {
+			if (open.name !== name || (callId !== id && !callId.startsWith(`${id}#`))) continue;
+			h.telemetryToolStartedAt.delete(callId);
+			return { callId, startedAt: open.startedAt };
 		}
-		const open = callId === undefined ? undefined : h.telemetryToolStartedAt.get(callId);
-		if (callId === undefined || !open) return undefined;
-		h.telemetryToolStartedAt.delete(callId);
-		return { callId, startedAt: open.startedAt };
+		return undefined;
 	};
 
 	pi.on("tool_call", (event, ctx) => {

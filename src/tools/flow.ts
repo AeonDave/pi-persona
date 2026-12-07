@@ -53,7 +53,7 @@ function withData<T extends { output: string }>(value: T): T & { data?: unknown 
 }
 
 /** A tool outcome as the script receives it. A joined run answers with the worker's own text, and
- *  `results` has one entry per worker at any count: a batch sized at run time keeps its shape at one. */
+ *  `results` has one entry per run at any count (a council is one run): a batch sized at run time keeps its shape at one. */
 function scriptValue(outcome: AgentToolCallOutcome): unknown {
 	const output = outcome.result.content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
 	const joined = (outcome.result.details as Partial<FlowResultDetails> | undefined)?.flowResults;
@@ -118,7 +118,7 @@ export function registerFlowTool(pi: ExtensionAPI, d: FlowToolDeps): void {
 			"  `{ ok, output, data }` and never throws: a refused or failed call is `ok: false`, so check it.",
 			"  `data` is the parsed value when `output` is JSON.",
 			"- `tools.delegate` and `tools.council` wait for their workers and resolve with the worker's own answer;",
-			"  `results` has one entry per worker. Every delegation rule still applies, a required `brief` included.",
+			"  `results` has one entry per `delegate` task, one for a whole `council`. Every delegation rule still applies, a required `brief` included.",
 			"- `log(text)` shows progress; `args` is this call's `args`. Use `Promise.all` for parallel calls and",
 			"  `return` the result.",
 			"Interactive sessions get a run id at once and ONE completion when the script ends, so end your turn and",

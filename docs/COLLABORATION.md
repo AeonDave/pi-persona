@@ -92,7 +92,7 @@ to that user; there is no automatic arbitration or authority transfer between pe
 
 Use `exocom_ask` only when a peer's answer must gate the next action. Unlike an offer, an ask constrains
 its addressee until `exocom_answer` or `exocom_decline`. Identity metadata and explicit read actions
-remain available. `exocom_wait` arms a nonblocking wake; it does not block the current tool call.
+remain available, and work the addressee already started (a worker, a running flow) continues. `exocom_wait` arms a nonblocking wake; it does not block the current tool call.
 
 ## Publishing evidence
 
