@@ -75,6 +75,24 @@ test("the guest has no host globals and only JSON crosses the boundary", async (
 	assert.deepEqual(crossed, { ok: true, value: { when: "1970-01-01T00:00:00.000Z", n: 1 } });
 });
 
+test("host names and args reach the script as data, never as code", async () => {
+	const echo: HostFunction = async (value) => value;
+	// Spliced into a declaration, this name would run its own assignment in the guest.
+	const hostile = "x = (globalThis.leaked = true), y";
+	const run = await runScript(
+		`return [typeof leaked, typeof __boot, await globalThis["plain-name"](1), await globalThis[args.hostile](args.quote)];`,
+		{ host: { "plain-name": echo, [hostile]: echo }, args: { hostile, quote: " \"); leaked = 1; (\"" } },
+	);
+	assert.deepEqual(run, { ok: true, value: ["undefined", "undefined", 1, " \"); leaked = 1; (\""] });
+	// A script cannot replace a host function, and `args` JSON cannot carry is absent.
+	const kept = await runScript(`echo = 1; return [await echo(2), Object.keys(globalThis).includes("echo"), typeof args];`, { host: { echo }, args: () => 1 });
+	assert.deepEqual(kept, { ok: true, value: [2, false, "undefined"] });
+	const circular: Record<string, unknown> = {};
+	circular.self = circular;
+	const refused = await runScript(`return 1;`, { host: {}, args: circular });
+	assert.match(refused.ok ? "" : refused.error, /^TypeError: Converting circular structure/);
+});
+
 test("an oversized script or result is refused", async () => {
 	const long = await runScript(`return 1; // ${"x".repeat(200)}`, { host: {}, limits: { sourceBytes: 100 } });
 	assert.match(long.ok ? "" : long.error, /100 bytes/);

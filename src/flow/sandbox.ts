@@ -30,7 +30,7 @@ export type ScriptRun = { ok: true; value: unknown } | { ok: false; error: strin
 
 export interface ScriptOptions {
 	host: Record<string, HostFunction>;
-	/** The script's `args` global. */
+	/** What the script reads as `args`; a value JSON cannot carry is absent. */
 	args?: unknown;
 	signal?: AbortSignal;
 	limits?: Partial<SandboxLimits>;
@@ -52,6 +52,17 @@ const bytes = (text: string): number => Buffer.byteLength(text, "utf8");
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 const SCRIPT = "flow.js";
 
+/** The fixed line before the script, so the script's own line numbers are the ones an error reports.
+ *  What varies between runs (the host's names, `args`) arrives as JSON in `__boot`, never as code.
+ *  A host function is a read-only global the script cannot replace. */
+const PRELUDE = [
+	"(() => { const call = globalThis.__call; delete globalThis.__call;",
+	"const args = ((boot) => { delete globalThis.__boot;",
+	"for (const name of boot.names) Object.defineProperty(globalThis, name, { value: (value) => call(name, JSON.stringify(value === undefined ? null : value)).then(JSON.parse) });",
+	"return boot.args; })(JSON.parse(globalThis.__boot));",
+	"return (async () => { const value = await (async () => {",
+].join(" ");
+
 /** `SyntaxError: variable name expected (line 2)`, from a guest error or the VM's own exception. */
 function describe(error: unknown): string {
 	if (!error || typeof error !== "object") return String(error);
@@ -64,7 +75,6 @@ export async function runScript(source: string, options: ScriptOptions): Promise
 	const limits = { ...SANDBOX_LIMITS, ...options.limits };
 	if (bytes(source) > limits.sourceBytes) return { ok: false, error: `the script exceeds ${limits.sourceBytes} bytes` };
 	if (options.signal?.aborted) return { ok: false, error: "stopped" };
-	const names = Object.keys(options.host);
 	const { runtime, wasm } = await load();
 
 	// `ended` closes the VM to every later callback: a host call may settle long after the script did.
@@ -125,15 +135,11 @@ export async function runScript(source: string, options: ScriptOptions): Promise
 		});
 		vm.setProp(vm.global, "__call", call);
 		call.dispose();
-		// One line of prelude, so the script's own line numbers are the ones an error reports.
-		const prelude = [
-			"(() => { const call = globalThis.__call; delete globalThis.__call;",
-			...names.map((name) => `const ${name} = (value) => call(${JSON.stringify(name)}, JSON.stringify(value === undefined ? null : value)).then(JSON.parse);`),
-			`const args = ${options.args === undefined ? "undefined" : `JSON.parse(${JSON.stringify(JSON.stringify(options.args))})`};`,
-			"return (async () => { const value = await (async () => {",
-		].join(" ");
+		const boot = vm.newString(JSON.stringify({ names: Object.keys(options.host), args: options.args }));
+		vm.setProp(vm.global, "__boot", boot);
+		boot.dispose();
 		sliceEnd = performance.now() + limits.sliceMs;
-		const promise = vm.evalCode(`${prelude}${source}\n})(); return JSON.stringify(value === undefined ? null : value); })(); })()`, SCRIPT);
+		const promise = vm.evalCode(`${PRELUDE}${source}\n})(); return JSON.stringify(value === undefined ? null : value); })(); })()`, SCRIPT);
 		const outcome = vm.resolvePromise(promise).finally(() => { returned = true; });
 		pump();
 		const settled = await Promise.race([outcome, closed]);
