@@ -64,6 +64,8 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 - Restore bundled personas and agents on filesystems without hard links.
 - Stopping an `mcp: true` worker before its first turn no longer reports an authentication hint,
   and a stop that arrives during shutdown no longer relabels a finished worker.
+- A contract file whose bound (`min`, `max`, `minLength`, `minItems`, `maxItems`) is not a number
+  is reported as `must be a number`, not `must be finite`.
 
 ## [1.20.6](https://github.com/AeonDave/pi-persona/releases/tag/v1.20.6) - 2026-12-04
 

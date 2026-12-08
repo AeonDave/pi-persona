@@ -62,7 +62,7 @@ export function validateContractDefinition(raw: unknown): ContractParse {
 		for (const key of TYPE_KEYS[type]) {
 			const bound = rawSpec[key];
 			if (bound === undefined || key === "items" || key === "fields" || key === "values") continue;
-			if (typeof bound !== "number" || !Number.isFinite(bound)) return `field ${path}.${key} must be finite`;
+			if (typeof bound !== "number") return `field ${path}.${key} must be a number`;
 			if ((key === "minLength" || key === "minItems" || key === "maxItems") && (!Number.isSafeInteger(bound) || bound < 0)) return `field ${path}.${key} must be a non-negative integer`;
 			if ((key === "minItems" || key === "maxItems") && bound > CONTRACT_LIMITS.arrayItems) return `field ${path}.${key} cannot exceed ${CONTRACT_LIMITS.arrayItems}`;
 		}

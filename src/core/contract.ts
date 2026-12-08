@@ -11,11 +11,10 @@ import { createHash } from "node:crypto";
 
 import { CONTRACT_LIMITS, clipContractText, contractPath } from "./contract-data.ts";
 import { type ContractDef, type FieldSpec, validateContractDefinition } from "./contract-schema.ts";
-import { validateContractValue, type ValidationResult } from "./contract-value.ts";
+import { validateContractValue } from "./contract-value.ts";
 
 export { CONTRACT_LIMITS } from "./contract-data.ts";
 export { type ContractDef, type ContractParse, type FieldSpec, type FieldType, parseContract } from "./contract-schema.ts";
-export type { ValidationResult } from "./contract-value.ts";
 
 export interface PinnedContract {
 	name: string;
@@ -40,7 +39,6 @@ export const DEFAULT_CONTRACT: ContractDef = {
 
 /** Does this text parse as JSON? The only honest test of a candidate. */
 function parses(candidate: string): boolean {
-	if (candidate.length === 0) return false;
 	try {
 		JSON.parse(candidate);
 		return true;
@@ -55,14 +53,7 @@ function parses(candidate: string): boolean {
  * and any earlier fence is quoted evidence in the report.
  */
 function fencedBlocks(s: string): string[] {
-	const out: string[] = [];
-	const re = /```[^\n`]*\n([\s\S]*?)```/g;
-	let m = re.exec(s);
-	while (m !== null) {
-		if (m[1] !== undefined) out.push(m[1].trim());
-		m = re.exec(s);
-	}
-	return out.reverse();
+	return [...s.matchAll(/```[^\n`]*\n([\s\S]*?)```/g)].map((m) => m[1]!.trim()).reverse();
 }
 
 /**
@@ -76,16 +67,13 @@ function balancedFrom(s: string, close: number): string | undefined {
 	const shut = s[close];
 	let depth = 0;
 	let inString = false;
-	let escaped = false;
-	// Walk backwards. `escaped` needs a forward look: a quote is literal when preceded by an
-	// ODD number of backslashes, so count them rather than tracking a single flag.
 	for (let i = close; i >= 0; i--) {
 		const ch = s[i];
 		if (ch === '"') {
+			// Walking backwards, a quote is literal when an ODD number of backslashes precedes it.
 			let backslashes = 0;
 			for (let j = i - 1; j >= 0 && s[j] === "\\"; j--) backslashes++;
-			escaped = backslashes % 2 === 1;
-			if (!escaped) inString = !inString;
+			if (backslashes % 2 === 0) inString = !inString;
 			continue;
 		}
 		if (inString) continue;
@@ -98,7 +86,7 @@ function balancedFrom(s: string, close: number): string | undefined {
 	return undefined;
 }
 
-/** Every backwards scan spends this budget, even when it finds no new candidate. */
+/** Every backwards scan spends this budget, even when it finds no candidate. */
 const MAX_JSON_SCAN_ATTEMPTS = 64;
 
 /**
@@ -108,52 +96,40 @@ const MAX_JSON_SCAN_ATTEMPTS = 64;
  * prose) and must not shadow the real answer object sitting behind it.
  */
 function* balancedFromEnd(s: string): Generator<string> {
-	const seen = new Set<string>();
 	let attempts = 0;
 	for (let close = s.length - 1; close >= 0 && attempts < MAX_JSON_SCAN_ATTEMPTS; close--) {
 		const ch = s[close];
 		if (ch !== "}" && ch !== "]") continue;
 		attempts++;
 		const slice = balancedFrom(s, close);
-		if (slice !== undefined) {
-			if (!seen.has(slice)) {
-				seen.add(slice);
-				yield slice;
-			}
-			// A parseable enclosing object/array owns its nested data. Those excerpts are
-			// not separate answers, even when the enclosing answer fails its contract.
-			if (parses(slice)) close -= slice.length - 1;
-		}
+		if (slice === undefined) continue;
+		yield slice;
+		// A parseable enclosing object/array owns its nested data. Those excerpts are
+		// not separate answers, even when the enclosing answer fails its contract.
+		if (parses(slice)) close -= slice.length - 1;
 	}
 }
 
 /**
- * All JSON candidates of a reply, most-specific first, deduped: the whole text, each
+ * All JSON candidates of a reply, most-specific first, each text once: the whole text, each
  * fenced block last-first (plus the balanced objects inside a fence that holds prose
- * around the JSON), then every balanced object/array of the whole text right-to-left,
- * and finally the legacy outermost slice (error shaping only — it may not parse).
+ * around the JSON), then every balanced object/array of the whole text right-to-left.
  */
 function* jsonCandidates(text: string): Generator<string> {
-	const seen = new Set<string>();
-	const emit = function* (c: string | undefined): Generator<string> {
-		if (c !== undefined && c.length > 0 && !seen.has(c)) {
-			seen.add(c);
-			yield c;
-		}
-	};
 	const s = text.trim();
-	yield* emit(s);
-	for (const block of fencedBlocks(s)) {
-		yield* emit(block);
-		yield* balancedFromEnd(block);
-	}
-	yield* balancedFromEnd(s);
-	// Legacy fallback: outermost slice. If nothing parsed, this only shapes the error.
-	const starts = [s.indexOf("{"), s.indexOf("[")].filter((i) => i >= 0);
-	if (starts.length > 0) {
-		const start = Math.min(...starts);
-		const end = Math.max(s.lastIndexOf("}"), s.lastIndexOf("]"));
-		if (end > start) yield* emit(s.slice(start, end + 1));
+	const every = function* (): Generator<string> {
+		yield s;
+		for (const block of fencedBlocks(s)) {
+			yield block;
+			yield* balancedFromEnd(block);
+		}
+		yield* balancedFromEnd(s);
+	};
+	const seen = new Set<string>();
+	for (const candidate of every()) {
+		if (seen.has(candidate)) continue;
+		seen.add(candidate);
+		yield candidate;
 	}
 }
 
@@ -172,8 +148,8 @@ function* jsonCandidates(text: string): Generator<string> {
  *   2. each fenced block, last fence first (the contract puts the answer last, so an
  *      earlier fence is quoted evidence);
  *   3. every balanced object/array scanned backwards, string-aware, right-to-left.
- * Falls back to the legacy outermost-slice so genuinely-malformed output still fails
- * parsing naturally with the same shape of error as before.
+ * When nothing parses, the trimmed text comes back, so genuinely malformed output fails
+ * the caller's own parse.
  *
  * Regressions this closes: a report whose PROSE contains a brace (quoted code, a `${…}`)
  * followed by the fenced answer; and a correct answer followed by prose carrying its own
@@ -187,19 +163,14 @@ export function extractJsonCandidate(text: string): string {
 		if (candidate.startsWith("{")) return candidate;
 		firstParseable ??= candidate;
 	}
-	if (firstParseable !== undefined) return firstParseable;
-	// Nothing parsed: return the last (legacy outermost-slice) candidate if it exists,
-	// else the trimmed text — both only shape the downstream parse error.
-	let last: string | undefined;
-	for (const candidate of jsonCandidates(text)) last = candidate;
-	return last ?? text.trim();
+	return firstParseable ?? text.trim();
 }
 
 /** One human-readable ballot line for a field: `- vote (string, required, one of: a | b)`. */
 function fieldLine(name: string, spec: FieldSpec): string {
 	const parts: string[] = [spec.type];
 	if (spec.required) parts.push("required");
-	if (spec.type === "enum" && spec.values) parts.push(`one of: ${spec.values.join(" | ")}`);
+	if (spec.type === "enum") parts.push(`one of: ${spec.values!.join(" | ")}`);
 	if (spec.min !== undefined && spec.max !== undefined) parts.push(`${spec.min}..${spec.max}`);
 	else if (spec.min !== undefined) parts.push(`>= ${spec.min}`);
 	else if (spec.max !== undefined) parts.push(`<= ${spec.max}`);
@@ -311,10 +282,4 @@ export function pinContract(def: ContractDef): PinnedContract {
 /** Every contract name a spec may reference: the built-in `default` plus the installed files. */
 export function installedContractNames(defs: Record<string, ContractDef>): string[] {
 	return [...new Set(["default", ...Object.keys(defs)])];
-}
-
-/** Validate a structured value against an admitted contract. Unknown extra fields are kept. */
-export function validateAgainst(def: ContractDef, value: unknown): ValidationResult {
-	const schema = validateContractDefinition(def);
-	return schema.ok ? validateContractValue(schema.def, value) : { ok: false, errors: [schema.error] };
 }
