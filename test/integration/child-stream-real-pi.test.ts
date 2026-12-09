@@ -11,7 +11,7 @@ const provider = fileURLToPath(new URL("../fixtures/worker-chat-provider.mjs", i
 
 // The real Pi CLI, offline, with a scripted model: what `pi --mode json` actually writes, not a fake of it.
 // Sixteen reads of a 45 KB file make Pi's closing `agent_end` line (every message of the run) about
-// 880 K characters, while the longest line the engine reads stays near 140 K (measured on Pi 1.8.0).
+// 920 K characters, while the longest line the engine reads stays near 170 K (measured on Pi 1.9.0).
 // The limit sits between them: a reader that kept `agent_end` would fail this finished run.
 test("the child engine finishes a real Pi run whose closing line is longer than the line limit", { timeout: 60_000 }, async () => {
 	const cwd = await mkdtemp(join(tmpdir(), "persona-real-stream-"));

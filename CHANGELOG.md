@@ -6,6 +6,9 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- **Changed: requires Pi 1.9.0.** The supported host moves from Pi 1.8.0 to 1.9.0, and `/doctor`
+  reports an older host as below the floor. Native idle compaction stays blocked, because the
+  overlapping-cancellation defect still reproduces on 1.9.0.
 - **Changed: `flow` now runs a script the model writes.** For work whose steps depend on each
   other, the supervisor writes a short JavaScript script that calls its tools, waits for workers,
   and branches or loops on their results. It runs in the background and reports once. Any tool

@@ -33,7 +33,7 @@ collects the reports and integrates the results.
 
 ## Quick start
 
-Use **Node.js ≥ 22.19** and configure a model provider in Pi. This checkout targets **Pi 1.8.0**.
+Use **Node.js ≥ 22.19** and configure a model provider in Pi. This checkout targets **Pi 1.9.0**.
 For earlier versions, check the README at the [corresponding Git tag](https://github.com/AeonDave/pi-persona/tags).
 
 ```sh
