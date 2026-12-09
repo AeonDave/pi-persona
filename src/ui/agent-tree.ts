@@ -193,10 +193,12 @@ export function isQueuedMarker(detail: string | undefined): boolean {
 	return detail?.trim().toLowerCase() === "queued";
 }
 
-/** Runtime stall state shared by individual rows and folded group summaries. */
+/** Runtime stall state shared by individual rows and folded group summaries. A delegate batch header
+ *  runs nothing itself: a stalled leg flags its own row and a folded header's `1 stalled` count, while
+ *  legs still queued for a slot are not stalled, so the header has no stall of its own. */
 export function isStalledNode(node: Pick<AgentNode, "status" | "startedAt" | "lastAdvanceAt" | "detail" | "kind" | "dueAt">, now: number, stallMs: number, waitingForSupervisor = false): boolean {
 	if (node.status !== "running" || node.startedAt === undefined || isQueuedMarker(node.detail) || waitingForSupervisor || node.dueAt !== undefined) return false;
-	if (node.kind === "resource-group" || node.kind === "peer" || node.kind === "activity" || node.kind === "script") return false;
+	if (node.kind === "resource-group" || node.kind === "peer" || node.kind === "activity" || node.kind === "script" || node.kind === "delegate") return false;
 	return stallMs > 0 && now - (node.lastAdvanceAt ?? node.startedAt) >= stallMs;
 }
 

@@ -121,14 +121,6 @@ test("the header settles as done before it leaves, so telemetry never reports a 
 	assert.deepEqual(removed, ["done"]);
 });
 
-test("leg progress keeps the header's clock moving, so a busy batch never shows a false stall", async () => {
-	const h = harness();
-	await h.launch(2);
-	const before = header(h.tree)!.lastAdvanceAt!;
-	h.gates.get("leg-1")!.progress();
-	assert.ok(header(h.tree)!.lastAdvanceAt! > before, "the header advances with its legs");
-});
-
 test("a settlement that arrives after the tree was cleared cannot resurrect the header", async () => {
 	const h = harness();
 	await h.launch(3);

@@ -70,6 +70,9 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   a hundred turns ended with "agent emitted an unterminated line" after it had answered. A line
   the engine does not read is now skipped at any size, and one event it does read may be about
   32 MiB, enough for a tool result that carries images.
+- The `delegate · N legs` header of a fan-out no longer shows "stalled" while its legs wait for a
+  concurrency slot. A header runs nothing itself: a quiet worker is still flagged on its own row and
+  in a folded header's `1 stalled` count.
 - A contract file whose bound (`min`, `max`, `minLength`, `minItems`, `maxItems`) is not a number
   is reported as `must be a number`, not `must be finite`.
 

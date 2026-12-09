@@ -6,7 +6,7 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import { emptyUsage } from "../../../src/engine/stream.ts";
 import { formatUsage } from "../../../src/ui/usage.ts";
 
-import { AgentTree, type AgentNode, type AgentNodeStatus, backgroundCounts, deriveWaitingNodeIds, formatBackgroundStatus, PERSONA_BACKGROUND_STATUS_KEY, effortTag, flattenTree, isQueuedMarker, isWakeSource, nodeGlyph, progressPatch, runningAnnotation, thinkingDetailLine } from "../../../src/ui/agent-tree.ts";
+import { AgentTree, type AgentNode, type AgentNodeStatus, backgroundCounts, deriveWaitingNodeIds, formatBackgroundStatus, PERSONA_BACKGROUND_STATUS_KEY, effortTag, flattenTree, isQueuedMarker, isStalledNode, isWakeSource, nodeGlyph, progressPatch, runningAnnotation, thinkingDetailLine } from "../../../src/ui/agent-tree.ts";
 import { renderAgentTree, renderAgentTreeSummary } from "../../helpers/agent-tree-text.ts";
 
 test("overflow worker counts exclude delegate and structural containers and separate waiting workers", () => {
@@ -225,6 +225,15 @@ test("runningAnnotation shows elapsed time while advancing and a stall badge onc
 	assert.equal(runningAnnotation(node, 150_000, 0), "2m 30s", "stallMs 0 disables the badge");
 	assert.equal(runningAnnotation({ status: "done" as const, startedAt: 0, detail: undefined }, 5_000, 90_000), undefined);
 	assert.equal(runningAnnotation({ status: "running" as const, detail: undefined }, 5_000, 90_000), undefined, "no clock data → no annotation");
+});
+
+test("a delegate batch header never shows a stall of its own: its legs carry the clock", () => {
+	// Six 4-leg fan-outs on a 4-slot pool: five headers sit over queued legs that make no progress.
+	// Their own clock never advanced, so they read "stalled" while every worker was healthy.
+	const header = { status: "running" as const, kind: "delegate" as const, startedAt: 0, lastAdvanceAt: 0, detail: "0/4 settled" };
+	assert.equal(isStalledNode(header, 200_000, 90_000), false);
+	assert.equal(runningAnnotation(header, 200_000, 90_000), "3m 20s", "elapsed, never the stall badge");
+	assert.equal(isStalledNode({ ...header, kind: "subagent" as const }, 200_000, 90_000), true, "a quiet worker still stalls");
 });
 
 test("runningAnnotation is suppressed while a node still carries the queued marker, even with old timestamps", () => {

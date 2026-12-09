@@ -481,10 +481,7 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 							onProgress(snap);
 							flow?.onProgress(runId, snap);
 							if (snap.toolEvent) d.publishAgentTool(nodeId, snap.toolEvent);
-							const now = Date.now();
-							d.agentTree.update(nodeId, progressPatch(snap, now));
-							// Any leg advancing is the batch advancing: its header must not show a false stall.
-							if (fanOut?.groupId) d.agentTree.update(fanOut.groupId, { lastAdvanceAt: now });
+							d.agentTree.update(nodeId, progressPatch(snap, Date.now()));
 						},
 						{ async: !inline },
 						// STOP via `ac.signal` (hard abort) and STEER via the run-id key (soft redirect) —
