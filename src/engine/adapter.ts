@@ -65,10 +65,15 @@ export interface EngineAdapterDeps {
 	/** Installed output-contract names (built-in `default` + files) for the self-correcting hint. */
 	listContracts?: () => string[];
 	/** Per-agent model override (e.g. a persona's configured ensemble models).
-	 *  Precedence: explicit spec.model > modelFor(agent, role) > the agent's own default. `role` is
-	 *  the on-the-fly role this run carries, when it has one, so a member's own assignment key
-	 *  (`agent#hash`) resolves ahead of the bare agent's. */
+	 *  Precedence: explicit spec.model > modelFor(agent, role) > the agent's own default >
+	 *  `defaultModel`. `role` is the on-the-fly role this run carries, when it has one, so a
+	 *  member's own assignment key (`agent#hash`) resolves ahead of the bare agent's. */
 	modelFor?: (agent: string, role?: string) => string | undefined;
+	/** The session model, for a leg that names no model of its own (same rule as the in-process
+	 *  engine). It reaches the child as an explicit `--model`: a child left to choose its own
+	 *  initial model takes its saved default instead, and on Pi 1.8-1.9 can find none at all while
+	 *  an extension's provider is still settling (earendil-works/pi#8810). */
+	defaultModel?: string;
 	/** Configured/inherited child effort, below explicit leg and agent selections. */
 	childThinking?: string;
 	/** The shared behavioral layer (docs/SPINE.md), prepended to every leg's prompt. This is the
@@ -159,7 +164,7 @@ export function makeEngine(deps: EngineAdapterDeps): StrategyEngine {
 			if (spec.session) childSpec.session = spec.session;
 			if (spec.session) childSpec.sessionExtensionPath = fileURLToPath(new URL("./session-contract.ts", import.meta.url));
 			if (encodedSkills) childSpec.extensionPath = fileURLToPath(new URL("./skills-extension.ts", import.meta.url));
-			const model = spec.model ?? deps.modelFor?.(spec.agent, spec.role) ?? cfg.model;
+			const model = spec.model ?? deps.modelFor?.(spec.agent, spec.role) ?? cfg.model ?? deps.defaultModel;
 			if (model) childSpec.model = model;
 			if (thinkingRequested !== undefined) childSpec.thinking = thinkingRequested;
 			if (tools !== undefined) childSpec.tools = tools;

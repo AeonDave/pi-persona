@@ -132,6 +132,8 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 			// a short verdict persona (judge or audit) would still pay for the baseline on every
 			// sub-agent it spawns. The per-AGENT opt-out applies on top, inside each engine.
 			const legSpine = controller.activePersona?.spine === false ? "" : workerSpineText;
+			// A leg that names no model runs on the session model, whichever engine runs it.
+			const sessionModel = lastCtx?.model ? `${lastCtx.model.provider}/${lastCtx.model.id}` : undefined;
 
 			// Cross-process broker (spec B1-B7): lazily built on the FIRST actual child-engine
 			// construction below (worktree leg, MCP leg, or `PI_PERSONA_ENGINE=child`) — NOT on every
@@ -155,6 +157,7 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 			// through (a worktree needs its own working dir, i.e. a separate process).
 			const childEngineAt = (cwd: string): StrategyEngine => {
 				const deps: EngineAdapterDeps = { resolveAgent, contracts, modelFor, childThinking, cwd, memoryPersona: persona ?? null };
+				if (sessionModel) deps.defaultModel = sessionModel;
 				deps.listAgents = () => agents.map((a) => a.name);
 				deps.listContracts = contractNames;
 				if (legSpine) deps.spine = legSpine; // legs get the worker variant (docs/SPINE.md)
@@ -193,7 +196,7 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 				ideps.startupTimeoutMs = config.agentStartupTimeoutMs; // first-progress deadline — fast-fail a child that never started
 				if (signal) ideps.signal = signal;
 				if (onProgress) ideps.onProgress = onProgress;
-				if (lastCtx.model) ideps.defaultModel = `${lastCtx.model.provider}/${lastCtx.model.id}`;
+				if (sessionModel) ideps.defaultModel = sessionModel;
 				// Comm plane: a `coaching: on` persona gives its children `contact_supervisor`.
 				// Blocking asks are honoured only for async runs (a sync run holds the turn → it
 				// can't answer, so blocking there would deadlock; the tool downgrades to one-way).
@@ -209,6 +212,7 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 			} else {
 				if (process.env.PI_PERSONA_DEBUG) process.stderr.write("[pi-persona] engine=child\n");
 				const deps: EngineAdapterDeps = { resolveAgent, contracts, modelFor, childThinking, memoryPersona: persona ?? null };
+				if (sessionModel) deps.defaultModel = sessionModel;
 				deps.listAgents = () => agents.map((a) => a.name);
 				deps.listContracts = contractNames;
 				if (legSpine) deps.spine = legSpine; // legs get the worker variant (docs/SPINE.md)

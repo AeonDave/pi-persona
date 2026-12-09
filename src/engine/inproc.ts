@@ -124,8 +124,8 @@ export interface InProcessDeps {
 	 *  on-the-fly role this run carries, when it has one, so a member's own assignment key
 	 *  (`agent#hash`) resolves ahead of the bare agent's. */
 	modelFor?: (agent: string, role?: string) => string | undefined;
-	/** The session/loader model — the last-resort fallback when an agent declares none
-	 *  (the child engine gets this for free from `pi -p`'s default; inproc must pass it). */
+	/** The session model — the last-resort fallback when an agent declares none. The child
+	 *  engine takes the same value (`EngineAdapterDeps.defaultModel`). */
 	defaultModel?: string;
 	/** Explicit thinking level for the sub-agent (the supervisor's, or a default). */
 	childThinking?: string;

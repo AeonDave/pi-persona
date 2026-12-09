@@ -9,6 +9,12 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 - **Changed: requires Pi 1.9.0.** The supported host moves from Pi 1.8.0 to 1.9.0, and `/doctor`
   reports an older host as below the floor. Native idle compaction stays blocked, because the
   overlapping-cancellation defect still reproduces on 1.9.0.
+- **Fixed: a child-process leg with no model of its own now runs on the session model**, as an
+  in-process leg already did. This covers `PI_PERSONA_ENGINE=child`, worktree and `mcp: true` legs.
+  The child used to choose its own initial model, so it took the saved default rather than the
+  model the session was using. On Pi 1.8 and 1.9 that choice could also come up empty while an
+  extension's provider was still being set up, and the leg failed with "No models available"
+  (earendil-works/pi#8810). The child now receives the session model as an explicit `--model`.
 - **Changed: `flow` now runs a script the model writes.** For work whose steps depend on each
   other, the supervisor writes a short JavaScript script that calls its tools, waits for workers,
   and branches or loops on their results. It runs in the background and reports once. Any tool

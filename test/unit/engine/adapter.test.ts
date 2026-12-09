@@ -132,16 +132,18 @@ test("child adapter forwards copied directional usage in progress", async () => 
 });
 
 test("child adapter preserves saved/frontmatter model choices on omission and accepts an explicit supervisor pin", async () => {
-	const configuredAgent = (model: string): AgentConfig => ({ name: "configured", model, systemPrompt: "worker", source: "test" });
+	const configuredAgent = (model: string | undefined): AgentConfig => ({ name: "configured", ...(model ? { model } : {}), systemPrompt: "worker", source: "test" });
 	const runAndCaptureModel = async (options: {
-		frontmatterModel: string;
+		frontmatterModel?: string;
 		assignedModel?: string;
 		specModel?: string;
+		sessionModel?: string;
 	}): Promise<string | undefined> => {
 		const argsSeen: string[] = [];
 		const engine = makeEngine({
 			resolveAgent: () => configuredAgent(options.frontmatterModel),
 			modelFor: () => options.assignedModel,
+			...(options.sessionModel ? { defaultModel: options.sessionModel } : {}),
 			childOptions: { resolveInvocation: (args) => { argsSeen.push(...args); return resolveFake(args); } },
 		});
 		await engine.run({ agent: "configured", task: "task", ...(options.specModel ? { model: options.specModel } : {}) });
@@ -156,6 +158,12 @@ test("child adapter preserves saved/frontmatter model choices on omission and ac
 		assignedModel: "saved/worker",
 		specModel: "supervisor/current",
 	}), "supervisor/current", "an explicit provider/id pin wins over saved and frontmatter choices");
+	// With no choice of its own, the leg runs on the session model, as an in-process leg does. The
+	// child gets it as an explicit --model rather than choosing its own initial model.
+	assert.equal(await runAndCaptureModel({ sessionModel: "session/current" }), "session/current");
+	assert.equal(await runAndCaptureModel({ frontmatterModel: "frontmatter/worker", sessionModel: "session/current" }), "frontmatter/worker");
+	assert.equal(await runAndCaptureModel({ assignedModel: "saved/worker", sessionModel: "session/current" }), "saved/worker");
+	assert.equal(await runAndCaptureModel({}), undefined, "no session model known: the child still picks its own");
 });
 
 test("child adapter appends the contract format to the task (and only when one is requested)", async () => {
