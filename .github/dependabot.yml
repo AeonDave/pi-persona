@@ -21,6 +21,9 @@ updates:
       - dependency-name: "@types/node"
         update-types:
           - "version-update:semver-major"
+      # The flow sandbox stays on the quickjs-wasi version Pi pins (docs/ARCHITECTURE.md#flow-scripts);
+      # it moves with a Pi host upgrade, never on its own.
+      - dependency-name: "quickjs-wasi"
   - package-ecosystem: github-actions
     directory: /
     schedule:
