@@ -111,7 +111,7 @@
     "@types/pngjs": "6.0.5",
     "fast-check": "^4.10.2",
     "tsx": "^4.23.13",
-    "typebox": "1.4.7",
+    "typebox": "1.4.8",
     "typescript": "^7.0.2"
   },
   "pi": {
@@ -125,6 +125,6 @@
   "dependencies": {
     "@vscode/tree-sitter-wasm": "0.3.1",
     "pngjs": "7.0.0",
-    "quickjs-wasi": "3.6.2"
+    "quickjs-wasi": "3.7.1"
   }
 }
