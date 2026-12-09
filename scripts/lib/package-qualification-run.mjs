@@ -50,11 +50,12 @@ child.stdout.setEncoding("utf8").on("data", (chunk) => {
 		for (const listener of listeners) listener();
 	}
 });
+const HOST_STARTUP_MS = 60000;
 function bounded(promise, label, ms = 15000) {
 	let timer;
 	return Promise.race([promise, new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error(`${label} deadline exceeded (${ms} ms); stderr=${stderr.slice(-6000)}`)), ms); })]).finally(() => clearTimeout(timer));
 }
-function wait(predicate, since = 0) {
+function wait(predicate, since = 0, ms = 15000) {
 	let check;
 	const pending = new Promise((resolve, reject) => {
 		check = () => {
@@ -63,11 +64,11 @@ function wait(predicate, since = 0) {
 		};
 		listeners.add(check); check();
 	});
-	return bounded(pending, "Host event").finally(() => listeners.delete(check));
+	return bounded(pending, "Host event", ms).finally(() => listeners.delete(check));
 }
-async function request(type, data = {}) {
+async function request(type, data = {}, ms = 15000) {
 	const id = `qualification-${++requestId}`;
-	const response = wait((event) => event.type === "response" && event.id === id);
+	const response = wait((event) => event.type === "response" && event.id === id, 0, ms);
 	child.stdin.write(`${JSON.stringify({ id, type, ...data })}\n`);
 	const event = await response;
 	assert.equal(event.success, true, JSON.stringify(event));
@@ -88,7 +89,9 @@ async function completion(runId, status, since) {
 	return event;
 }
 try {
-	const commands = await request("get_commands");
+	// The first answer waits for the host to start. A fresh copy starts cold (about 10 s on Windows,
+	// where newly copied files are scanned), so startup has its own bound; every later step keeps 15 s.
+	const commands = await request("get_commands", {}, HOST_STARTUP_MS);
 	const personaCommand = commands.commands.find((command) => command.name === "persona");
 	assert.ok(personaCommand, `Packed extension did not register /persona; stderr=${stderr}`);
 	assert.equal(personaCommand.sourceInfo.origin, "package", "Extension bypassed package discovery");
