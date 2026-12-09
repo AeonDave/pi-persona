@@ -88,8 +88,34 @@ function run(task) {
 		// emitting a single assistant event — the evidence lives only in stderr.
 		process.stderr.write("Error: 429 rate limit exceeded (provider)\n");
 		process.exit(1);
+	} else if (task.includes("[big-agent-end]") || task.includes("[big-tool-result]")) {
+		// What real pi emits for a long run: the last two lines repeat every message of the turn and
+		// of the run, so `agent_end` grows with the run (3 MiB here). [big-tool-result] adds one tool
+		// result of 2 MiB first, the size of an image `read` returns.
+		const pad = (chars) => "A".repeat(chars);
+		const answer = {
+			role: "assistant",
+			content: [{ type: "text", text: "the finished report" }],
+			model: "stub/model",
+			stopReason: "end",
+			usage: { input: 1, output: 1, cost: { total: 0 }, totalTokens: 2 },
+		};
+		if (task.includes("[big-tool-result]")) {
+			const result = { role: "toolResult", toolCallId: "call-1", toolName: "read", content: [{ type: "image", data: pad(2 * 1024 * 1024) }], isError: false, usage: { input: 5, output: 7 } };
+			emit({ type: "tool_execution_start", toolCallId: "call-1", toolName: "read", args: { path: "plot.png" } });
+			emit({ type: "tool_execution_end", toolCallId: "call-1", toolName: "read", result, isError: false });
+			emit({ type: "message_end", message: result });
+		}
+		emit({ type: "message_end", message: answer });
+		emit({ type: "turn_end", message: answer, toolResults: [] });
+		process.stdout.write(`${JSON.stringify({ type: "agent_end", messages: [{ role: "toolResult", content: [{ type: "text", text: pad(3 * 1024 * 1024) }] }, answer] })}\n`, () => process.exit(0));
+	} else if (task.includes("[flood-agent-end]")) {
+		// A line that opens like `agent_end` and never ends. The engine skips such a line instead of
+		// buffering it, so only its idle window can stop this child.
+		process.stdout.write('{"type":"agent_end","messages":["');
+		setInterval(() => process.stdout.write("x".repeat(64 * 1024)), 20);
 	} else if (task.includes("[flood-line]")) {
-		// One unterminated line over the engine's 1 MiB guard — stream noise. The engine
+		// One unterminated line over the 1 Mi-character limit its test sets — stream noise. The engine
 		// must kill the child and fail LOUDLY, never drop the line and "succeed".
 		// Drain BEFORE exit: process.exit() after a huge stdout.write drops the kernel
 		// buffer on Linux (pipe ~64 KiB), so the parent never sees a >1 MiB remainder

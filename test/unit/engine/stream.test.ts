@@ -1,7 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { applyEvent, createStreamState, emptyUsage, feedLines, snapshot } from "../../../src/engine/stream.ts";
+import { applyEvent, createLineReader, createStreamState, emptyUsage, READ_EVENTS, snapshot } from "../../../src/engine/stream.ts";
+
+/** Feed chunks to a fresh reader: the lines it returned, what it left unterminated, and its flags per chunk. */
+function readLines(chunks: string[], maxLineChars = 1_000): { lines: string[]; rest: string; overflow: boolean[]; skipped: boolean[] } {
+	const reader = createLineReader(maxLineChars);
+	const fed = chunks.map((chunk) => reader.feed(chunk));
+	return { lines: fed.flatMap((each) => each.lines), rest: reader.end(), overflow: fed.map((each) => each.overflow), skipped: fed.map((each) => each.skipped) };
+}
+const linesOf = (chunks: string[]): { lines: string[]; rest: string } => { const { lines, rest } = readLines(chunks); return { lines, rest }; };
 
 test("only validated assistant message_end effort is observed; it is not provider cognition", () => {
 	const state = createStreamState();
@@ -19,11 +27,95 @@ test("only validated assistant message_end effort is observed; it is not provide
 	}
 });
 
-test("feedLines buffers partial lines across chunks", () => {
-	assert.deepEqual(feedLines("", "a\nb\nc"), { lines: ["a", "b"], rest: "c" });
-	assert.deepEqual(feedLines("x", "y\nz"), { lines: ["xy"], rest: "z" });
-	assert.deepEqual(feedLines("", "no newline"), { lines: [], rest: "no newline" });
-	assert.deepEqual(feedLines("", "a\n"), { lines: ["a"], rest: "" });
+test("the line reader buffers partial lines across chunks", () => {
+	assert.deepEqual(linesOf(["a\nb\nc"]), { lines: ["a", "b"], rest: "c" });
+	assert.deepEqual(linesOf(["x", "y\nz"]), { lines: ["xy"], rest: "z" });
+	assert.deepEqual(linesOf(["no newline"]), { lines: [], rest: "no newline" });
+	assert.deepEqual(linesOf(["a\n"]), { lines: ["a"], rest: "" });
+	assert.deepEqual(linesOf(["buf", ""]), { lines: [], rest: "buf" }, "an empty chunk changes nothing");
+	assert.deepEqual(linesOf(["a\n\nb"]), { lines: ["a", ""], rest: "b" }, "consecutive newlines yield an empty line");
+});
+
+test("the line reader drops every event the engine does not read, at any size and under any chunking", () => {
+	// pi repeats the turn's messages in turn_end and the whole run's in agent_end: lines that grow
+	// with the run. A long run's agent_end passed the old 1 MiB limit and failed a finished leg.
+	const kept = [
+		'{"type":"message_end","message":{"role":"assistant"}}',
+		'{"type":"tool_execution_update","toolCallId":"call-1"}',
+		"not json",
+		// A line that does not say what it is at its head is read whole, never dropped unseen.
+		'{"message":{"role":"assistant"},"type":"message_end"}',
+		'{ "type":"agent_end"}',
+		'{"type":"Agent_End"}',
+		`{"type":"${"z".repeat(49)}"}`,
+	];
+	const dropped = [
+		'{"type":"turn_end","message":{"role":"assistant"},"toolResults":[]}',
+		`{"type":"agent_end","messages":["${"m".repeat(700)}"]}`,
+		'{"type":"turn_start"}',
+		'{"type":"session","version":3}',
+		'{"type":"message_endx"}',
+		`{"type":"an_event_pi_adds_later","messages":["${"m".repeat(300)}"]}`,
+	];
+	const order = [kept[0], dropped[0], kept[1], dropped[2], kept[2], dropped[1], kept[3], dropped[3], kept[4], dropped[4], kept[5], dropped[5], kept[6], dropped[0]];
+	const stream = order.map((line) => `${line}\r\n`).join("");
+	const limit = 80; // far below the 700-character agent_end, above every line the engine reads
+	for (let size = 1; size <= stream.length; size++) {
+		const chunks: string[] = [];
+		for (let at = 0; at < stream.length; at += size) chunks.push(stream.slice(at, at + size));
+		const read = readLines(chunks, limit);
+		assert.deepEqual({ lines: read.lines, rest: read.rest, overflow: read.overflow.includes(true) }, { lines: kept, rest: "", overflow: false }, `chunks of ${size}`);
+	}
+	// A chunk that lies wholly inside a dropped line is not output: the engine's idle window ignores it.
+	const head = '{"type":"agent_end","messages":["';
+	assert.deepEqual(readLines([head, "mmm", "mmm", `"]}\n{"type":"turn_start"}\n`]).skipped, [false, true, true, false]);
+});
+
+test("the line reader reports an unterminated line once it passes the limit", () => {
+	assert.deepEqual(readLines(["12345", "67890", "1"], 10), { lines: [], rest: "", overflow: [false, false, true], skipped: [false, false, false] }, "the flood is dropped, not kept");
+	// A line that ends within the limit resets the count; a complete line is returned whatever its size.
+	assert.deepEqual(readLines(["12345678\n1234", "567890", `${"x".repeat(50)}\n`], 10), { lines: ["12345678", `1234567890${"x".repeat(50)}`], rest: "", overflow: [false, false, false], skipped: [false, false, false] });
+});
+
+test("applyEvent and the line reader agree on the six events the engine reads", () => {
+	assert.deepEqual([...READ_EVENTS].sort(), ["message_end", "message_start", "message_update", "tool_execution_end", "tool_execution_start", "tool_execution_update"]);
+	const assistant = { role: "assistant", content: [{ type: "text", text: "answer" }], model: "stub/model", stopReason: "end", usage: { input: 3, output: 4, totalTokens: 7 } };
+	const toolResult = { role: "toolResult", toolCallId: "call-1", toolName: "read", content: [], usage: { input: 5, output: 6 } };
+	// Every other event pi's session emits, and one it does not emit yet, with payloads that would count if read.
+	const others = ["session", "agent_start", "agent_end", "agent_settled", "turn_start", "turn_end", "queue_update", "entry_appended", "compaction_start", "compaction_end",
+		"session_info_changed", "thinking_level_changed", "auto_retry_start", "auto_retry_end", "summarization_retry_scheduled", "bash_execution_update", "an_event_pi_adds_later"];
+	for (const type of others) {
+		const state = createStreamState();
+		const event = { type, toolCallId: "call-1", toolName: "read", message: assistant, messages: [assistant, toolResult], toolResults: [toolResult], entry: { type: "message", message: assistant } };
+		assert.equal(applyEvent(state, event), undefined, type);
+		assert.deepEqual(snapshot(state), snapshot(createStreamState()), type);
+		assert.deepEqual({ usage: state.usage, saw: state.sawAssistant, stop: state.stopReason }, { usage: emptyUsage(), saw: false, stop: undefined }, type);
+		assert.deepEqual(readLines([`${JSON.stringify(event)}\n`]).lines, [], `${type} is dropped at the door`);
+	}
+	// A whole run reaches the same state whether every line is applied or only those the reader returns.
+	const run = [
+		{ type: "session", version: 3 }, { type: "agent_start" }, { type: "turn_start" },
+		{ type: "message_start", message: { role: "assistant", content: [] } },
+		{ type: "message_update", assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "work" } },
+		{ type: "message_end", message: { ...assistant, content: [{ type: "toolCall", id: "call-1", name: "read", arguments: {} }], stopReason: "toolUse" } },
+		{ type: "tool_execution_start", toolCallId: "call-1", toolName: "read", args: { path: "a.md" } },
+		{ type: "tool_execution_update", toolCallId: "call-1", toolName: "read", args: {}, partialResult: { content: [] } },
+		{ type: "tool_execution_end", toolCallId: "call-1", toolName: "read", result: toolResult, isError: false },
+		{ type: "message_start", message: toolResult }, { type: "message_end", message: toolResult },
+		{ type: "turn_end", message: assistant, toolResults: [toolResult] }, { type: "turn_start" },
+		{ type: "message_end", message: assistant },
+		{ type: "turn_end", message: assistant, toolResults: [] }, { type: "agent_end", messages: [assistant, toolResult, assistant] },
+	];
+	const applied = createStreamState();
+	for (const event of run) applyEvent(applied, event);
+	const read = createStreamState();
+	for (const line of readLines([run.map((event) => `${JSON.stringify(event)}\n`).join("")], 1_000_000).lines) applyEvent(read, JSON.parse(line));
+	assert.deepEqual({ view: snapshot(read), usage: read.usage, stop: read.stopReason }, { view: snapshot(applied), usage: applied.usage, stop: applied.stopReason });
+	assert.deepEqual({ output: read.output, turns: read.usage.turns, input: read.usage.input }, { output: "answer", turns: 2, input: 11 }, "the run was read, not skipped");
+	// A read event that does not open with its type is still read: only a declared foreign type is dropped.
+	const late = createStreamState();
+	for (const line of readLines([`${JSON.stringify({ message: assistant, type: "message_end" })}\n`]).lines) applyEvent(late, JSON.parse(line));
+	assert.equal(late.output, "answer");
 });
 
 test("applyEvent captures the current tool as activity, and clears it when the tool ends", () => {
@@ -366,10 +458,6 @@ test("model ignored when non-string; stopReason and errorMessage ignored when no
 	assert.equal(s.errorMessage, undefined);
 });
 
-test("feedLines: empty chunk preserves buffer as rest; consecutive newlines yield an empty line", () => {
-	assert.deepEqual(feedLines("buf", ""), { lines: [], rest: "buf" });
-	assert.deepEqual(feedLines("", "a\n\nb"), { lines: ["a", ""], rest: "b" });
-});
 
 test("snapshot of a brand-new stream state is zeroed", () => {
 	assert.deepEqual(snapshot(createStreamState()), { output: "", turns: 0, tokens: 0, usage: emptyUsage() });
@@ -415,11 +503,12 @@ test("num guard applies to cacheWrite (NaN contributes 0)", () => {
 });
 
 // --- G2: CRLF input yields clean lines (trailing CR stripped) ---
-test("feedLines strips a trailing CR so CRLF output parses cleanly", () => {
-	assert.deepEqual(feedLines("", "a\r\nb"), { lines: ["a"], rest: "b" });
-	assert.deepEqual(feedLines("", "a\r\nb\r\nc"), { lines: ["a", "b"], rest: "c" });
+test("the line reader strips a trailing CR so CRLF output parses cleanly", () => {
+	assert.deepEqual(linesOf(["a\r\nb"]), { lines: ["a"], rest: "b" });
+	assert.deepEqual(linesOf(["a\r\nb\r\nc"]), { lines: ["a", "b"], rest: "c" });
+	assert.deepEqual(linesOf(["a\r", "\nb"]), { lines: ["a"], rest: "b" }, "a CRLF split across chunks");
 	// A bare CR (no following LF) stays in the partial remainder.
-	assert.deepEqual(feedLines("", "a\rb"), { lines: [], rest: "a\rb" });
+	assert.deepEqual(linesOf(["a\rb"]), { lines: [], rest: "a\rb" });
 });
 
 // --- G3: sawAssistant stays true once set, even across later ignored events ---

@@ -12,7 +12,7 @@ import * as path from "node:path";
 
 import type { ThinkingLevel } from "../core/types.ts";
 import { isPositiveFiniteMs } from "../core/config.ts";
-import { applyEvent, type ChildUsage, createStreamState, feedLines, type ProgressSnapshot, snapshot } from "./stream.ts";
+import { applyEvent, type ChildUsage, createLineReader, createStreamState, type ProgressSnapshot, snapshot } from "./stream.ts";
 import { armWatchdogTimeout } from "./watchdog-timeout.ts";
 import { deadlineDiagnostic, type WatchdogDeadline } from "./deadline-diagnostic.ts";
 import { safeChildStderr } from "./model-registry-diagnostic.ts";
@@ -95,6 +95,11 @@ export interface ChildEngineOptions {
 	/** Cap on retained stderr bytes (default 256 KiB) — a verbose child must not
 	 *  inflate supervisor memory without bound. */
 	maxStderrBytes?: number;
+	/** Cap on one unterminated stdout line, in characters (default 32 Mi): room for any single event pi emits, a
+	 *  tool result carrying several 4.5 MiB images included. A longer line is a flood, not an event.
+	 *  Events the engine does not read, `agent_end` with its copy of the whole run among them, are
+	 *  dropped as they arrive and never count. */
+	maxLineChars?: number;
 	/** Extra env vars merged into the child's environment on top of the defaults
 	 *  (e.g. the broker wiring `PI_PERSONA_BUS`/`PI_PERSONA_HANDLE` — adapter.ts's job,
 	 *  this file only plumbs them through). Absent ⇒ env is exactly today's. */
@@ -180,7 +185,7 @@ export async function runChildAgent(
 	const killGraceMs = opts.killGraceMs ?? 5000;
 	const forceKillTree = opts.killProcessTree ?? killProcessTree;
 	const maxStderrBytes = opts.maxStderrBytes ?? 256 * 1024;
-	const maxLineBytes = 1024 * 1024; // a single unterminated >1 MiB line is stream noise — loud failure, never a silent drop
+	const maxLineChars = opts.maxLineChars ?? 32 * 1024 * 1024;
 
 	const args: string[] = ["--mode", "json", "-p"];
 	if (cliContextFilesDisabled(process.argv)) args.push("--no-context-files");
@@ -214,7 +219,7 @@ export async function runChildAgent(
 	let killSignal: NodeJS.Signals | undefined; // the signal that ended the child, if any (POSIX)
 	let progressed = false; // set once the child produces its FIRST real progress (turn/tokens/output)
 	let spawnError: Error | undefined;
-	let oversizedLine = false; // a >maxLineBytes unterminated line — loud failure, never a silent drop
+	let oversizedLine = false; // an unterminated line over maxLineChars — loud failure, never a silent drop
 	let diedWithoutStatus = false; // 'close' with null code AND null signal — never a clean exit
 	let quiescent = false;
 
@@ -267,7 +272,7 @@ export async function runChildAgent(
 			let settled = false;
 			let exited = false; // real liveness: set on 'close' (NOT proc.killed, which is "signal sent")
 			let killing = false;
-			let buffer = "";
+			const reader = createLineReader(maxLineChars);
 			let disarmIdle: (() => void) | undefined;
 			let disarmHard: (() => void) | undefined;
 			let disarmStartup: (() => void) | undefined;
@@ -368,13 +373,9 @@ export async function runChildAgent(
 				if (graceTimer) clearTimeout(graceTimer);
 				if (lastResortTimer) clearTimeout(lastResortTimer);
 				if (signal) signal.removeEventListener("abort", onAbort);
-				// Close can beat the last `data` tick's oversized check (a child that
-				// dumps one huge unterminated write and exits). Treat that remainder
-				// as stream noise too — never parse it as a trailing line and "succeed".
-				if (buffer.length > maxLineBytes) {
-					oversizedLine = true;
-					buffer = "";
-				} else if (buffer.trim()) onLine(buffer);
+				// What the child left unterminated is its last line. A flood is not among it: the reader
+				// dropped that when it passed the limit.
+				onLine(reader.end());
 				// A killed child (UI stop, idle/hard/startup deadline) never emits the
 				// tool_execution_end for whatever it was running, so close each abandoned call here —
 				// exactly once, mirroring what applyEvent would have produced. Without it the consumer
@@ -456,18 +457,19 @@ export async function runChildAgent(
 			proc.stdout?.setEncoding("utf8");
 			proc.stdout?.on("data", (d: string) => {
 				if (oversizedLine) return; // already failing loudly — stop processing the flood
-				const { lines, rest } = feedLines(buffer, d);
-				// An unterminated line over maxLineBytes is stream noise (or a stuck flood),
+				const fed = reader.feed(d);
+				// An unterminated line over maxLineChars is stream noise (or a stuck flood),
 				// never a leg's real output. Dropping it silently would let a flooded leg
 				// "succeed" on truncated output — kill the child and fail LOUDLY instead.
-				if (rest.length > maxLineBytes) {
+				if (fed.overflow) {
 					oversizedLine = true;
-					buffer = "";
 					kill();
 					return;
 				}
-				buffer = rest;
-				for (const l of lines) onLine(l);
+				// Inside a line the engine does not read, nothing was read. That is not output, so the
+				// idle window keeps running and stops a line of that kind that never ends.
+				if (fed.skipped) return;
+				for (const l of fed.lines) onLine(l);
 				noteProgress(); // first real progress cancels the startup deadline
 				emitProgress(snapshot(state));
 				armTimeout(); // output → reset the idle clock
@@ -553,7 +555,7 @@ export async function runChildAgent(
 		} else if (aborted) {
 			result.errorMessage = `agent aborted${streamErr ? ` (last error: ${streamErr})` : ""}`;
 		} else if (oversizedLine) {
-			result.errorMessage = `agent emitted an unterminated line over ${maxLineBytes} bytes — killed as stream noise (a flooded leg fails loudly; it never "succeeds" on truncated output)`;
+			result.errorMessage = `agent emitted an unterminated line over ${maxLineChars} characters — killed as stream noise (a flooded leg fails loudly; it never "succeeds" on truncated output)`;
 		} else if (diedWithoutStatus) {
 			result.errorMessage = `agent process closed without an exit code or signal${streamErr ? ` (last error: ${streamErr})` : ""}`;
 		} else if (spawnError) {

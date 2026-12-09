@@ -214,10 +214,33 @@ test(
 	},
 );
 
-test("runChildAgent fails LOUDLY on an unterminated >1 MiB line instead of silently dropping it", async () => {
-	const r = await runChildAgent({ task: "noise [flood-line]" }, undefined, { resolveInvocation: resolveFake, killGraceMs: 200 });
+test("runChildAgent fails LOUDLY on an unterminated line over its limit instead of silently dropping it", async () => {
+	const r = await runChildAgent({ task: "noise [flood-line]" }, undefined, { resolveInvocation: resolveFake, killGraceMs: 200, maxLineChars: 1024 * 1024 });
 	assert.equal(r.ok, false, "a flooded leg never 'succeeds' on truncated output");
-	assert.match(r.errorMessage ?? "", /unterminated line/, "the cause is named");
+	assert.match(r.errorMessage ?? "", /unterminated line over 1048576 characters/, "the cause is named");
+});
+
+test("runChildAgent keeps a finished run whose closing agent_end line is larger than any line limit", async () => {
+	// pi repeats the whole run on its last line. A run of about a hundred turns passed 1 MiB there
+	// and was reported as failed after it had answered.
+	const r = await runChildAgent({ task: "long run [big-agent-end]" }, undefined, { resolveInvocation: resolveFake, maxLineChars: 64 * 1024 });
+	assert.deepEqual({ ok: r.ok, output: r.output, error: r.errorMessage, turns: r.usage.turns }, { ok: true, output: "the finished report", error: undefined, turns: 1 });
+});
+
+test("runChildAgent reads one event as large as an image tool result", async () => {
+	const tools: string[] = [];
+	const r = await runChildAgent({ task: "plot [big-tool-result]" }, undefined, {
+		resolveInvocation: resolveFake,
+		onProgress: (progress) => { if (progress.toolEvent) tools.push(`${progress.toolEvent.phase}:${progress.toolEvent.failed === true ? "failed" : "ok"}`); },
+	});
+	assert.deepEqual({ ok: r.ok, output: r.output, error: r.errorMessage }, { ok: true, output: "the finished report", error: undefined });
+	assert.deepEqual(tools, ["start:ok", "end:ok"], "the oversized tool_execution_end was read, not dropped");
+	assert.deepEqual([r.usage.input, r.usage.output], [6, 8], "the 2 MiB tool result's own usage is billed");
+});
+
+test("runChildAgent stops an agent_end line that never ends at the idle window", async () => {
+	const r = await runChildAgent({ task: "noise [flood-agent-end]" }, undefined, { resolveInvocation: resolveFake, killGraceMs: 200, timeoutMs: 700 });
+	assert.deepEqual({ ok: r.ok, timedOut: r.timedOut }, { ok: false, timedOut: true }, "skipped bytes are not output, so they do not keep the leg alive");
 });
 
 test("runChildAgent scrubs stale broker wiring from the inherited env", async () => {

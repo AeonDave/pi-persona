@@ -64,6 +64,12 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 - Restore bundled personas and agents on filesystems without hard links.
 - Stopping an `mcp: true` worker before its first turn no longer reports an authentication hint,
   and a stop that arrives during shutdown no longer relabels a finished worker.
+- A worker that runs as a child process (`mcp: true`, `isolation: worktree`,
+  `PI_PERSONA_ENGINE=child`) is no longer reported as failed after a long run. Pi repeats the whole
+  run on its last output line, and any line over 1 MiB was treated as stream noise: a run of about
+  a hundred turns ended with "agent emitted an unterminated line" after it had answered. A line
+  the engine does not read is now skipped at any size, and one event it does read may be about
+  32 MiB, enough for a tool result that carries images.
 - A contract file whose bound (`min`, `max`, `minLength`, `minItems`, `maxItems`) is not a number
   is reported as `must be a number`, not `must be finite`.
 

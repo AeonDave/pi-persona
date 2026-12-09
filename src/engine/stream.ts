@@ -247,10 +247,14 @@ function appendTranscript(state: StreamState, chunk: string, sep: string): void 
 	}
 }
 
+/** The events the engine reads. `applyEvent` takes no other, and the child engine's line reader drops
+ *  every other at the door, so a type read here must be listed here. */
+export const READ_EVENTS: ReadonlySet<string> = new Set(["message_start", "message_update", "message_end", "tool_execution_start", "tool_execution_update", "tool_execution_end"]);
+
 /** Fold one parsed stream event into the accumulating state (in place), returning a
  * deduplicated structured lifecycle transition when the runtime supplied a stable call id. */
 export function applyEvent(state: StreamState, event: unknown): ToolEvent | undefined {
-	if (!isObject(event)) return undefined;
+	if (!isObject(event) || typeof event.type !== "string" || !READ_EVENTS.has(event.type)) return undefined;
 	state.chat.observe(event);
 
 	// Track the current tool so the UI can show "running: grep src/…" while a
@@ -384,12 +388,71 @@ export function snapshot(state: StreamState, toolEvent?: ToolEvent): ProgressSna
 	return snap;
 }
 
-/** Buffer a stdout chunk into complete lines, returning the partial remainder. */
-export function feedLines(buffer: string, chunk: string): { lines: string[]; rest: string } {
-	const parts = (buffer + chunk).split("\n");
-	const rest = parts.pop() ?? "";
-	// Strip a trailing CR so CRLF (Windows) output yields clean lines; the partial
-	// remainder is left untouched (it may be mid-line).
-	const lines = parts.map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
-	return { lines, rest };
+/** The type a line says it is, as pi writes it: `type` first (`{"type":"agent_end","messages":[…`). */
+const DECLARED_TYPE = /^\{"type":"([a-z_]{1,48})"/;
+/** Longer than any head `DECLARED_TYPE` matches: with this much of a line, what it declares is settled. */
+const DECLARED_TYPE_CHARS = 64;
+/** A line that says it is an event the engine does not read. One that does not say what it is (noise,
+ *  `type` not first) is never foreign: it stays on the limited, parsed path, so nothing is lost unseen. */
+function isForeign(head: string): boolean {
+	const declared = DECLARED_TYPE.exec(head);
+	return declared !== null && !READ_EVENTS.has(declared[1]!);
+}
+
+export interface FedLines {
+	/** The complete lines of this chunk that the engine reads. */
+	lines: string[];
+	/** The unterminated line passed the limit and was dropped: stream noise, never an event. */
+	overflow: boolean;
+	/** The whole chunk lay inside a line the engine does not read: nothing was read, so it is not output. */
+	skipped: boolean;
+}
+
+/** Splits a child's stdout into the event lines the engine reads, holding at most `maxLineChars` of an
+ *  unterminated one. A line of any other event is dropped as it arrives, whatever its size and however
+ *  it is chunked: pi repeats each turn in `turn_end` and the whole run in `agent_end`, on one line that
+ *  no limit fits. Each message was already read once, as its own event. */
+export function createLineReader(maxLineChars: number): { feed(chunk: string): FedLines; end(): string } {
+	let parts: string[] = []; // the unterminated line, in the pieces it arrived in (joined once, at its newline)
+	let length = 0;
+	let skipping = false; // inside a foreign line: drop everything through its newline
+	const take = (): string => {
+		const line = parts.join("");
+		parts = [];
+		length = 0;
+		return line;
+	};
+	return {
+		feed(chunk) {
+			const lines: string[] = [];
+			let start = 0;
+			let end = chunk.indexOf("\n");
+			const skipped = skipping && end < 0;
+			for (; end >= 0; end = chunk.indexOf("\n", start)) {
+				if (skipping) skipping = false;
+				else {
+					parts.push(chunk.slice(start, end));
+					const line = take();
+					// Strip a trailing CR so CRLF (Windows) output yields clean lines.
+					if (!isForeign(line)) lines.push(line.endsWith("\r") ? line.slice(0, -1) : line);
+				}
+				start = end + 1;
+			}
+			if (!skipping && start < chunk.length) {
+				parts.push(chunk.slice(start));
+				length += chunk.length - start;
+				// The head can arrive split across chunks: join the pieces until all of it is there.
+				if (parts.length > 1 && parts[0]!.length < DECLARED_TYPE_CHARS) parts = [parts.join("")];
+				if (isForeign(parts[0]!)) {
+					skipping = true;
+					take();
+				}
+			}
+			const overflow = length > maxLineChars;
+			if (overflow) take();
+			return { lines, overflow, skipped };
+		},
+		/** What the stream left unterminated when it closed. */
+		end: take,
+	};
 }
