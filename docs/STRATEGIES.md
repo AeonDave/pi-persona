@@ -279,8 +279,8 @@ The mandatory `orchestration:` path fires pre-turn on the raw user text, so it t
 per-call params (author params are threaded intact) — that is the difference between the two modes:
 `council:` is convened on demand and fully overridable; `orchestration:` runs the shape automatically. It stays inline (its result IS the first answer, unlike
 the backgrounded `council` tool) and registers its own run-level abort, so shutdown ends the whole run.
-Its runtime status survives the hand-off into the supervisor turn: only `ok:true` is presented as a
-ruling. A failed, cancelled, or unresolved run is visibly labelled as such, keeps its fenced evidence,
+Its runtime status survives the hand-off into the supervisor turn, which stays in the conversation
+(a hidden message, or inside a deferred request's replay): only `ok:true` is presented as a ruling. A failed, cancelled, or unresolved run is visibly labelled as such, keeps its fenced evidence,
 and must be repaired/re-verified rather than being laundered into a completion claim.
 
 ## Adding a strategy

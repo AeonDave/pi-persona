@@ -288,6 +288,16 @@ function settlementPreview(details: unknown): Card["preview"] | undefined {
 	};
 }
 
+/** A user request deferred behind a busy turn and replayed after its mandated orchestration. The
+ *  message content is the request followed by the orchestration's hand-off, for the model; its
+ *  details keep the request alone, which is all the card shows. */
+export const DEFERRED_INPUT_CUSTOM_TYPE = "pi-persona-deferred-input";
+
+function deferredRequest(details: unknown): string | undefined {
+	const task = details !== null && typeof details === "object" ? (details as { task?: unknown }).task : undefined;
+	return typeof task === "string" ? task : undefined;
+}
+
 export interface SessionCardOptions {
 	detailHint: () => string;
 	/** Read the current native transcript padding when Pi rebuilds a custom entry renderer. */
@@ -348,6 +358,11 @@ export function registerSessionCards(pi: Pick<ExtensionAPI, "registerMessageRend
 			}, expanded, theme, outputPad, keyHint, message);
 		});
 	}
+	pi.registerMessageRenderer(DEFERRED_INPUT_CUSTOM_TYPE, (message, { expanded, outputPad, keyHint }, theme) => {
+		// A replay saved before the request moved into details carries it as its whole content.
+		const full = sanitizeTerminalText(deferredRequest(message.details) ?? messageText(message.content));
+		return sessionCard({ title: "queued request", state: "neutral", full, markdown: false, preview: preview(full, 4, 100) }, expanded, theme, outputPad, keyHint, message);
+	});
 	for (const [entryType, source] of [[MONITOR_LOG_ENTRY, "monitor"], [SCRIPT_LOG_ENTRY, "script"]] as const) {
 		pi.registerEntryRenderer(entryType, (entry, { expanded, keyHint }, theme) => {
 			const record = parseMonitorLogRecord(entry.data);

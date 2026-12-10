@@ -98,7 +98,8 @@ export interface Persona {
 	delegation?: DelegationPolicy;
 	/** Opt into the comm plane: give async children a `contact_supervisor` tool (§4.9). */
 	coaching?: boolean;
-	/** The Markdown body — the supervisor system prompt. */
+	/** The Markdown body: the `persona` prompt section, or Pi's prompt opening in `replace` mode
+	 *  (core/supervisor-prompt.ts `personaPrompt`). */
 	body: string;
 	/** Where it was loaded from (for diagnostics / `/doctor`). */
 	source: string;
@@ -365,12 +366,4 @@ export function resolveCouncilInvocation(
 	if (sourcePersona) value.persona = sourcePersona.name;
 	if (members) value.members = members;
 	return { ok: true, value };
-}
-
-/** Compose the turn's system prompt from Pi's base prompt and a persona: `replace` yields the
- *  persona body alone, a blank body keeps the base, otherwise the body is appended. */
-export function composeSystemPrompt(base: string, persona: Persona): string {
-	if (persona.systemPromptMode === "replace") return persona.body;
-	if (!persona.body.trim()) return base;
-	return `${base}\n\n${persona.body}`;
 }

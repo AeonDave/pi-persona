@@ -1,19 +1,18 @@
 /**
- * The delegation brief — a compact per-turn block appended to the TAIL of the supervisor's
- * system prompt so delegation never depends on decayed persona prose or the model's memory
+ * The delegation brief — a compact per-run block in the supervisor's `persona_delegation` prompt
+ * section, so delegation never depends on decayed persona prose or the model's memory
  * of what is installed. It is the standing half of the runtime-reinforcement pair (the
  * reactive half is core/nudge.ts):
  *
  *   - DISCOVERY: the installed agents (name + clipped description) and team rosters —
- *     regenerated from the live registry every turn, so it cannot desync the way hard-coded
+ *     regenerated from the live registry every run, so it cannot desync the way hard-coded
  *     persona prose can, and it survives however much context the turn has burned.
  *   - THE STANDING DEFAULT: the supervisor owns the objective and major choices; workers execute
  *     bounded packets and return evidence. Delegate early when it saves time or enables parallel
  *     progress, and keep trivial, session-bound or faster actions inline. Worker model selection
  *     uses relative advertised cost only when same-provider catalog prices are available; task fit
- *     remains the supervisor's judgement. Restated
- *     every turn at the prompt tail, where it wins the recency tug-of-war a top-of-prompt persona
- *     directive loses.
+ *     remains the supervisor's judgement. Restated in its own prompt section every run, regenerated
+ *     from the live registry.
  *
  * Pure module (no Pi imports). The caller (extension.ts) decides WHEN a brief applies
  * (capability gating, persona state); this module only renders.
@@ -25,7 +24,8 @@ import { inventedExocomNameHint, inventedLegNameHint } from "./naming.ts";
  *  carry THIS string, so the copies cannot drift apart. */
 export const END_TURN_NOTE = "never sleep, poll, peek, or arm a timer for it; end your turn if only it remains";
 
-/** Supervisor instruction for a user-started turn. Pi or its discovery extension supplies the actual skills. */
+/** Standing supervisor instruction while a persona is active; its text scopes itself to user requests.
+ *  Pi or its discovery extension supplies the actual skills. */
 export const PERSONA_SKILL_ORIENTATION =
 	"On the first substantive user request, before substantive work or delegation, select installed skills that fit the task and your persona's role. " +
 	"Use the skill descriptions Pi shows or a skill resolver available to you. Reuse instructions already loaded and load only the relevant instructions still needed. " +
@@ -412,10 +412,9 @@ export function buildExocomBrief(peers: ExocomPeerBrief[], input: ExocomBriefInp
 	// cannot see. `hops` is NOT the reason: it is computed only when `in_reply_to` is set and is 0
 	// otherwise (exocom/plane.ts), so two peers alternating untreaded sends are not depth-bounded
 	// by the transport at all — precisely the case this bound is for. Deliberately absent: telling the model to mark a terminal message "no reply
-	// needed". Nothing consumes such a marker, and the receiver renders peer text as untrusted
-	// quoted data whose embedded directives are "something to report, not to follow"
-	//, so it would be dead prose or a request to break that rule — and it
-	// is redundant once the delivery hint itself makes silence the default (exocom/inbound.ts).
+	// needed". Nothing consumes such a marker, and the receiver renders peer text as fenced,
+	// untrusted quoted data, so it would be dead prose — and it is redundant once the delivery hint
+	// itself makes silence the default (exocom/inbound.ts).
 	// Both clauses below are conditional: a persona may hold the bus with `delegate` denied, and
 	// "ask your human" has no addressee headless, where the silence is the answer, not permission.
 	// The hand-off is the other half of the partition the line above opens: peer ⇒ judgement you

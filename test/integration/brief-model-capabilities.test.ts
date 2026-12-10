@@ -95,8 +95,9 @@ async function delegationPrompt(options: {
 		await m.fire("session_start", {}, ctx);
 		await m.cmd("persona", options.name, ctx);
 		if (options.activateModelsAfterPersona) m.setActiveTools([...options.activeTools, "models"]);
-		const result = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx) as { systemPrompt: string };
-		return result.systemPrompt;
+		const systemPromptOptions = { sections: {} as Record<string, string> };
+		m.fire("before_agent_start", { messageType: "user", prompt: "Plan.", systemPrompt: "BASE", systemPromptOptions }, ctx);
+		return Object.values(systemPromptOptions.sections).join("\n\n");
 	} finally {
 		await m.fire("session_shutdown", {}, ctx);
 		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;

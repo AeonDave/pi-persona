@@ -196,7 +196,8 @@ and control contracts; merging them into a universal task engine would hide thos
   `persona: false` sibling of the persona parser; both share one frontmatter engine).
 - **`src/core/`** — pure kernel (no Pi imports, unit-tested): `frontmatter`, `permissions` +
   `capabilities`, `contract` (+`parseContract`), `config`, `discovery`, `seed`, `fence`
-  (`fenceUntrusted` / `attributeInbound`), `ownership` (`findWriteSetOverlaps` /
+  (`fenceUntrusted` / `attributeInbound`), `supervisor-prompt` (the supervisor's `persona` /
+  `persona_*` prompt sections), `ownership` (`findWriteSetOverlaps` /
   `validateParallelWriteSets` / `writeSetPathError` — parallel write-set overlap, shared by
   `delegate` and `map`'s `ownership` param), `pi-compat` (`MIN_PI_VERSION`, `installedPiVersion`,
   `satisfiesFloor` — the one place the supported host floor is declared; `package.json`
@@ -248,7 +249,7 @@ and control contracts; merging them into a universal task engine would hide thos
 - **`src/telemetry/`** — a generic, versioned observer/export contract for future plugins: projected
   lifecycle metadata only, never an agent-message router or control surface. See
   [`TELEMETRY.md`](./TELEMETRY.md) for privacy, retention, writer leases, and shutdown behavior.
-- **`src/persona/`** — identity: `persona.ts` (parse + `expandCouncilPreset` + `composeSystemPrompt`),
+- **`src/persona/`** — identity: `persona.ts` (parse + `expandCouncilPreset`),
   `controller.ts`, `gating.ts`, `orchestrate.ts`, `config-store.ts` (pure model helpers),
   `settings-store.ts` (canonical preferences, per-persona models and last-selected persona),
   The controller orders persona transitions, including the extension's persistence and Exocom
@@ -559,8 +560,8 @@ the resolver cache for future runs, never changing an already-running worker.
 Native manual and automatic compaction remain Pi-owned. After `session_compact`, Persona prepares
 a bounded request-local snapshot of queued/running and pending uncollected runs, their available
 session-backed result refs, and pending ask IDs. Persona attaches the timestamped observation to a
-request-local copy of Pi's compaction summary. Pi preserves that message when a persona or Mind
-supplies the final system prompt. The checkpoint belongs to the compaction entry's session and
+request-local copy of Pi's compaction summary, which the persona's prompt sections leave
+untouched. The checkpoint belongs to the compaction entry's session and
 branch. A retry observes the tracker again and the first successful assistant response consumes
 the checkpoint. Session storage, tool results and wake delivery retain their normal contracts.
 
@@ -623,11 +624,52 @@ hand sub-agents the resulting **artifacts** to reason over. When a leg must DRIV
 with `mcp: true` and pass the session id. Do not over-restrict such an agent's `tools` allowlist, or
 the `mcp*` tools get filtered out.
 
+## The supervisor prompt — Pi sections, never a replacement
+
+Pi builds the system prompt from named sections and diffs them from run to run. An unchanged section
+costs nothing. A changed one is appended to the transcript as a single patch, and a model that accepts
+mid-conversation system messages keeps its cached prefix. `before_agent_start` therefore writes
+pi-persona's share into `event.systemPromptOptions` (`extension/supervisor-prompt.ts` assembles each
+section from the live session; `core/supervisor-prompt.ts` orders them and writes them into the options,
+or appends them to a prompt an earlier extension forced) and never returns `systemPrompt`. A returned prompt would be an opaque replacement:
+it would hide every section added by a later extension, such as the builtin `codemode` and `mcp_servers`
+listings (packages load before builtins), and a byte change would cost a full cache miss on every provider.
+
+The sections, in render order after Pi's own (`project_context`, `skills`, `cwd`):
+
+| Section | Content | Changes when |
+|---|---|---|
+| `persona` | an `append` persona's body | the persona changes |
+| `persona_runtime` | runtime-context rule, evidence rule, skill orientation, session-wake guidance | persona or grants change |
+| `persona_clock` | the session anchor ([time awareness](#time-awareness--one-rule-three-granularities)) | its coarse bucket steps |
+| `persona_delegation` | the delegation brief | roster, grants or model candidates change |
+| `persona_exocom` | the Exocom peer brief (peers in name order) | peers or Exocom grants change |
+| `persona_exocom_pending` | the pending ask, or a ledger failure | an ask opens or settles |
+
+A `replace` persona's body becomes Pi's `customPrompt`, exactly as a `SYSTEM.md` does: it takes the
+place of Pi's default preamble, tool list, rules and docs, while project context, skills, cwd and every
+other section stay. A blank body contributes nothing. Builtin sections follow pi-persona's, so the
+delegation brief is no longer the prompt's last word; recency comes from the reactive delegation
+nudge, which lands in recent tool results.
+If an extension loaded earlier has already forced the prompt, it is opaque: the same sections are
+appended to its text, and the `replace` body is appended as a `persona` section.
+
+Each section must change only when its source does, because Pi starts every run from an empty section
+map and re-diffs it: a section that toggles between runs adds two patches each time. For the same
+reason, per-run material stays out of the system prompt. The precise clock is a hidden
+`pi-persona-clock` message. A mandated orchestration's ruling is a hidden `pi-persona-orchestration`
+message queued for the run it was performed for. A request deferred behind a busy turn is replayed
+with its ruling inside the same `pi-persona-deferred-input` message: a prompt typed meanwhile runs
+first and would otherwise take a separate message. Its `details.task` holds the request alone; the
+card shows that, and a loaded companion reads it as the user's input. Either
+way the ruling is fenced and clipped to the completion cap, its receipt points to the saved report,
+and it stays in the conversation for later turns.
+
 ## Runtime metadata is not a new user request
 
-The supervisor system prompt carries one fixed runtime-context rule, after persona composition
-and before the time anchor and live rosters. It applies with no persona and with append/replace
-personas: it is protocol guidance, not a user-like message. Identity,
+The supervisor system prompt carries one fixed runtime-context rule in the `persona_runtime`
+section. It applies with no persona and with append/replace personas: it is protocol guidance,
+not a user-like message. Identity,
 skill-prefetch, clock and routine status metadata do not require repeated acknowledgements. Initial
 setup and actionable questions still require attention; explicit user questions about metadata are
 answered normally. Skill availability alone is not evidence that instructions were loaded or used.
@@ -679,16 +721,16 @@ decides how precise each may be is a **prompt-cache** rule, not a taste one:
   tracker-backed path — the done/failed/stopped report, `intercom result`, and each
   settled line of a peek digest; a running line ends its turns/tokens parenthesis with
   `· running for <duration>` (not shown while queued).
-- **The system prompt is not.** It is re-composed and re-sent every turn and IS the cached prefix,
-  so a minute-granular value there rewrites it every minute and throws away the provider's cache of
-  everything before it. The **session anchor** therefore reads on a deliberately coarse ladder —
+- **The system prompt is not.** It is re-composed every run, and every change to a section is a
+  transcript patch: a model without mid-conversation system messages re-reads the whole prompt and
+  loses the provider's cache of it, so a minute-granular value there would cost that every minute. The **session anchor** therefore reads on a deliberately coarse ladder —
   one bucket for the first quarter hour, then quarter hours, then whole hours, then days — which
   steps 27 times in a full day where a minute-granular label would step 1440. `pi-persona-mind`
   makes the same trade one scale coarser for the same reason.
 
 The anchor answers *"how long have I been on this problem"* rather than *"what turn is this"*
 because it reads pi's `SessionHeader.timestamp` — the first entry of the append-only session file.
-That is what makes it survive **compaction** (the system prompt is re-sent, never summarized) and
+That is what makes it survive **compaction** (prompt sections are carried over, never summarized) and
 **restart** (`/resume` re-reads the original start, not the resume time). Branching mints a new
 session file, so the reading restarts there — correctly: the line claims the life of *this* session.
 
@@ -1437,8 +1479,7 @@ a persona directive lives at the TOP of the prompt and its pull decays as recent
   objective, the plan and the judgement, normally handing bounded independent work to supervised legs;
   quick, trivial or tightly coupled work can stay inline when hand-off overhead would outweigh the benefit; one decision-class →
   method line that a test checks against the strategy registry; model-sizing guidance and a cached provider
-  candidate list), appended to the system-prompt TAIL every turn, where recency wins the
-  tug-of-war a top-of-prompt line loses. It regenerates from the live registry (so it can't desync) and
+  candidate list), in its own `persona_delegation` prompt section every run. It regenerates from the live registry (so it can't desync) and
   filters to the active persona's `delegate` allowlist. It never dictates how MANY sub-agents; beyond the one class line,
   the shape is each persona's own method.
   The model snapshot is acquired once per session/base-model reference, refreshed on a base-model change

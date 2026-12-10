@@ -25,7 +25,7 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxProvider, fauxToolCall, getCurrentSystemMessage, getSystemMessageText } from "@earendil-works/pi-ai";
 import {
 	createAgentSession,
 	createCodemodeExtension,
@@ -137,7 +137,7 @@ interface Harness {
  * hooks, no production test seam. The observer is an ordinary extension factory registered
  * alongside them; it only records what the host hands it.
  */
-async function harness(options: { persona: string; tools: string[]; cwd: string; agentDir: string; customTools?: ToolDefinition[] }): Promise<Harness> {
+async function harness(options: { persona: string; tools: string[]; cwd: string; agentDir: string; customTools?: ToolDefinition[]; codemode?: "on" | "only" }): Promise<Harness> {
 	const notifications: string[] = [];
 	const results: CapturedResult[] = [];
 	const nudges: string[] = [];
@@ -167,7 +167,7 @@ async function harness(options: { persona: string; tools: string[]; cwd: string;
 	const settings = SettingsManager.inMemory({
 		retry: { enabled: false },
 		compaction: { enabled: false },
-		codemode: { mode: "on" },
+		codemode: { mode: options.codemode ?? "on" },
 	});
 	const loader = new DefaultResourceLoader({
 		cwd: options.cwd,
@@ -265,6 +265,78 @@ test("native codemode harness joins extension shutdown before deleting its tempo
 		assert.ok(h.telemetryTypes.includes("instance.started"), "the real telemetry writer is active in this profile");
 		await h.dispose();
 		assert.equal(h.telemetryTypes.filter((type) => type === "instance.stopped").length, 1, "dispose awaits the extension lifecycle, not only the SDK listeners");
+	} finally {
+		await h?.dispose();
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+// pi-persona loads before the builtin codemode extension, as a package does in the CLI. Its prompt
+// must therefore leave Pi's later `codemode` section intact: in `only` mode that section is the
+// model's sole list of the tools a script can call.
+test("native codemode only: the supervisor prompt keeps Pi's codemode section beside pi-persona's, and an idle rerun adds no prompt patch", { timeout: 90_000 }, async () => {
+	const root = await mkdtemp(join(tmpdir(), "pi-persona-codemode-prompt-"));
+	const { cwd, agentDir } = await scaffold(root);
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
+	let h: Harness | undefined;
+	try {
+		await writeFile(join(cwd, ".pi", "agents", "native-probe.md"), "---\nname: native-probe\nlabel: Native Probe\npersona: true\n---\nNative codemode probe supervisor.\n");
+		h = await harness({ persona: "native-probe", tools: ["read", "codemode", "delegate"], cwd, agentDir, codemode: "only" });
+		const { session, setResponses } = h;
+		const prompts: string[] = [];
+		const reply = (context: { messages: Parameters<typeof getCurrentSystemMessage>[0] }) => {
+			const system = getCurrentSystemMessage(context.messages);
+			prompts.push(system ? getSystemMessageText(system) : "");
+			return fauxAssistantMessage("ok");
+		};
+		setResponses([reply, reply]);
+		const systemMessages = () => session.messages.filter((message) => message.role === "system").length;
+
+		await session.prompt("First request.");
+		const afterFirst = systemMessages();
+		await session.prompt("Second request.");
+
+		const [first = "", second] = prompts;
+		assert.match(first, /<codemode>\n/, "Pi's codemode section reaches the model");
+		assert.match(first, /<persona>\nNative codemode probe supervisor\.\n<\/persona>/);
+		assert.match(first, /<persona_runtime>\n\[pi-persona\] Runtime context/);
+		assert.match(first, /<persona_delegation>\n/);
+		assert.ok(first.indexOf("<persona_delegation>") < first.indexOf("<codemode>"), "the builtin section follows pi-persona's");
+		assert.equal(second, first, "the second run sees the same prompt");
+		assert.equal(systemMessages(), afterFirst, "an unchanged prompt appends no system patch");
+	} finally {
+		await h?.dispose();
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test("native codemode only: a replace persona opens Pi's prompt, which keeps its codemode section and pi-persona's", { timeout: 90_000 }, async () => {
+	const root = await mkdtemp(join(tmpdir(), "pi-persona-codemode-replace-"));
+	const { cwd, agentDir } = await scaffold(root);
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
+	let h: Harness | undefined;
+	try {
+		await writeFile(join(cwd, ".pi", "agents", "replace-probe.md"), "---\nname: replace-probe\nlabel: Replace Probe\npersona: true\nsystemPromptMode: replace\n---\nYou are the replace probe.\n");
+		h = await harness({ persona: "replace-probe", tools: ["read", "codemode", "delegate"], cwd, agentDir, codemode: "only" });
+		let prompt = "";
+		h.setResponses([(context: { messages: Parameters<typeof getCurrentSystemMessage>[0] }) => {
+			const system = getCurrentSystemMessage(context.messages);
+			prompt = system ? getSystemMessageText(system) : "";
+			return fauxAssistantMessage("ok");
+		}]);
+		await h.session.prompt("First request.");
+		assert.ok(prompt.startsWith("You are the replace probe.\n\n"), `the persona body opens the prompt, got: ${prompt.slice(0, 120)}`);
+		assert.doesNotMatch(prompt, /You are a coding assistant running inside pi/, "Pi's default preamble gives way");
+		assert.match(prompt, /<cwd>\n/, "Pi's context sections stay");
+		assert.match(prompt, /<persona_runtime>\n/);
+		assert.match(prompt, /<codemode>\n/);
+		assert.doesNotMatch(prompt, /<persona>\n/, "the body is not repeated as a section");
 	} finally {
 		await h?.dispose();
 		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;

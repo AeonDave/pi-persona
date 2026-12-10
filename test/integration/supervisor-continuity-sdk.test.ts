@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { contentText, fauxAssistantMessage, fauxProvider, fauxToolCall, getSystemMessageText, type TranscriptContext } from "@earendil-works/pi-ai";
+import { contentText, fauxAssistantMessage, fauxProvider, fauxToolCall, getCurrentSystemMessage, getSystemMessageText, type TranscriptContext } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import piPersona from "../../src/extension.ts";
@@ -142,7 +142,7 @@ test("native manual compaction delivers the real Persona run after each compacti
 	}
 });
 
-test("native automatic compaction inside a forced-prompt tool loop injects at the next request", async () => {
+test("native automatic compaction inside a tool loop keeps the persona section and injects at the next request", async () => {
 	const dir = tempDir("persona-continuity-auto-");
 	const requests: RequestMessages[] = [];
 	let compactions = 0;
@@ -162,13 +162,14 @@ test("native automatic compaction inside a forced-prompt tool loop injects at th
 	]);
 	const manager = SessionManager.inMemory(dir);
 	const settings = SettingsManager.inMemory({ retry: { enabled: false }, compaction: { enabled: true, reserveTokens: 100, keepRecentTokens: 1 } });
-	const forcedPrompt = "The extension's forced system prompt.";
+	const personaSection = "The supervisor persona's section.";
 	const summary = "automatic summary";
 	const loader = await resourceLoader(dir, settings, [(pi) => {
 		installSupervisorContinuity(pi, () => ({ runs: [{ id: "run-2", status }], asks: [] }));
-		pi.on("before_agent_start", () => {
+		// Persona contributes its prompt as a section, the way pi-persona does.
+		pi.on("before_agent_start", (event) => {
 			starts++;
-			return { systemPrompt: forcedPrompt };
+			event.systemPromptOptions.sections.persona = personaSection;
 		});
 		pi.on("session_compact", () => {
 			compactions++;
@@ -190,9 +191,9 @@ test("native automatic compaction inside a forced-prompt tool loop injects at th
 		assert.equal(starts, 1, "tool-loop continuation has no before_agent_start");
 		assert.equal(requests.length, 2);
 		assert.doesNotMatch(JSON.stringify(requests[0]), CHECKPOINT);
-		const system = requests[1]!.find((message) => message.role === "system");
+		const system = getCurrentSystemMessage(requests[1]!);
 		assert.ok(system);
-		assert.equal(getSystemMessageText(system), forcedPrompt);
+		assert.match(getSystemMessageText(system), /<persona>\nThe supervisor persona's section\.\n<\/persona>/, "the section survives compaction");
 		assertSummaryCheckpoint(requests[1]!, summary, "run run-2 running");
 		assert.doesNotMatch(JSON.stringify(manager.getEntries()), CHECKPOINT);
 	} finally {

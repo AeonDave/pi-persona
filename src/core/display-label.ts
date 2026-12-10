@@ -27,7 +27,8 @@ export function sanitizeDisplayLabel(value: string, fallback = "agent", maxChars
 	return normalize(fallback) || "agent";
 }
 
-function clipCodeUnits(text: string, units: number): string {
+/** At most `units` UTF-16 code units of `text`, never ending inside a surrogate pair. */
+export function clipCodeUnits(text: string, units: number): string {
 	if (text.length <= units) return text;
 	const last = text.charCodeAt(units - 1);
 	return text.slice(0, last >= 0xd800 && last <= 0xdbff ? units - 1 : units);

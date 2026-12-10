@@ -142,8 +142,8 @@ function validateValue(setting: PersonaSetting, value: unknown): unknown {
 	}
 }
 
-/** Preferences removed from the product. A settings file that still carries one loads without it
- *  and the next write drops it. Retired in this release: the spine prompt layer's two selectors. */
+/** Preferences removed from the product: the two selectors of the retired spine prompt layer. A
+ *  settings file that still carries one loads without it, and the next write drops it. */
 const RETIRED_PREFERENCES: ReadonlySet<string> = new Set(["spine", "spineLegs"]);
 
 /** Validate JSON-sourced preferences strictly. Unknown keys are rejected so a typo cannot hide;

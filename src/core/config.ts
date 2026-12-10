@@ -110,7 +110,7 @@ export const OFF_WORDS: ReadonlySet<string> = new Set(["", "off", "0", "false", 
  *  on, so a typo or an unknown word leaves it off. */
 export const ON_WORDS: ReadonlySet<string> = new Set(["on", "1", "true", "yes"]);
 
-/** One definition of "off", shared by the switches whose value is a plain flag or a path. The
+/** One definition of "off", shared by the switches whose value is a plain flag. The
  *  older boolean switches (`persist`, `nudge`, `seed`, `disabled`, `delegateDefaultAllow`)
  *  predate it and keep their own published conventions — changing those would alter what an
  *  existing user's environment means. Unset counts as off. `broker` uses this helper with a

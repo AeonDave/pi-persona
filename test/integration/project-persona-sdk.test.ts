@@ -92,7 +92,7 @@ async function fixture(t: TestContext, options: Scenario) {
 		const { systemPromptOptions } = await owner.session.extensionRunner.emitBeforeAgentStart(
 			{ messageType: "user", prompt: "Check selection." }, { cwd },
 		);
-		return systemPromptOptions.forceSystemPrompt?.match(/Fixture selection \[([^\]]+)\]/)?.[1];
+		return systemPromptOptions.sections.persona?.match(/Fixture selection \[([^\]]+)\]/)?.[1];
 	}
 	return { owner, selected, putProject };
 }

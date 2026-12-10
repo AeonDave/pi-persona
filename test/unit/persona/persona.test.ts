@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { composeSystemPrompt, expandCouncilPreset, parsePersona, resolveCouncilInvocation } from "../../../src/persona/persona.ts";
+import { personaPrompt } from "../../../src/core/supervisor-prompt.ts";
+import { expandCouncilPreset, parsePersona, resolveCouncilInvocation } from "../../../src/persona/persona.ts";
 
 const MAGI = `---
 name: magi
@@ -199,34 +200,17 @@ test("an L1 declarative persona (mode: parallel, roster) parses its grammar", ()
 	assert.equal(p?.orchestration?.roster, "review");
 });
 
-test("composeSystemPrompt appends by default and replaces when asked", () => {
-	const magi = parsePersona(MAGI, "/s")!;
-	assert.equal(composeSystemPrompt("BASE", magi), "BASE\n\nYou are the MAGI orchestrator.");
-
-	const replace = parsePersona(
-		"---\nname: r\npersona: true\nsystemPromptMode: replace\n---\nONLY THIS.",
-		"/s",
-	)!;
-	assert.equal(composeSystemPrompt("BASE", replace), "ONLY THIS.");
-});
-
-test("composeSystemPrompt: append adds the body, replace yields it alone, a blank body keeps the base", () => {
-	const append = parsePersona(MAGI, "/s")!;
+test("a parsed persona maps to the persona section by default, or to the prompt opening in replace mode", () => {
+	assert.deepEqual(personaPrompt(parsePersona(MAGI, "/s")!), { persona: "You are the MAGI orchestrator." });
 	const replace = parsePersona("---\nname: r\npersona: true\nsystemPromptMode: replace\n---\nONLY THIS.", "/s")!;
-	const emptyAppend = parsePersona("---\nname: a\npersona: true\n---\n  \n", "/s")!;
-	const emptyReplace = parsePersona("---\nname: e\npersona: true\nsystemPromptMode: replace\n---\n", "/s")!;
-	assert.equal(composeSystemPrompt("BASE", append), "BASE\n\nYou are the MAGI orchestrator.");
-	assert.equal(composeSystemPrompt("BASE", replace), "ONLY THIS.");
-	assert.equal(composeSystemPrompt("BASE", emptyAppend), "BASE");
-	// `replace` is tested before the body, so an empty replace persona composes to an empty prompt.
-	assert.equal(composeSystemPrompt("BASE", emptyReplace), "");
+	assert.deepEqual(personaPrompt(replace), { opening: "ONLY THIS." });
 });
 
 test("a retired `spine:` frontmatter key is ignored, not rejected", () => {
 	const persona = parsePersona("---\nname: judge\npersona: true\nspine: false\n---\nVerdict only.", "/s")!;
 	assert.equal(persona.name, "judge");
 	assert.equal(Object.hasOwn(persona, "spine"), false);
-	assert.equal(composeSystemPrompt("BASE", persona), "BASE\n\nVerdict only.");
+	assert.deepEqual(personaPrompt(persona), { persona: "Verdict only." });
 });
 
 test("a custom synthesis council can opt in to peer communication", () => {

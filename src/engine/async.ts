@@ -13,7 +13,7 @@ import type { ProgressSnapshot, ToolEvent } from "./stream.ts";
 import type { AgentResult } from "../orchestration/types.ts";
 import { resultReceiptHint, selectTerminalOutput, type ResultReceipt } from "../results/retrieval.ts";
 import { DEFAULT_ASYNC_RETAIN } from "../core/config.ts";
-import { MAX_DISPLAY_LABEL_CHARS, sanitizeDisplayLabel, sanitizeStatusLabel } from "../core/display-label.ts";
+import { clipCodeUnits, MAX_DISPLAY_LABEL_CHARS, sanitizeDisplayLabel, sanitizeStatusLabel } from "../core/display-label.ts";
 import { compactTokens } from "../core/format.ts";
 import { isThinkingLevel } from "../core/types.ts";
 import { formatDuration } from "../core/time.ts";
@@ -506,10 +506,10 @@ export const MAX_COMPLETION_RUN_CHARS = Math.min(MAX_PARTIAL_OUTPUT_CHARS, 4_000
 export const MAX_ASYNC_STATUS_ROWS = 64;
 
 /**
- * Hard-cap a completion surface without cutting through a line. Fenced sub-agent payload lines
- * start with `> `; slicing one mid-line would turn the suffix back into apparently trusted prose.
- * Keeping only complete head/tail lines preserves that trust boundary while retaining useful
- * status metadata and the most recent guidance.
+ * Hard-cap a completion surface, keeping its head (status metadata) and tail (the most recent
+ * guidance). Fenced sub-agent payload lines start with `> `, and a line resumed mid-way would turn
+ * its suffix back into apparently trusted prose, so the tail always starts at a line break. The head
+ * keeps the start of its last line, quote included, so it may end mid-line.
  */
 export function boundCompletionSurface(
 	text: string,
@@ -527,14 +527,15 @@ export function boundCompletionSurface(
 		: normalizedOmission || "content truncated";
 	const marker = `\n\n[... ${boundedOmission} ...]\n\n`;
 	const contentBudget = Math.max(0, MAX_COMPLETION_REPORT_CHARS - marker.length);
-	const headBudget = Math.floor(contentBudget * 0.65);
-	const tailBudget = Math.max(0, contentBudget - headBudget);
+	const tailBudget = contentBudget - Math.floor(contentBudget * 0.65);
 
-	const headBreak = text.lastIndexOf("\n", headBudget);
-	const head = headBreak >= 0 ? text.slice(0, headBreak) : "";
-	const tailWindowStart = Math.max(0, text.length - tailBudget);
-	const tailBreak = text.indexOf("\n", tailWindowStart);
+	const tailBreak = text.indexOf("\n", Math.max(0, text.length - tailBudget));
 	const tail = tailBreak >= 0 ? text.slice(tailBreak + 1) : "";
+	// The head takes the budget the tail leaves and ends mid-line when no line break falls in the
+	// outer half of it: a report with few or no line breaks (minified JSON) keeps its beginning.
+	const headBudget = contentBudget - tail.length;
+	const headBreak = text.lastIndexOf("\n", headBudget);
+	const head = headBreak >= headBudget / 2 ? text.slice(0, headBreak) : clipCodeUnits(text, headBudget);
 	return `${head}${marker}${tail}`;
 }
 

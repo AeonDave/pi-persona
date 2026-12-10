@@ -795,6 +795,16 @@ a malformed `teams.yaml`, preset or contract, and a persona `council.preset` nam
 are each reported in the startup notice and `/doctor`; the rest of the layers still load, so a broken
 project `teams.yaml` leaves the builtin and user teams in place.
 
+### Persona prompt
+
+A persona's body joins Pi's system prompt as the `persona` section, after Pi's project context,
+skills and working directory. With `systemPromptMode: replace` the body instead opens the prompt,
+the way a `SYSTEM.md` does: Pi's default preamble, tool list, rules and docs give way, and the
+project context, skills, working directory and every other section stay. A blank body changes
+nothing. pi-persona's own guidance, session clock, delegation brief and Exocom peers follow as
+`persona_*` sections, and Pi's builtin sections (such as `codemode` and `mcp_servers`) are never
+removed. See [the supervisor prompt](ARCHITECTURE.md#the-supervisor-prompt--pi-sections-never-a-replacement).
+
 ### Initial persona
 
 Add `piPersona.defaultPersona` to the project's `.pi/settings.json` to select an installed persona

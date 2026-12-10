@@ -515,16 +515,6 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	let idleCompaction: ReturnType<typeof installIdleCompaction> | undefined;
 	const MAX_DEFERRED_ORCHESTRATIONS = 16;
 	const deferredOrchestrations: Array<{ task: string; orchestration: OrchestrationGrammar }> = [];
-	// A finished mandatory orchestration, injected (hidden) into the next turn's system prompt.
-	type MandatoryOutcome = {
-		label: string;
-		output: string;
-		ok: boolean;
-		error?: string;
-		failureKind?: FailureKind;
-	};
-	let pendingOrchestration: MandatoryOutcome | undefined;
-
 	// The unified live tree of every in-flight agent — strategy cores, delegate
 	// sub-agents, dynamic specialists — rendered as one sticky widget above the input.
 	const agentTree = new AgentTree();
@@ -1956,7 +1946,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	function hasPendingSessionWork(): boolean {
 		const sessionId = exocom.sessionId;
 		return Boolean(disposed || orchestrating || processingDeferredOrchestration ||
-			pendingOrchestration || deferredOrchestrations.length || tracker.running().length ||
+			deferredOrchestrations.length || tracker.running().length ||
 			bus.hasPending(SUPERVISOR) || completionNotifier.peekPending().length || intercomNotifier.peekPending().length ||
 			timerNotifier.peekPending().length || monitors?.pendingCount() || scripts?.pendingCount() ||
 			exocom.notifier?.peekPending().length || exocom.waitNotifier?.peekPending().length ||
@@ -2012,9 +2002,8 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		return { lines, total: filtered.length, capped: filtered.length > lines.length, shortlist };
 	}
 
-	// The per-turn delegation brief (core/brief.ts): live roster + standing hand-off default,
-	// appended to the TAIL of the system prompt each turn — where a decayed top-of-prompt
-	// persona line has no force, and regenerated from the live registry so it cannot desync.
+	// The per-run delegation brief (core/brief.ts): live roster + standing hand-off default in the
+	// `persona_delegation` prompt section, regenerated from the live registry so it cannot desync.
 	// Capability-aware: a persona that denies `delegate` gets none, and the agent list is
 	// filtered to the persona's allowed targets.
 	/** The installed agents the active capabilities allow as delegate targets (all, with no persona). */
@@ -2216,8 +2205,6 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		set orchestrating(value) { orchestrating = value; },
 		get processingDeferredOrchestration() { return processingDeferredOrchestration; },
 		set processingDeferredOrchestration(value) { processingDeferredOrchestration = value; },
-		get pendingOrchestration() { return pendingOrchestration; },
-		set pendingOrchestration(value) { pendingOrchestration = value; },
 		MAX_DEFERRED_ORCHESTRATIONS,
 		deferredOrchestrations,
 		get telemetry() { return telemetry; },

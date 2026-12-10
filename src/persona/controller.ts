@@ -14,7 +14,7 @@ import { type CapabilityPermissions, type EffectiveCapabilities, canCallTool, re
 import { sanitizeStatusLabel } from "../core/display-label.ts";
 import { isThinkingLevel, type ThinkingLevel } from "../core/types.ts";
 import { type GateResult, gateToolCall } from "./gating.ts";
-import { composeSystemPrompt, type Persona } from "./persona.ts";
+import type { Persona } from "./persona.ts";
 
 /** Opaque model handle — the controller does not care about its internals. */
 export interface ModelHandle {
@@ -108,11 +108,6 @@ export class PersonaController {
 		if (!this.toolOverride) return;
 		this.host.setActiveTools(this.toolsWithoutPersona());
 		this.toolOverride = undefined;
-	}
-
-	/** For the `before_agent_start` hook: the persona-composed prompt, or undefined (no persona). */
-	composePrompt(base: string): string | undefined {
-		return this.active ? composeSystemPrompt(base, this.active) : undefined;
 	}
 
 	/** For the `tool_call` hook: a block result, or undefined to allow. */

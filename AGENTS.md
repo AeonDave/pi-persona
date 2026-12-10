@@ -265,6 +265,13 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   metadata and pending ask IDs (`core/supervisor-continuity.ts`, `extension/supervisor-continuity.ts`).
   It adds no history entry, card or wake, and stays until the first successful response on that branch.
   This does not enable the separately host-qualification-blocked idle-compaction scheduler.
+- **Supervisor prompt = Pi sections** (`extension/supervisor-prompt.ts` assembles, `core/supervisor-prompt.ts`
+  orders and writes): `before_agent_start` writes
+  `persona` and `persona_*` sections (a `replace` body becomes `customPrompt`) and never returns
+  `systemPrompt` — a returned prompt hides later extensions' sections (builtin `codemode`/`mcp_servers`)
+  and busts every provider's cache. Only a prompt an earlier extension already forced gets the same
+  sections appended. Keep each section stable until its source changes: no per-run text there (the
+  clock and a mandated ruling are messages; a deferred request's replay carries its ruling itself). See [the supervisor prompt](docs/ARCHITECTURE.md#the-supervisor-prompt--pi-sections-never-a-replacement).
 - **Sub-agent output is untrusted** — wrap it with `fenceUntrusted` (in `extension.ts`) before it
   reaches the supervisor as a follow-up or tool result (prompt-injection defense).
 - **Delegation nudges** (`core/nudge.ts`, on by default): a `tool_result` hook watches the supervisor's
@@ -292,9 +299,9 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   `config.nudge` (`PI_PERSONA_NUDGE=off`) silences all of it: the `tool_result` hook (the by-hand
   reminder and the sync-result persistence one) and the `renderCompletion` / `intercom result` paths,
   which take their `scan` through the same gate — so a collected report carries no note either.
-  Its standing counterpart is the **delegation brief** (`core/brief.ts`): `before_agent_start` appends
+  Its standing counterpart is the **delegation brief** (`core/brief.ts`): `before_agent_start` writes
   a live, capability-filtered roster (agents and teams, with descriptions) + a hand-off default (with one decision-class → method line and one clause on when a `flow` earns its place, checked against the
-  registry) to the system-prompt TAIL every turn — discovery that survives context burn.
+  registry) into the `persona_delegation` prompt section every run — discovery that survives context burn.
 - **Sibling peer comm**: a strategy can opt a run into direct sibling messaging
   (`AgentRunSpec.peers` — the `debate` strategy does). The child gets a `contact_peer` tool
   (`bus/peers.ts`): `list`/`send`, ONE-WAY only (blocking stays supervisor-only, so peers can

@@ -6,14 +6,39 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- **Fixed: Pi's own prompt sections now reach the model when pi-persona is loaded.** pi-persona used
+  to replace the whole system prompt every run. Because it loads before Pi's builtin extensions,
+  that dropped their sections: in codemode `only` mode the model lost the list of tools its scripts
+  can call, and the MCP server list never arrived. It also meant any change to the persona's text
+  cost a full prompt-cache miss on every provider. The persona, its guidance, the session clock, the
+  delegation brief and the Exocom peers are now separate prompt sections (`persona`,
+  `persona_runtime`, `persona_clock`, `persona_delegation`, `persona_exocom`,
+  `persona_exocom_pending`). Pi sends only the sections that change, and a model that accepts
+  mid-conversation system messages keeps its cached prefix.
+- **Changed: a `replace` persona now works like Pi's `SYSTEM.md`.** Its body opens the prompt in
+  place of Pi's default preamble, tool list, rules and docs; project context, skills, the working
+  directory and every other section now stay. A blank body no longer empties the prompt.
+- **Changed: a mandated orchestration's ruling stays in the conversation.** It arrives as a hidden
+  message with the turn it was run for, rather than in that turn's system prompt only, so later
+  turns can still refer to it. The report is clipped to the completion limit; the saved result it
+  names holds the rest, and the clipping note no longer says so when nothing complete was saved.
+- **Fixed: a request queued behind a busy turn gets its own ruling.** A message typed while that
+  request's orchestration was running used to start first and receive the ruling meant for the
+  queued request. The replayed request now carries its ruling with it. Its `details.task` holds the
+  request alone, which its card shows; pi-persona-mind reads it there from 0.9.10.
+- **Fixed: a long report with few or no line breaks is clipped, not emptied.** Completion reports
+  over the size limit were cut at line breaks only, so a single long line (minified JSON, for
+  example) arrived as nothing but the truncation note. The report now keeps its beginning, cut
+  mid-line when it has to.
 - **Removed: the spine prompt layer.** It was off by default. Agent bodies and the always-on
   evidence guidance carry the worker rules, and Pi's own `APPEND_SYSTEM.md` is the place for a
   user-wide supervisor addition. `PI_PERSONA_SPINE`, `PI_PERSONA_SPINE_LEGS`, the two matching
   settings rows, the `spine: false` frontmatter key and the seeded `spine.md` / `spine.worker.md`
   are gone. A saved spine preference is ignored and dropped on the next settings write; a
   `spine:` key in a persona or agent file is ignored; `spine.md` files left in the agent directory
-  have no effect and can be deleted. Saved worker conversations started before this release may ask
-  for a new worker, because their stored fingerprint covered the spine text.
+  have no effect and can be deleted. A saved worker conversation started before this release can no
+  longer be continued, because its stored fingerprint covered the spine setting: start a new worker,
+  and use `intercom forget` to clear a retained worktree that may still hold unapplied changes.
 - **Changed: requires Pi 1.9.0.** The supported host moves from Pi 1.8.0 to 1.9.0, and `/doctor`
   reports an older host as below the floor. Native idle compaction stays blocked, because the
   overlapping-cancellation defect still reproduces on 1.9.0.

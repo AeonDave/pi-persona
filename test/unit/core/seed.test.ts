@@ -875,12 +875,3 @@ test("every shipped asset that changed since the last release tag carries that t
 	}
 	assert.deepEqual(missing, [], `LEGACY_SEEDED_DEFAULTS lacks the ${tag} bytes of changed assets, so their prompt update would ship inert:\n${missing.join("\n")}`);
 });
-
-test("seeding neither creates nor touches a spine file left behind by an earlier release", () => {
-	const u = userDir();
-	fs.writeFileSync(path.join(u, "spine.md"), "LEFTOVER");
-	const result = seedDefaults(REPO_ROOT, u, true);
-	assert.equal(read(path.join(u, "spine.md")), "LEFTOVER");
-	assert.ok(!fs.existsSync(path.join(u, "spine.worker.md")));
-	assert.ok(![...result.copied, ...result.skipped].some((file) => path.basename(file).startsWith("spine")));
-});

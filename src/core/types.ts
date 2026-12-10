@@ -20,7 +20,7 @@ export function isThinkingLevel(x: unknown): x is ThinkingLevel {
 	return typeof x === "string" && (THINKING_LEVELS as readonly string[]).includes(x);
 }
 
-/** How a persona/agent body combines with the base system prompt. */
+/** How a persona body joins Pi's system prompt: its own section, or the prompt opening. */
 export type SystemPromptMode = "append" | "replace";
 
 export function asSystemPromptMode(x: unknown, fallback: SystemPromptMode): SystemPromptMode {

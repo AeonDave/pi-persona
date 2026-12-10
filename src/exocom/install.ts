@@ -502,8 +502,8 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 				deliver: deliverNotice,
 				// A burst of independent peers must not turn one idle wake into an unbounded model
 				// payload. Each item is already attributed and peer-fenced by buildInboundDelivery;
-				// boundCompletionSurface keeps complete lines (including quote prefixes) intact while
-				// retaining a bounded head/tail sample and an actionable drill-down marker.
+				// boundCompletionSurface keeps every retained line's quote prefix (its tail starts at a line
+				// break) while retaining a bounded head/tail sample and an actionable drill-down marker.
 				render: (items) => boundExocomInboundBatch(items.map((item) => item.text)),
 				// Deliver whole peer messages — as many as one wake renders untruncated — and retain the
 				// rest in FIFO order; truncating a coalesced burst would silently lose communication that

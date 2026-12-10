@@ -6,17 +6,16 @@ import { existsSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import type { AgentConfig } from "../agents/agent.ts";
-import { buildExocomBrief, PERSONA_SKILL_ORIENTATION, RUNTIME_CONTEXT_GUIDANCE } from "../core/brief.ts";
-import { EVIDENCE_GUIDANCE } from "../core/evidence.ts";
 import { canCallTool, canDelegateTo } from "../core/capabilities.ts";
 import type { PiPersonaConfig } from "../core/config.ts";
-import { fenceUntrusted } from "../core/fence.ts";
 import { HANDOFF_TOOL_NAMES, longWaitSeconds, type DelegationNudge, type PersistenceNudge, type PollGuard } from "../core/nudge.ts";
 import { highestIssuedRun, makeRunsEntry, restoreNotice, RUNS_ENTRY_CUSTOM_TYPE } from "../core/session-runs.ts";
 import { parseNativePersonaDefault } from "../core/settings.ts";
 import { withCurrentRunHistory } from "./run-history.ts";
 import { nativeRunOrdinals } from "./run-ordinals.ts";
-import { buildSessionAnchor } from "../core/time.ts";
+import { appendSupervisorPrompt, applySupervisorPrompt } from "../core/supervisor-prompt.ts";
+import { buildSupervisorPrompt } from "./supervisor-prompt.ts";
+import { MANDATORY_HANDOFF_CUSTOM_TYPE, mandatoryHandoff, type MandatoryOutcome } from "./mandatory-handoff.ts";
 import { readClockSnapshot } from "./clock.ts";
 import { type AsyncRun, type AsyncRunTracker, type IdleCoalescingNotifier, type PeekWatcher } from "../engine/async.ts";
 import { settleLegGuard } from "../engine/inproc.ts";
@@ -46,17 +45,16 @@ import { isNonAgentNode, type AgentTree, type AgentNode } from "../ui/agent-tree
 import type { ActivityIngress } from "./companion.ts";
 import type { MemoryOwnerControl } from "./memory-owner.ts";
 import { compactInlineText } from "../ui/presentation.ts";
+import { DEFERRED_INPUT_CUSTOM_TYPE } from "../ui/session-cards.ts";
 import type { FailureKind } from "../orchestration/types.ts";
 import type { ExocomInstall } from "../exocom/install.ts";
 import type { SessionIdentity } from "./identity.ts";
 import type { SessionResults } from "./results.ts";
-import { resultReceiptHint, type ResultReceipt } from "../results/retrieval.ts";
+import type { ResultReceipt } from "../results/retrieval.ts";
 
 /** How long session shutdown waits, in total, for its workers to stop: above the child engine's
  *  kill grace (5000 ms) plus its last-resort kill (5000 ms), and the in-process shutdown handshake. */
 export const SHUTDOWN_DRAIN_MS = 12_000;
-
-type MandatoryOutcome = { label: string; output: string; ok: boolean; error?: string; failureKind?: FailureKind; resultReceipt?: ResultReceipt };
 
 export interface HookHost {
 	readonly companionActivities: ActivityIngress;
@@ -74,8 +72,6 @@ export interface HookHost {
 	set orchestrating(value: boolean);
 	get processingDeferredOrchestration(): boolean;
 	set processingDeferredOrchestration(value: boolean);
-	get pendingOrchestration(): MandatoryOutcome | undefined;
-	set pendingOrchestration(value: MandatoryOutcome | undefined);
 	readonly MAX_DEFERRED_ORCHESTRATIONS: number;
 	readonly deferredOrchestrations: Array<{ task: string; orchestration: OrchestrationGrammar }>;
 	get telemetry(): TelemetryProducer | undefined;
@@ -346,7 +342,6 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		h.disposed = true; // gate any late async-run onComplete from touching the next session's instance
 		if (event?.reason === "reload") h.controller.restoreTools();
 		h.deferredOrchestrations.length = 0;
-		h.pendingOrchestration = undefined;
 		h.stopPeek(); // h.reload-hygiene: never leak the idle-peek timer across sessions
 		h.peekWatcher.reset(); // …nor a stale "already surfaced this leg as stuck" set into the next session
 		h.completionNotifier.cancel(); // …nor the coalesced-delivery flush timers
@@ -472,133 +467,24 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 	pi.on("before_agent_start", (event, ctx) => {
 		h.lastCtx = ctx;
 		h.telemetry?.publish("instance.updated", { ...exocom.currentTelemetryInstance(ctx), status: "active" });
-		let prompt = h.controller.composePrompt(event.systemPrompt) ?? event.systemPrompt;
-		// Stable system-level interpretation of runtime metadata. Never append an acknowledgement
-		// request to the conversation: that would recreate the old identity pseudo-turn loop.
-		prompt = `${prompt}\n\n${RUNTIME_CONTEXT_GUIDANCE}\n\n${EVIDENCE_GUIDANCE}`;
-		if (h.controller.activePersona && event.messageType === "user") prompt += `\n\n${PERSONA_SKILL_ORIENTATION}`;
-		// The session time anchor (core/time.ts). Unconditional, unlike both briefs below: a supervisor
-		// that has been working for hours needs to know it whether or not h.agents or peers exist. It goes
-		// in the SYSTEM prompt because the prompt is re-composed and re-sent every turn rather than
-		// summarized, so an anchor placed here cannot be compacted away — the same fact in the
-		// conversation tail would be. Its start comes from the session HEADER, the first entry of the
-		// append-only session file, so after /resume it is still the ORIGINAL start: that is what makes it
-		// answer "how long have I been on this problem" across restarts and not merely across turns.
-		// Placed BEFORE the briefs so the standing hand-off default keeps the last word at the tail; the
-		// elapsed reading remains coarse to preserve caching; the precise clock goes in a new
-		// conversation message below, and timer now can refresh it within a long tool loop.
 		const now = Date.now();
-		const anchor = buildSessionAnchor(ctx.sessionManager.getHeader(), now);
-		if (anchor) prompt = `${prompt}\n\n${anchor}`;
-		const wakeGuidance: string[] = [];
-		if (toolAllowed("timer")) wakeGuidance.push("timer now reads the current clock; timer arm schedules a fixed-time wake (absolute times require a timezone).");
-		if (toolAllowed("script") && toolAllowed("bash")) wakeGuidance.push("script runs a job in the background and wakes you when it exits.");
-		if (toolAllowed("monitor") && toolAllowed("bash")) wakeGuidance.push("monitor watches an event-producing program and reports file/log/system changes as stdout lines; a job's completion is `script`. Filter changes in the producer; set a useful deadline and event count, and cancel the watch when its purpose ends.");
-		if (wakeGuidance.length) {
-			// Headless `pi -p` exits when the turn settles, so "end your turn" would drop the wake.
-			const wakeTail = ctx.hasUI
-				? "Continue independent work while waiting; end your turn when only the event remains. These wakes require this Pi session to stay open."
-				: "Headless: a wake is delivered only if it fires before your turn settles; do not end the turn to wait for one.";
-			prompt = `${prompt}\n\n[Session wakes] ${wakeGuidance.join(" ")} ${wakeTail} Avoid duplicate watches.`;
-		}
-		const brief = toolAllowed("delegate") ? h.delegationBrief(ctx) : undefined;
-		if (brief) prompt = `${prompt}\n\n${brief}`;
-		// Per-turn exocom peer AWARENESS (mirrors the delegation brief above): regenerated from the
-		// live registry every turn so it cannot desync, and gated implicitly — exocom.plane is only
-		// set when exocom is on AND canUseBus, so this is a no-op (undefined ⇒ no prompt change)
-		// whenever exocom is off, matching every other opt-in surface in this file.
-		if (exocom.plane) {
-			let peers: DisplayPeer[] | undefined;
-			let pendingBlock: string | undefined;
-			let ledgerFailure: string | undefined;
-			try {
-				peers = exocom.plane.listPeers();
-			} catch {
-				// Peer awareness is opportunistic. A transient registry I/O failure must not abort
-				// Pi's turn or prevent the rest of the system prompt from reaching the model.
-			}
-			if (exocom.ledgerFile) {
-				try {
-					pendingBlock = exocom.pendingAskPrompt(ctx);
-				} catch (error) {
-					ledgerFailure = `[pi-persona] Exocom ledger unavailable. Treat work ownership and pending asks as unresolved; do not mutate or delegate until storage recovers. (${error instanceof Error ? error.message : String(error)})`;
-				}
-			}
-			const xcaps = h.controller.capabilities;
-			const scope = exocom.scope;
-			const xbrief = buildExocomBrief((peers ?? []).map((p) => {
-				const workspaceId = p.workspace_id ?? scope?.scopeWorkspaceId;
-				const workspaceCode = p.workspace_code ?? (scope && workspaceId === scope.scopeWorkspaceId ? scope.scopeCode : undefined);
-				const workspaceLabel = p.workspace_label
-					?? (scope && workspaceId === scope.homeWorkspaceId ? scope.homeWorkspaceLabel : undefined);
-				return {
-					name: p.displayName,
-					persona: p.persona,
-					...(workspaceCode && workspaceLabel ? {
-						workspaceCode,
-						workspaceLabel,
-						sameWorkspace: workspaceId === scope?.homeWorkspaceId,
-					} : {}),
-				};
-			}), {
-				canDelegate: hasDelegateTarget(),
-				...(h.controller.activePersona?.delegation?.preferDirect ? { preferDirect: true } : {}),
-				tools: {
-					name: !xcaps || canCallTool(xcaps, "exocom_name"),
-					list: !xcaps || canCallTool(xcaps, "exocom_list"),
-					send: !xcaps || canCallTool(xcaps, "exocom_send"),
-					claim: scope?.joined !== true && (!xcaps || canCallTool(xcaps, "exocom_claim")),
-					ask: !xcaps || canCallTool(xcaps, "exocom_ask"),
-					answer: !xcaps || canCallTool(xcaps, "exocom_answer"),
-					wait: !xcaps || canCallTool(xcaps, "exocom_wait"),
-					release: !xcaps || canCallTool(xcaps, "exocom_release"),
-					progress: !xcaps || canCallTool(xcaps, "exocom_progress"),
-					status: !xcaps || canCallTool(xcaps, "exocom_status"),
-					task: !xcaps || canCallTool(xcaps, "exocom_task"),
-					publish: !xcaps || canCallTool(xcaps, "exocom_publish"),
-					profile: !xcaps || canCallTool(xcaps, "exocom_profile"),
-				},
-				// Exocom has no UI gate, so a headless (`pi -p`) run has live peers and no way to ask
-				// anyone anything. `hasUI` is pi's dialog capability, not a headcount (see the field's
-				// doc) — but the clause it gates is an ask, and an ask needs a channel, not a person.
-				canAskHuman: ctx.hasUI === true,
-				namedByModel: exocom.namedByModel,
-				// Naming changes display metadata only. Pending work still gates every work action.
-				canNameNow: pi.getActiveTools().includes("exocom_name") && (!xcaps || canCallTool(xcaps, "exocom_name")),
-				...(scope ? {
-					joined: scope.joined,
-					scopeCode: scope.scopeCode,
-					homeWorkspaceLabel: scope.homeWorkspaceLabel,
-					homeWorkspaceCode: scope.homeWorkspaceCode,
-				} : {}),
-			});
-			if (xbrief) prompt = `${prompt}\n\n${xbrief}`;
-			if (pendingBlock) prompt = `${prompt}\n\n${pendingBlock}`;
-			else if (ledgerFailure) prompt = `${prompt}\n\n${ledgerFailure}`;
-		}
-		if (h.pendingOrchestration) {
-			// The result is sub-agent text entering the SYSTEM prompt — fence it (I-guardrail:
-			// untrusted output must never reach the supervisor unfenced, least of all here).
-			if (h.pendingOrchestration.ok) {
-				// Keep the established success hand-off byte-for-byte: successful mandatory runs are
-				// still rulings the supervisor should present without spending the same council twice.
-				prompt = `${prompt}\n\n[orchestration: ${h.pendingOrchestration.label}] The mandated multi-agent orchestration was run on the user's request and produced the result below. Present and build on it as your answer — do not re-run it:\n\n${fenceUntrusted(h.pendingOrchestration.output)}`;
-			} else {
-				const evidence = h.pendingOrchestration.error && h.pendingOrchestration.error !== h.pendingOrchestration.output
-					? `${h.pendingOrchestration.output}\n\n--- RUNTIME ERROR ---\n${h.pendingOrchestration.error}`
-					: h.pendingOrchestration.output;
-				prompt = h.pendingOrchestration.failureKind === "abort"
-					? `${prompt}\n\n[orchestration: ${h.pendingOrchestration.label}] The mandated multi-agent orchestration was CANCELLED. Report the cancellation; do not present its partial output as approved, and do not resume or re-run it unless the user explicitly asks:\n\n${fenceUntrusted(evidence)}`
-					: `${prompt}\n\n[orchestration: ${h.pendingOrchestration.label}] The mandated multi-agent orchestration FAILED or remained unresolved. Do not present its output as approved or claim completion. Report the blocker, then repair and verify before declaring success:\n\n${fenceUntrusted(evidence)}`;
-				reportMandatoryFailure(ctx, h.pendingOrchestration);
-			}
-			const receipt = resultReceiptHint(h.pendingOrchestration.resultReceipt);
-			if (receipt) prompt += `\n\n${receipt}`;
-			h.pendingOrchestration = undefined;
-		}
+		const prompt = buildSupervisorPrompt({
+			persona: h.controller.activePersona,
+			capabilities: h.controller.capabilities,
+			toolAllowed,
+			hasDelegateTarget,
+			delegationBrief: (runCtx) => h.delegationBrief(runCtx),
+			exocom,
+		}, ctx, now);
+		// Pi's chained prompt options are the documented channel: an unchanged section costs nothing, and
+		// sections added by later extensions (the builtin codemode and MCP listings) still reach the model.
+		// Only a prompt an earlier extension already forced is opaque; append to it rather than vanish.
+		const options = event.systemPromptOptions;
+		const forced = options.forceSystemPrompt !== undefined;
+		if (!forced) applySupervisorPrompt(options, prompt);
 		const clock = readClockSnapshot(now);
 		return {
-			...(prompt !== event.systemPrompt ? { systemPrompt: prompt } : {}),
+			...(forced ? { systemPrompt: appendSupervisorPrompt(event.systemPrompt, prompt) } : {}),
 			...(clock ? { message: { customType: "pi-persona-clock", content: clock, display: false } } : {}),
 		};
 	});
@@ -901,7 +787,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		return { label, output, ok: false, error, failureKind, ...(resultReceipt ? { resultReceipt } : {}) };
 	}
 
-	/** Make a mandatory failure visible outside the hidden system prompt too. The cause may contain
+	/** Make a mandatory failure visible to the operator, beside the hidden hand-off. The cause may contain
 	 * provider/model text, so compact it to one bounded operator-facing line. */
 	function reportMandatoryFailure(ctx: ExtensionContext, outcome: MandatoryOutcome): void {
 		const label = compactInlineText(outcome.label, { maxChars: 120 });
@@ -912,8 +798,19 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 			if (ctx.hasUI) ctx.ui.notify(message, "error");
 			else process.stderr.write(`${message}\n`);
 		} catch {
-			// Diagnostics are best-effort; the fail-closed system-prompt hand-off remains authoritative.
+			// Diagnostics are best-effort; the fail-closed hand-off message remains authoritative.
 		}
+	}
+
+	/** Hand an input-hook orchestration's outcome to the user's run, which Pi starts as soon as the hook
+	 *  returns: a hidden message that joins that run's starting messages and stays in the conversation,
+	 *  so later turns can still refer to it. A deferred replay carries its ruling in its own message. */
+	function handOffMandatoryOutcome(ctx: ExtensionContext, outcome: MandatoryOutcome): void {
+		if (!outcome.ok) reportMandatoryFailure(ctx, outcome);
+		pi.sendMessage(
+			{ customType: MANDATORY_HANDOFF_CUSTOM_TYPE, content: mandatoryHandoff(outcome), display: false },
+			{ deliverAs: "nextTurn" },
+		);
 	}
 
 	async function executeMandatoryOrchestration(
@@ -968,12 +865,14 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		try {
 			const result = await executeMandatoryOrchestration(h.lastCtx, item.orchestration, item.task);
 			if (h.disposed) return false;
-			h.pendingOrchestration = result;
-			// Source is "extension", so the input hook will not orchestrate this replay again.
-			sendPersonaFollowUp(pi, item.task, "pi-persona-deferred-input");
+			if (!result.ok) reportMandatoryFailure(h.lastCtx, result);
+			// The replay carries its own ruling. This runs inside Pi's agent_settled emission, so Pi holds
+			// a prompt typed meanwhile and starts it before the replay: a separate next-turn message would
+			// join that prompt's run. Source is "extension", so the input hook will not orchestrate the
+			// replay again.
+			sendPersonaFollowUp(pi, `${item.task}\n\n${mandatoryHandoff(result)}`, DEFERRED_INPUT_CUSTOM_TYPE, { task: item.task });
 			return true;
 		} catch (err) {
-			h.pendingOrchestration = undefined;
 			if (!h.disposed) {
 				h.deferredOrchestrations.unshift(item);
 				h.lastCtx.ui.notify(`could not replay deferred persona input: ${toastCause(err instanceof Error ? err.message : String(err))}`, "error");
@@ -1012,12 +911,12 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		if (mainBusy || h.orchestrating) return enqueueDeferredOrchestration(task, orch, ctx);
 		h.orchestrating = true;
 		try {
-			h.pendingOrchestration = await executeMandatoryOrchestration(ctx, orch, task);
+			const outcome = await executeMandatoryOrchestration(ctx, orch, task);
+			if (!h.disposed) handOffMandatoryOutcome(ctx, outcome);
 		} finally {
 			h.orchestrating = false;
 		}
-		// Let the user's original prompt proceed; the ruling is injected (hidden) into the
-		// turn's system prompt via before_agent_start — no internal plumbing in the chat.
+		// Let the user's original prompt proceed; the ruling joins its run as a hidden message.
 		return undefined;
 	});
 }

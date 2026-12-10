@@ -195,22 +195,12 @@ test("a rejected model does not pin a stale baseline before a later successful o
 	assert.deepEqual(host.model, { provider: "user", id: "current" });
 });
 
-test("gate and composePrompt route through the active persona", async () => {
+test("gate routes through the active persona", async () => {
 	const host = new MockHost();
 	const c = new PersonaController(host, true);
 	await c.activate(p("name: r\npersona: true\ndelegate:\n  allow: [scout]"));
 	assert.equal(c.gate("delegate", { agent: "ghost" })?.block, true);
 	assert.equal(c.gate("delegate", { agent: "scout" }), undefined);
-	assert.match(c.composePrompt("BASE") ?? "", /BASE\n\nBody text/);
-});
-
-test("composePrompt composes the persona prompt (and no persona ⇒ undefined)", async () => {
-	const host = new MockHost();
-	const c = new PersonaController(host, true);
-	assert.equal(c.composePrompt("BASE"), undefined, "no persona ⇒ the hook owns the fallback");
-
-	await c.activate(p("name: r\npersona: true"));
-	assert.equal(c.composePrompt("BASE"), "BASE\n\nBody text");
 });
 
 test("overlapping persona selections finish in request order with one coherent host state", async () => {

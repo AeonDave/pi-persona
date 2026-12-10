@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { fauxAssistantMessage, fauxProvider, getSystemMessageText } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxProvider, getCurrentSystemMessage, getSystemMessageText } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import piPersona from "../../src/extension.ts";
 import { tempDir } from "../setup/temp-dir.ts";
 
 for (const source of ["native", "resolver", "empty"] as const) {
-	test(`supervisor skill orientation reaches the provider with ${source} discovery and skips custom wakes`, { timeout: 30_000 }, async () => {
+	test(`supervisor skill orientation reaches the provider with ${source} discovery and leaves custom wakes unpatched`, { timeout: 30_000 }, async () => {
 		const dir = tempDir("pi-persona-skill-orientation-");
 		const agentsDir = join(dir, ".pi", "agents");
 		await mkdir(agentsDir, { recursive: true });
@@ -26,7 +26,8 @@ for (const source of ["native", "resolver", "empty"] as const) {
 		await runtime.setRuntimeApiKey(provider, "local-fixture");
 		const requests: string[] = [];
 		faux.setResponses(Array.from({ length: 3 }, () => (context) => {
-			const system = context.messages.find((message) => message.role === "system");
+			// The prompt the model has: the first system message plus every section patch since.
+			const system = getCurrentSystemMessage(context.messages);
 			assert.ok(system);
 			requests.push(getSystemMessageText(system));
 			return fauxAssistantMessage("Done.");
@@ -70,7 +71,9 @@ for (const source of ["native", "resolver", "empty"] as const) {
 			api.sendMessage({ customType: "fixture-wake", content: "Background work finished.", display: false }, { triggerTurn: true });
 			await settled;
 			assert.equal(requests.length, 3, "each explicit turn made one request");
-			assert.doesNotMatch(requests[2]!, orientation, "a custom wake cannot restart skill discovery");
+			// The orientation is standing and scopes itself to user requests; dropping it for a custom wake
+			// would patch the prompt twice for every background completion.
+			assert.equal(requests[2], request, "a custom wake sees the same prompt, with no section patch");
 		} finally {
 			await session.abort();
 			await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });

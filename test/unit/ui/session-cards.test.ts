@@ -8,7 +8,7 @@ import { Markdown, visibleWidth, type Component, type TuiMouseEvent } from "@ear
 // Generator imports are READ-ONLY drift guards: the parsers in src/ui/session-cards.ts must
 // keep matching exactly what src/engine/async.ts emits (see the drift-guard tests below).
 import { buildCheckIn, buildCompletionReport, buildPeekDigest, type AsyncRun } from "../../../src/engine/async.ts";
-import { createProgramWakeIndex, programWakeIds, registerSessionCards } from "../../../src/ui/session-cards.ts";
+import { createProgramWakeIndex, DEFERRED_INPUT_CUSTOM_TYPE, programWakeIds, registerSessionCards } from "../../../src/ui/session-cards.ts";
 import { sanitizeTerminalText } from "../../../src/ui/presentation.ts";
 import type { MonitorLogRecord } from "../../../src/monitor/archive.ts";
 import { renderProcessLog } from "../../../src/monitor/log.ts";
@@ -231,6 +231,20 @@ test("structured communication cards render assigned sender and literal body wit
 	const expanded = render(message, { ...options, expanded: true }, theme)!.render(120).join("\n");
 	assert.match(expanded, /operator#7/);
 	assert.equal(message.content, modelContent);
+});
+
+test("a replayed request card shows the request, never the ruling the model reads with it", () => {
+	const h = harness();
+	const render = h.renderers.get(DEFERRED_INPUT_CUSTOM_TYPE)!;
+	const theme = { fg: (_token: string, text: string) => text, bold: (text: string) => text, bg: (_token: string, text: string) => text } as Theme;
+	const options = { expanded: true, outputPad: 0, keyText: () => "ctrl+o", keyHint: (_id: string, description: string) => `ctrl+o ${description}` };
+	const message = { content: "review the change\n\n[orchestration: magi] The mandated multi-agent orchestration was run", details: { task: "review the change" } };
+	const shown = render(message, options, theme)!.render(120).join("\n");
+	assert.match(shown, /queued request/);
+	assert.match(shown, /review the change/);
+	assert.doesNotMatch(shown, /orchestration/, "the ruling is for the model; the operator sees the model's answer");
+	const beforeDetails = render({ content: "an older replay", details: undefined }, options, theme)!.render(120).join("\n");
+	assert.match(beforeDetails, /an older replay/, "a replay saved before the request moved into details still shows");
 });
 
 test("mixed Exocom messages retain complete routing and runtime notices when expanded", () => {

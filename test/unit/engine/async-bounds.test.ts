@@ -119,6 +119,28 @@ test("a hostile custom omission marker cannot break the completion hard cap", ()
 	assert.ok(rendered.length <= MAX_COMPLETION_REPORT_CHARS, `custom marker exceeded the cap: ${rendered.length}`);
 });
 
+test("a report with no line breaks keeps its beginning inside the cap", () => {
+	const rendered = boundCompletionSurface(`HEAD${"x".repeat(20_000)}`, "cut");
+	assert.ok(rendered.length <= MAX_COMPLETION_REPORT_CHARS, `over the cap: ${rendered.length}`);
+	assert.match(rendered, /^HEADx+\n\n\[\.\.\. cut \.\.\.\]\n\n$/, "minified JSON or one long line is cut mid-line, not dropped");
+	assert.ok(rendered.length > MAX_COMPLETION_REPORT_CHARS - 100, "with no tail, the head takes the whole budget");
+
+	const early = boundCompletionSurface(`a\n${"y".repeat(20_000)}\nb`, "cut");
+	assert.ok(early.startsWith(`a\n${"y".repeat(100)}`), "a line break near the start does not empty the head");
+
+	const pairs = boundCompletionSurface("😀".repeat(10_000), "cut");
+	assert.doesNotMatch(pairs, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/, "no surrogate pair is split");
+});
+
+test("bounding fenced text never leaves a line of it unquoted", () => {
+	for (const body of ["x".repeat(20_000), `${"x".repeat(20_000)}\n${"z".repeat(30)}`, "line\n".repeat(5_000)]) {
+		const lines = boundCompletionSurface(fenceUntrusted(body)).split("\n");
+		const [header, ...rest] = lines;
+		assert.match(header ?? "", /untrusted/);
+		for (const line of rest) assert.ok(line === "" || line.startsWith("> ") || /^\[\.\.\. .* \.\.\.\]$/.test(line), `unquoted line: ${line.slice(0, 40)}`);
+	}
+});
+
 test("full run output prefers the result, then progress, then error", () => {
 	assert.equal(getFullRunOutput(run({ result: { ok: true, output: "complete" } as NonNullable<AsyncRun["result"]> })), "complete");
 	assert.equal(getFullRunOutput(run({ progress: { output: "partial", turns: 1, tokens: 1 } })), "partial");

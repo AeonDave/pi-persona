@@ -12,8 +12,9 @@
  *   - Text APPENDED to the conversation TAIL (a tool result, a delivered message) is written once
  *     and never re-sent as the provider's cached prefix, so precision there is free —
  *     {@link formatDuration} and {@link peerSentLabel} may say "2m 5s".
- *   - Text in the SYSTEM PROMPT is re-sent every turn and IS the cached prefix. The session anchor
- *     therefore uses a deliberately coarse ladder ({@link sessionElapsedLabel}) that steps a couple
+ *   - Text in the SYSTEM PROMPT is part of the cached prefix: each change to its section is a
+ *     transcript patch, and a model without mid-conversation system messages then re-reads the
+ *     whole prompt uncached. The session anchor therefore uses a deliberately coarse ladder ({@link sessionElapsedLabel}) that steps a couple
  *     of dozen times a DAY. The fresh current clock is delivered separately in the per-run tail, so
  *     it can carry seconds without invalidating the cached system prefix. The companion
  *     pi-persona-mind module makes the same trade for its stable age reading.
@@ -102,8 +103,8 @@ export function peerSentLabel(ts: unknown, now: number): string {
 }
 
 /**
- * The session anchor's elapsed reading — COARSE on purpose, because it is re-sent every turn as
- * part of the cached system prefix.
+ * The session anchor's elapsed reading — COARSE on purpose, because every step changes its prompt
+ * section, which is part of the cached system prefix.
  *
  * The ladder: one bucket for the first quarter hour, then quarter hours to the first hour, then
  * whole hours, then days-plus-hours. Worst case for a DAY of continuous work is 27 changes (3
@@ -170,7 +171,7 @@ export function buildClockSnapshot(now: number, local?: ClockSnapshotLocal): str
  * The one-line session time anchor for the cached system prompt, or undefined when there is no
  * believable start to report.
  *
- * WHY the system prompt: the prompt is re-composed and re-sent every turn rather than summarized,
+ * WHY the system prompt: prompt sections are carried across compaction rather than summarized,
  * so an anchor placed there cannot be compacted away — the same fact placed in the conversation
  * tail would be. WHY the header's timestamp: it is the first entry of the append-only session file,
  * so after `/resume` it is still the ORIGINAL start. That is what makes this answer "how long have

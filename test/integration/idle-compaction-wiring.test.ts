@@ -64,7 +64,7 @@ async function fixture(option: "env" | "saved" | "off") {
 	return {
 		compactions, messages, hooks,
 		async episode() {
-			await fire("before_agent_start", { messageType: "user", prompt: "offline work", systemPrompt: "BASE" });
+			await fire("before_agent_start", { messageType: "user", prompt: "offline work", systemPrompt: "BASE", systemPromptOptions: { sections: {} } });
 			await fire("agent_start");
 			await fire("agent_settled");
 		},

@@ -356,7 +356,8 @@ export function validReloadInboundContext(value: unknown): value is InboundConte
  *  computes the SAME numbering for one live set; the numbering is NOT stable across time, since
  *  it is recomputed from the CURRENT live set and a group that loses a member gives up its
  *  suffixes. That is precisely why `target` (session-pinned) rides along with every label and is
- *  what routing uses. Never mutates the stored `.name`. */
+ *  what routing uses. Never mutates the stored `.name`. Peers come back in display-name order, so
+ *  every reader (the supervisor's prompt section, `exocom_list`) sees one live set the same way. */
 function dedupeDisplayNames(peers: RegistryEntry[]): DisplayPeer[] {
 	const byName = new Map<string, RegistryEntry[]>();
 	for (const p of peers) {
@@ -369,11 +370,13 @@ function dedupeDisplayNames(peers: RegistryEntry[]): DisplayPeer[] {
 			out.push({ ...group[0]!, displayName: group[0]!.name, target: qualifiedTarget(group[0]!) });
 			continue;
 		}
-		const ordered = [...group].sort((a, b) => (a.session_id < b.session_id ? -1 : a.session_id > b.session_id ? 1 : 0));
+		const ordered = [...group].sort((a, b) => compareText(a.session_id, b.session_id));
 		ordered.forEach((p, i) => out.push({ ...p, displayName: i === 0 ? p.name : `${p.name}#${i + 1}`, target: qualifiedTarget(p) }));
 	}
-	return out;
+	return out.sort((a, b) => compareText(a.displayName, b.displayName) || compareText(a.session_id, b.session_id));
 }
+
+const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 export class ExocomPlane {
 	private readonly deps: ExocomPlaneDeps;

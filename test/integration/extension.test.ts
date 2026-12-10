@@ -16,6 +16,8 @@ import { sanitizeTerminalText } from "../../src/ui/presentation.ts";
 import { AgentTree, inFlightAgentCount } from "../../src/ui/agent-tree.ts";
 import { ACTIVITY_EVENT, COMPANION_EVENT, MEMORY_OWNER_EVENT, type CompanionPresence, type CompanionMemoryOwner } from "../../src/core/companion.ts";
 import { MIND_WORKER_EVENT, type MindWorkerResponse } from "../../src/extension/mind-worker.ts";
+import { MANDATORY_HANDOFF_CUSTOM_TYPE, mandatoryHandoff } from "../../src/extension/mandatory-handoff.ts";
+import { DEFERRED_INPUT_CUSTOM_TYPE } from "../../src/ui/session-cards.ts";
 import { WakeRows } from "../../src/ui/wake-rows.ts";
 import type { MonitorEvent, MonitorOutput } from "../../src/core/monitor.ts";
 import piPersona, {
@@ -164,6 +166,27 @@ function makeMockPi(storage?: SessionManager, messageSent?: (message: unknown) =
 			if (!h) throw new Error(`no hook: ${ev}`);
 			return h(...args);
 		},
+		/** A run start the way Pi's runner performs one: chained prompt options with an empty section map,
+		 *  resolved to the prompt the model receives. That is the handler's forced text when it returns one,
+		 *  else the base (or a replace persona's opening) and each section in insertion order, XML-wrapped. */
+		startRun: (event: Record<string, unknown>, ctx: unknown) => {
+			const h = hooks.before_agent_start;
+			if (!h) throw new Error("no hook: before_agent_start");
+			const options = (event.systemPromptOptions ?? { sections: {} }) as { customPrompt?: string; forceSystemPrompt?: string; sections: Record<string, string> };
+			const base = typeof event.systemPrompt === "string" ? event.systemPrompt : "BASE";
+			const result = (h({ messageType: "user", ...event, systemPrompt: base, systemPromptOptions: options }, ctx) ?? {}) as {
+				systemPrompt?: string;
+				message?: { customType: string; content: string; display?: boolean };
+			};
+			const rendered = [options.customPrompt ?? base, ...Object.entries(options.sections).map(([name, text]) => `<${name}>\n${text}\n</${name}>`)].join("\n\n");
+			return {
+				prompt: result.systemPrompt ?? rendered,
+				sections: { ...options.sections },
+				customPrompt: options.customPrompt,
+				forced: result.systemPrompt !== undefined,
+				message: result.message,
+			};
+		},
 		cmd: (name: string, args: string, ctx: unknown) => {
 			const c = commands[name];
 			if (!c) throw new Error(`no command: ${name}`);
@@ -174,6 +197,21 @@ function makeMockPi(storage?: SessionManager, messageSent?: (message: unknown) =
 	};
 }
 
+/** The mandated-orchestration hand-off: one hidden message queued for the run's starting messages. */
+function orchestrationHandoffs(m: ReturnType<typeof makeMockPi>): Array<{ message: { customType?: string; content?: unknown; display?: boolean }; options: unknown }> {
+	return m.sentMessages()
+		.map((sent) => sent as { message: { customType?: string; content?: unknown; display?: boolean }; options: unknown })
+		.filter(({ message }) => message.customType === MANDATORY_HANDOFF_CUSTOM_TYPE);
+}
+
+function orchestrationHandoff(m: ReturnType<typeof makeMockPi>): string {
+	const sent = orchestrationHandoffs(m);
+	assert.equal(sent.length, 1, "exactly one hand-off");
+	assert.deepEqual(sent[0]!.options, { deliverAs: "nextTurn" });
+	assert.equal(sent[0]!.message.display, false);
+	return String(sent[0]!.message.content);
+}
+
 test("fresh clock context reaches every run without changing the cached system prefix", async () => {
 	const m = makeMockPi();
 	piPersona(m.pi);
@@ -181,13 +219,13 @@ test("fresh clock context reaches every run without changing the cached system p
 	await m.fire("session_start", {}, ctx);
 	const clock = mock.method(Date, "now", () => Date.parse("2026-09-06T10:00:00Z"));
 	try {
-		const first = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx);
+		const first = m.startRun({ systemPrompt: "BASE" }, ctx);
 		clock.mock.mockImplementation(() => Date.parse("2026-09-06T10:00:25Z"));
-		const second = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx);
-		assert.match(first.message.content, /2026-09-06T10:00:00/);
-		assert.match(second.message.content, /2026-09-06T10:00:25/);
-		assert.equal(first.message.display, false);
-		assert.equal(first.systemPrompt, second.systemPrompt);
+		const second = m.startRun({ systemPrompt: "BASE" }, ctx);
+		assert.match(first.message?.content ?? "", /2026-09-06T10:00:00/);
+		assert.match(second.message?.content ?? "", /2026-09-06T10:00:25/);
+		assert.equal(first.message?.display, false);
+		assert.deepEqual(first.sections, second.sections, "the precise clock never touches the prompt sections");
 	} finally { clock.mock.restore(); await m.fire("session_shutdown", {}, ctx); }
 });
 
@@ -332,7 +370,7 @@ test("switching to a persona without bash stops its monitors and hides command-w
 		assert.equal((await tool.execute("watch", { action: "arm", command: process.execPath, args: ["-e", "setInterval(() => {}, 1000)"], label: "pending" }, undefined, undefined, ctx)).details.ok, true);
 		await m.cmd("persona", "observer-only", ctx);
 		assert.equal((await tool.execute("list", { action: "list" }, undefined, undefined, ctx)).details.count, 0);
-		const prompt = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt;
+		const prompt = m.startRun({ systemPrompt: "BASE" }, ctx).prompt;
 		assert.doesNotMatch(prompt, /monitor watches a job/);
 		assert.match(prompt, /timer now/);
 		assert.equal((await tool.execute("denied", { action: "arm", command: process.execPath, label: "blocked" }, undefined, undefined, ctx)).details.ok, false);
@@ -720,7 +758,7 @@ test("the delegation brief refreshes model candidates only on base-model changes
 	await m.fire("session_start", undefined, ctx);
 	await m.cmd("persona", "dev", ctx);
 	reads = 0;
-	const candidates = () => String(m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt).split("\n").find((line) => line.startsWith("Cached current-provider candidates")) ?? "";
+	const candidates = () => String(m.startRun({ systemPrompt: "BASE" }, ctx).prompt).split("\n").find((line) => line.startsWith("Cached current-provider candidates")) ?? "";
 	assert.match(candidates(), /openai\/gpt-6\.1-sol/);
 	assert.doesNotMatch(candidates(), /zai\//, "the initial shortlist belongs to the current provider");
 	assert.equal(reads, 1, "repeat turns reuse one snapshot");
@@ -783,7 +821,7 @@ test("a suspended model refresh cannot invalidate a newer cache through live con
 				try {
 					await m.fire("session_start", undefined, ctx);
 					await m.cmd("persona", "dev", ctx);
-					const candidates = () => String(m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt).split("\n").find((line) => line.startsWith("Cached current-provider candidates")) ?? "";
+					const candidates = () => String(m.startRun({ systemPrompt: "BASE" }, ctx).prompt).split("\n").find((line) => line.startsWith("Cached current-provider candidates")) ?? "";
 					assert.match(candidates(), /mine\/family-1\.1-fast/);
 					commandRun = Promise.resolve(m.cmd(command, command === "persona" ? "models" : "", ctx));
 					await waitUntil(() => refreshStarted, "the manual refresh to suspend");
@@ -834,7 +872,7 @@ test("manual model refresh invalidates cached candidates even after a partial pr
 		} };
 		await m.fire("session_start", undefined, ctx);
 		await m.cmd("persona", "dev", ctx);
-		const candidates = () => String(m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt).split("\n").find((line) => line.startsWith("Cached current-provider candidates")) ?? "";
+		const candidates = () => String(m.startRun({ systemPrompt: "BASE" }, ctx).prompt).split("\n").find((line) => line.startsWith("Cached current-provider candidates")) ?? "";
 		assert.match(candidates(), /mine\/family-1\.1-fast/);
 		await m.cmd(command, command === "persona" ? "models" : "", ctx);
 		assert.match(candidates(), /mine\/family-1\.2-fast/, "the next brief must use the refreshed provider snapshot");
@@ -862,7 +900,7 @@ test("brief and nudge both hide candidate discovery when models is inactive or d
 		await m.cmd("persona", denied ? "catalog-denied" : "dev", ctx);
 		if (denied) m.pi.setActiveTools([...m.activeToolNames(), "models"]); // host activation cannot bypass persona denial
 		reads = 0;
-		const prompt = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt;
+		const prompt = m.startRun({ systemPrompt: "BASE" }, ctx).prompt;
 		assert.doesNotMatch(prompt, /Cached current-provider candidates/);
 		const heavy = { toolName: "read", content: [{ type: "text", text: "x".repeat(2000) }] };
 		let patch: { content?: Array<{ text?: string }> } | undefined;
@@ -1432,7 +1470,7 @@ test("an over-budget context reading is clamped at the producer, not dropped at 
 		getContextUsage: () => ({ percent: 104 }),
 	};
 	await m.fire("session_start", undefined, ctx);
-	m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx);
+	m.startRun({ systemPrompt: "BASE" }, ctx);
 	await m.fire("session_shutdown", {}, ctx);
 
 	const events = readTelemetryEvents(cwd);
@@ -1923,8 +1961,23 @@ test("a mandated orchestration stays inline (its ruling is the first answer) and
 	await input;
 
 	assert.equal(started, 3, "the run-level stop ended the strategy: no later round convened");
-	const prompt = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt as string;
-	assert.match(prompt, /mandated multi-agent orchestration was CANCELLED/i, "inline, and reported as cancelled in the first answer's prompt");
+	assert.deepEqual(orchestrationHandoffs(m), [], "a session that has shut down is handed nothing");
+});
+
+test("the mandated hand-off keeps its verdict and receipt outside the fence and bounds the report", () => {
+	const text = mandatoryHandoff({
+		label: "magi", ok: true, output: "line of output\n".repeat(5_000), resultReceipt: { ref: "result:7", storage: "session-entry" },
+	});
+	assert.match(text, /^\[orchestration: magi\] The mandated multi-agent orchestration was run on the user's request/);
+	assert.match(text, /orchestration report truncated at 12000 characters; the saved result named below holds all of it/);
+	assert.match(text, /Read with intercom \{ action:"result", ref:"result:7" \}\.$/, "the receipt closes the message, outside the fence");
+	assert.ok(text.length <= MAX_COMPLETION_REPORT_CHARS, `bounded like every completion surface (75,000 characters in), got ${text.length}`);
+
+	for (const resultReceipt of [{ warning: "Terminal report not archived (disk full)." }, { ref: "result:8", storage: "session-entry" as const, truncated: true }]) {
+		const unsaved = mandatoryHandoff({ label: "magi", ok: true, output: "line of output\n".repeat(5_000), resultReceipt });
+		assert.match(unsaved, /orchestration report truncated at 12000 characters ?\.\.\.\]/, "no whole copy is promised");
+		assert.doesNotMatch(unsaved, /holds all of it/);
+	}
 });
 
 test("renderOperatorResult fences the output and bounds it like a completion", () => {
@@ -2715,7 +2768,7 @@ test("activation upgrades an exact known-pristine seeded persona before discover
 		const ctx = { ...base, hasUI: true };
 		await m.fire("session_start", undefined, ctx);
 		await m.cmd("persona", "dev", ctx);
-		const prompt = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt;
+		const prompt = m.startRun({ systemPrompt: "BASE" }, ctx).prompt;
 		assert.doesNotMatch(prompt, /OLD BEHAVIOR THAT MUST NOT LOAD/);
 		assert.doesNotMatch(fs.readFileSync(target, "utf8"), /OLD BEHAVIOR THAT MUST NOT LOAD/);
 
@@ -2896,16 +2949,16 @@ test("/persona activates a persona and before_agent_start injects its prompt", a
 
 	// With agents installed even a persona-less turn carries the delegation brief (soft
 	// discovery), but no standing hand-off mandate — that needs an active persona.
-	const bare = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx);
-	assert.match(bare.systemPrompt, /\[pi-persona\] Sub-agents:/, "no persona ⇒ discovery brief");
-	assert.doesNotMatch(bare.systemPrompt, /You are the supervisor: you own the objective/, "no persona ⇒ no standing mandate");
+	const bare = m.startRun({ systemPrompt: "BASE" }, ctx);
+	assert.match(bare.prompt, /\[pi-persona\] Sub-agents:/, "no persona ⇒ discovery brief");
+	assert.doesNotMatch(bare.prompt, /You are the supervisor: you own the objective/, "no persona ⇒ no standing mandate");
 
 	await m.cmd("persona", "dev", ctx);
-	const injected = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx);
-	assert.match(injected.systemPrompt, /BASE/);
-	assert.match(injected.systemPrompt, /You are Dev\./);
+	const injected = m.startRun({ systemPrompt: "BASE" }, ctx);
+	assert.match(injected.prompt, /BASE/);
+	assert.match(injected.prompt, /You are Dev\./);
 	// An active persona upgrades the soft discovery brief to the STANDING hand-off default.
-	assert.match(injected.systemPrompt, /You are the supervisor: you own the objective/, "active persona ⇒ standing mandate");
+	assert.match(injected.prompt, /You are the supervisor: you own the objective/, "active persona ⇒ standing mandate");
 });
 
 test("/persona none is not an off alias; /persona off remains the explicit deactivation command", async () => {
@@ -2918,9 +2971,9 @@ test("/persona none is not an off alias; /persona off remains the explicit deact
 		notes.length = 0;
 		await m.cmd("persona", "none", ctx);
 		assert.match(notes.join("\n"), /"none" not found/);
-		assert.match(m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt, /You are Dev\./);
+		assert.match(m.startRun({ systemPrompt: "BASE" }, ctx).prompt, /You are Dev\./);
 		await m.cmd("persona", "off", ctx);
-		assert.doesNotMatch(m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt, /You are Dev\./);
+		assert.doesNotMatch(m.startRun({ systemPrompt: "BASE" }, ctx).prompt, /You are Dev\./);
 		assert.match(notes.join("\n"), /persona: cleared/);
 	} finally {
 		await m.fire("session_shutdown", undefined, ctx);
@@ -2949,7 +3002,7 @@ test("/persona restore overwrites bundled definitions while retaining custom pip
 			assert.equal(fs.readFileSync(path.join(agentsDir, "pippo.md"), "utf8"), pippo);
 			assert.equal(fs.readFileSync(path.join(agentsDir, "pluto.md"), "utf8"), pluto);
 			assert.equal(fs.readFileSync(path.join(agentsDir, "dev.md"), "utf8"), fs.readFileSync(path.join(REPO_ROOT, "personas", "dev.md"), "utf8"));
-			const prompt = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt;
+			const prompt = m.startRun({ systemPrompt: "BASE" }, ctx).prompt;
 			assert.match(prompt, /CUSTOM_PIPPO_UNCHANGED/);
 			assert.match(prompt, /pluto — Custom preserved worker/);
 			await m.cmd("persona", "list", ctx);
@@ -2973,10 +3026,10 @@ test("the brief teaches council only to a persona that can call it", async () =>
 	const { ctx } = makeCtx(cwd);
 	await m.fire("session_start", undefined, ctx);
 	await m.cmd("persona", "all-methods", ctx);
-	const full = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt as string;
+	const full = m.startRun({ systemPrompt: "BASE" }, ctx).prompt as string;
 	assert.match(full, /by problem class/);
 	await m.cmd("persona", "no-methods", ctx);
-	const limited = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt as string;
+	const limited = m.startRun({ systemPrompt: "BASE" }, ctx).prompt as string;
 	assert.match(limited, /You are the supervisor: you own the objective/);
 	assert.doesNotMatch(limited, /by problem class|contested fork/, "no method is taught that the capability gate would refuse");
 });
@@ -2995,7 +3048,7 @@ test("a custom persona opts into delegation policy behavior through frontmatter,
 	await m.fire("session_start", undefined, ctx);
 	await m.cmd("persona", "my-red-supervisor", ctx);
 
-	const prompt = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt;
+	const prompt = m.startRun({ systemPrompt: "BASE" }, ctx).prompt;
 	for (const field of ["scopeRoe", "position", "constraints", "requiredArtifacts", "stopConditions"]) {
 		assert.match(prompt, new RegExp(`\\b${field}\\b`), `custom policy did not inject ${field}`);
 	}
@@ -4316,12 +4369,12 @@ test("before_agent_start filters the brief roster to the persona's delegate allo
 	await m.fire("session_start", undefined, ctx);
 	await m.cmd("persona", "locked", ctx); // delegate: { allow: [scout] }
 
-	const injected = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx);
-	assert.match(injected.systemPrompt, /\[pi-persona\] Sub-agents:/);
-	assert.match(injected.systemPrompt, /- scout\b/, "the one allowed target is listed");
-	assert.match(injected.systemPrompt, /scout.*\[tools=read,grep,find,ls,code_outline\]/, "the live roster exposes the target's effective tool grant");
-	assert.doesNotMatch(injected.systemPrompt, /- reviewer\b/, "a filtered-out agent is not listed");
-	assert.doesNotMatch(injected.systemPrompt, /- operator\b/, "a filtered-out agent is not listed");
+	const injected = m.startRun({ systemPrompt: "BASE" }, ctx);
+	assert.match(injected.prompt, /\[pi-persona\] Sub-agents:/);
+	assert.match(injected.prompt, /- scout\b/, "the one allowed target is listed");
+	assert.match(injected.prompt, /scout.*\[tools=read,grep,find,ls,code_outline\]/, "the live roster exposes the target's effective tool grant");
+	assert.doesNotMatch(injected.prompt, /- reviewer\b/, "a filtered-out agent is not listed");
+	assert.doesNotMatch(injected.prompt, /- operator\b/, "a filtered-out agent is not listed");
 });
 
 test("tool_call gating blocks delegation outside a restrictive project persona's allowlist", async () => {
@@ -4456,7 +4509,7 @@ test("the f8 shortcut cycles into a persona", async () => {
 	const { ctx } = makeCtx(os.tmpdir());
 	await m.fire("session_start", undefined, ctx);
 	await m.fireShortcut(ctx);
-	assert.notEqual(m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx), undefined);
+	assert.notEqual(m.startRun({ systemPrompt: "BASE" }, ctx), undefined);
 });
 
 test("persistence: /persona writes the selection and a fresh session restores it", async () => {
@@ -4477,9 +4530,9 @@ test("persistence: /persona writes the selection and a fresh session restores it
 		piPersona(m2.pi);
 		const c2 = makeCtx(os.tmpdir());
 		await m2.fire("session_start", undefined, c2.ctx); // restores from disk
-		const injected = m2.fire("before_agent_start", { systemPrompt: "BASE" }, c2.ctx);
+		const injected = m2.startRun({ systemPrompt: "BASE" }, c2.ctx);
 		assert.notEqual(injected, undefined, "the remembered persona is restored");
-		assert.match(injected.systemPrompt, /MAGI/);
+		assert.match(injected.prompt, /MAGI/);
 	} finally {
 		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
 		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
@@ -4560,13 +4613,13 @@ test("persona transitions serialize F8, off and startup, and shutdown revokes qu
 					assert.equal(model.id, "x");
 					assert.equal(thinking, "low");
 					assert.equal(remembered, "alpha", "a missing queued selection cannot clear the current persona");
-					assert.match(m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt, /alpha transition prompt/);
+					assert.match(m.startRun({ systemPrompt: "BASE" }, ctx).prompt, /alpha transition prompt/);
 					assert.ok(notes.some((note) => /beta.*not found/.test(note)), "removal is an explicit selection error");
 				} else {
 					assert.equal(model.id, scenario === "reload" ? "z" : "y");
 					assert.equal(thinking, scenario === "reload" ? "xhigh" : "high");
 					assert.equal(remembered, "beta");
-					assert.match(m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt, /beta transition prompt/);
+					assert.match(m.startRun({ systemPrompt: "BASE" }, ctx).prompt, /beta transition prompt/);
 					assert.ok(m.activeToolNames().includes("write"));
 					assert.ok(!m.activeToolNames().includes("read"));
 					if (scenario === "reload") assert.ok(notes.some((note) => note === "persona: Updated beta active"));
@@ -5236,7 +5289,8 @@ test("mandatory orchestration keeps the existing success hand-off wording for an
 	await m.cmd("persona", "successful-orchestration-persona", ctx);
 
 	await m.fire("input", { type: "input", source: "interactive", text: "run the required strategy", streamingBehavior: "followUp" }, ctx);
-	const prompt = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt;
+	const prompt = orchestrationHandoff(m);
+	assert.doesNotMatch(m.startRun({ systemPrompt: "BASE" }, ctx).prompt, /mandated multi-agent orchestration/, "the ruling never enters the system prompt");
 
 	assert.match(prompt, /produced the result below\. Present and build on it as your answer — do not re-run it/);
 	assert.doesNotMatch(prompt, /FAILED or remained unresolved/);
@@ -5269,7 +5323,8 @@ test("critic-loop exhaustion stays failed across the mandatory-orchestration bou
 	await m.cmd("persona", "mandatory-critic-persona", ctx);
 
 	await m.fire("input", { type: "input", source: "interactive", text: "produce verified work", streamingBehavior: "followUp" }, ctx);
-	const prompt = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt;
+	const prompt = orchestrationHandoff(m);
+	assert.doesNotMatch(m.startRun({ systemPrompt: "BASE" }, ctx).prompt, /mandated multi-agent orchestration/, "the ruling never enters the system prompt");
 
 	assert.match(prompt, /FAILED or remained unresolved/);
 	assert.match(prompt, /UNRESOLVED CRITIQUE/);
@@ -5307,7 +5362,8 @@ test("an aborted mandatory orchestration is reported as cancelled and never told
 	await m.cmd("persona", "mandatory-abort-persona", ctx);
 
 	await m.fire("input", { type: "input", source: "interactive", text: "start then stop", streamingBehavior: "followUp" }, ctx);
-	const prompt = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt;
+	const prompt = orchestrationHandoff(m);
+	assert.doesNotMatch(m.startRun({ systemPrompt: "BASE" }, ctx).prompt, /mandated multi-agent orchestration/, "the ruling never enters the system prompt");
 
 	assert.match(prompt, /mandated multi-agent orchestration was CANCELLED/i);
 	assert.match(prompt, /do not resume or re-run it unless the user explicitly asks/i);
@@ -6510,7 +6566,7 @@ test("direct-first work and unreachable delegates suppress sweep reminders while
 		for (const name of ["direct", "unreachable"]) {
 			await m.cmd("persona", name, ctx);
 			const userTurn = { messageType: "user", prompt: "Prepare the plan.", systemPrompt: "BASE" };
-			const prompt = m.fire("before_agent_start", userTurn, ctx).systemPrompt;
+			const prompt = m.startRun(userTurn, ctx).prompt;
 			if (name === "direct") assert.match(prompt, /work directly by default/i);
 			else assert.match(prompt, /allows none/);
 			const baseline = m.entries().length;
@@ -7877,7 +7933,7 @@ test("--exocom=<code> joins another workspace while advertising the Pi's real wo
 			}, undefined, undefined, corpusCtx),
 			/external workspace.*cannot claim/i,
 		);
-		const brief = corpus.fire("before_agent_start", { systemPrompt: "BASE" }, corpusCtx).systemPrompt as string;
+		const brief = corpus.startRun({ systemPrompt: "BASE" }, corpusCtx).prompt as string;
 		assert.match(brief, /joined workspace/i);
 		assert.match(brief, /different files.*inspect files in your own workspace/i);
 		assert.match(brief, /cannot claim its home paths/i);
@@ -8240,10 +8296,9 @@ test("an exocom registry read failure does not abort before_agent_start", async 
 		ExocomPlane.prototype.listPeers = () => {
 			throw new Error("registry read failed");
 		};
-		const turn = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx);
-		assert.ok(turn, "the hook still returns a prompt update");
-		assert.match(turn.systemPrompt, /^BASE/, "Pi's base prompt still reaches the model");
-		assert.doesNotMatch(turn.systemPrompt, /exocom peers/, "a registry failure skips only peer awareness");
+		const turn = m.startRun({ systemPrompt: "BASE" }, ctx);
+		assert.match(turn.prompt, /^BASE/, "Pi's base prompt still reaches the model");
+		assert.doesNotMatch(turn.prompt, /exocom peers/, "a registry failure skips only peer awareness");
 	} finally {
 		ExocomPlane.prototype.listPeers = originalListPeers;
 		await m.fire("session_shutdown", undefined, ctx);
@@ -8394,7 +8449,7 @@ test("a persona that cannot call exocom_answer leaves Exocom instead of advertis
 		assert.ok(fs.existsSync(entry), "denying only naming does not remove a peer that can settle asks");
 		assert.ok(!m.activeToolNames().includes("exocom_name"), "the targeted naming deny remains active");
 		assert.ok(m.activeToolNames().includes("exocom_answer"), "a protocol closer remains callable");
-		const prompt = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt as string;
+		const prompt = m.startRun({ systemPrompt: "BASE" }, ctx).prompt as string;
 		assert.doesNotMatch(prompt, /FIRST action.*exocom_name/is, "the system prompt never orders a denied tool");
 		const identityContext = m.fire("context", { messages: [] }, ctx);
 		assert.doesNotMatch(JSON.stringify(identityContext.messages), /call (?:agent_name|exocom_name)/, "standalone naming cannot bypass a denied Exocom name");
@@ -8850,14 +8905,14 @@ test("runtime metadata guidance survives resume without adding acknowledgement t
 		await m.fire("session_start", {}, ctx);
 		for (const persona of ["off", "dev", "off"]) {
 			await m.cmd("persona", persona, ctx);
-			const first = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx);
-			const second = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx);
-			assert.match(first.systemPrompt, /\[pi-persona\] Runtime context/);
-			assert.match(first.systemPrompt, /Do not repeat identity confirmations/);
-			assert.match(first.systemPrompt, /skill-prefetch/);
-			assert.match(first.systemPrompt, /explicitly asks/);
-			assert.equal(first.systemPrompt.split("[pi-persona] Runtime context").length - 1, 1);
-			assert.equal(first.systemPrompt, second.systemPrompt, "unchanged runtime guidance is cache-stable");
+			const first = m.startRun({ systemPrompt: "BASE" }, ctx);
+			const second = m.startRun({ systemPrompt: "BASE" }, ctx);
+			assert.match(first.prompt, /\[pi-persona\] Runtime context/);
+			assert.match(first.prompt, /Do not repeat identity confirmations/);
+			assert.match(first.prompt, /skill-prefetch/);
+			assert.match(first.prompt, /explicitly asks/);
+			assert.equal(first.prompt.split("[pi-persona] Runtime context").length - 1, 1);
+			assert.deepEqual(first.sections, second.sections, "unchanged runtime guidance is cache-stable");
 			assert.doesNotMatch(JSON.stringify(first.message), /Copper-Kite|identity|skill-prefetch/, "guidance must not become a new user-like message");
 			for (let i = 0; i < 5; i++) {
 				const result = m.fire("context", { messages: history }, ctx);
@@ -8884,15 +8939,108 @@ test("runtime metadata guidance also reaches custom append and replace personas"
 		await m.fire("session_start", {}, ctx);
 		for (const mode of ["append", "replace"]) {
 			await m.cmd("persona", `protocol-${mode}`, ctx);
-			const prompt = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt;
-			assert.match(prompt, /CUSTOM PROTOCOL PERSONA/);
-			assert.equal(prompt.includes("BASE"), mode === "append");
-			assert.match(prompt, /\[pi-persona\] Runtime context/);
-			assert.match(prompt, /Perform required setup once/);
-			assert.match(prompt, /questions still need attention/);
+			const run = m.startRun({ systemPrompt: "BASE" }, ctx);
+			// A replace body opens the prompt in place of Pi's preamble; an append body is its own section.
+			assert.equal(run.customPrompt, mode === "replace" ? "CUSTOM PROTOCOL PERSONA." : undefined);
+			assert.equal(run.sections.persona, mode === "append" ? "CUSTOM PROTOCOL PERSONA." : undefined);
+			assert.equal(run.forced, false, "pi-persona contributes sections and never replaces Pi's prompt");
+			assert.match(run.sections.persona_runtime ?? "", /^\[pi-persona\] Runtime context/);
+			assert.match(run.prompt, /Perform required setup once/);
+			assert.match(run.prompt, /questions still need attention/);
 		}
 	} finally {
 		await m.fire("session_shutdown", {}, ctx);
+	}
+});
+
+test("a run's sections are the same whether a user or a custom message starts it", async () => {
+	const cwd = tempDir("pi-persona-run-trigger-");
+	fs.mkdirSync(path.join(cwd, ".pi", "agents"), { recursive: true });
+	fs.writeFileSync(path.join(cwd, ".pi", "agents", "steady.md"), "---\nname: steady\npersona: true\n---\nSteady persona.");
+	const m = makeMockPi();
+	const ctx = makeCtx(cwd).ctx;
+	piPersona(m.pi);
+	try {
+		await m.fire("session_start", {}, ctx);
+		await m.cmd("persona", "steady", ctx);
+		const user = m.startRun({ messageType: "user", prompt: "Do it." }, ctx);
+		const custom = m.startRun({ messageType: "custom", message: { role: "custom", customType: "pi-persona", content: "done", display: true } }, ctx);
+		// A background completion starts a custom run; any difference would patch the prompt on every one.
+		assert.deepEqual(custom.sections, user.sections);
+		assert.match(user.sections.persona_runtime ?? "", /select installed skills/);
+		assert.deepEqual(Object.keys(user.sections), ["persona", "persona_runtime", "persona_clock", "persona_delegation"]);
+	} finally {
+		await m.fire("session_shutdown", {}, ctx);
+	}
+});
+
+test("a prompt an earlier extension forced keeps pi-persona's sections appended to it", async () => {
+	const cwd = tempDir("pi-persona-forced-prompt-");
+	const agentsDir = path.join(cwd, ".pi", "agents");
+	fs.mkdirSync(agentsDir, { recursive: true });
+	fs.writeFileSync(path.join(agentsDir, "forced-replace.md"), "---\nname: forced-replace\npersona: true\nsystemPromptMode: replace\n---\nREPLACE BODY");
+	const m = makeMockPi();
+	const ctx = makeCtx(cwd).ctx;
+	piPersona(m.pi);
+	const forcedRun = () => {
+		const options: { forceSystemPrompt: string; sections: Record<string, string>; customPrompt?: string } = { forceSystemPrompt: "FORCED BY ANOTHER EXTENSION", sections: {} };
+		return { options, run: m.startRun({ systemPrompt: "FORCED BY ANOTHER EXTENSION", systemPromptOptions: options }, ctx) };
+	};
+	try {
+		await m.fire("session_start", {}, ctx);
+		const bare = forcedRun();
+		assert.equal(bare.run.forced, true);
+		assert.match(bare.run.prompt, /^FORCED BY ANOTHER EXTENSION\n\n<persona_runtime>\n\[pi-persona\] Runtime context/);
+		assert.deepEqual(bare.options.sections, {}, "sections Pi would not render are not written");
+
+		await m.cmd("persona", "forced-replace", ctx);
+		const replaced = forcedRun();
+		assert.match(replaced.run.prompt, /^FORCED BY ANOTHER EXTENSION\n\n<persona>\nREPLACE BODY\n<\/persona>\n\n<persona_runtime>/,
+			"a replace body cannot open a prompt that is already forced, so it follows it as the persona section");
+		assert.equal(replaced.options.customPrompt, undefined, "Pi would not render a custom prompt under a forced one");
+		assert.deepEqual(replaced.options.sections, {});
+	} finally {
+		await m.fire("session_shutdown", {}, ctx);
+		fs.rmSync(cwd, { recursive: true, force: true });
+	}
+});
+
+test("a deferred request is replayed with its own ruling, in one message", async () => {
+	const cwd = tempDir("pi-persona-mandatory-deferred-");
+	const personaPath = path.join(cwd, ".pi", "agents", "deferred-orchestration-persona.md");
+	fs.mkdirSync(path.dirname(personaPath), { recursive: true });
+	fs.writeFileSync(
+		personaPath,
+		"---\nname: deferred-orchestration-persona\npersona: true\norchestration:\n  mode: strategy\n  strategy: pipeline\n  roster: repair\n---\nDeferred lifecycle probe.",
+	);
+	const cap = captureEngineDeps();
+	const m = makeMockPi();
+	piPersona(m.pi, { engineFactories: cap.factories });
+	const { ctx: base } = makeCtx(cwd);
+	const ctx = { ...base, hasUI: true };
+	try {
+		await m.fire("session_start", undefined, ctx);
+		await m.cmd("persona", "deferred-orchestration-persona", ctx);
+		const queued = await m.fire("input", { type: "input", source: "interactive", text: "review the queued change", streamingBehavior: "followUp" }, { ...ctx, isIdle: () => false });
+		assert.deepEqual(queued, { action: "handled" });
+
+		await m.fire("agent_settled", { type: "agent_settled", aborted: false }, ctx);
+		const replays = m.sentMessages()
+			.map((sent) => sent as { message: { customType?: string; content?: unknown; display?: boolean; details?: unknown }; options: unknown })
+			.filter(({ message }) => message.customType === DEFERRED_INPUT_CUSTOM_TYPE);
+		assert.equal(replays.length, 1, "one replay");
+		const replay = replays[0]!;
+		assert.deepEqual(replay.options, { deliverAs: "followUp", triggerTurn: true });
+		assert.equal(replay.message.display, true);
+		assert.deepEqual(replay.message.details, { task: "review the queued change" }, "the card shows the request alone");
+		const content = String(replay.message.content);
+		assert.match(content, /^review the queued change\n\n\[orchestration: pipeline\] The mandated multi-agent orchestration was run/,
+			"a prompt typed meanwhile runs before the replay, so the ruling travels inside it");
+		assert.match(content, /stubbed/);
+		assert.equal(orchestrationHandoffs(m).length, 0, "no separate next-turn message another run could take");
+	} finally {
+		await m.fire("session_shutdown", undefined, ctx);
+		fs.rmSync(cwd, { recursive: true, force: true });
 	}
 });
 
@@ -8919,7 +9067,7 @@ test("evidence guidance is appended exactly once across persona and nudge modes"
 			try {
 				await m.fire("session_start", {}, ctx);
 				if (scenario.persona) await m.cmd("persona", scenario.persona, ctx);
-				const prompt = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt;
+				const prompt = m.startRun({ systemPrompt: "BASE" }, ctx).prompt;
 				assert.equal(prompt.split(EVIDENCE_GUIDANCE).length - 1, 1, `${scenario.label}: evidence guidance exactly once`);
 				assert.equal(prompt.split("[pi-persona] Runtime context").length - 1, 1, `${scenario.label}: runtime guidance exactly once`);
 				if (scenario.mode === "replace") {
@@ -8929,7 +9077,7 @@ test("evidence guidance is appended exactly once across persona and nudge modes"
 					assert.match(prompt, /BASE/);
 					assert.match(prompt, /CUSTOM APPEND PERSONA/);
 				}
-				assert.equal(JSON.stringify(m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).message ?? {}).includes(EVIDENCE_GUIDANCE), false, "guidance stays system-level, not a user-like message");
+				assert.equal(JSON.stringify(m.startRun({ systemPrompt: "BASE" }, ctx).message ?? {}).includes(EVIDENCE_GUIDANCE), false, "guidance stays system-level, not a user-like message");
 			} finally {
 				await m.fire("session_shutdown", {}, ctx);
 			}
@@ -8999,7 +9147,7 @@ test("the first inbound Exocom ask can name the session without settling its wor
 		}, undefined, undefined, ctxA);
 		const askId = (asked.details as { ask_id: string }).ask_id;
 
-		const constrained = b.fire("before_agent_start", { systemPrompt: "BASE" }, ctxB).systemPrompt as string;
+		const constrained = b.startRun({ systemPrompt: "BASE" }, ctxB).prompt as string;
 		assert.match(constrained, new RegExp(`ask_id=${askId}`), "the durable ask is the current obligation");
 		assert.match(constrained, /FIRST action.*exocom_name/is, "identity metadata is permitted before settling work");
 		// Real Pi custom-message wakes bypass before_agent_start. The context hook must
@@ -9019,9 +9167,9 @@ test("the first inbound Exocom ask can name the session without settling its wor
 			ok: true,
 			evidence: "settled",
 		}, undefined, undefined, ctxB);
-		const ready = b.fire("before_agent_start", { systemPrompt: "BASE" }, ctxB).systemPrompt as string;
+		const ready = b.startRun({ systemPrompt: "BASE" }, ctxB).prompt as string;
 		assert.doesNotMatch(ready, /FIRST action.*exocom_name/is, "settlement does not trigger a second identity");
-		const named = b.fire("before_agent_start", { systemPrompt: "BASE" }, ctxB).systemPrompt as string;
+		const named = b.startRun({ systemPrompt: "BASE" }, ctxB).prompt as string;
 		assert.doesNotMatch(named, /FIRST action.*exocom_name/is, "a chosen name ends the one-time bootstrap");
 		const peers = await (b.tool("exocom_list") as { execute: AnyFn }).execute("reply-list", {}, undefined, undefined, ctxB);
 		await (b.tool("exocom_send") as { execute: AnyFn }).execute("identity-reply", { target: peers.details.peers[0].target, message: "Completed the requested review." }, undefined, undefined, ctxB);
@@ -9215,7 +9363,7 @@ test("the exocom brief's conditional clauses are wired to the live run, not to a
 		}));
 
 		// headless (`makeCtx` is hasUI:false) — nobody to escalate to
-		const headless = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt;
+		const headless = m.startRun({ systemPrompt: "BASE" }, ctx).prompt;
 		assert.match(headless, /exocom peers/, "the peer brief is present at all");
 		assert.match(headless, /answer once and close it, or send nothing/, "a `pi -p` run still gets a performable stop action");
 		// Not /your human/ wholesale: the drift REFERENT legitimately names "your human's request"
@@ -9224,14 +9372,14 @@ test("the exocom brief's conditional clauses are wired to the live run, not to a
 
 		// interactive — the escalation has an addressee again
 		const uiCtx = { ...ctx, hasUI: true };
-		const interactive = m.fire("before_agent_start", { systemPrompt: "BASE" }, uiCtx).systemPrompt;
+		const interactive = m.startRun({ systemPrompt: "BASE" }, uiCtx).prompt;
 		assert.match(interactive, /escalate to your human only when the call is genuinely theirs/);
 		assert.match(interactive, /answer once and close it, or send nothing/, "the same performable action, plus an addressee");
 		assert.match(interactive, /Use a sub-agent for supervised work you own/, "an unrestricted run may hand supervised work off");
 
 		// bus without `delegate`: the hand-off clause must drop, the rest of the bound must not
 		await m.cmd("persona", "busonly", uiCtx);
-		const busOnly = m.fire("before_agent_start", { systemPrompt: "BASE" }, uiCtx).systemPrompt;
+		const busOnly = m.startRun({ systemPrompt: "BASE" }, uiCtx).prompt;
 		assert.match(busOnly, /exocom peers/, "the persona still holds the bus");
 		assert.doesNotMatch(busOnly, /goes to a sub-agent|Use a sub-agent for supervised work you own/, "a persona denied `delegate` is not told to hand off");
 		assert.match(busOnly, /no longer moves the work this turn is for/, "only the hand-off clause drops");
@@ -9284,11 +9432,11 @@ test("the exocom hand-off follows reachable delegate TARGETS, not merely holding
 		}));
 
 		await m.cmd("persona", "widedel", uiCtx);
-		const reachable = m.fire("before_agent_start", { systemPrompt: "BASE" }, uiCtx).systemPrompt;
+		const reachable = m.startRun({ systemPrompt: "BASE" }, uiCtx).prompt;
 		assert.match(reachable, /Use a sub-agent for supervised work you own/, "`scout` is installed and allowed — the hand-off is real");
 
 		await m.cmd("persona", "narrowdel", uiCtx);
-		const unreachable = m.fire("before_agent_start", { systemPrompt: "BASE" }, uiCtx).systemPrompt;
+		const unreachable = m.startRun({ systemPrompt: "BASE" }, uiCtx).prompt;
 		assert.match(unreachable, /exocom peers/, "the persona still holds the bus");
 		assert.doesNotMatch(
 			unreachable,
@@ -9334,7 +9482,7 @@ test("with no persona and an empty registry the exocom brief offers no sub-agent
 			heartbeat_at: new Date().toISOString(),
 		}));
 
-		const brief = m.fire("before_agent_start", { systemPrompt: "BASE" }, uiCtx).systemPrompt;
+		const brief = m.startRun({ systemPrompt: "BASE" }, uiCtx).prompt;
 		assert.match(brief, /exocom peers/, "peers are live whether or not anything is installed");
 		assert.doesNotMatch(brief, /goes to a sub-agent|Use a sub-agent for supervised work you own/, "nothing is installed — `delegate` would fail 'unknown agent'");
 		assert.match(brief, /no longer moves the work this turn is for/, "only the hand-off clause drops");
@@ -9366,9 +9514,11 @@ test("the peer roster carries display-deduped call-signs and each peer's special
 	try {
 		piPersona(m.pi);
 		await m.fire("session_start", undefined, ctx);
-		// Two live peers that chose the SAME call-sign, plus one that did not. Ties break on
+		// Two live peers that chose the SAME call-sign, plus two that did not. Ties break on
 		// `session_id`, so `xroster-peer-a` keeps "orion" and `xroster-peer-b` becomes "orion#2".
+		// `xroster-peer-0` sorts first by session but last by name: the section lists peers by name.
 		for (const [session, name, persona] of [
+			["xroster-peer-0", "zeta", "tester"],
 			["xroster-peer-a", "orion", "dev"],
 			["xroster-peer-b", "orion", "reviewer"],
 			["xroster-peer-c", "vega", "writer"],
@@ -9384,7 +9534,14 @@ test("the peer roster carries display-deduped call-signs and each peer's special
 			}));
 		}
 
-		const brief = m.fire("before_agent_start", { systemPrompt: "BASE" }, uiCtx).systemPrompt;
+		const run = m.startRun({ systemPrompt: "BASE" }, uiCtx);
+		const brief = run.prompt;
+		assert.equal(Object.keys(run.sections).at(-1), "persona_exocom", "the peers have their own section, after pi-persona's others");
+		assert.deepEqual(
+			(run.sections.persona_exocom ?? "").match(/^- \S+/gm),
+			["- orion", "- orion#2", "- vega", "- zeta"],
+			"peers are listed by name, so registry order cannot change the section between runs",
+		);
 		assert.match(brief, /^- orion \(dev\)(?: ·|$)/m, "the first of the twins keeps the bare call-sign");
 		assert.match(brief, /^- orion#2 \(reviewer\)(?: ·|$)/m, "the twin is addressable — the raw `.name` would render two identical rows");
 		assert.match(brief, /^- vega \(writer\)(?: ·|$)/m, "an uncontested peer is listed with its specialization");
@@ -9982,7 +10139,7 @@ test("an intercom send Pi resolves as \"immediate\" is closed at the turn bounda
 
 // ---------------------------------------------------------------------------------------------
 // Session time anchor — the model has no clock, so "how long have I been on this problem" has no
-// answer from inside a turn. The anchor lives in the SYSTEM prompt (re-sent every turn, never
+// answer from inside a turn. The anchor lives in a prompt section (carried across compaction, never
 // summarized ⇒ compaction cannot take it) and reads the session HEADER's timestamp (first entry of
 // the append-only session file ⇒ /resume still reports the ORIGINAL start).
 
@@ -10004,11 +10161,11 @@ test("every turn carries a session time anchor: absolute start plus a coarse ela
 	const ctx = ctxWithSessionStart(base, started);
 	await m.fire("session_start", undefined, ctx);
 
-	const turn = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt;
+	const turn = m.startRun({ systemPrompt: "BASE" }, ctx).prompt;
 	assert.ok(turn.includes(`[pi-persona] Session clock — this session started ${started.slice(0, 16)}Z`), `no anchor in: ${turn.slice(-400)}`);
 	assert.match(turn, /you have been on it 3h\./, "hours of work must read as hours, not as an unknowable now");
 	// The reason the reading is bucketed at all: this block is the provider's cached prefix.
-	assert.equal(m.fire("before_agent_start", { systemPrompt: "BASE" }, ctx).systemPrompt, turn, "a second turn re-sends byte-identical bytes");
+	assert.equal(m.startRun({ systemPrompt: "BASE" }, ctx).prompt, turn, "a second turn re-sends byte-identical bytes");
 	// It is unconditional — unlike both briefs, which need agents / live peers to say anything.
 	assert.equal(turn.split("[pi-persona] Session clock").length - 1, 1, "exactly one anchor per turn");
 	// ORDER is a design claim, not an accident: the anchor is appended BEFORE both briefs so the
@@ -10027,9 +10184,9 @@ test("no believable session start ⇒ no anchor at all, and the rest of the prom
 	await m.fire("session_start", undefined, base);
 	// The current host API can report no header, or a header whose timestamp is unusable.
 	// An invented start would be worse than none, since the model would pace itself by a lie.
-	const noHeader = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctxWithSessionStart(base, undefined)).systemPrompt;
-	const emptyTimestamp = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctxWithSessionStart(base, "")).systemPrompt;
-	const unparseable = m.fire("before_agent_start", { systemPrompt: "BASE" }, ctxWithSessionStart(base, "whenever")).systemPrompt;
+	const noHeader = m.startRun({ systemPrompt: "BASE" }, ctxWithSessionStart(base, undefined)).prompt;
+	const emptyTimestamp = m.startRun({ systemPrompt: "BASE" }, ctxWithSessionStart(base, "")).prompt;
+	const unparseable = m.startRun({ systemPrompt: "BASE" }, ctxWithSessionStart(base, "whenever")).prompt;
 	for (const prompt of [noHeader, emptyTimestamp, unparseable]) {
 		assert.doesNotMatch(prompt, /Session clock/);
 		assert.doesNotMatch(prompt, /\bundefined\b/, "a missing anchor appends NOTHING — not an empty block, not a stringified undefined");
@@ -10406,11 +10563,11 @@ test("the wake guidance is stated once (tool descriptions carry the sub-agent ru
 	const headless = makeCtx(os.tmpdir()).ctx;
 	await m.fire("session_start", undefined, interactive);
 	try {
-		const live = m.fire("before_agent_start", { systemPrompt: "BASE" }, interactive).systemPrompt as string;
+		const live = m.startRun({ systemPrompt: "BASE" }, interactive).prompt as string;
 		assert.match(live, /These wakes require this Pi session to stay open\. Avoid duplicate watches\./);
 		assert.doesNotMatch(live, /results wake you on their own/, "the timer and monitor descriptions already carry the rule; the tail does not repeat it");
 		assert.match(live, /timer arm schedules a fixed-time wake/);
-		const batch = m.fire("before_agent_start", { systemPrompt: "BASE" }, headless).systemPrompt as string;
+		const batch = m.startRun({ systemPrompt: "BASE" }, headless).prompt as string;
 		assert.match(batch, /Headless: a wake is delivered only if it fires before your turn settles; do not end the turn to wait for one\./);
 		assert.doesNotMatch(batch, /end your turn when only the event remains/, "the process exits with the turn, so the interactive tail would drop the wake");
 	} finally { await m.fire("session_shutdown", undefined, interactive); }
