@@ -6,6 +6,8 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+## [1.21.0](https://github.com/AeonDave/pi-persona/releases/tag/v1.21.0) - 2026-12-10
+
 - **Fixed: Pi's own prompt sections now reach the model when pi-persona is loaded.** pi-persona used
   to replace the whole system prompt every run. Because it loads before Pi's builtin extensions,
   that dropped their sections: in codemode `only` mode the model lost the list of tools its scripts
@@ -25,7 +27,8 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 - **Fixed: a request queued behind a busy turn gets its own ruling.** A message typed while that
   request's orchestration was running used to start first and receive the ruling meant for the
   queued request. The replayed request now carries its ruling with it. Its `details.task` holds the
-  request alone, which its card shows; pi-persona-mind reads it there from 0.9.10.
+  request alone, which its card shows. Update pi-persona-mind to 0.9.10 with this release: earlier
+  versions read the whole message, ruling included, as the user's request.
 - **Fixed: a long report with few or no line breaks is clipped, not emptied.** Completion reports
   over the size limit were cut at line breaks only, so a single long line (minified JSON, for
   example) arrived as nothing but the truncation note. The report now keeps its beginning, cut
@@ -55,13 +58,15 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   `tools.delegate` and `tools.council` wait for their workers. The script runs in a sandbox with
   no files, network or timers, and at most 256 tool calls. A refused or failed call is a value
   (`ok: false`), and a running flow is not cut off by an Exocom ask that arrives later. The
-  per-turn guidance says when a flow earns its place beside `delegate` and `council`.
-  See [Flows](docs/REFERENCE.md#flows).
+  per-turn guidance says when a flow earns its place beside `delegate` and `council`. Scripts run
+  on `quickjs-wasi` 3.6.2, a new runtime dependency (WebAssembly, loaded on first use, the version
+  Pi pins). See [Flows](docs/REFERENCE.md#flows).
 - **Removed: flow files, checkpoints and approved plans.** `flows/*.flow.json`, the `/flow` and
   `/plans` commands, `gate` checkpoints, saved plans, flow resume and persona
   `orchestration: { mode: flow }` are gone. A persona file that still sets that mode is reported
   when definitions load. Ask for a flow in your own words instead; when a decision is yours, the
-  supervisor asks between two flows.
+  supervisor asks between two flows. `flows/*.flow.json` files seeded into your persona directory
+  have no effect and can be deleted.
 - **Removed: the worker tool `read_result`.** Only flow phases granted it, to page through an
   earlier phase's report. A script now passes a worker's answer on as a value. The result archive
   and `intercom result` are unchanged.
@@ -81,8 +86,8 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   - The `delegate`, `council`, `intercom`, `monitor`, `script` and `models` descriptions are
     shorter. Each rule they dropped is still stated once: in a parameter, in the per-turn
     guidance, or in the error the call returns.
-- **Added: a run budget for each flow.** The workers a script starts share the limits of any other
-  run: 64 runs and 1,000,000 tokens by default. A launch past the budget is refused as that call's
+- **Added: a run budget for each flow.** The workers a script starts share the fixed limits of any
+  other run: 64 runs and 1,000,000 tokens. A launch past the budget is refused as that call's
   result (`ok: false`); workers already running finish, and the script returns what it has.
 - A session joined to Exocom is no longer offered `agent_name`, which refused every call there;
   `exocom_name` names it. The tool returns when the session leaves Exocom.
@@ -93,8 +98,10 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 - Give one council member a longer idle window with `timeoutMs` on its roster entry
   (`teams.yaml`, a council call's `members`, or an inline actor). The timeout message already
   named this setting; it now exists for those runs.
-- Shorten the `delegate` tool schema by about 2,900 characters per request. Each worker field is
-  described once and applies to `tasks[]` entries unchanged.
+- Shorten the `delegate` tool schema by about 2,800 characters per request. Each worker field is
+  described once and applies to `tasks[]` entries unchanged. With the changes above, a `dev`
+  supervisor's first request is about 8,300 characters shorter than in 1.20.6 (about 9,300 when
+  joined to Exocom).
 - Refuse nested project instruction files over 200 KiB with a message that says how to repair
   them, instead of asking for a read that cannot complete. Parallel edits in one request no longer
   displace each other's guidance.
@@ -102,7 +109,8 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   file once however many leftover transcripts it reclaims, and a settled turn waits briefly for a
   peer window instead of losing its saved conversation.
 - When another process holds a session's claim, the error names the marker file and process id.
-  A leftover marker costs a shutdown one long wait in total, not one per archived run.
+  A leftover marker costs one long wait per archive (results, monitor or script log), not one per
+  archived run.
 - Restore bundled personas and agents on filesystems without hard links.
 - Stopping an `mcp: true` worker before its first turn no longer reports an authentication hint,
   and a stop that arrives during shutdown no longer relabels a finished worker.
@@ -110,13 +118,15 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   `PI_PERSONA_ENGINE=child`) is no longer reported as failed after a long run. Pi repeats the whole
   run on its last output line, and any line over 1 MiB was treated as stream noise: a run of about
   a hundred turns ended with "agent emitted an unterminated line" after it had answered. A line
-  the engine does not read is now skipped at any size, and one event it does read may be about
-  32 MiB, enough for a tool result that carries images.
+  that declares an event type the engine does not read is now skipped at any size, and one event it
+  does read may be up to about 32 million characters, enough for a tool result that carries images.
 - The `delegate · N legs` header of a fan-out no longer shows "stalled" while its legs wait for a
   concurrency slot. A header runs nothing itself: a quiet worker is still flagged on its own row and
   in a folded header's `1 stalled` count.
 - A contract file whose bound (`min`, `max`, `minLength`, `minItems`, `maxItems`) is not a number
   is reported as `must be a number`, not `must be finite`.
+- `/doctor` no longer lists spine or flow files, and its run-limits line names the budget each
+  flow's runs share.
 
 ## [1.20.6](https://github.com/AeonDave/pi-persona/releases/tag/v1.20.6) - 2026-12-04
 
