@@ -7,6 +7,9 @@ import { spawnSync } from "node:child_process";
 
 const M = process.env.LIVE_MODEL || "openai-codex/gpt-5.6-luna";
 const TIMEOUT = 220_000;
+// A critic loop runs proposal, critique and verification rounds one after another; with a capable
+// model that writes and tests its design this takes several minutes (about 8 on Claude Sonnet 5.5).
+const MULTI_ROUND_TIMEOUT = 600_000;
 
 const tests = [
 	["01 · OPPORTUNISTIC parallel delegate", "dev",
@@ -16,7 +19,7 @@ const tests = [
 	["03 · SYNTHESIZE (multi-lens audit)", "audit",
 		"Use your default council to review src/ui/agent-tree.ts and report only evidence-backed top risks."],
 	["04 · CRITIC-LOOP", "dev",
-		"Use your default council to propose a tiny LRU cache design and accept it only after explicit verification."],
+		"Use your default council to propose a tiny LRU cache design and accept it only after explicit verification.", MULTI_ROUND_TIMEOUT],
 	["05 · PAIR", "dev",
 		"Call council exactly once with strategy pair and roster repair. Evaluate a minimal bounded-queue design and return the driver result plus navigator review."],
 	["06 · PIPELINE", "dev",
@@ -46,11 +49,11 @@ const tests = [
 console.log(`LIVE SUITE — model=${M} — ${tests.length} tests\n`);
 const t0 = Date.now();
 let failed = 0;
-for (const [label, persona, prompt] of tests) {
+for (const [label, persona, prompt, timeout = TIMEOUT] of tests) {
 	console.log(`\n${"=".repeat(78)}\n### ${label}\n${"=".repeat(78)}`);
 	const r = spawnSync(process.execPath, ["--import", "tsx", "scripts/drive.ts", "--persona", persona, "--model", M, prompt], {
 		stdio: "inherit",
-		timeout: TIMEOUT,
+		timeout,
 	});
 	if (r.error) {
 		console.log(`  [runner] ${r.error.code === "ETIMEDOUT" ? "TIMED OUT" : r.error.message}`);
