@@ -261,6 +261,5 @@ No code changes planned until the audit completes.
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — design contract
 - [`docs/STRATEGIES.md`](docs/STRATEGIES.md) — orchestration layer
-- [`docs/SPINE.md`](docs/SPINE.md) — behavioral prompt layer
 - [`@gotgenes/pi-permission-system`](https://github.com/gotgenes/pi-packages/tree/main/packages/pi-permission-system) — permission enforcement extension
 - [`pi-atelier`](https://github.com/michaelmjhhhh/pi-atelier) — status/sidebar extension

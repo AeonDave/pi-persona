@@ -6,6 +6,14 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- **Removed: the spine prompt layer.** It was off by default. Agent bodies and the always-on
+  evidence guidance carry the worker rules, and Pi's own `APPEND_SYSTEM.md` is the place for a
+  user-wide supervisor addition. `PI_PERSONA_SPINE`, `PI_PERSONA_SPINE_LEGS`, the two matching
+  settings rows, the `spine: false` frontmatter key and the seeded `spine.md` / `spine.worker.md`
+  are gone. A saved spine preference is ignored and dropped on the next settings write; a
+  `spine:` key in a persona or agent file is ignored; `spine.md` files left in the agent directory
+  have no effect and can be deleted. Saved worker conversations started before this release may ask
+  for a new worker, because their stored fingerprint covered the spine text.
 - **Changed: requires Pi 1.9.0.** The supported host moves from Pi 1.8.0 to 1.9.0, and `/doctor`
   reports an older host as below the floor. Native idle compaction stays blocked, because the
   overlapping-cancellation defect still reproduces on 1.9.0.

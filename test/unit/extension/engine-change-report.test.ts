@@ -44,7 +44,6 @@ function baseDeps(gitExec: GitExec, cwd: string = repository(), result: () => Ag
 		config: { engine: "child", broker: false } as never,
 		personaConfigs: {} as never,
 		lastCtx: ctx,
-		workerSpineText: "",
 		engineFactories: { makeEngine: () => ({ run: async () => result() }) as never, makeInProcessEngine: () => ({ run: async () => result() }) as never },
 		makeBrokerDeps: () => undefined as never,
 		userAgentDir: () => process.cwd(),

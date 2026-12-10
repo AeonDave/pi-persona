@@ -76,7 +76,7 @@ function makeSnapshot(deps: PersonaSettingsDeps): SettingsSnapshot {
 			source: locked ? "environment" : hasSavedValue ? "saved" : "default",
 			locked,
 			...(setting.unavailableReason ? { unavailableReason: setting.unavailableReason } :
-				!equalSettingValues(setting.id, next[setting.id], active[setting.id]) ? { pendingReload: true } : {}),
+				!equalValues(next[setting.id], active[setting.id]) ? { pendingReload: true } : {}),
 			applyWhen: setting.applyWhen,
 			...(setting.min !== undefined ? { min: setting.min } : {}),
 			...(setting.max !== undefined ? { max: setting.max } : {}),
@@ -145,16 +145,6 @@ function equalValues(left: unknown, right: unknown): boolean {
 		return left.length === right.length && left.every((value, index) => Object.is(value, right[index]));
 	}
 	return false;
-}
-
-function equalSettingValues(id: SettingId, left: unknown, right: unknown): boolean {
-	const normalize = (value: unknown): unknown => {
-		if ((id === "spine" || id === "spineLegs") && typeof value === "string" && value.trim().toLowerCase() === "off") {
-			return "";
-		}
-		return value;
-	};
-	return equalValues(normalize(left), normalize(right));
 }
 
 function isCancelled(ctx: ExtensionCommandContext): boolean {
@@ -279,7 +269,7 @@ async function applySettingAction(
 	if (value === undefined) return undefined;
 	if (!(await writePreference(ctx, deps, row.id, value))) return "The save could not be confirmed. Reopen settings to verify the stored value.";
 	const updated = makeSnapshot(deps).rows.find((candidate) => candidate.id === row.id);
-	const pending = updated?.pendingReload ?? !equalSettingValues(row.id, value, row.activeValue);
+	const pending = updated?.pendingReload ?? !equalValues(value, row.activeValue);
 	return `Saved ${setting.label}. The running value remains ${formatSettingValue(row.activeValue)}; it applies ${setting.applyWhen}${pending ? "; use Pi's /reload or restart to load the saved preference" : ""}.`;
 }
 

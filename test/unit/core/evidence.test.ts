@@ -19,10 +19,9 @@ test("evidence guidance covers exit-code retention, provenance and hash comparis
 	assert.match(EVIDENCE_GUIDANCE, /unexpected\/new skips or weakened checks/i);
 });
 
-test("only an internal, tool-less, all-tools-denied, spine-free worker omits general evidence guidance", () => {
-	assert.equal(shouldAppendEvidenceGuidance({ source: "internal:maintenance", tools: [], excludeTools: ["*"], spine: false }), false);
-	assert.equal(shouldAppendEvidenceGuidance({ source: "/agents/private.md", tools: [], excludeTools: ["*"], spine: false }), true);
-	assert.equal(shouldAppendEvidenceGuidance({ source: "internal:maintenance", tools: [], excludeTools: ["*"], spine: true }), true);
-	assert.equal(shouldAppendEvidenceGuidance({ source: "internal:maintenance", tools: ["read"], excludeTools: ["*"], spine: false }), true);
-	assert.equal(shouldAppendEvidenceGuidance({ source: "internal:maintenance", tools: [], excludeTools: [], spine: false }), true);
+test("only an internal, tool-less, all-tools-denied worker omits general evidence guidance", () => {
+	assert.equal(shouldAppendEvidenceGuidance({ source: "internal:maintenance", tools: [], excludeTools: ["*"] }), false);
+	assert.equal(shouldAppendEvidenceGuidance({ source: "/agents/private.md", tools: [], excludeTools: ["*"] }), true);
+	assert.equal(shouldAppendEvidenceGuidance({ source: "internal:maintenance", tools: ["read"], excludeTools: ["*"] }), true);
+	assert.equal(shouldAppendEvidenceGuidance({ source: "internal:maintenance", tools: [], excludeTools: [] }), true);
 });

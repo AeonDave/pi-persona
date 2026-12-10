@@ -248,18 +248,6 @@ test("reset reports pending reload when the running value differs from the next 
 	assert.ok(harness.notices.some(({ message }) => /differs from the running value/.test(message) && /\/reload/.test(message)));
 });
 
-test("spine selectors treat off and the active empty value as equivalent", async () => {
-	const harness = makeHarness({
-		preferences: { spine: "off", spineLegs: "off" },
-		activeConfig: { ...resolveConfig({}), spine: "", spineLegs: "" },
-	});
-	await command(harness).handler("show", makeContext({ mode: "rpc", notices: harness.notices }));
-	const report = harness.notices[0]!.message;
-	assert.match(report, /spine: active=\(empty\); saved=off; source=saved(?: · pending \/reload)?; applies=next Pi restart or native extension reload/);
-	assert.match(report, /spineLegs: active=\(empty\); saved=off; source=saved(?: · pending \/reload)?; applies=next Pi restart or native extension reload/);
-	assert.doesNotMatch(report, /spine(?:Legs)?: active=.*pending \/reload/);
-});
-
 test("RPC environment pins are locked and reset removes only a saved preference", async () => {
 	const harness = makeHarness({ preferences: { engine: "inproc" }, env: { PI_PERSONA_ENGINE: "child" } });
 	const selections = [

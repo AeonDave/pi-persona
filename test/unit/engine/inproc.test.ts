@@ -667,13 +667,12 @@ test("inproc engine appends the assigned identity as fenced JSON metadata", asyn
 	);
 });
 
-test("inproc worker prompt keeps evidence guidance with role, skills, contract and identity despite spine opt-out", async () => {
+test("inproc worker prompt keeps evidence guidance with role, skills, contract and identity", async () => {
 	const spy: Spy = {};
 	const configured: AgentConfig = {
 		name: "configured",
 		model: "stub/m",
 		systemPrompt: "Configured worker prompt",
-		spine: false,
 		source: "saved-agent.md",
 	};
 	const engine = makeInProcessEngine({
@@ -681,7 +680,6 @@ test("inproc worker prompt keeps evidence guidance with role, skills, contract a
 		contracts,
 		modelRegistry: fakeRegistry,
 		cwd: ".",
-		spine: "OPTIONAL WORKER SPINE",
 		createSession: fakeSessions([msgEnd("not JSON")], spy),
 	});
 	const result = await engine.run({
@@ -698,7 +696,6 @@ test("inproc worker prompt keeps evidence guidance with role, skills, contract a
 	assert.ok(prompt.includes("Configured worker prompt"));
 	assert.match(prompt, /\[pi-persona assigned identity\][\s\S]*\{"name":"Atlas-CSS"\}/);
 	assert.ok(prompt.includes("Focus on correctness"));
-	assert.doesNotMatch(prompt, /OPTIONAL WORKER SPINE/);
 	assert.deepEqual(spy.opts?.skills, ["python-testing"], "the session receives the exact skill selection");
 	assert.doesNotMatch(spy.promptText ?? "", /Load these skills|nearest affine/, "skill delivery must not depend on a worker following a loading hint");
 	assert.match(spy.promptText ?? "", /inspect the implementation/);
@@ -739,14 +736,12 @@ test("inproc worker keeps the internal tool-less JSON prompt minimal", async () 
 		source: "internal:maintenance",
 		tools: [],
 		excludeTools: ["*"],
-		spine: false,
 		systemPrompt: "Return only the requested JSON data.",
 	};
 	const engine = makeInProcessEngine({
 		resolveAgent: () => privateWorker,
 		modelRegistry: fakeRegistry,
 		cwd: ".",
-		spine: "OPTIONAL WORKER SPINE",
 		createSession: fakeSessions([msgEnd("{}")], spy),
 	});
 	await engine.run({ agent: privateWorker.name, task: "return JSON", tools: [] });
@@ -754,21 +749,11 @@ test("inproc worker keeps the internal tool-less JSON prompt minimal", async () 
 	assert.doesNotMatch(spy.opts?.systemPrompt ?? "", /\[pi-persona\] Evidence discipline/);
 });
 
-test("inproc engine leads with the optional spine, appends stable evidence guidance and honours `spine: false`", async () => {
+test("inproc engine orders the saved agent, role and stable evidence guidance", async () => {
 	const spy: Spy = {};
-	const mk = (deps: Partial<Parameters<typeof makeInProcessEngine>[0]>) =>
-		makeInProcessEngine({ resolveAgent, contracts, modelRegistry: fakeRegistry, cwd: ".", createSession: fakeSessions([msgEnd("ok")], spy), ...deps });
-
-	await mk({ spine: "SPINE" }).run({ agent: "a", task: "t", role: "ROLE" });
-	assert.ok(spy.opts?.systemPrompt?.startsWith("SPINE\n\nYou are a.\n\nROLE\n\n"), "the optional layer leads, then the agent and role");
-	assert.equal((spy.opts?.systemPrompt ?? "").split(EVIDENCE_GUIDANCE).length - 1, 1, "stable guidance follows the saved agent and role exactly once");
-
-	await mk({}).run({ agent: "a", task: "t", role: "ROLE" });
-	assert.equal(spy.opts?.systemPrompt, `You are a.\n\nROLE\n\n${EVIDENCE_GUIDANCE}`, "no optional spine leaves the agent and role intact and retains evidence guidance");
-
-	const optedOut: Record<string, AgentConfig> = { q: { name: "q", model: "stub/m", systemPrompt: "You are q.", spine: false, source: "x" } };
-	await mk({ spine: "SPINE", resolveAgent: (n) => optedOut[n] }).run({ agent: "q", task: "t" });
-	assert.equal(spy.opts?.systemPrompt, `You are q.\n\n${EVIDENCE_GUIDANCE}`, "`spine: false` opts out only of the optional layer, not stable evidence guidance");
+	const engine = makeInProcessEngine({ resolveAgent, contracts, modelRegistry: fakeRegistry, cwd: ".", createSession: fakeSessions([msgEnd("ok")], spy) });
+	await engine.run({ agent: "a", task: "t", role: "ROLE" });
+	assert.equal(spy.opts?.systemPrompt, `You are a.\n\nROLE\n\n${EVIDENCE_GUIDANCE}`, "agent, then role, then stable evidence guidance exactly once");
 });
 
 test("inproc engine tags failed runs with agent · model + dynamic overrides so failures are actionable", async () => {

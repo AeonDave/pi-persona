@@ -313,8 +313,8 @@ function normalizePatch(value: unknown): {
 		if (!isPlainObject(value.preferences)) throw new Error("invalid persona settings patch: preferences must be an object");
 		const preferences: Partial<Record<SettingId, unknown | null>> = {};
 		for (const [key, item] of Object.entries(value.preferences)) {
+			if (!isSettingId(key)) throw new Error(`unknown persona preference: ${key}`);
 			if (item === null) {
-				if (!isSettingId(key)) throw new Error(`unknown persona preference: ${key}`);
 				Object.defineProperty(preferences, key, { value: null, enumerable: true, configurable: true, writable: true });
 			} else {
 				const validated = validatePreferences({ [key]: item });

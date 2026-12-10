@@ -62,8 +62,6 @@ export const PERSONA_SETTINGS: readonly PersonaSetting[] = [
 	{ id: "idleCompaction", group: "Context", label: "Idle compaction", description: "Native idle compaction is disabled pending an upstream Pi fix and release qualification.", kind: "boolean", env: "PI_PERSONA_IDLE_COMPACTION", applyWhen: "future qualified Persona release only", ...idleCompactionAvailability(), unavailableValue: false },
 	{ id: "idleCompactionMinutes", group: "Context", label: "Idle period (minutes)", description: "Minutes idle before checking whether to compact (default 15; 1–1440). Currently unavailable.", kind: "number", env: "PI_PERSONA_IDLE_COMPACTION_MINUTES", applyWhen: "future qualified Persona release only", min: 1, max: 1440, ...idleCompactionAvailability() },
 	{ id: "idleCompactionThresholdPercent", group: "Context", label: "Context threshold (%)", description: "Attempt only when known current context usage is strictly above this value (default 40%; 1–100). Currently unavailable.", kind: "number", env: "PI_PERSONA_IDLE_COMPACTION_PERCENT", applyWhen: "future qualified Persona release only", min: 1, max: 100, ...idleCompactionAvailability() },
-	{ id: "spine", group: "Prompt", label: "Supervisor spine", description: "Shared prompt layer for the supervisor: off, on for the bundled layer, or a file path.", kind: "string", env: "PI_PERSONA_SPINE", applyWhen: APPLY_WHEN },
-	{ id: "spineLegs", group: "Prompt", label: "Delegated-leg spine", description: "Prompt layer for delegated agents; follows the supervisor selection unless set separately.", kind: "string", env: "PI_PERSONA_SPINE_LEGS", applyWhen: APPLY_WHEN },
 	{ id: "changeReport", group: "Delegation", label: "Report checkout status changes", description: "Append Git status-path/status-code deltas for non-worktree agent runs. This is a shared-checkout snapshot, not proof of per-agent authorship; concurrent work may appear, and same-status edits to already-dirty paths are missed. No report does not prove no writes.", kind: "boolean", env: "PI_PERSONA_LEG_CHANGE_REPORT", applyWhen: APPLY_WHEN },
 	{ id: "mindCapture", group: "Mind", label: "Memory capture mode", description: "Capture explicit user requests as session notes (auto), suggest only (prompt), or disable cue detection (off). Durable saves require an explicit scope; the memory tool remains available.", kind: "choice", choices: ["auto", "prompt", "off"], env: "PI_PERSONA_MIND_CAPTURE", owner: "mind", applyWhen: "next Pi restart or native extension reload" },
 	{ id: "mindNudge", group: "Mind", label: "Mind suggestions", description: "Optional memory/backlog suggestions, not explicit user capture. Only the exact environment value off disables them.", kind: "boolean", env: "PI_PERSONA_MIND_NUDGE", owner: "mind", applyWhen: "next Pi restart or native extension reload" },
@@ -78,25 +76,16 @@ function idleCompactionAvailability(): Pick<PersonaSetting, "unavailableReason">
 
 const SETTING_BY_ID = new Map<SettingId, PersonaSetting>(PERSONA_SETTINGS.map((setting) => [setting.id, setting]));
 
-function hasExplicitEnvOverride(setting: PersonaSetting, env: Record<string, string | undefined>): boolean {
-	if (!setting.env) return false;
-	const value = env[setting.env];
-	if (value === undefined) return false;
-	// The existing resolver deliberately treats an empty legs selector as "follow spine".
-	return setting.id === "spineLegs" && value.trim() === "" ? false : true;
-}
-
 /**
  * Whether a defined environment key pins a setting using the existing resolver semantics.
- * Even a value the resolver normalizes/rejects still pins its resulting default; the one
- * deliberate exception is blank PI_PERSONA_SPINE_LEGS, which means "follow spine".
+ * Even a value the resolver normalizes/rejects still pins its resulting default.
  */
 export function settingHasEnvironmentOverride(
 	setting: PersonaSetting | SettingId,
 	env: Record<string, string | undefined>,
 ): boolean {
 	const definition = typeof setting === "string" ? SETTING_BY_ID.get(setting) : setting;
-	return definition ? hasExplicitEnvOverride(definition, env) : false;
+	return definition?.env !== undefined && env[definition.env] !== undefined;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -153,11 +142,17 @@ function validateValue(setting: PersonaSetting, value: unknown): unknown {
 	}
 }
 
-/** Validate JSON-sourced preferences strictly. Unknown keys are rejected so a typo cannot hide. */
+/** Preferences removed from the product. A settings file that still carries one loads without it
+ *  and the next write drops it. Retired in this release: the spine prompt layer's two selectors. */
+const RETIRED_PREFERENCES: ReadonlySet<string> = new Set(["spine", "spineLegs"]);
+
+/** Validate JSON-sourced preferences strictly. Unknown keys are rejected so a typo cannot hide;
+ *  only the retired keys above are ignored. */
 export function validatePreferences(value: unknown): PersonaPreferences {
 	if (!isPlainObject(value)) throw new Error("invalid persona preferences: expected an object");
 	const preferences: Record<string, unknown> = {};
 	for (const [key, item] of Object.entries(value)) {
+		if (RETIRED_PREFERENCES.has(key)) continue;
 		if (!SETTING_BY_ID.has(key as SettingId)) {
 			throw new Error(`unknown persona preference: ${key}`);
 		}
@@ -183,20 +178,8 @@ export function resolvePersonaConfig(
 		if (!Object.hasOwn(saved, setting.id)) continue;
 		const value = saved[setting.id];
 		if (value === undefined) continue;
-		if (setting.id === "spine") {
-			if (typeof value !== "string") throw new Error("invalid saved spine preference");
-			config.spine = resolveConfig({ PI_PERSONA_SPINE: value }).spine;
-		} else if (setting.id === "spineLegs") {
-			if (typeof value !== "string") throw new Error("invalid saved spineLegs preference");
-			config.spineLegs = resolveConfig({ PI_PERSONA_SPINE_LEGS: value }).spineLegs;
-		} else {
-			Object.assign(config, { [setting.id]: Array.isArray(value) ? [...value] : value });
-		}
+		Object.assign(config, { [setting.id]: Array.isArray(value) ? [...value] : value });
 	}
-	const savedSpine = Object.hasOwn(saved, "spine") && env.PI_PERSONA_SPINE === undefined;
-	const savedLegs = Object.hasOwn(saved, "spineLegs") && !settingHasEnvironmentOverride("spineLegs", env);
-	const envLegsFollow = env.PI_PERSONA_SPINE_LEGS === undefined || env.PI_PERSONA_SPINE_LEGS.trim() === "";
-	if (savedSpine && !savedLegs && envLegsFollow) config.spineLegs = config.spine;
 	return config;
 }
 

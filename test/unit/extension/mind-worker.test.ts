@@ -48,7 +48,6 @@ function harness() {
 			assert.equal(options?.canUseBus, false);
 			assert.deepEqual(options?.agentOverride?.excludeTools, ["*"]);
 			assert.deepEqual(options?.agentOverride?.tools, []);
-			assert.equal(options?.agentOverride?.spine, false);
 			const number = seen.length + 1;
 			if (buildThrowOnAttempt === number) throw new Error("build exploded");
 			return { run: async (spec, _progress, abort, onSteer) => {

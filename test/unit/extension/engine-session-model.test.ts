@@ -32,7 +32,6 @@ function build(engine: "inproc" | "child", sessionModel: { provider: string; id:
 		config: { engine, broker: false } as never,
 		personaConfigs: {} as never,
 		lastCtx: ctx,
-		workerSpineText: "",
 		engineFactories: {
 			makeEngine: (d) => { child.push(d); return fake as never; },
 			makeInProcessEngine: (d) => { inproc.push(d); return fake as never; },

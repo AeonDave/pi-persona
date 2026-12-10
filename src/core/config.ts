@@ -90,18 +90,6 @@ export interface PiPersonaConfig {
 	 *  that only changes those isn't falsely vetoed as "identical" by the 2-strike anti-loop
 	 *  guard. Truthy convention mirrors exocom — see {@link OFF_WORDS}. */
 	ledgerV2: boolean;
-	/** Source selector for the spine — the shared behavioral layer injected between Pi's base
-	 *  prompt and the persona body (docs/SPINE.md). `""` ⇒ off (the default; composition stays
-	 *  byte-identical to pre-spine), `"on"` ⇒ the user-dir `spine.md` if present else the
-	 *  bundled one, anything else ⇒ that path. Off convention mirrors exocom (see
-	 *  {@link OFF_WORDS}); the value is otherwise kept VERBATIM because it is a path. */
-	spine: string;
-	/** Source selector for the spine DELEGATED LEGS get — the worker variant, a different prompt
-	 *  doing a different job. Same grammar as {@link PiPersonaConfig.spine}, and it FOLLOWS that
-	 *  value unless PI_PERSONA_SPINE_LEGS is set: one switch still lifts both roles, while the two
-	 *  together express the four measurement arms of docs/SPINE.md (off / supervisor-only /
-	 *  legs-only / both), which one selector cannot. */
-	spineLegs: string;
 	/** Files-changed report for a non-worktree leg (`engine/change-report.ts`): on by default,
 	 *  matching the existing behavior. Costs up to two `git status` spawns per leg (one at launch,
 	 *  one at settle) with no per-leg way to skip it otherwise — a large monorepo running many
@@ -113,16 +101,13 @@ export interface PiPersonaConfig {
 type Env = Record<string, string | undefined>;
 
 /** The words that mean "off" for an opt-in switch. `false`/`no` are in here because they are
- *  what a user actually types: without them `PI_PERSONA_EXOCOM=false` reads as truthy and
- *  `PI_PERSONA_SPINE=false` is reinterpreted as a relative file PATH. Exported (read-only) so
+ *  what a user actually types: without them `PI_PERSONA_EXOCOM=false` reads as truthy. Exported (read-only) so
  *  the `{@link OFF_WORDS}` references on the switches above resolve for a reader holding only
  *  the emitted types — a link into a module-private const documents nothing outside this file. */
 export const OFF_WORDS: ReadonlySet<string> = new Set(["", "off", "0", "false", "no"]);
 
-/** The words that mean "on". Symmetric with {@link OFF_WORDS} and needed for the same reason: a
- *  switch whose value can also be a PATH cannot treat "not off" as "on", so `1`/`true`/`yes` —
- *  which the broker's own docs teach users to type — would otherwise be resolved as relative
- *  filenames. */
+/** The words that mean "on", symmetric with {@link OFF_WORDS}: an opt-in switch reads only these as
+ *  on, so a typo or an unknown word leaves it off. */
 export const ON_WORDS: ReadonlySet<string> = new Set(["on", "1", "true", "yes"]);
 
 /** One definition of "off", shared by the switches whose value is a plain flag or a path. The
@@ -132,14 +117,6 @@ export const ON_WORDS: ReadonlySet<string> = new Set(["on", "1", "true", "yes"])
  *  default-on pin (`PI_PERSONA_BROKER ?? "on"`). */
 function isOff(value: string | undefined): boolean {
 	return OFF_WORDS.has((value ?? "").trim().toLowerCase());
-}
-
-/** The spine selectors' shared value grammar: an off word ⇒ `""`, an on word ⇒ `"on"`, anything
- *  else is a PATH. Only the SELECTOR words are matched case-insensitively; a path survives
- *  verbatim, case included, because filesystems are case-sensitive. */
-function spineSelector(raw: string): string {
-	if (isOff(raw)) return "";
-	return ON_WORDS.has(raw.trim().toLowerCase()) ? "on" : raw;
 }
 
 function splitDirs(value: string | undefined): string[] {
@@ -204,8 +181,6 @@ export function resolveConfig(env: Env): PiPersonaConfig {
 		exocom: false,
 		asyncRetain: DEFAULT_ASYNC_RETAIN,
 		ledgerV2: false,
-		spine: "",
-		spineLegs: "",
 		changeReport: !isOff(env.PI_PERSONA_LEG_CHANGE_REPORT ?? "on"),
 	};
 	// A valid integer in [0, MAX_TIMER_DELAY_MS] sets the interval (0 opts out); junk, negative,
@@ -240,13 +215,5 @@ export function resolveConfig(env: Env): PiPersonaConfig {
 	config.engine = engine === "child" ? "child" : "inproc";
 	config.exocom = !isOff(env.PI_PERSONA_EXOCOM);
 	config.ledgerV2 = !isOff(env.PI_PERSONA_LEDGER_V2);
-	config.spine = spineSelector(env.PI_PERSONA_SPINE?.trim() ?? "");
-	// The legs' selector FOLLOWS the supervisor's unless it is set, so one switch still lifts both
-	// roles while the pair expresses all four measurement arms (docs/SPINE.md). Present-but-empty
-	// counts as UNSET here rather than as the off word it is elsewhere: `PI_PERSONA_SPINE_LEGS=` is
-	// how a shell clears a variable, and an inherited empty splitting the legs off from the
-	// supervisor would be a silent, invisible arm nobody chose.
-	const legsRaw = env.PI_PERSONA_SPINE_LEGS?.trim();
-	config.spineLegs = legsRaw ? spineSelector(legsRaw) : config.spine;
 	return config;
 }

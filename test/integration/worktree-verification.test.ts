@@ -56,7 +56,7 @@ async function fixture() {
 	let afterWorker: (() => void | Promise<void>) | undefined;
 	const agents = [{ name: "a", model: "p/m", systemPrompt: "x", source: "test" }];
 	const ctx = { cwd: repo, model: { provider: "p", id: "m" }, modelRegistry: { getAll: () => [], getAvailable: () => [] }, sessionManager: { getSessionId: () => "s" } } as unknown as BuildEngineDeps["lastCtx"];
-	const deps = (): BuildEngineDeps => ({ agents, contractDefs: {}, controller: { activePersona: undefined, capabilities: undefined } as never, host: { getThinkingLevel: () => "high" } as never, config: { engine: "child", broker: false, changeReport: false } as never, personaConfigs: {} as never, lastCtx: ctx, workerSpineText: "", engineFactories: { makeInProcessEngine: () => { throw new Error("unexpected inproc"); }, makeEngine: (options) => ({ run: async (spec) => {
+	const deps = (): BuildEngineDeps => ({ agents, contractDefs: {}, controller: { activePersona: undefined, capabilities: undefined } as never, host: { getThinkingLevel: () => "high" } as never, config: { engine: "child", broker: false, changeReport: false } as never, personaConfigs: {} as never, lastCtx: ctx, engineFactories: { makeInProcessEngine: () => { throw new Error("unexpected inproc"); }, makeEngine: (options) => ({ run: async (spec) => {
 		const cwd = options.cwd!;
 		dirs.push(cwd);
 		await writeFile(join(cwd, "file.txt"), "worker edit\n");

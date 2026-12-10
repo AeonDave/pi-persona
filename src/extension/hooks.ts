@@ -108,7 +108,6 @@ export interface HookHost {
 	broker: { close(): Promise<void> };
 	/** The total shutdown wait; {@link SHUTDOWN_DRAIN_MS} when absent (tests inject a short one). */
 	shutdownDrainMs?: number;
-	get spineText(): string;
 	delegationBrief(ctx: ExtensionContext): string | undefined;
 	get agents(): AgentConfig[];
 	get personas(): Persona[];
@@ -122,12 +121,9 @@ export interface HookHost {
 	seedMarker(): string;
 	personaDataDir(): string;
 	reportSeedSourceCollisions(ctx: ExtensionContext, result: { copied: unknown[] }): void;
-	refreshSpineAfterSeed(): void;
-	inspectEnabledLegacySpines(): void;
 	reportSeedMigration(ctx: ExtensionContext, result: unknown): void;
 	seedMigration: unknown;
 	reportDataRootMigration(ctx: ExtensionContext): void;
-	reportSpineWarning(ctx: ExtensionContext): void;
 	reportDefinitionCollisions(ctx: ExtensionContext): void;
 	reportNativeToolDefaults(ctx: ExtensionContext): void;
 	userAgentDir(): string;
@@ -238,21 +234,15 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 			try {
 				const r = h.runSeed(false);
 				h.reportSeedSourceCollisions(ctx, r);
-				// Resolution happened before session_start, when a fresh install had no user copy. Refresh
-				// now so this very process uses what auto-seed just created and reports only post-seed state.
-				h.refreshSpineAfterSeed();
 				if (ctx.hasUI && r.copied.length > 0) {
 					ctx.ui.notify(`pi-persona: seeded ${r.copied.length} default(s) to ${h.personaDataDir()} — edit them freely; /persona restore brings back the originals.`, "info");
 				}
 			} catch {
-				// Seeding is multi-file: an error can arrive after the prompt itself was copied. Re-resolve
-				// and retry only enabled legacy roles so partial progress is visible in this same process.
-				h.inspectEnabledLegacySpines();
+				// Auto-seeding is best-effort: a failure must not cost the user their session.
 			}
 		}
 		h.reportSeedMigration(ctx, h.seedMigration);
 		h.reportDataRootMigration(ctx); // the one-time storage-root move ran at activation; this is its voice
-		h.reportSpineWarning(ctx);
 		h.reload(ctx);
 		h.identity.start(ctx); // restore session identity before persona activation can join Exocom
 		h.reportDefinitionCollisions(ctx);
@@ -482,10 +472,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 	pi.on("before_agent_start", (event, ctx) => {
 		h.lastCtx = ctx;
 		h.telemetry?.publish("instance.updated", { ...exocom.currentTelemetryInstance(ctx), status: "active" });
-		// The spine lifts persona-less turns too: with nothing active the composition is Pi's base
-		// prompt + the layer. Off ⇒ `h.spineText` is empty and this is `event.systemPrompt` itself.
-		const noPersona = h.spineText ? `${event.systemPrompt}\n\n${h.spineText}` : event.systemPrompt;
-		let prompt = h.controller.composePrompt(event.systemPrompt, h.spineText) ?? noPersona;
+		let prompt = h.controller.composePrompt(event.systemPrompt) ?? event.systemPrompt;
 		// Stable system-level interpretation of runtime metadata. Never append an acknowledgement
 		// request to the conversation: that would recreate the old identity pseudo-turn loop.
 		prompt = `${prompt}\n\n${RUNTIME_CONTEXT_GUIDANCE}\n\n${EVIDENCE_GUIDANCE}`;

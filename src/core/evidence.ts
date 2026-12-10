@@ -10,18 +10,16 @@ export interface EvidencePromptWorker {
 	source?: string;
 	tools?: readonly string[];
 	excludeTools?: readonly string[];
-	spine?: boolean;
 }
 
 /**
- * The private structured-maintenance worker has no tools, denies every tool, and explicitly opts
- * out of the spine. Keep that closed, internal worker prompt lean without exempting agents by name.
+ * The private structured-maintenance worker has no tools and denies every tool.
+ * Keep that closed, internal worker prompt lean without exempting agents by name.
  */
 export function shouldAppendEvidenceGuidance(worker: EvidencePromptWorker): boolean {
 	const privateToollessWorker =
 		worker.source?.startsWith("internal:") === true &&
 		worker.tools?.length === 0 &&
-		worker.excludeTools?.includes("*") === true &&
-		worker.spine === false;
+		worker.excludeTools?.includes("*") === true;
 	return !privateToollessWorker;
 }

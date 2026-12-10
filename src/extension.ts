@@ -26,15 +26,11 @@ import { resolvePersonaConfig } from "./core/settings.ts";
 import { type ContractDef, DEFAULT_CONTRACT, installedContractNames } from "./core/contract.ts";
 import { type DataRootMigrationResult, migrateLegacyDataRoot } from "./core/data-root.ts";
 import {
-	inspectLegacySeededSpines,
 	migratePristineSeededDefaults,
 	seedDefaults,
 	type SeedMigrationOptions,
 	type SeedMigrationResult,
 	type SeedResult,
-	type SpineLegacyIO,
-	type SpineLegacyResult,
-	type SpineLegacySelection,
 } from "./core/seed.ts";
 import { buildDelegationBrief } from "./core/brief.ts";
 import { installSupervisorContinuity } from "./extension/supervisor-continuity.ts";
@@ -153,7 +149,6 @@ import {
 	type ModelParticipant,
 } from "./persona/model-participants.ts";
 import { expandCouncilPreset, resolveCouncilInvocation, type OrchestrationGrammar, type Persona } from "./persona/persona.ts";
-import { bundledSpinePath, bundledWorkerSpinePath, readSpineFile, resolveSpine, type SpineSources } from "./persona/spine.ts";
 import { migratePersonaSettings, patchPersonaSettings, readPersonaSettings, type PersonaSettings } from "./persona/settings-store.ts";
 import { type AgentKind as TelemetryAgentKind, type AgentStatus as TelemetryAgentStatus } from "./telemetry/contract.ts";
 import { TelemetryProducer, type TelemetryAgentInput } from "./telemetry/producer.ts";
@@ -299,8 +294,6 @@ export type { EngineFactories } from "./extension/engine.ts";
  *  next one if the caller dies mid-way. */
 export interface PiPersonaOptions {
 	engineFactories?: EngineFactories;
-	/** Activation-local test seam for read-only legacy-spine inspection. */
-	spineLegacyIO?: SpineLegacyIO;
 	/** Activation-local test seam for exact seeded-default migrations. */
 	seedMigration?: SeedMigrationOptions;
 	/** Activation-local argv seam for Pi's boolean `--exocom=<code>` compatibility parser. */
@@ -395,10 +388,6 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			/* the card above is the operator's copy; a host that cannot queue the hand-off must not fail the command */
 		}
 	};
-	const enabledSpineRoles = (): SpineLegacySelection => ({
-		supervisor: config.spine === "on",
-		worker: config.spineLegs === "on",
-	});
 	// The plugin's storage root shed its package-name prefix (see core/data-root.ts). Fold an
 	// existing `<agentDir>/pi-persona` into the persona data dir HERE, before anything opens the
 	// exocom rendezvous or the broker socket, so this Pi and its peers agree on one path for the
@@ -501,71 +490,8 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			else process.stderr.write(`${message}\n`);
 		}
 	};
-	// v1.8.1 rewrote the spine pair, but `on` deliberately prefers a seeded user copy and the
-	// one-shot seed marker means a normal package upgrade never calls runSeed(). Detect ONLY the
-	// exact v1.8.0 bytes and bypass them during `on` resolution; never rewrite a user-controlled file
-	// automatically. Each role is inspected only when its selector consults that user-dir file.
-	const activationLegacy = inspectLegacySeededSpines(
-		personaDataDir(),
-		enabledSpineRoles(),
-		options.spineLegacyIO ?? {},
-	);
-
 	// The engine constructors THIS activation builds through (see PiPersonaOptions).
 	const engineFactories = options.engineFactories ?? DEFAULT_ENGINE_FACTORIES;
-
-	// The spine (docs/SPINE.md): the shared behavioral layer that sits between Pi's base prompt
-	// and the persona body, with the WORKER variant leading every delegated leg's prompt (a leg
-	// runs headless, so the supervisor text's "confirm before irreversible" would have it stall
-	// on a user it does not have). Resolved ONCE — a layer that could change mid-conversation
-	// would let two turns run under different rules; `/persona reload`, `seed`, and `restore` are
-	// the deliberate refresh gestures. Off by default ⇒
-	// both texts stay "" and every composition below is byte-identical to a pre-spine pi-persona.
-	const spineSources = (): SpineSources => ({
-		selector: config.spine,
-		workerSelector: config.spineLegs,
-		userPath: join(personaDataDir(), "spine.md"),
-		bundledPath: bundledSpinePath(),
-		workerUserPath: join(personaDataDir(), "spine.worker.md"),
-		workerBundledPath: bundledWorkerSpinePath(),
-		skipUserPath: spineLegacy.legacy.includes(join(personaDataDir(), "spine.md")),
-		skipWorkerUserPath: spineLegacy.legacy.includes(join(personaDataDir(), "spine.worker.md")),
-		read: readSpineFile,
-	});
-	let spineLegacy = activationLegacy;
-	let spine = resolveSpine(spineSources());
-	let spineText = spine.text ?? "";
-	let workerSpineText = spine.worker ?? "";
-	function resolveSpineNow(): void {
-		spine = resolveSpine(spineSources());
-		spineText = spine.text ?? "";
-		workerSpineText = spine.worker ?? "";
-	}
-	function inspectEnabledLegacySpines(): SpineLegacyResult {
-		const result = inspectLegacySeededSpines(
-			personaDataDir(),
-			enabledSpineRoles(),
-			options.spineLegacyIO ?? {},
-		);
-		spineLegacy = result;
-		resolveSpineNow();
-		return result;
-	}
-	function refreshSpineAfterSeed(): void {
-		inspectEnabledLegacySpines();
-	}
-	function currentSpineWarnings(): string[] {
-		return [...new Set([...spineLegacy.warnings, ...(spine.warning ? [spine.warning] : [])])];
-	}
-	/** A spine was asked for and something did not supply one: say so, then carry on without it.
-	 *  A missing prompt file must never cost the user their session. Emitted from the hook rather
-	 *  than at resolve time — the factory has no `ctx` yet. */
-	function reportSpineWarning(ctx: ExtensionContext): void {
-		for (const warning of currentSpineWarnings()) {
-			if (ctx.hasUI) ctx.ui.notify(warning, "warning");
-			else process.stderr.write(`${warning}\n`);
-		}
-	}
 
 	// exocom (opt-in, T9): `--exocom` is a per-invocation convenience alongside PI_PERSONA_EXOCOM
 	// (config.exocom) — the flag declaration is inert unless either is on (see startExocom below).
@@ -1574,7 +1500,6 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		config,
 		personaConfigs,
 		lastCtx,
-		workerSpineText,
 		engineFactories,
 		makeBrokerDeps,
 		userAgentDir,
@@ -2206,17 +2131,6 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		if (summary) lines.push(summary);
 		if (advisory) lines.push(advisory);
 		if (gitProbeLine) lines.push(gitProbeLine);
-		const spineRole = (selector: string, source: string | undefined): string => {
-			if (!selector) return "off";
-			return source ? `${selector} -> ${source}` : `${selector} -> degraded`;
-		};
-		lines.push(`spine: supervisor=${spineRole(config.spine, spine.source)}; worker=${spineRole(config.spineLegs, spine.workerSource)}`);
-		if (spineLegacy.legacy.length > 0) {
-			lines.push(`spine legacy bypass: ${spineLegacy.legacy.join(", ")} (pristine v1.8.0 left untouched; using current bundle — /persona restore updates disk)`);
-		}
-		for (const warning of currentSpineWarnings()) {
-			lines.push(warning.startsWith("spine legacy inspection warning:") ? warning : `spine warning: ${warning}`);
-		}
 		if (seedMigration.migrated.length > 0) {
 			lines.push(`seed migration: upgraded ${seedMigration.migrated.join(", ")} (exact known-pristine defaults only)`);
 		}
@@ -2332,7 +2246,6 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		stopRequested,
 		steerRegistry,
 		broker,
-		get spineText() { return spineText; },
 		delegationBrief,
 		get agents() { return agents; },
 		get personas() { return personas; },
@@ -2346,12 +2259,9 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		seedMarker,
 		personaDataDir,
 		reportSeedSourceCollisions,
-		refreshSpineAfterSeed,
-		inspectEnabledLegacySpines,
 		reportSeedMigration,
 		get seedMigration() { return seedMigration; },
 		reportDataRootMigration,
-		reportSpineWarning,
 		reportDefinitionCollisions,
 		reportNativeToolDefaults,
 		userAgentDir,
@@ -2397,7 +2307,6 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			agent: agents.find((agent) => agent.name === spec.agent),
 			persona: controller.activePersona,
 			capabilities: controller.capabilities,
-			workerSpineText,
 			contract: spec.outputContract ? contractDefs[spec.outputContract] ?? (spec.outputContract === "default" ? DEFAULT_CONTRACT : null) : null,
 		}),
 	});
@@ -2690,9 +2599,6 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 					const activeName = controller.activePersona?.name;
 					const migration = refreshSeedMigration();
 					reload(ctx);
-					// Explicit reload refreshes the spine and definitions together for the next turn.
-					inspectEnabledLegacySpines();
-					reportSpineWarning(ctx);
 					reportSeedMigration(ctx, migration);
 					reportDefinitionCollisions(ctx);
 					return personas.find((p) => p.name === activeName);
@@ -2710,9 +2616,6 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 					result = runSeed(force);
 					reportSeedSourceCollisions(ctx, result);
 					const migration = refreshSeedMigration();
-					// Refresh both cached roles with the definitions before reapplying the active persona.
-					refreshSpineAfterSeed();
-					reportSpineWarning(ctx);
 					reportSeedMigration(ctx, migration);
 					reload(ctx);
 					reportDefinitionCollisions(ctx);

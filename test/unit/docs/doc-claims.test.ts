@@ -11,7 +11,7 @@ import { knownParams, strategyNames } from "../../../src/orchestration/strategy.
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const read = (...parts: string[]): string => readFileSync(join(REPO, ...parts), "utf8");
 
-const DOCS = ["README.md", "AGENTS.md", join("docs", "ARCHITECTURE.md"), join("docs", "STRATEGIES.md"), join("docs", "SPINE.md"), join("docs", "README.md"), join("docs", "REFERENCE.md")];
+const DOCS = ["README.md", "AGENTS.md", join("docs", "ARCHITECTURE.md"), join("docs", "STRATEGIES.md"), join("docs", "README.md"), join("docs", "REFERENCE.md")];
 
 /** English number words up to the counts these docs plausibly state. */
 const WORD_COUNTS: Record<string, number> = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5 };

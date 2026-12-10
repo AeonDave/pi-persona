@@ -41,7 +41,7 @@ test("reads known fields and preserves unknown top-level and per-persona fields"
 	const file = join(dir, "settings.json");
 	writeFileSync(file, JSON.stringify({
 		version: 1,
-		preferences: { nudge: false, spine: "C:\\Prompts\\Spine.MD" },
+		preferences: { nudge: false, defaultPersona: "Magi.CASE" },
 		personas: { magi: { models: { melchior: "provider/model" }, futurePersonaField: { kept: true } } },
 		lastPersona: "magi",
 		futureTopLevelField: { kept: true },
@@ -49,7 +49,7 @@ test("reads known fields and preserves unknown top-level and per-persona fields"
 	const settings = readPersonaSettings(file);
 	const magi = settings.personas.magi as unknown as Record<string, unknown> | undefined;
 	assert.equal(settings.preferences.nudge, false);
-	assert.equal(settings.preferences.spine, "C:\\Prompts\\Spine.MD");
+	assert.equal(settings.preferences.defaultPersona, "Magi.CASE");
 	assert.deepEqual(settings.personas.magi?.models, { melchior: "provider/model" });
 	assert.deepEqual(magi?.futurePersonaField, { kept: true });
 	assert.equal(settings.lastPersona, "magi");
@@ -62,22 +62,22 @@ test("reads known fields and preserves unknown top-level and per-persona fields"
 	assert.deepEqual(updated.personas.magi?.models, { melchior: "provider/model", casper: "provider/new" });
 });
 
-test("reads UTF-8 BOM and CRLF canonical settings without losing Windows path case", () => {
+test("reads UTF-8 BOM and CRLF canonical settings without losing mixed case", () => {
 	const file = join(tempDir("pi-persona-settings-"), "settings.json");
 	const json = JSON.stringify({
 		version: 1,
-		preferences: { spine: "C:\\Prompts\\Spine.MD" },
+		preferences: { defaultPersona: "Magi.CASE" },
 		personas: {},
 		lastPersona: null,
 	}, null, 2).replace(/\n/g, "\r\n");
 	writeFileSync(file, `\uFEFF${json}`, "utf8");
-	assert.equal(readPersonaSettings(file).preferences.spine, "C:\\Prompts\\Spine.MD");
+	assert.equal(readPersonaSettings(file).preferences.defaultPersona, "Magi.CASE");
 });
 
 test("patches merge narrowly, support null removal, and preserve unrelated concurrent edits", () => {
 	const file = join(tempDir("pi-persona-settings-"), "settings.json");
 	patchPersonaSettings(file, {
-		preferences: { nudge: false, spine: "C:\\Prompts\\Spine.MD" },
+		preferences: { nudge: false, defaultPersona: "Magi.CASE" },
 		models: { magi: { melchior: "provider/a", casper: "provider/c" } },
 		lastPersona: "magi",
 	});
@@ -95,7 +95,7 @@ test("patches merge narrowly, support null removal, and preserve unrelated concu
 	const saved = readPersonaSettings(file);
 	assert.equal(saved.preferences.nudge, undefined);
 	assert.equal(saved.preferences.exocom, true);
-	assert.equal(saved.preferences.spine, "C:\\Prompts\\Spine.MD");
+	assert.equal(saved.preferences.defaultPersona, "Magi.CASE");
 	assert.deepEqual(saved.personas.magi?.models, { casper: "provider/c", balthasar: "provider/b" });
 	assert.deepEqual(saved.personas.tribunal?.models, { arbiter: "provider/judge" });
 	assert.equal(saved.lastPersona, null);
@@ -280,7 +280,7 @@ test("malformed JSON and unknown preference names fail closed", () => {
 test("malformed UTF-8 inside otherwise valid canonical JSON is rejected without overwriting the bytes", () => {
 	const file = join(tempDir("pi-persona-settings-invalid-utf8-"), "settings.json");
 	const original = Buffer.concat([
-		Buffer.from('{"version":1,"preferences":{"spine":"before'),
+		Buffer.from('{"version":1,"preferences":{"defaultPersona":"before'),
 		Buffer.from([0xff]),
 		Buffer.from('after"},"personas":{},"lastPersona":null}'),
 	]);
@@ -612,4 +612,21 @@ test("the link-less fallback retries a transient rename failure", () => {
 	});
 	assert.equal(slept, 1);
 	assert.equal(readPersonaSettings(file).preferences.nudge, false);
+});
+
+test("a settings file that still carries the retired spine preferences loads, and the next write drops them", () => {
+	const file = join(tempDir("pi-persona-settings-retired-"), "settings.json");
+	writeFileSync(file, JSON.stringify({
+		version: 1,
+		preferences: { nudge: false, spine: "on", spineLegs: "C:\\Prompts\\Spine.MD" },
+		personas: {},
+		lastPersona: null,
+	}), "utf8");
+	const loaded = readPersonaSettings(file);
+	assert.deepEqual(loaded.preferences, { nudge: false }, "retired keys are ignored; other preferences survive");
+	patchPersonaSettings(file, { preferences: { exocom: true } });
+	const written = JSON.parse(readFileSync(file, "utf8")) as { preferences: Record<string, unknown> };
+	assert.deepEqual(written.preferences, { nudge: false, exocom: true });
+	assert.equal(Object.hasOwn(written.preferences, "spine"), false);
+	assert.equal(Object.hasOwn(written.preferences, "spineLegs"), false);
 });

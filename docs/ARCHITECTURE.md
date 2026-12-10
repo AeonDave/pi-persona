@@ -251,8 +251,6 @@ and control contracts; merging them into a universal task engine would hide thos
 - **`src/persona/`** — identity: `persona.ts` (parse + `expandCouncilPreset` + `composeSystemPrompt`),
   `controller.ts`, `gating.ts`, `orchestrate.ts`, `config-store.ts` (pure model helpers),
   `settings-store.ts` (canonical preferences, per-persona models and last-selected persona),
-  `spine.ts` (the shared behavioral layer's SOURCE resolution — docs/SPINE.md; composition sits in
-  `persona.ts` for supervisor turns and in the engines for delegated legs).
   The controller orders persona transitions, including the extension's persistence and Exocom
   reconciliation callback. Selection and cycling resolve at their turn in that queue. Shutdown
   invalidates queued work and subsequent transition steps; a Pi model change already awaiting
@@ -625,37 +623,11 @@ hand sub-agents the resulting **artifacts** to reason over. When a leg must DRIV
 with `mcp: true` and pass the session id. Do not over-restrict such an agent's `tools` allowlist, or
 the `mcp*` tools get filtered out.
 
-## The spine — one shared behavioral layer
-
-An optional layer of behavioral baseline (scope discipline, verification, how to treat another
-agent's text) that a persona would otherwise restate in its own words. [SPINE.md](SPINE.md) covers
-the content and the A/B that gates its default; the architectural shape is:
-
-- **Where it sits.** Between Pi's base prompt and the persona body — the stable, cacheable *prefix*,
-  the opposite end of the prompt from the per-turn delegation brief. `composeSystemPrompt(base,
-  persona, spine)` (`persona/persona.ts`) is the one supervisor-side composition: a persona-less turn
-  still gets base + layer, and a `replace` persona (which drops Pi's base) keeps the layer as its only
-  scaffolding.
-- **Two texts, two selectors.** The supervisor reads `spine.md`, a delegated leg reads
-  `spine.worker.md` — a leg runs headless, so "confirm irreversible actions with the user" would make
-  it stall or hand the question back as its deliverable. `PI_PERSONA_SPINE` / `PI_PERSONA_SPINE_LEGS`
-  (the legs' selector follows the supervisor's unless set) each take off / on / an explicit path; `on`
-  resolves the user dir before the bundled `prompts/`, a path never falls back to another file.
-- **Source resolution is pure, composition is per-role.** `persona/spine.ts` answers only *which file,
-  if any* — over an injected reader, so the whole precedence table is unit-testable without a disk.
-  The legs' text is prepended by each engine (`engine/inproc.ts`, and `--append-system-prompt` on the
-  child adapter), so a leg keeps Pi's full base prompt either way.
-- **Off by default, opt-out at both ends.** Unset ⇒ every composition above is byte-identical to a
-  pre-spine pi-persona. Frontmatter `spine: false` opts a persona or an agent out, and a persona's
-  opt-out carries to the legs it spawns. A file that is unreadable, empty, or over `MAX_SPINE_BYTES`
-  (64 KiB, refused on its `stat` so the bytes never enter the process) degrades to a warning and no
-  layer — a prompt file is never a hard failure.
-
 ## Runtime metadata is not a new user request
 
-The supervisor system prompt carries one fixed runtime-context rule, after persona/spine composition
-and before the time anchor and live rosters. It applies with no persona, append/replace personas and
-`spine: false`: it is protocol guidance, not an activation of the optional behavioral spine. Identity,
+The supervisor system prompt carries one fixed runtime-context rule, after persona composition
+and before the time anchor and live rosters. It applies with no persona and with append/replace
+personas: it is protocol guidance, not a user-like message. Identity,
 skill-prefetch, clock and routine status metadata do not require repeated acknowledgements. Initial
 setup and actionable questions still require attention; explicit user questions about metadata are
 answered normally. Skill availability alone is not evidence that instructions were loaded or used.
@@ -667,7 +639,7 @@ rewrite it. Reload extension code with Pi's `/reload` (when delegated work has s
 `/persona reload`, which only reloads persona data.
 
 A separate stable evidence rule is composed into supervisor and normal delegated-worker prompts,
-independent of the optional spine, saved persona/agent copies and delegation nudges. Verification
+independent of saved persona/agent copies and delegation nudges. Verification
 must preserve the check process's own exit status rather than a downstream formatter's status;
 missing status is unverified, not passed. Reports distinguish the actual command/API/source observed
 from inference or a worker's claim. A digest being present or computed is not a verified match:
@@ -810,7 +782,7 @@ Output remains untrusted data for Mind's bounded proposal parser, never executab
 
 This is an ordinary tracked `mind` sub-agent in the tree and F9, sharing the launch pool, usage,
 progress, stop/steer controls and terminal-result archive. Its private definition has an explicit empty
-tool allowlist and no worker spine. Provider/model and thinking are pinned to the accepting session;
+tool allowlist. Provider/model and thinking are pinned to the accepting session;
 provider fallback is disabled. The worker has a 180-second cancellation ceiling; owner readiness or
 selection changes cancel it. Mind can also cancel through its accepted handle. Settlement returns
 to the requesting companion and retains operator failure reporting, but never wakes a supervisor

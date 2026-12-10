@@ -9,11 +9,11 @@ test("scrubPiPersonaEnv removes exactly the PI_PERSONA_* keys and reports them",
 		PATH: "/usr/bin",
 		PI_AGENT_DIR: "/somewhere",
 		PI_PERSONA_DEFAULT: "dev",
-		PI_PERSONA_SPINE: "on",
+		PI_PERSONA_NUDGE: "on",
 		PI_PERSONAL_NOTE: "not ours", // shares a prefix by accident, not by namespace
 	};
 	const removed = scrubPiPersonaEnv(env);
-	assert.deepEqual(removed, ["PI_PERSONA_DEFAULT", "PI_PERSONA_SPINE"]);
+	assert.deepEqual(removed, ["PI_PERSONA_DEFAULT", "PI_PERSONA_NUDGE"]);
 	assert.deepEqual(Object.keys(env).sort(), ["PATH", "PI_AGENT_DIR", "PI_PERSONAL_NOTE"]);
 });
 
@@ -25,13 +25,13 @@ test("scrubPiPersonaEnv removes the namespace whatever case it was exported in",
 	// key is deleted under the name it was actually stored as.
 	const env: Record<string, string | undefined> = {
 		pi_persona_default: "dev",
-		Pi_Persona_Spine: "on",
+		Pi_Persona_Nudge: "on",
 		PI_PERSONA_BROKER: "1",
 		pi_personal_note: "not ours",
 		PI_AGENT_DIR: "/somewhere",
 	};
 	const removed = scrubPiPersonaEnv(env);
-	assert.deepEqual(removed, ["PI_PERSONA_BROKER", "Pi_Persona_Spine", "pi_persona_default"].sort());
+	assert.deepEqual(removed, ["PI_PERSONA_BROKER", "Pi_Persona_Nudge", "pi_persona_default"].sort());
 	assert.deepEqual(Object.keys(env).sort(), ["PI_AGENT_DIR", "pi_personal_note"]);
 });
 

@@ -68,10 +68,11 @@ test("parseAgent reads isolation: worktree (else undefined)", () => {
 	assert.equal(parseAgent("---\nname: s\nisolation: none\n---\nbody", "/s")?.isolation, undefined, "none ⇒ unset");
 });
 
-test("parseAgent reads spine: false, the shared-layer opt-out (else undefined)", () => {
-	assert.equal(parseAgent("---\nname: s\nspine: false\n---\nbody", "/s")?.spine, false);
-	assert.equal(parseAgent("---\nname: s\n---\nbody", "/s")?.spine, undefined, "absent ⇒ the session setting decides");
-	assert.equal(parseAgent("---\nname: s\nspine: true\n---\nbody", "/s")?.spine, undefined, "only an explicit false is recorded");
+test("parseAgent ignores the retired spine key instead of rejecting the definition", () => {
+	const agent = parseAgent("---\nname: s\nspine: false\n---\nbody", "/s");
+	assert.equal(agent?.name, "s");
+	assert.equal(agent?.systemPrompt, "body");
+	assert.equal(Object.hasOwn(agent ?? {}, "spine"), false);
 });
 
 test("parseAgent reads mcp: true (else undefined)", () => {

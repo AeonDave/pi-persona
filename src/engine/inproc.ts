@@ -129,11 +129,6 @@ export interface InProcessDeps {
 	defaultModel?: string;
 	/** Explicit thinking level for the sub-agent (the supervisor's, or a default). */
 	childThinking?: string;
-	/** The shared behavioral layer (docs/SPINE.md), prepended to every leg's prompt. This is the
-	 *  WORKER variant (`prompts/spine.worker.md`), not the supervisor text — a leg runs headless
-	 *  with no user to confirm anything with. Absent/empty (the default) ⇒ the composed prompt is
-	 *  byte-identical to the pre-spine one. */
-	spine?: string;
 	/** Whole-run abort signal (combined with each call's own signal). */
 	signal?: AbortSignal;
 	/** Construction-time progress sink (used when `run` is called without its own). */
@@ -559,12 +554,11 @@ export function makeInProcessEngine(deps: InProcessDeps): StrategyEngine {
 			if (excludeTools && excludeTools.length > 0) sessionOpts.excludeTools = excludeTools;
 			if (thinkingRequested !== undefined) sessionOpts.thinkingLevel = thinkingRequested;
 			if (spec.skills?.length) sessionOpts.skills = [...spec.skills];
-			// The optional worker spine leads; the agent prompt, assigned identity and on-the-fly
-			// role follow; stable evidence guidance is last so saved agent prose cannot override it.
+			// The agent prompt, assigned identity and on-the-fly role lead; stable evidence guidance is
+			// last so saved agent prose cannot override it.
 			// These reach the session through the loader's `appendSystemPrompt`, preserving Pi's base prompt.
-			const layer = cfg.spine === false ? undefined : deps.spine?.trim();
 			const evidence = shouldAppendEvidenceGuidance(cfg) ? EVIDENCE_GUIDANCE : undefined;
-			const personaPrompt = [layer, cfg.systemPrompt?.trim(), assignedIdentityPrompt(spec.name), spec.role?.trim(), evidence].filter(Boolean).join("\n\n");
+			const personaPrompt = [cfg.systemPrompt?.trim(), assignedIdentityPrompt(spec.name), spec.role?.trim(), evidence].filter(Boolean).join("\n\n");
 			if (personaPrompt) sessionOpts.systemPrompt = personaPrompt;
 
 			// Comm plane: give this child a `contact_supervisor` tool bound to a unique handle

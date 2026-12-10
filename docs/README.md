@@ -10,8 +10,6 @@ introduced a behavior. An `Unreleased` entry is not yet part of a published rele
   - Core architecture, invariants, module boundaries, and design contracts.
 - [`STRATEGIES.md`](./STRATEGIES.md)
   - Strategy SDK and built-in orchestration behavior.
-- [`SPINE.md`](./SPINE.md)
-  - Shared behavioral spine prompt layer and rollout controls.
 - [`TELEMETRY.md`](./TELEMETRY.md)
   - Vendor-neutral observer contract, privacy boundary, persistence, and consumer conformance.
 - [`EXPERIENCE.md`](./EXPERIENCE.md)
@@ -27,7 +25,6 @@ introduced a behavior. An `Unreleased` entry is not yet part of a published rele
 
 - **For users / operators:** start from [README](../README.md) and [EXPERIENCE.md](./EXPERIENCE.md); use `REFERENCE.md` for configuration and recipes.
 - **For contributors:** begin at `ARCHITECTURE.md`, then `REFERENCE.md` for runtime surfaces and `STRATEGIES.md` for implementation details.
-- **For behavior-layer changes:** consult `SPINE.md` and `src/core` / `src/persona/spine.ts` together.
 - **For telemetry producers or consumers:** start with `TELEMETRY.md` and its conformance corpus.
 
 ## Research and verification records
@@ -53,7 +50,7 @@ introduced a behavior. An `Unreleased` entry is not yet part of a published rele
 
 When touching this folder:
 
-- Keep names stable (`ARCHITECTURE.md`, `STRATEGIES.md`, `SPINE.md`, `REFERENCE.md`) because many docs and comments link to them directly.
+- Keep names stable (`ARCHITECTURE.md`, `STRATEGIES.md`, `REFERENCE.md`) because many docs and comments link to them directly.
 - Prefer links to this folder over copying duplicate prose into code comments.
 - Update both this map and inbound links when adding new authoritative docs.
 - A few factual claims are machine-checked by `test/unit/docs/doc-claims.test.ts`. Know its blind

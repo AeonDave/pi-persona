@@ -26,14 +26,14 @@ test("the settings registry covers every public config value except process and 
 		"extraDirs", "defaultPersona", "keybinding", "persist", "delegateDefaultAllow", "seed",
 		"childThinking", "engine", "peekEveryMs", "checkInEveryMs", "agentHardTimeoutMs",
 		"agentStartupTimeoutMs", "nudge", "broker", "exocom", "asyncRetain", "ledgerV2",
-		"spine", "spineLegs", "changeReport", "mindCapture", "mindNudge", "flowEnabled",
+		"changeReport", "mindCapture", "mindNudge", "flowEnabled",
 		"flowPort", "flowIdleMs", "idleCompaction", "idleCompactionMinutes", "idleCompactionThresholdPercent",
 	].sort();
 	assert.deepEqual(PERSONA_SETTINGS.map((setting) => setting.id).sort(), expected);
 	assert.ok(PERSONA_SETTINGS.every((setting) => setting.group && setting.label && setting.description));
 	assert.ok(PERSONA_SETTINGS.filter((setting) => setting.id !== "flowEnabled").every((setting) => setting.env?.startsWith("PI_PERSONA_")));
 	assert.ok(PERSONA_SETTINGS.every((setting) => setting.applyWhen.length > 0));
-	assert.equal(PERSONA_SETTINGS.length, 28);
+	assert.equal(PERSONA_SETTINGS.length, 26);
 	assert.deepEqual(PERSONA_SETTINGS.filter((setting) => setting.group === "Context").map(({ id }) => id).sort(), [
 		"idleCompaction", "idleCompactionMinutes", "idleCompactionThresholdPercent",
 	].sort());
@@ -89,16 +89,12 @@ test("companion preferences validate strictly with their current ranges", () => 
 test("preference validation accepts public values and preserves path spelling", () => {
 	assert.deepEqual(validatePreferences({
 		extraDirs: ["C:\\Tools\\Pi", "D:\\CaseSensitive"],
-		spine: "D:\\Prompts\\Spine.MD",
-		spineLegs: "on",
 		peekEveryMs: 0,
 		asyncRetain: 2,
 		engine: "child",
 		childThinking: "xhigh",
 	}), {
 		extraDirs: ["C:\\Tools\\Pi", "D:\\CaseSensitive"],
-		spine: "D:\\Prompts\\Spine.MD",
-		spineLegs: "on",
 		peekEveryMs: 0,
 		asyncRetain: 2,
 		engine: "child",
@@ -128,7 +124,6 @@ test("saved preferences apply over defaults while explicit environment variables
 		nudge: false,
 		defaultPersona: "saved-persona",
 		engine: "child" as const,
-		spine: "D:\\Prompts\\Main.MD",
 		idleCompaction: true,
 		idleCompactionMinutes: 60,
 		idleCompactionThresholdPercent: 75,
@@ -142,8 +137,6 @@ test("saved preferences apply over defaults while explicit environment variables
 	assert.equal(config.nudge, false, "an unset env value allows the stored preference");
 	assert.equal(config.defaultPersona, "environment-persona");
 	assert.equal(config.engine, "inproc");
-	assert.equal(config.spine, "D:\\Prompts\\Main.MD");
-	assert.equal(config.spineLegs, "D:\\Prompts\\Main.MD", "saved spine selection keeps the established legs-follow rule");
 	assert.equal(config.idleCompaction, true, "saved value applies without an environment pin");
 	assert.equal(config.idleCompactionMinutes, 60);
 	assert.equal(config.idleCompactionThresholdPercent, 75);
@@ -238,11 +231,10 @@ test("present but invalid environment values still pin the existing resolver beh
 	assert.equal(config.engine, "inproc", "the existing engine resolver normalizes unknown values");
 });
 
-test("environment override detection follows the special blank delegated-spine rule", () => {
+test("environment override detection is an exact key-presence test", () => {
 	assert.equal(settingHasEnvironmentOverride("nudge", {}), false);
 	assert.equal(settingHasEnvironmentOverride("nudge", { PI_PERSONA_NUDGE: "off" }), true);
-	assert.equal(settingHasEnvironmentOverride("spineLegs", { PI_PERSONA_SPINE_LEGS: "" }), false);
-	assert.equal(settingHasEnvironmentOverride("spineLegs", { PI_PERSONA_SPINE_LEGS: "off" }), true);
+	assert.equal(settingHasEnvironmentOverride("nudge", { PI_PERSONA_NUDGE: "" }), true, "even a blank value pins the setting");
 });
 
 test("saved keybindings and persona defaults are trimmed before startup resolution", () => {
@@ -251,27 +243,12 @@ test("saved keybindings and persona defaults are trimmed before startup resoluti
 	assert.equal(config.defaultPersona, "magi");
 });
 
-test("explicit spine selectors preserve environment grammar and legs-only selection", () => {
-	const fromEnvironment = resolvePersonaConfig({}, {
-		PI_PERSONA_SPINE: "D:\\Prompts\\Upper.MD",
-	});
-	assert.equal(fromEnvironment.spine, "D:\\Prompts\\Upper.MD");
-	assert.equal(fromEnvironment.spineLegs, "D:\\Prompts\\Upper.MD", "empty PI_PERSONA_SPINE_LEGS means follow");
-	const savedLegsOnly = resolvePersonaConfig({ spineLegs: "off" }, { PI_PERSONA_SPINE: "on" });
-	assert.equal(savedLegsOnly.spine, "on");
-	assert.equal(savedLegsOnly.spineLegs, "", "a saved legs selector uses the same off normalization as env values");
-
-	const legsOnly = resolvePersonaConfig({ spine: "", spineLegs: "on" }, {});
-	assert.equal(legsOnly.spine, "");
-	assert.equal(legsOnly.spineLegs, "on");
-	const explicitOff = resolvePersonaConfig({ spine: "on" }, { PI_PERSONA_SPINE: "on", PI_PERSONA_SPINE_LEGS: "off" });
-	assert.equal(explicitOff.spine, "on");
-	assert.equal(explicitOff.spineLegs, "");
-	assert.equal(resolvePersonaConfig({ spine: "off" }, {}).spine, "", "saved selector words use the same grammar as env values");
-	assert.equal(resolvePersonaConfig({ spine: "TRUE" }, {}).spine, "on");
-	assert.equal(resolvePersonaConfig({ spineLegs: "false" }, {}).spineLegs, "");
-	assert.equal(resolvePersonaConfig({ spine: "D:\\Spine.MD" }, {}).spine, "D:\\Spine.MD", "saved paths retain their case and spelling");
-	assert.deepEqual(resolvePersonaConfig({}, {}), resolveConfig({}));
+test("retired spine preferences are ignored on read and never resolved", () => {
+	const retired = { spine: "on", spineLegs: "D:\\Prompts\\Spine.MD" };
+	assert.deepEqual(validatePreferences({ ...retired, nudge: false }), { nudge: false }, "other preferences survive");
+	assert.deepEqual(validatePreferences(retired), {});
+	assert.deepEqual(resolvePersonaConfig(retired as never, {}), resolveConfig({}));
+	assert.throws(() => validatePreferences({ spined: true }), /unknown/i, "only the two retired keys are tolerated");
 });
 
 test("setting input parsing follows each registry entry kind and bounds", () => {

@@ -76,11 +76,6 @@ export interface EngineAdapterDeps {
 	defaultModel?: string;
 	/** Configured/inherited child effort, below explicit leg and agent selections. */
 	childThinking?: string;
-	/** The shared behavioral layer (docs/SPINE.md), prepended to every leg's prompt. This is the
-	 *  WORKER variant (`prompts/spine.worker.md`), not the supervisor text — a leg runs headless
-	 *  with no user to confirm anything with. Absent/empty (the default) ⇒ the composed prompt is
-	 *  byte-identical to the pre-spine one. */
-	spine?: string;
 	/** Forwarded to the child engine (e.g. a test invocation resolver). */
 	childOptions?: ChildEngineOptions;
 	cwd?: string;
@@ -169,12 +164,11 @@ export function makeEngine(deps: EngineAdapterDeps): StrategyEngine {
 			if (thinkingRequested !== undefined) childSpec.thinking = thinkingRequested;
 			if (tools !== undefined) childSpec.tools = tools;
 			if (cfg.excludeTools && cfg.excludeTools.length > 0) childSpec.excludeTools = cfg.excludeTools;
-			// The optional worker spine leads; the agent prompt, assigned identity and on-the-fly
-			// role follow; stable evidence guidance is last so saved agent prose cannot override it.
+			// The agent prompt, assigned identity and on-the-fly role lead; stable evidence guidance is
+			// last so saved agent prose cannot override it.
 			// These all go out as `--append-system-prompt`, so the leg keeps Pi's full base prompt.
-			const layer = cfg.spine === false ? undefined : deps.spine?.trim();
 			const evidence = shouldAppendEvidenceGuidance(cfg) ? EVIDENCE_GUIDANCE : undefined;
-			const personaPrompt = [layer, cfg.systemPrompt?.trim(), assignedIdentityPrompt(spec.name), spec.role?.trim(), evidence].filter(Boolean).join("\n\n");
+			const personaPrompt = [cfg.systemPrompt?.trim(), assignedIdentityPrompt(spec.name), spec.role?.trim(), evidence].filter(Boolean).join("\n\n");
 			if (personaPrompt) childSpec.systemPrompt = personaPrompt;
 			if (deps.cwd) childSpec.cwd = deps.cwd;
 

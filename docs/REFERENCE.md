@@ -875,7 +875,6 @@ Context group is currently unavailable pending host qualification:
 | Delegation | `delegateDefaultAllow`, `childThinking`, `engine`, `peekEveryMs`, `checkInEveryMs`, `agentHardTimeoutMs`, `agentStartupTimeoutMs`, `nudge`, `asyncRetain`, `ledgerV2`, `changeReport` |
 | Collaboration | `broker`, `exocom` |
 | Context (unavailable) | `idleCompaction`, `idleCompactionMinutes`, `idleCompactionThresholdPercent` |
-| Prompt | `spine`, `spineLegs` |
 | Mind (when loaded) | `mindCapture` (`auto`/`prompt`/`off`), `mindNudge` |
 | Flow (when loaded) | `flowEnabled`, `flowPort`, `flowIdleMs` |
 
@@ -1362,8 +1361,6 @@ session automatically can restore its Pi profile. Reapply any launch-only `--per
 | `PI_PERSONA_AGENT_STARTUP_MS` | 300000 | startup deadline for a child that makes no progress; `0` disables it. Like the idle window, a leg waiting on a supervisor reply is not idle: the watchdog re-arms while its ask is pending, instead of killing on a blind ceiling |
 | `PI_PERSONA_NUDGE` | on | `off` silences delegation and persistence nudges and disables the repeated peek/result and long-sleep guards; inline-result checkpoints stay in model-visible tool results and are mirrored to durable, expandable TUI-only cards |
 | `PI_PERSONA_EXOCOM` | off | `1` joins the current workspace Exocom scope; cross-workspace selection is CLI-only |
-| `PI_PERSONA_SPINE` | off | `on` or a path enables the shared behavioral layer; see [`SPINE.md`](./SPINE.md) |
-| `PI_PERSONA_SPINE_LEGS` | follows `PI_PERSONA_SPINE` | selector for delegated legs, allowing all four spine measurement arms |
 | `PI_PERSONA_DISABLE` | unset | any non-empty value disables the whole extension for this process (also set internally as the fork-bomb guard on delegated legs) |
 | `PI_PERSONA_DIRS` | none | extra discovery directories (`;`/`,`-separated), searched alongside the user and project agent folders |
 | `PI_PERSONA_DEFAULT` | none | activation-time initial persona, below `--persona` and above native settings, the Persona profile default, and the remembered selection |
@@ -1388,6 +1385,6 @@ npm test            # node --test
 ```
 
 The architecture contract is [`ARCHITECTURE.md`](./ARCHITECTURE.md), orchestration behavior is
-[`STRATEGIES.md`](./STRATEGIES.md), the shared prompt layer is [`SPINE.md`](./SPINE.md), and the
+[`STRATEGIES.md`](./STRATEGIES.md), and the
 observer/export contract is [`TELEMETRY.md`](./TELEMETRY.md). After updating Pi packages, run
 `npm run typecheck`: it catches changes at the in-process session and `ThinkingLevel` seams.

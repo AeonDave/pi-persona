@@ -34,7 +34,7 @@ test("worktree conversations retain and reuse exactly the isolated checkout, whi
 		await git("-C", repo, "add", "file.txt");
 		await git("-C", repo, "commit", "--quiet", "-m", "baseline");
 		const ctx = { cwd: repo, model: { provider: "p", id: "m" }, modelRegistry: { getAll: () => [], getAvailable: () => [] }, sessionManager: { getSessionId: () => "s" } } as unknown as BuildEngineDeps["lastCtx"];
-		const deps = (): BuildEngineDeps => ({ agents: [{ name: "a", model: "p/m", systemPrompt: "x", source: "test" }], contractDefs: {}, controller: { activePersona: undefined, capabilities: undefined } as never, host: { getThinkingLevel: () => "high" } as never, config: { engine: "child", broker: false, changeReport: false } as never, personaConfigs: {} as never, lastCtx: ctx, workerSpineText: "", engineFactories: { makeInProcessEngine: () => { throw new Error("unexpected inproc"); }, makeEngine: (options) => ({ run: async (spec) => {
+		const deps = (): BuildEngineDeps => ({ agents: [{ name: "a", model: "p/m", systemPrompt: "x", source: "test" }], contractDefs: {}, controller: { activePersona: undefined, capabilities: undefined } as never, host: { getThinkingLevel: () => "high" } as never, config: { engine: "child", broker: false, changeReport: false } as never, personaConfigs: {} as never, lastCtx: ctx, engineFactories: { makeInProcessEngine: () => { throw new Error("unexpected inproc"); }, makeEngine: (options) => ({ run: async (spec) => {
 			const cwd = options.cwd!;
 			children.push(cwd);
 			if (spec.session?.resume) assert.equal(await readFile(join(cwd, "file.txt"), "utf8"), mode === "normal" ? "first\n" : "second\n");

@@ -155,7 +155,7 @@ export class WorkerConversations {
 		if (resolve(ctx.cwd) !== resolve(record.cwd) || this.deps.persona() !== record.persona) return "The worker belongs to a different workspace or persona; start a new worker.";
 		const blocked = this.deps.gate(record.spec);
 		if (blocked) return blocked;
-		if (this.deps.fingerprint(record.spec) !== record.fingerprint) return "Worker definition, policy, tools, spine or output contract changed; start a new worker.";
+		if (this.deps.fingerprint(record.spec) !== record.fingerprint) return "Worker definition, policy, tools or output contract changed; start a new worker.";
 		return undefined;
 	}
 

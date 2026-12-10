@@ -43,7 +43,6 @@ export interface BuildEngineDeps {
 	config: PiPersonaConfig;
 	personaConfigs: PersonaConfigStore;
 	lastCtx: ExtensionContext | undefined;
-	workerSpineText: string;
 	engineFactories: EngineFactories;
 	makeBrokerDeps: (ctx: ExtensionContext) => EngineAdapterBroker | undefined;
 	userAgentDir: () => string;
@@ -102,7 +101,7 @@ function trackRun<T>(activation: PersonaController, run: Promise<T>): Promise<T>
 export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 	return (signal, onProgress, engOpts) => {
 		const {
-			agents, contractDefs, controller, host, config, personaConfigs, lastCtx, workerSpineText,
+			agents, contractDefs, controller, host, config, personaConfigs, lastCtx,
 			engineFactories, makeBrokerDeps, userAgentDir, childPiSettingsEnv, runLimits: RUN_LIMITS,
 			bus, supervisorHandle: SUPERVISOR, onFallback,
 		} = d();
@@ -128,10 +127,6 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 			// explicit level — the supervisor's (if concrete) or a sane default, overridable.
 			const childThinking = defaultChildThinking(config.childThinking, host.getThinkingLevel());
 
-			// A persona that opted out of the layer (`spine: false`) opts its legs out too — otherwise
-			// a short verdict persona (judge or audit) would still pay for the baseline on every
-			// sub-agent it spawns. The per-AGENT opt-out applies on top, inside each engine.
-			const legSpine = controller.activePersona?.spine === false ? "" : workerSpineText;
 			// A leg that names no model runs on the session model, whichever engine runs it.
 			const sessionModel = lastCtx?.model ? `${lastCtx.model.provider}/${lastCtx.model.id}` : undefined;
 
@@ -160,7 +155,6 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 				if (sessionModel) deps.defaultModel = sessionModel;
 				deps.listAgents = () => agents.map((a) => a.name);
 				deps.listContracts = contractNames;
-				if (legSpine) deps.spine = legSpine; // legs get the worker variant (docs/SPINE.md)
 				if (signal) deps.signal = signal;
 				deps.childOptions = {
 					timeoutMs: RUN_LIMITS.timeoutMs,
@@ -190,7 +184,6 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 				const ideps: InProcessDeps = { resolveAgent, contracts, modelFor, childThinking, modelRegistry: lastCtx.modelRegistry, cwd: lastCtx.cwd, agentDir: userAgentDir(), memoryPersona: persona ?? null, legGuardOwner: controller };
 				ideps.listAgents = () => agents.map((a) => a.name);
 				ideps.listContracts = contractNames;
-				if (legSpine) ideps.spine = legSpine; // legs get the worker variant (docs/SPINE.md)
 				ideps.timeoutMs = RUN_LIMITS.timeoutMs; // idle watchdog — a hung session must settle, like the child engine's idle kill
 				ideps.hardTimeoutMs = config.agentHardTimeoutMs; // hard lifetime ceiling — catches a busy loop the idle watchdog never would
 				ideps.startupTimeoutMs = config.agentStartupTimeoutMs; // first-progress deadline — fast-fail a child that never started
@@ -215,7 +208,6 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 				if (sessionModel) deps.defaultModel = sessionModel;
 				deps.listAgents = () => agents.map((a) => a.name);
 				deps.listContracts = contractNames;
-				if (legSpine) deps.spine = legSpine; // legs get the worker variant (docs/SPINE.md)
 				if (signal) deps.signal = signal;
 				if (lastCtx?.cwd) deps.cwd = lastCtx.cwd;
 				deps.childOptions = {

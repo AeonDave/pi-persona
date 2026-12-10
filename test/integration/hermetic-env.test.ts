@@ -26,15 +26,14 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 const PROBE = path.join(REPO_ROOT, "test", "fixtures", "env-probe.mjs");
 
 /** A shell that has pi-persona configured the way the README teaches — one of each shape:
- *  a plain flag, a value, and a path-or-switch. The agent dir is a decoy the choke point must
+ *  a plain flag and a value. The agent dir is a decoy the choke point must
  *  overrule: this process already runs under a sandboxed one, and the spawned probe would
  *  inherit it and look protected no matter what its own flags did. */
 const POISON = {
 	PI_PERSONA_DEFAULT: "dev",
 	PI_PERSONA_BROKER: "1",
 	PI_PERSONA_ENGINE: "child",
-	PI_PERSONA_SPINE: "on",
-	PI_PERSONA_NUDGE: "off",
+	PI_PERSONA_NUDGE: "on",
 	PI_PERSONA_SEED: "on",
 	PI_PERSONA_EXOCOM: "1",
 	PI_AGENT_DIR: path.join(REPO_ROOT, "not-a-sandbox"),
@@ -62,7 +61,7 @@ function runnerFlags(script: "test" | "test:unit"): string[] {
  *  platform. */
 const POISON_MIXED_CASE = {
 	pi_persona_default: "dev",
-	Pi_Persona_Spine: "on",
+	Pi_Persona_Nudge: "on",
 	PI_persona_BROKER: "1",
 };
 

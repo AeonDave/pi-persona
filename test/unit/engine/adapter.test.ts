@@ -210,7 +210,7 @@ test("child adapter does NOT add the MCP hint when the leg is not mcp:true", asy
 	assert.doesNotMatch(r.error ?? "", /mcp:true leg/);
 });
 
-test("child adapter leads with the optional spine, appends stable evidence guidance and honours `spine: false`", async () => {
+test("child adapter orders the saved agent, role and stable evidence guidance", async () => {
 	// The child engine hands the composed prompt over as a temp file (`--append-system-prompt`),
 	// written before the spawn and deleted after it — so read it from inside the invocation seam.
 	let composed = "";
@@ -220,30 +220,20 @@ test("child adapter leads with the optional spine, appends stable evidence guida
 		return resolveFake(args);
 	};
 
-	await makeEngine({ resolveAgent, spine: "SPINE", childOptions: { resolveInvocation: capture } }).run({ agent: "a", task: "t", role: "ROLE" });
-	assert.ok(composed.startsWith("SPINE\n\nYou are a.\n\nROLE\n\n"), "the optional layer leads, then the agent and role");
-	assert.equal(composed.split(EVIDENCE_GUIDANCE).length - 1, 1, "stable guidance follows the saved agent and role exactly once");
-
 	await makeEngine({ resolveAgent, childOptions: { resolveInvocation: capture } }).run({ agent: "a", task: "t", role: "ROLE" });
-	assert.equal(composed, `You are a.\n\nROLE\n\n${EVIDENCE_GUIDANCE}`, "no optional spine leaves the agent and role intact and retains evidence guidance");
-
-	const optedOut = (n: string): AgentConfig | undefined => (n === "q" ? { name: "q", systemPrompt: "You are q.", spine: false, source: "x" } : undefined);
-	await makeEngine({ resolveAgent: optedOut, spine: "SPINE", childOptions: { resolveInvocation: capture } }).run({ agent: "q", task: "t" });
-	assert.equal(composed, `You are q.\n\n${EVIDENCE_GUIDANCE}`, "`spine: false` opts out only of the optional layer, not stable evidence guidance");
+	assert.equal(composed, `You are a.\n\nROLE\n\n${EVIDENCE_GUIDANCE}`, "agent, then role, then stable evidence guidance exactly once");
 });
 
-test("child prompt keeps evidence guidance with role, skills, contract and assigned identity even when spine is opted out", async () => {
+test("child prompt keeps evidence guidance with role, skills, contract and assigned identity", async () => {
 	let composed = "";
 	const configured: AgentConfig = {
 		name: "configured",
 		systemPrompt: "Configured worker prompt",
-		spine: false,
 		source: "saved-agent.md",
 	};
 	const engine = makeEngine({
 		resolveAgent: () => configured,
 		contracts,
-		spine: "OPTIONAL WORKER SPINE",
 		childOptions: {
 			resolveInvocation: (args) => {
 				const at = args.indexOf("--append-system-prompt");
@@ -265,7 +255,6 @@ test("child prompt keeps evidence guidance with role, skills, contract and assig
 	assert.ok(composed.includes("Configured worker prompt"));
 	assert.match(composed, /\[pi-persona assigned identity\][\s\S]*\{"name":"Atlas-CSS"\}/);
 	assert.ok(composed.includes("Focus on correctness"));
-	assert.doesNotMatch(composed, /OPTIONAL WORKER SPINE/);
 	assert.doesNotMatch(result.output, /Load these skills before starting/);
 	assert.match(result.output, /inspect the implementation/);
 	assert.match(result.output, /output contract \(default\)/);
@@ -278,12 +267,10 @@ test("child prompt keeps the internal tool-less JSON worker prompt minimal", asy
 		source: "internal:maintenance",
 		tools: [],
 		excludeTools: ["*"],
-		spine: false,
 		systemPrompt: "Return only the requested JSON data.",
 	};
 	await makeEngine({
 		resolveAgent: () => privateWorker,
-		spine: "OPTIONAL WORKER SPINE",
 		childOptions: {
 			resolveInvocation: (args) => {
 				const at = args.indexOf("--append-system-prompt");

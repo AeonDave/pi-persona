@@ -9,7 +9,7 @@
  */
 
 import { sanitizeStatusLabel } from "../core/display-label.ts";
-import { asBoolean, asPermission, parseYamlSubset, sanitizedLabel, splitFrontmatter } from "../core/frontmatter.ts";
+import { asPermission, parseYamlSubset, sanitizedLabel, splitFrontmatter } from "../core/frontmatter.ts";
 import { parseLegThinking } from "../core/leg-thinking.ts";
 import type { ThinkingLevel } from "../core/types.ts";
 import { writeSetPathError } from "../core/ownership.ts";
@@ -43,9 +43,6 @@ export interface AgentConfig {
 	 *  gate sees the declared area instead of an unknown writer. Declarative, like the call-level
 	 *  field: nothing enforces the paths at runtime. A directory path owns its subtree. */
 	writeSet?: string[];
-	/** `spine: false` opts this agent out of the shared behavioral layer (docs/SPINE.md).
-	 *  Only an explicit false is recorded; absent ⇒ the session-level setting decides. */
-	spine?: boolean;
 	systemPrompt: string;
 	source: string;
 }
@@ -86,7 +83,6 @@ export function parseAgent(content: string, source: string): AgentConfig | null 
 	if (fm.mcp === true) agent.mcp = true;
 	const writeSet = declaredWriteSet(fm.writeSet);
 	if (writeSet) agent.writeSet = writeSet;
-	if (asBoolean(fm.spine) === false) agent.spine = false;
 
 	return agent;
 }

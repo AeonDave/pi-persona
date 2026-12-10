@@ -3,8 +3,7 @@
 A Pi coding-agent extension for **supervised multi-agent orchestration**: async workers,
 live steering, cross-session collaboration, and switchable personas. Loaded by Pi via tsx/jiti —
 no build step. Design contract (binding on any conflict): [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md);
-the orchestration layer in depth: [`docs/STRATEGIES.md`](docs/STRATEGIES.md);
-the shared behavioral prompt layer: [`docs/SPINE.md`](docs/SPINE.md).
+the orchestration layer in depth: [`docs/STRATEGIES.md`](docs/STRATEGIES.md).
 The package also exposes `src/project-instructions.ts` as an independent Pi entry for nested
 workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#nested-project-instructions).
 
