@@ -2161,7 +2161,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		if (caps) {
 			lines.push(`effective-capabilities: tools=${caps.tools.size}, delegate-targets=${caps.delegateTargets.size}, canFanOut=${canFanOut(caps)}`);
 		}
-		lines.push(`run limits (per council/orchestration run, and per flow for the runs its script starts):children≤${RUN_LIMITS.maxChildren}, concurrency≤${RUN_LIMITS.maxConcurrency}, token budget=${RUN_LIMITS.budgetTokens > 0 ? RUN_LIMITS.budgetTokens : "none"} (admission on completed usage), idle timeout=${RUN_LIMITS.timeoutMs}ms per leg`);
+		lines.push(`run limits (per council/orchestration run, and per flow for the runs its script starts): children≤${RUN_LIMITS.maxChildren}, concurrency≤${RUN_LIMITS.maxConcurrency}, token budget=${RUN_LIMITS.budgetTokens > 0 ? RUN_LIMITS.budgetTokens : "none"} (admission on completed usage), idle timeout=${RUN_LIMITS.timeoutMs}ms per leg`);
 		lines.push("strategies:");
 		for (const name of strategyNames()) {
 			const schema = knownParams(name);
