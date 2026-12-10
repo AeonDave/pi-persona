@@ -8,7 +8,7 @@ import { createAgentSession, ModelRegistry } from "@earendil-works/pi-coding-age
 import { makeInProcessEngine } from "../src/engine/inproc.ts";
 import { userAgentDir } from "../src/extension/agent-dir.ts";
 
-const MODEL = process.env.LIVE_MODEL || "openai-codex/gpt-5.6-luna";
+const MODEL = process.env.LIVE_MODEL || "openai/gpt-5.6-luna";
 const agentDir = userAgentDir();
 const { session: probe } = await createAgentSession({ agentDir });
 const op = { name: "operator", model: MODEL, systemPrompt: "Follow instructions EXACTLY. Work ONE file per turn — never batch.", source: "h", tools: ["read"] };

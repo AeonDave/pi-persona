@@ -7,7 +7,7 @@
  * before sending the requested reply.
  *
  * Run from PowerShell:
- *   $env:LIVE_MODEL='openai-codex/gpt-5.6-luna'
+ *   $env:LIVE_MODEL='openai/gpt-5.6-luna'
  *   node --import tsx scripts/identity-smoke.mjs
  */
 import { spawn } from "node:child_process";

@@ -123,7 +123,7 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#the-comm-plane-in-practice).
 - **Provider fallback**: `buildEngine` wraps the engine in `withModelFallback` (`engine/fallback.ts`).
   A provider-qualified `spec.model` is an explicit provider/billing pin and is strict by default:
-  a failed `openai-codex/...` leg never silently moves to OpenCode, and a failed
+  a failed `openai/...` leg never silently moves to OpenCode, and a failed
   `claude-pro-max-native/...` leg never silently moves to a metered third-party route. Unpinned/default
   selections may retry the SAME model id only through the data-driven, family-compatible provider
   policy (OpenAI-family → OpenAI providers; Claude-family → the native Claude provider). A caller may

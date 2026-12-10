@@ -5,7 +5,7 @@
  */
 import { spawnSync } from "node:child_process";
 
-const M = process.env.LIVE_MODEL || "openai-codex/gpt-5.6-luna";
+const M = process.env.LIVE_MODEL || "openai/gpt-5.6-luna";
 const TIMEOUT = 220_000;
 // A critic loop runs proposal, critique and verification rounds one after another; with a capable
 // model that writes and tests its design this takes several minutes (about 8 on Claude Sonnet 5.5).
