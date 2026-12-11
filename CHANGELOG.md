@@ -6,6 +6,8 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+## [1.21.1](https://github.com/AeonDave/pi-persona/releases/tag/v1.21.1) - 2026-12-11
+
 - Dev selects skill guidance for the affected component and engineering task. The bundled
   personas now report in a style suited to their work, including concise technical updates from Elite.
 - Qualify Pi 1.9.1, including its model identity section and Windows MCP shutdown fixes.
