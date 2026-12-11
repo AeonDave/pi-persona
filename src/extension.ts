@@ -16,7 +16,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 
-import { CONFIG_DIR_NAME, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { CONFIG_DIR_NAME, VERSION, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createProgramWakeIndex, registerSessionCards, type RunFailureEntry } from "./ui/session-cards.ts";
 
 import type { AgentConfig } from "./agents/agent.ts";
@@ -32,7 +32,8 @@ import {
 	type SeedMigrationResult,
 	type SeedResult,
 } from "./core/seed.ts";
-import { buildDelegationBrief } from "./core/brief.ts";
+import { buildDelegationBrief, renderModelCandidates } from "./core/brief.ts";
+import type { DelegationPromptSections } from "./extension/supervisor-prompt.ts";
 import { installSupervisorContinuity } from "./extension/supervisor-continuity.ts";
 import { WorkerConversations, conversationFingerprint } from "./extension/conversations.ts";
 import { canCallTool, canDelegateTo, canFanOut, type RunLimits } from "./core/capabilities.ts";
@@ -44,7 +45,7 @@ import { DelegationNudge, orderByMention, PersistenceNudge, PollGuard, renderNud
 import { orderModelCandidates, recommendModels, shortlistModels } from "./core/model-catalog.ts";
 import { summarizeFailure } from "./ui/failure-summary.ts";
 import { modelCandidateDetails, modelCostTiers, type ModelCostMetadata } from "./core/model-tier.ts";
-import { installedPiVersion, MIN_PI_VERSION, satisfiesFloor } from "./core/pi-compat.ts";
+import { isSupportedPiVersion, MIN_PI_VERSION } from "./core/pi-compat.ts";
 import { type EngineAdapterBroker } from "./engine/adapter.ts";
 import { SupervisorBroker } from "./extension/broker-host.ts";
 import { configuredModels, createBuildEngine, DEFAULT_ENGINE_FACTORIES, type EngineFactories } from "./extension/engine.ts";
@@ -2012,16 +2013,16 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		return caps ? agents.filter((a) => canDelegateTo(caps, a.name)) : agents;
 	}
 
-	function delegationBrief(ctx: ExtensionContext): string | undefined {
+	function delegationSections(ctx: ExtensionContext): DelegationPromptSections {
 		const caps = controller.capabilities;
-		if (caps && !canFanOut(caps)) return undefined;
+		if (caps && !canFanOut(caps)) return {};
 		const targets = delegateTargets();
 		const delegation = controller.activePersona?.delegation;
 		const canListModels = canDiscoverModels();
-		const candidates = canListModels && ctx.model ? currentModelCatalog(ctx).candidates : undefined;
+		const candidates = canListModels && targets.length > 0 && ctx.model ? currentModelCatalog(ctx).candidates : undefined;
 		const teamAgents: Record<string, string[]> = {};
 		for (const [name, members] of Object.entries(teams)) teamAgents[name] = members.map((m) => rosterSpec(m).agent);
-		return buildDelegationBrief({
+		const brief = buildDelegationBrief({
 			agents: targets.map((a) => ({
 				name: a.name,
 				...(a.description ? { description: a.description } : {}),
@@ -2036,7 +2037,6 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			...(caps && !canCallTool(caps, "council") ? { council: false } : {}),
 			...(caps && !canCallTool(caps, "flow") ? { flow: false } : {}),
 			canListModels,
-			...(candidates ? { modelCandidates: candidates } : {}),
 			standing: controller.activePersona !== undefined,
 			// Interactive sessions ALWAYS delegate in the background; headless (`pi -p`) always
 			// blocks (the single turn must carry the result) — mirror that in the copy.
@@ -2051,6 +2051,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			// `targets` came back empty — otherwise a restrictive persona gets the fresh-install lie.
 			installedCount: agents.length,
 		});
+		return { persona_delegation: brief, persona_model_candidates: renderModelCandidates(candidates) };
 	}
 
 	// `resolveStrategyName` fails loudly on a grammar that names a MODE without naming what to run
@@ -2114,8 +2115,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		lines.push(`pi-persona — active: ${controller.activePersona?.label ?? "none"}`);
 		lines.push(`settings: ${settingsFile} (/persona-settings; preferences: next session or Pi /reload)`);
 		lines.push(`engine backend: ${config.engine === "child" ? "child-process" : "in-process"}`);
-		const piVersion = installedPiVersion();
-		lines.push(`pi: ${piVersion ?? "unknown"} (requires ≥ ${MIN_PI_VERSION})${piVersion && !satisfiesFloor(piVersion, MIN_PI_VERSION) ? " — BELOW FLOOR" : ""}`);
+		lines.push(`pi: ${VERSION} (requires ≥ ${MIN_PI_VERSION})${isSupportedPiVersion(VERSION) ? "" : " — BELOW FLOOR"}`);
 		const { summary, advisory } = toolPreferenceReport();
 		if (summary) lines.push(summary);
 		if (advisory) lines.push(advisory);
@@ -2233,7 +2233,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		stopRequested,
 		steerRegistry,
 		broker,
-		delegationBrief,
+		delegationSections,
 		get agents() { return agents; },
 		get personas() { return personas; },
 		reload,

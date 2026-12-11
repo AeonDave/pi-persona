@@ -16,25 +16,30 @@ export interface Permission {
 const globCache = new Map<string, RegExp>();
 const GLOB_CACHE_MAX = 256;
 
-/** Compile a glob (`*`, `?`) into a full-string-anchored RegExp; all other
- *  characters are matched literally (regex metacharacters are escaped). Memoised. */
-function globToRegExp(pattern: string): RegExp {
-	const cached = globCache.get(pattern);
+/** Persona permissions also support a single-character wildcard. Pi tool selectors only support `*`. */
+function globToRegExp(pattern: string, syntax: "persona" | "pi"): RegExp {
+	const key = syntax + ":" + pattern;
+	const cached = globCache.get(key);
 	if (cached) return cached;
 	let body = "";
 	for (const ch of pattern) {
 		if (ch === "*") body += ".*";
-		else if (ch === "?") body += ".";
+		else if (ch === "?" && syntax === "persona") body += ".";
 		else body += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 	}
 	const re = new RegExp(`^${body}$`);
 	if (globCache.size >= GLOB_CACHE_MAX) globCache.clear();
-	globCache.set(pattern, re);
+	globCache.set(key, re);
 	return re;
 }
 
 function matchesAny(name: string, patterns: string[]): boolean {
-	return patterns.some((p) => globToRegExp(p).test(name));
+	return patterns.some((p) => globToRegExp(p, "persona").test(name));
+}
+
+/** Match Pi's worker `tools` and `excludeTools` selectors. */
+export function matchesPiTool(name: string, selectors: readonly string[]): boolean {
+	return selectors.some(pattern => pattern.includes("*") ? globToRegExp(pattern, "pi").test(name) : pattern === name);
 }
 
 /**

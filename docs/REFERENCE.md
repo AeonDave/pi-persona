@@ -685,10 +685,13 @@ decides its label and peer scope, and bounds message and frame sizes.
 [`ARCHITECTURE.md`](./ARCHITECTURE.md#the-comm-plane-in-practice).
 
 > **MCP in sub-agents.** A normal in-process leg has no MCP connection. Set `mcp: true` in an agent
-> definition or delegation task to route it through the child engine, which initializes MCP from
-> `~/.pi/agent/mcp.json`. A fresh UI-less child cannot complete an interactive OAuth flow, so
-> authenticate the server in a normal session first. A backend that keys state by a session id must
-> receive that id in the task. A local registration, stdio process, or loopback endpoint does not
+> definition or delegation task to give it a separate Pi session. Native MCP reads the child profile's
+> `mcp.json` (normally `~/.pi/agent/mcp.json`), a trusted project's `.pi/mcp.json`, and servers
+> registered by extensions in the child. A child without an effective MCP opt-in, or with a
+> supervisor started with `--no-mcp`, runs with native MCP disabled. For OAuth, sign in first
+> with `/mcp login <server>` in an interactive Pi session using the same profile, server name and URL.
+> If an extension replaces `/mcp`, use that extension's configuration and sign-in command. A backend
+> that keys state by a session id must receive that id in the task. A local registration, stdio process, or loopback endpoint does not
 > prove local target egress; verify source routing with the executor and canary required by the
 > engagement. This is a behavioral boundary, not a network sandbox.
 
@@ -977,8 +980,10 @@ listener with the owning extension lifecycle. Add a new control by updating regi
 validation, the owning consumer and contract tests—not by adding another settings writer.
 
 `tools` accepts an allowlist such as `[read, grep]`, an `allow`/`deny` object, or `[]` for no tools.
-Entries are plain tool names or `*` patterns; Pi's `+name`/`-name` default-tool modifier
-syntax is not an allowlist and is rejected. Use the `deny` field to remove tools. Omit `tools` to
+Each array element is one trimmed tool name or `*` pattern. Put separate names in separate elements.
+Persona checks dynamic worker grant patterns against its current allow and deny rules, including names a worker
+could register later. If a complex pattern cannot be checked within the grant limit, list the required names explicitly.
+Use the `deny` field to remove tools. Worker allowlists reject Pi's `+name`/`-name` default-tool modifiers. Omit `tools` to
 inherit the session tool set. `model`, `isolation: worktree`,
 `mcp: true`, `writeSet` (a list of repository-relative paths the agent alone writes, inherited by
 write-capable delegate legs that name none), and `purpose` are optional agent metadata. The body is the agent prompt. Inline roster
@@ -1337,7 +1342,7 @@ build retries. A connected broker child's status shows `⇄ <handle>`; if that c
 status flips to `⇄ offline` and a fresh ask on it fails fast instead of hanging.
 
 `/doctor` also reports the installed host's version against this extension's floor: `pi: <version>
-(requires ≥ 1.9.0)`, with a trailing `— BELOW FLOOR` marker once an installed version fails the
+(requires ≥ 1.9.1)`, with a trailing `— BELOW FLOOR` marker once an installed version fails the
 check (`src/core/pi-compat.ts`). `pi: unknown` means the host's own `package.json` could not be
 resolved (a non-standard install layout) — not a failed check.
 

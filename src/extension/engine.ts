@@ -392,13 +392,8 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 							return err instanceof WorktreeRetainedError ? { ...failure, output: err.message, worktreeRecovery: err.recovery } : failure;
 						}
 					}
-					// MCP-capable leg: the DEFAULT in-process engine never fires `session_start`, so
-					// `pi-mcp-adapter` never initializes and the sub-agent's `mcp*`/direct tools come
-					// back "MCP not initialized". Route it through the child engine (a real `pi -p`,
-					// which DOES fire session_start → the adapter connects). Same mechanism worktree
-					// legs already use for MCP; here without the git worktree. The child gets its OWN
-					// MCP session — for a server-keyed backend (HTTP MCP) the caller passes a session id
-					// in the task to share state. Steer rides the broker (same as worktree / child engine).
+					// Pi's native MCP connects on session_start. A real pi -p binds extensions and
+					// emits that event, giving the worker its own connections in the leg's cwd.
 					const wantsMcp = spec.mcp ?? resolveAgent(spec.agent)?.mcp;
 					if (wantsMcp && root) return withChangeReport(() => childEngineAt(root).run(spec, perProgress, perSignal, perSteer), spec);
 					return withChangeReport(() => base.run(spec, perProgress, perSignal, perSteer), spec);

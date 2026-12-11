@@ -46,20 +46,24 @@ test("runChildAgent passes model/tool allow+deny flags through to the child", as
 	assert.ok(seen.includes("--no-session"));
 });
 
-test("runChildAgent forwards the supervisor's context-file opt-out", async (t) => {
+test("runChildAgent forwards the supervisor's context-file and native MCP opt-outs", async (t) => {
 	const originalArgv = process.argv;
 	t.after(() => { process.argv = originalArgv; });
-	for (const [flags, expected] of [[[], false], [["-nc"], true], [["--no-context-files"], true], [["--", "--no-context-files"], false]] as const) {
+	for (const [flags, noContext, noMcp] of [
+		[[], false, false], [["-nc"], true, false], [["--no-context-files", "--no-mcp"], true, true],
+		[["--", "--no-context-files", "--no-mcp"], false, false],
+	] as const) {
 		process.argv = [originalArgv[0]!, originalArgv[1]!, ...flags];
 		const seen: string[] = [];
-		const result = await runChildAgent({ task: "context-file options" }, undefined, {
+		const result = await runChildAgent({ task: "host options", mcp: true }, undefined, {
 			resolveInvocation: (args) => {
 				seen.push(...args);
 				return resolveFake(args);
 			},
 		});
 		assert.equal(result.ok, true);
-		assert.equal(seen.includes("--no-context-files"), expected);
+		assert.equal(seen.includes("--no-context-files"), noContext);
+		assert.equal(seen.includes("--no-mcp"), noMcp);
 	}
 });
 

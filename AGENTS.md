@@ -43,7 +43,7 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   `@earendil-works/pi-*`; never bundle copies.
 - npm publishes as `@aeondave/pi-persona`. Pi supplies the four `@earendil-works/pi-*` packages
   and `typebox`: keep them as `peerDependencies: "*"` with development-only copies, never runtime
-  dependencies. Target the latest stable Pi only (currently 1.9.0, aligned with `MIN_PI_VERSION`,
+  dependencies. Target the latest stable Pi only (currently 1.9.1, aligned with `MIN_PI_VERSION`,
   the four development pins and README); do not maintain historical-host compatibility branches.
   **No legacy or deferred cleanup:** remove dead code, obsolete options, superseded implementations
   and compatibility-only aliases with their replacement. Update every caller, fixture and document
@@ -74,8 +74,8 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   completed turn / tokens / streamed output — within the window is killed as a stalled start; the
   first real progress cancels it, so a slow-but-streaming turn is never touched; default 300000,
   `0` disables). It fast-fails the "never started" case the generous idle window is too slow for —
-  notably a headless `mcp: true` leg whose `pi-mcp-adapter` hangs on interactive OAuth; `adapter.ts`
-  turns that (turns===0 + `spec.mcp`) into a clear pre-auth remedy instead of an opaque timeout.
+  including a headless MCP leg waiting for startup. When an opted-in leg fails before completing
+  a turn, `adapter.ts` preserves the cause and suggests how to check the server and its sign-in.
   The child engine delivers the task over **stdin** (`pi -p` prepends piped stdin) — never argv,
   which would hit Windows' ~32 KiB command-line cap on long tasks. Every delegate leg, and every
   tracked `council` run (one slot for the whole run), headless included, shares one
@@ -266,12 +266,14 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   It adds no history entry, card or wake, and stays until the first successful response on that branch.
   This does not enable the separately host-qualification-blocked idle-compaction scheduler.
 - **Supervisor prompt = Pi sections** (`extension/supervisor-prompt.ts` assembles, `core/supervisor-prompt.ts`
-  orders and writes): `before_agent_start` writes
-  `persona` and `persona_*` sections (a `replace` body becomes `customPrompt`) and never returns
-  `systemPrompt` — a returned prompt hides later extensions' sections (builtin `codemode`/`mcp_servers`)
-  and busts every provider's cache. Only a prompt an earlier extension already forced gets the same
-  sections appended. Keep each section stable until its source changes: no per-run text there (the
-  clock and a mandated ruling are messages; a deferred request's replay carries its ruling itself). See [the supervisor prompt](docs/ARCHITECTURE.md#the-supervisor-prompt--pi-sections-never-a-replacement).
+  orders and writes). `before_agent_start` writes `persona` and `persona_*` sections and puts a
+  `replace` body in `customPrompt`. Pi composes these options with later sections such as `codemode`
+  and `mcp_servers`. Returning `systemPrompt` forces a replacement and can invalidate the cached
+  prefix. Persona returns one only to append its sections to a prompt an earlier extension already
+  forced. An unchanged section adds no transcript patch. Models that accept mid-conversation
+  system messages can reuse the earlier prefix if the provider cache allows it. Keep each section
+  stable until its source changes. The precise clock and mandated ruling arrive as messages, and a
+  deferred request's replay carries its own ruling. See [the supervisor prompt](docs/ARCHITECTURE.md#the-supervisor-prompt--pi-sections-never-a-replacement).
 - **Sub-agent output is untrusted** — wrap it with `fenceUntrusted` (in `extension.ts`) before it
   reaches the supervisor as a follow-up or tool result (prompt-injection defense).
 - **Delegation nudges** (`core/nudge.ts`, on by default): a `tool_result` hook watches the supervisor's
@@ -513,10 +515,9 @@ of a service other Pi sessions are using. Skill Optimizer remains independent.
 3. **Agent**: `agents/<name>.md` — optional `tools`, `model`, `writeSet` (repository-relative paths the
    agent alone writes, e.g. `research` → `[.research/]`; inherited by a write-capable `delegate` leg that gives none, so
    the ownership gate sees a declared owner — declarative, never enforced), `isolation: worktree`, `mcp: true`
-   (routes the leg through the child engine so `pi-mcp-adapter` initializes and its `mcp*`/direct
-   tools work — the default in-process engine leaves them "not initialized"; also settable per-leg
-   via `delegate`'s `mcp: true` / `AgentRunSpec.mcp`. Pass a server session id in the task to share
-   an HTTP backend's state).
+   (routes the leg through a child with its own MCP connections). A task can override the agent's
+   MCP default. The child disables Pi's native MCP without an opt-in and inherits the supervisor's
+   `--no-mcp`. A server that shares state by session id needs that id in the task.
 4. **Team**: one line in `teams.yaml` (`name: [agent, ...]`), or per-member `- { agent, role, model?, skills?, timeoutMs? }` (`timeoutMs` = that member's idle window, the council counterpart of `delegate`'s) to build an ensemble of perspectives from ONE agent (e.g. `review` is one `reviewer` × 4 lens roles; `design` pairs `architect` + `reviewer` for `critic-loop`). Same-agent members are disambiguated in the live tree by a role hint (`reviewer · SECURITY`) via `rosterNodeKeys`/`roleHint` (`roster.ts`) + the SDK's per-run key (`sdk.ts`), so four lenses show as four steerable nodes — keep the seeding loops and the SDK key derivation in lockstep if you touch either.
 5. **Contract**: `contracts/<name>.contract.json` (request via `outputContract`). **Preset**: `presets/<name>.preset.json`.
 

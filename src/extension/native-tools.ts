@@ -1,6 +1,6 @@
 import { relative } from "node:path";
-import { parseArgs, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { piCliArgs } from "./pi-cli-args.ts";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { parsePiCliArgs } from "./pi-cli-args.ts";
 
 const SEARCH_TOOLS = ["grep", "find", "ls"] as const;
 const WINDOWS_TOOLS = ["powershell"] as const;
@@ -42,12 +42,12 @@ export function nativeToolsForHostDefaults(defaultTools: readonly string[] | und
 }
 
 /** CLI tool selectors are an explicit host allowlist; the extension must not widen it. */
-function selectsToolLoadout({ tools, noTools, noBuiltinTools }: ReturnType<typeof parseArgs>): boolean {
+function selectsToolLoadout({ tools, noTools, noBuiltinTools }: ReturnType<typeof parsePiCliArgs>): boolean {
 	return tools !== undefined || noTools === true || noBuiltinTools === true;
 }
 
 export function cliToolLoadoutIsExplicit(argv: readonly string[]): boolean {
-	return selectsToolLoadout(parseArgs(piCliArgs(argv)));
+	return selectsToolLoadout(parsePiCliArgs(argv));
 }
 
 /** Describe Pi's active selection, then narrow activation advice to safe additions to an additive profile. */
@@ -70,7 +70,7 @@ export function resolveToolPreferences(options: {
 	};
 	if (!Array.isArray(defaultTools) || defaultTools.length === 0 ||
 		!defaultTools.every(entry => typeof entry === "string" && /^\+[^\s,+*-][^\s,*]*$/u.test(entry))) return result;
-	const cli = parseArgs(piCliArgs(argv));
+	const cli = parsePiCliArgs(argv);
 	if (selectsToolLoadout(cli) || cli.excludeTools !== undefined || !hasNativeBase(tools, active)) return result;
 	const native = nativeToolNames(tools, platform);
 	const candidates = applicablePreferences ?? native;

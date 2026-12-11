@@ -87,6 +87,39 @@ test("a tools-restricted persona still keeps delegate (delegation is preserved u
 	assert.equal(gateToolCall(caps, "R", "write", {})?.block, true, "but other unlisted tools are still blocked");
 });
 
+test("delegate and council check wildcard overrides against the complete persona policy", () => {
+	const caps = resolveCapabilities({
+		allToolNames: ["delegate", "council"], knownAgents: KNOWN,
+		permissions: { tools: { allow: ["council", "catalog_*", "export", "export?*"], deny: ["catalog_*_private", "catalog_old"] } },
+	});
+	const delegate = (tools: string[]) => gateToolCall(caps, "R", "delegate", { tasks: [{ agent: "scout", tools }] });
+	assert.equal(delegate(["catalog_*_public"]), undefined, "a disjoint child-only namespace can be granted");
+	assert.equal(delegate(["export*"]), undefined, "two allow patterns together cover this selector");
+	assert.equal(delegate(["catalog_*"])?.block, true, "includes tools excluded by this persona");
+	assert.equal(delegate(["catalog_o*"])?.block, true, "includes an exact denied name");
+	assert.equal(delegate(["cat*"])?.block, true, "extends outside the allowlist");
+	assert.equal(gateToolCall(caps, "R", "council", { params: { judge: { agent: "scout", tools: ["catalog_*"] } } })?.block, true);
+});
+
+test("wildcard edge cases honor Exocom revocation, Pi literal question marks and bounded work", () => {
+	const gate = (allow: string[] | undefined, deny: string[], selector: string) => {
+		const caps = resolveCapabilities({ allToolNames: ["delegate"], knownAgents: KNOWN, permissions: { tools: { ...(allow ? { allow } : {}), deny } } });
+		return gateToolCall(caps, "R", "delegate", { agent: "scout", tools: [selector] });
+	};
+	assert.equal(gate(undefined, ["intercom"], "exocom_*")?.block, true);
+	assert.equal(gate(undefined, ["intercom"], "catalog_*"), undefined);
+	assert.equal(gate(["catalog_?"], [], "catalog_*")?.block, true);
+	assert.equal(gate(["catalog_?*"], ["catalog_a*"], "catalog_?*"), undefined, "Pi's literal ? cannot produce an a");
+	assert.equal(gate(undefined, [], "*"), undefined);
+	assert.equal(gate(["?*"], [], "*")?.block, true, "Pi permits an empty tool name and a worker star matches it");
+	assert.equal(gate(undefined, [""], "*")?.block, true, "an empty-name denial also applies at the initial state");
+	assert.equal(gate(["*"], [], "x\ny*")?.block, true, "a literal line break cannot be covered by Persona's star");
+	assert.equal(gate(["x\ny*"], [], "x\ny*"), undefined, "a literal line break can be granted explicitly");
+	assert.match(gate(undefined, ["catalog_old"], "x".repeat(256) + "*")?.reason ?? "", /pattern limit.*tool names explicitly/);
+	const many = Array.from({ length: 100 }, (_, i) => `catalog_*_${i}_private`);
+	assert.match(gate(["catalog_*"], many, "catalog_*_public")?.reason ?? "", /pattern limit/);
+});
+
 test("a blocked delegate names the allowed targets (self-correcting)", () => {
 	const caps = resolveCapabilities({
 		allToolNames: ["delegate", "read"],

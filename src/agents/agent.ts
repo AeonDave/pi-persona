@@ -32,11 +32,8 @@ export interface AgentConfig {
 	/** `worktree` runs this agent in an isolated git worktree (its edits never touch the
 	 *  main tree); `none` (default) shares the working tree. */
 	isolation?: "none" | "worktree";
-	/** `mcp: true` routes this agent through the CHILD engine so `session_start`-scoped
-	 *  extensions (notably `pi-mcp-adapter`) initialize and its `mcp*`/direct tools work.
-	 *  The default in-process engine never fires `session_start`, so those tools are dead
-	 *  ("MCP not initialized"). The child gets its OWN MCP session; for a server-keyed
-	 *  backend (HTTP MCP, session id passed as a tool argument) pass the id to share state. */
+	/** Route this agent through a Pi child process that initializes its own MCP connections.
+	 *  The supervisor's --no-mcp flag disables native MCP in the child. */
 	mcp?: boolean;
 	/** Repository-relative paths this agent alone writes BY DESIGN (`research` → `.research/`). A
 	 *  write-capable delegate leg that gives no `writeSet` of its own inherits it, so a persona's disjoint-ownership

@@ -14,7 +14,7 @@ import { parseNativePersonaDefault } from "../core/settings.ts";
 import { withCurrentRunHistory } from "./run-history.ts";
 import { nativeRunOrdinals } from "./run-ordinals.ts";
 import { appendSupervisorPrompt, applySupervisorPrompt } from "../core/supervisor-prompt.ts";
-import { buildSupervisorPrompt } from "./supervisor-prompt.ts";
+import { buildSupervisorPrompt, type DelegationPromptSections } from "./supervisor-prompt.ts";
 import { MANDATORY_HANDOFF_CUSTOM_TYPE, mandatoryHandoff, type MandatoryOutcome } from "./mandatory-handoff.ts";
 import { readClockSnapshot } from "./clock.ts";
 import { type AsyncRun, type AsyncRunTracker, type IdleCoalescingNotifier, type PeekWatcher } from "../engine/async.ts";
@@ -104,7 +104,7 @@ export interface HookHost {
 	broker: { close(): Promise<void> };
 	/** The total shutdown wait; {@link SHUTDOWN_DRAIN_MS} when absent (tests inject a short one). */
 	shutdownDrainMs?: number;
-	delegationBrief(ctx: ExtensionContext): string | undefined;
+	delegationSections(ctx: ExtensionContext): DelegationPromptSections;
 	get agents(): AgentConfig[];
 	get personas(): Persona[];
 	reload(ctx: ExtensionContext): void;
@@ -473,12 +473,12 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 			capabilities: h.controller.capabilities,
 			toolAllowed,
 			hasDelegateTarget,
-			delegationBrief: (runCtx) => h.delegationBrief(runCtx),
+			delegationSections: h.delegationSections,
 			exocom,
 		}, ctx, now);
-		// Pi's chained prompt options are the documented channel: an unchanged section costs nothing, and
-		// sections added by later extensions (the builtin codemode and MCP listings) still reach the model.
-		// Only a prompt an earlier extension already forced is opaque; append to it rather than vanish.
+		// Pi's chained prompt options preserve sections added by later extensions, including codemode and
+		// MCP. Unchanged sections add no transcript patch. Append to an earlier extension's forced prompt
+		// as text because Pi treats it as opaque.
 		const options = event.systemPromptOptions;
 		const forced = options.forceSystemPrompt !== undefined;
 		if (!forced) applySupervisorPrompt(options, prompt);

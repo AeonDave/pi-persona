@@ -1,6 +1,6 @@
 # Compaction and continuity evaluation proposal
 
-**Status (2026-12-09).** The overlap defect reproduced through Pi 1.9.0 still blocks the idle
+**Status (2026-12-11).** The overlap defect reproduced through Pi 1.9.1 still blocks the idle
 scheduler. Native manual and automatic compaction support the
 [supervisor continuity checkpoint](../REFERENCE.md#continuing-a-worker-conversation). Pi generates the summary.
 The paired coding pilot below covers one native-summary scenario. The wider comparative evaluation

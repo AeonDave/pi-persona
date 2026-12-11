@@ -1,43 +1,19 @@
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-
 /** API baseline of the current stable Pi target. Update with the four pinned development
  * packages and qualify the installed artifact; historical host releases are not maintained.
  * Keep README.md aligned. Host peers remain "*" because Pi supplies them through its loader. */
-export const MIN_PI_VERSION = "1.9.0";
+export const MIN_PI_VERSION = "1.9.1";
 
-function parse(v: string): [number, number, number] | undefined {
-	const m = /^(\d+)\.(\d+)\.(\d+)/.exec(v.trim());
-	return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : undefined;
-}
+const minimum = MIN_PI_VERSION.split(".").map(Number);
 
-export function satisfiesFloor(version: string, floor: string): boolean {
-	const a = parse(version), b = parse(floor);
-	if (!a || !b) return false;
-	for (let i = 0; i < 3; i++) { if (a[i]! !== b[i]!) return a[i]! > b[i]!; }
-	return true;
-}
-
-function resolveHostEntry(): string | undefined {
-	// The current host exposes its entry through the ESM import condition.
-	try {
-		return fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"));
-	} catch { /* unresolved host */ }
-	return undefined;
-}
-
-/** Best-effort: the host's package.json is not in its `exports` map, so resolve the entry and read the file. */
-export function installedPiVersion(): string | undefined {
-	const entry = resolveHostEntry();
-	if (!entry) return undefined;
-	let dir = dirname(entry);
-	for (let i = 0; i < 6; i++) {
-		try {
-			const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { name?: string; version?: string };
-			if (pkg.name === "@earendil-works/pi-coding-agent" && typeof pkg.version === "string") return pkg.version;
-		} catch { /* climb */ }
-		dir = dirname(dir);
+/** A prerelease of the minimum precedes its stable release. Build metadata has no precedence. */
+export function isSupportedPiVersion(version: string): boolean {
+	const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(version);
+	if (!match) return false;
+	const parts = match.slice(1, 4).map(Number);
+	if (!parts.every(Number.isSafeInteger)) return false;
+	for (const [index, floor] of minimum.entries()) {
+		const part = parts[index]!;
+		if (part !== floor) return part > floor;
 	}
-	return undefined;
+	return match[4] === undefined;
 }

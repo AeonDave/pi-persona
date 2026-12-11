@@ -17,4 +17,7 @@ test("verification requires effective worker bash permission including inherited
 	assert.equal(verificationAllowsBash(["read", "b*"], ["read"]), true);
 	assert.equal(verificationAllowsBash(["*"], undefined, ["bash"]), false);
 	assert.equal(verificationAllowsBash(["+bash"], undefined), false);
+	assert.equal(verificationAllowsBash(["b?sh"], undefined), false, "Pi tool selectors treat question marks literally");
+	assert.equal(verificationAllowsBash(["b*sh"], undefined, ["b?sh"]), true);
+	assert.equal(verificationAllowsBash(undefined, ["b*"]), false, "resolved defaults activate exact names");
 });

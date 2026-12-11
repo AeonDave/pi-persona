@@ -25,7 +25,7 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { fauxAssistantMessage, fauxProvider, fauxToolCall, getCurrentSystemMessage, getSystemMessageText } from "@earendil-works/pi-ai";
+import { contentText, fauxAssistantMessage, fauxProvider, fauxToolCall, getSystemMessageText, resolveTranscript, type TranscriptContext } from "@earendil-works/pi-ai";
 import {
 	createAgentSession,
 	createCodemodeExtension,
@@ -188,7 +188,10 @@ async function harness(options: { persona: string; tools: string[]; cwd: string;
 		refreshOnCreate: false,
 		allowModelNetwork: false,
 	});
-	const faux = fauxProvider({ provider: "persona-codemode-test", models: [{ id: "offline" }] });
+	const faux = fauxProvider({
+		provider: "persona-codemode-test",
+		models: [{ id: "offline" }, { id: "second", name: "Second offline model" }],
+	});
 	runtime.registerNativeProvider(faux.provider);
 	await runtime.setRuntimeApiKey("persona-codemode-test", "synthetic-key-never-transmitted");
 	const model = runtime.getModel("persona-codemode-test", "offline");
@@ -287,9 +290,9 @@ test("native codemode only: the supervisor prompt keeps Pi's codemode section be
 		h = await harness({ persona: "native-probe", tools: ["read", "codemode", "delegate"], cwd, agentDir, codemode: "only" });
 		const { session, setResponses } = h;
 		const prompts: string[] = [];
-		const reply = (context: { messages: Parameters<typeof getCurrentSystemMessage>[0] }) => {
-			const system = getCurrentSystemMessage(context.messages);
-			prompts.push(system ? getSystemMessageText(system) : "");
+		const reply = (context: TranscriptContext) => {
+			const system = resolveTranscript(context, false).messages[0];
+			prompts.push(system?.role === "system" ? getSystemMessageText(system) : "");
 			return fauxAssistantMessage("ok");
 		};
 		setResponses([reply, reply]);
@@ -315,7 +318,9 @@ test("native codemode only: the supervisor prompt keeps Pi's codemode section be
 	}
 });
 
-test("native codemode only: a replace persona opens Pi's prompt, which keeps its codemode section and pi-persona's", { timeout: 90_000 }, async () => {
+test("native codemode only: model and clock changes patch only their own sections", { timeout: 90_000 }, async (t) => {
+	const start = Date.parse("2026-10-22T10:00:00Z");
+	t.mock.timers.enable({ apis: ["Date"], now: start });
 	const root = await mkdtemp(join(tmpdir(), "pi-persona-codemode-replace-"));
 	const { cwd, agentDir } = await scaffold(root);
 	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
@@ -323,20 +328,77 @@ test("native codemode only: a replace persona opens Pi's prompt, which keeps its
 	let h: Harness | undefined;
 	try {
 		await writeFile(join(cwd, ".pi", "agents", "replace-probe.md"), "---\nname: replace-probe\nlabel: Replace Probe\npersona: true\nsystemPromptMode: replace\n---\nYou are the replace probe.\n");
-		h = await harness({ persona: "replace-probe", tools: ["read", "codemode", "delegate"], cwd, agentDir, codemode: "only" });
-		let prompt = "";
-		h.setResponses([(context: { messages: Parameters<typeof getCurrentSystemMessage>[0] }) => {
-			const system = getCurrentSystemMessage(context.messages);
-			prompt = system ? getSystemMessageText(system) : "";
+		h = await harness({ persona: "replace-probe", tools: ["read", "codemode", "delegate", "models"], cwd, agentDir, codemode: "only" });
+		const requests: TranscriptContext[] = [];
+		const reply = (context: TranscriptContext) => {
+			requests.push(structuredClone(context));
 			return fauxAssistantMessage("ok");
-		}]);
+		};
+		h.setResponses([reply, reply, reply, reply, reply, reply]);
 		await h.session.prompt("First request.");
+		t.mock.timers.setTime(start + 45_000);
+		await h.session.prompt("Same model and clock bucket.");
+		const model = h.session.modelRuntime.getModel("persona-codemode-test", "second");
+		assert.ok(model);
+		await h.session.setModel(model);
+		await h.session.prompt("Request after switching models.");
+		const provider = h.session.modelRuntime.getRegisteredNativeProvider(model.provider);
+		assert.ok(provider);
+		const expandedCatalog = [...provider.getModels(), { ...model, id: "second-fast", name: "Second Fast" }];
+		h.session.modelRuntime.registerNativeProvider({ ...provider, getModels: () => expandedCatalog, getAllModels: () => expandedCatalog });
+		await h.session.modelRuntime.refresh({ allowNetwork: false });
+		await h.session.prompt("/models second-fast");
+		await h.session.prompt("Reassess candidates on the same model.");
+		t.mock.timers.setTime(start + 15 * 60_000);
+		await h.session.prompt("Same model, new clock bucket.");
+		h.session.setActiveToolsByName(h.session.getActiveToolNames().filter((name) => name !== "models"));
+		await h.session.prompt("Work with the remaining tools.");
+
+		const [initial, same, modelSwitch, catalogChange, clockStep, withoutModels] = requests;
+		assert.ok(initial && same && modelSwitch && catalogChange && clockStep && withoutModels);
+		const patches = (context: TranscriptContext) => context.messages.filter((message) => message.role === "system");
+		const head = (context: TranscriptContext) => {
+			const resolved = resolveTranscript(context, false);
+			assert.equal(patches(resolved).length, 1, "a provider without mid-conversation system messages gets one head");
+			return patches(resolved)[0]!;
+		};
+		const first = head(initial);
+		const prompt = getSystemMessageText(first);
 		assert.ok(prompt.startsWith("You are the replace probe.\n\n"), `the persona body opens the prompt, got: ${prompt.slice(0, 120)}`);
 		assert.doesNotMatch(prompt, /You are a coding assistant running inside pi/, "Pi's default preamble gives way");
 		assert.match(prompt, /<cwd>\n/, "Pi's context sections stay");
 		assert.match(prompt, /<persona_runtime>\n/);
 		assert.match(prompt, /<codemode>\n/);
 		assert.doesNotMatch(prompt, /<persona>\n/, "the body is not repeated as a section");
+		const firstModel = "<model>\nYou are powered by the model offline (provider: persona-codemode-test).\n</model>";
+		const secondModel = "<model>\nYou are powered by the model Second offline model (id: second, provider: persona-codemode-test).\n</model>";
+		assert.ok(prompt.includes(firstModel), "the first request names its model");
+		assert.deepEqual(patches(same), patches(initial), "seconds of drift add no system patch");
+		assert.equal(getSystemMessageText(head(same)), prompt);
+		assert.ok(same.messages.some((message) => message.role === "user" && contentText(message.content).includes("Current clock: UTC 2026-10-22T10:00:45Z")));
+		const switched = head(modelSwitch);
+		assert.equal(patches(modelSwitch).length, patches(initial).length + 1);
+		const modelDelta = patches(modelSwitch).at(-1)?.sections;
+		assert.deepEqual(modelSwitch.messages.slice(0, same.messages.length), same.messages, "the structured transcript preserves the preceding request prefix");
+		assert.deepEqual(Object.keys(modelDelta ?? {}).sort(), ["model", "persona_model_candidates"], "the delta must omit the stable delegation brief");
+		assert.equal(modelDelta?.model, secondModel);
+		assert.match(first.sections?.persona_model_candidates ?? "", /\/offline \[cost:unknown\] \(you\)/);
+		assert.match(modelDelta?.persona_model_candidates ?? "", /\/second \[cost:unknown\] \(you\)/);
+		assert.equal(switched.sections?.persona_delegation, first.sections?.persona_delegation);
+		assert.deepEqual(switched.toolsAdded, first.toolsAdded, "the structured tool loadout survives the switch");
+		assert.ok(switched.toolsAdded?.some(({ name }) => name === "codemode"));
+		assert.equal(patches(catalogChange).length, patches(modelSwitch).length + 1);
+		const catalogDelta = patches(catalogChange).at(-1)?.sections;
+		assert.deepEqual(Object.keys(catalogDelta ?? {}), ["persona_model_candidates"], "catalog changes on the same model need only one section patch");
+		assert.match(catalogDelta?.persona_model_candidates ?? "", /\/second-fast \[cost:unknown\]/);
+		assert.equal(head(catalogChange).sections?.persona_delegation, first.sections?.persona_delegation);
+		assert.equal(patches(clockStep).length, patches(catalogChange).length + 1);
+		const clockDelta = patches(clockStep).at(-1)?.sections;
+		assert.deepEqual(Object.keys(clockDelta ?? {}), ["persona_clock"]);
+		assert.match(clockDelta?.persona_clock ?? "", /been on it 15m\./);
+		assert.equal(head(clockStep).sections?.persona_delegation, first.sections?.persona_delegation);
+		assert.equal(patches(withoutModels).at(-1)?.sections?.persona_model_candidates, null, "revoking model discovery removes the candidate section");
+		assert.doesNotMatch(getSystemMessageText(head(withoutModels)), /<persona_model_candidates>|Use `models`/);
 	} finally {
 		await h?.dispose();
 		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;

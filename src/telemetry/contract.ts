@@ -1,7 +1,6 @@
 /** Vendor-neutral telemetry wire contract with a common lifecycle vocabulary. */
 export const TELEMETRY_VERSION = 2 as const;
 export const TELEMETRY_EVENT_NAME = "pi:telemetry" as const;
-export const LEGACY_TELEMETRY_EVENT_NAME = "pi-persona:telemetry" as const;
 export const LEGACY_TELEMETRY_VERSION = 1 as const;
 export const TELEMETRY_PRODUCER_ID = "pi-persona" as const;
 export const TELEMETRY_PRODUCER_VERSION = "1.21.0" as const;

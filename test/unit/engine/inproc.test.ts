@@ -306,7 +306,7 @@ test("inproc engine enforces an agent's denied tools alongside its allowlist", a
 	const spy: Spy = {};
 	const resolveRestricted = (name: string): AgentConfig | undefined =>
 		name === "restricted"
-			? { name, model: "stub/m", tools: ["read", "grep", "edit", "code_outline"], excludeTools: ["edit", "code_outline"], systemPrompt: "bounded", source: "x" }
+			? { name, model: "stub/m", tools: ["read", "grep", "edit", "code_outline"], excludeTools: ["edit", "code*line"], systemPrompt: "bounded", source: "x" }
 			: undefined;
 	const engine = makeInProcessEngine({
 		resolveAgent: resolveRestricted,
@@ -317,7 +317,7 @@ test("inproc engine enforces an agent's denied tools alongside its allowlist", a
 	const result = await engine.run({ agent: "restricted", task: "inspect" });
 	assert.equal(result.ok, true);
 	assert.deepEqual(spy.opts?.tools, ["read", "grep", "edit", "code_outline"]);
-	assert.deepEqual(spy.opts?.excludeTools, ["edit", "code_outline"]);
+	assert.deepEqual(spy.opts?.excludeTools, ["edit", "code*line"]);
 	assert.ok(!(spy.opts?.customTools ?? []).some((tool) => tool.name === "code_outline"), "an explicit code_outline exclusion is authoritative");
 });
 

@@ -61,8 +61,6 @@ export interface BriefInput {
 	flow?: boolean;
 	/** Whether this session can call the `models` tool: false keeps model-sizing advice but omits tool discovery. */
 	canListModels?: boolean;
-	/** Cached shortlist for the current provider, rendered only while the `models` tool is callable. */
-	modelCandidates?: string;
 	/** A persona is active: state the standing hand-off default, not just the roster. */
 	standing: boolean;
 	/** The active persona delegates selectively according to its own criteria. */
@@ -114,7 +112,8 @@ const DECISION_CLASSES = "contested fork → magi; rival complete answers → ju
 
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const oneLine = (s: string, n: number): string => clip(s.replace(/\s+/g, " ").trim(), n);
-function renderModelCandidates(candidates: string | undefined): string | undefined {
+/** Render the cached shortlist independently of the stable delegation brief. */
+export function renderModelCandidates(candidates: string | undefined): string | undefined {
 	if (!candidates?.trim()) return undefined;
 	return MODEL_CANDIDATE_PREFIX + oneLine(candidates, MODEL_CANDIDATE_LINE_MAX - MODEL_CANDIDATE_PREFIX.length);
 }
@@ -192,11 +191,6 @@ export function buildDelegationBrief(input: BriefInput): string | undefined {
 	}
 	lines.push("Presentation: Pi already renders tool calls and their output. Do not narrate upcoming commands or stream a worklog; surface only decisions, blockers, and the final synthesis." +
 		(input.background ? " If only background results remain, end your turn without an interim summary; give the conclusion after the wake." : ""));
-	if (input.canListModels !== false) {
-		const candidates = renderModelCandidates(input.modelCandidates);
-		if (candidates) lines.push(candidates);
-	}
-
 	// Problem class -> method: one standing line; the council tool's description carries the per-strategy detail.
 	const council = input.council !== false;
 	const flowRule = input.flow === false ? "" : ` Write a \`flow\` only when later steps branch or loop on earlier results${council ? " in a shape none of these covers" : ""}.`;

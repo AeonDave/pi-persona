@@ -12,42 +12,27 @@ collects the reports and integrates the results.
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/AeonDave/pi-persona/badge)](https://scorecard.dev/viewer/?uri=github.com/AeonDave/pi-persona)
 [![npm version](https://img.shields.io/npm/v/@aeondave/pi-persona?logo=npm)](https://www.npmjs.com/package/@aeondave/pi-persona)
 
-[Features](#features) · [Quick start](#quick-start) · [Demos](#see-it-work) · [Personas](#personas) · [Documentation](#documentation)
-
-## Features
-
-| Feature | What you can do |
-|---|---|
-| Parallel workers | Assign each worker a role, tools, skills, model and effort. In the TUI, results arrive when Pi is idle. Headless `pi -p` returns them inline. [Delegation](docs/REFERENCE.md#multi-agent-quick-start) |
-| Worker chat and controls | Press **F9** to inspect tool calls, search a conversation, steer a live worker or stop it. After a reload, open **recent workers** to read an eligible saved conversation. [Worker controls](docs/REFERENCE.md#reading-and-messaging-workers) |
-| Personas and councils | Switch personas, gather independent reviews or run a MAGI vote. [Strategies](docs/STRATEGIES.md) |
-| Flows | For work whose steps depend on each other, the model writes a short script: find problems in parallel, verify each one, fix what survives. It runs in the background and reports once. [Flows](docs/REFERENCE.md#flows) |
-| Reviewable edits | Isolate changes in a Git worktree and run a verification command there. A nonzero exit fails the run and preserves the worktree for inspection. [Verification and recovery](docs/REFERENCE.md#verifying-isolated-changes) |
-| Directory-specific instructions | In a trusted workspace with project guidance loaded, Pi requires the model to read applicable nested `AGENTS.md` files before native edits or writes. The same check applies to supervised workers and codemode. [Scope and setup](docs/REFERENCE.md#nested-project-instructions) |
-| Reports and follow-ups | Retrieve a retained report after reload or continue a saved worker’s conversation. After compaction the supervisor gets worker status and pending question IDs. [Report retention](docs/REFERENCE.md#data-retention-and-cleanup) · [Worker continuation](docs/REFERENCE.md#continuing-a-worker-conversation) |
-| Session collaboration | Exchange questions, tasks and evidence between independent Pi sessions and coordinate who edits which files. [Exocom guide](docs/COLLABORATION.md) |
-| Background jobs | Run scripts, watch for events and set timers. Track them alongside workers in F9. [Jobs and timers](docs/MONITORS.md) |
-| Structured findings | Collect findings with file, line, severity and evidence, or validate results against your own format. [Result contracts](docs/REFERENCE.md#structured-results) |
-| Source navigation | Find functions, types and line ranges with `code_outline`. The extension enables Pi’s native `grep`, `find` and `ls` for implicit default toolsets, plus `powershell` on Windows. [Code outline](#explore-source-code) · [Native tools](docs/REFERENCE.md#native-ossearch-tools) |
-| Terminal images | See the screenshot Pi is analyzing directly in its `read` row, or display a local image with `show_image`. [Image preview](#display-an-image) |
+[Quick start](#quick-start) · [Features](#features) · [Demos](#see-it-work) · [Personas](#personas) · [Documentation](#documentation)
 
 ## Quick start
 
-Use **Node.js ≥ 22.19** and configure a model provider in Pi. This checkout targets **Pi 1.9.0**.
+Use **Node.js ≥ 22.19** and configure a model provider in Pi. This checkout targets **Pi 1.9.1**.
 For earlier versions, check the README at the [corresponding Git tag](https://github.com/AeonDave/pi-persona/tags).
 
 ```sh
 pi install npm:@aeondave/pi-persona
 ```
 
-Start Pi and enter these commands to install the bundled definitions and select the dev supervisor.
+Start Pi in your project. Run these commands to install the bundled personas and workers, then select `dev` as your supervisor.
 
 ```text
 /persona seed
 /persona dev
 ```
 
-> Fix the cancellation bug. Have workers investigate the failure and the test coverage in parallel, then make the fix and run the relevant checks.
+Try a read-only review in a repository with uncommitted changes.
+
+> Have one worker review the diff for regressions and another check the test coverage. Summarize their findings with file and line references. Leave the files unchanged.
 
 Press **F9** to follow the work. Start later sessions with `pi --persona dev`, or add
 `"piPersona": { "defaultPersona": "dev" }` to the project's `.pi/settings.json`. Pi applies the
@@ -88,6 +73,23 @@ Git source first, for example `pi remove git:github.com/AeonDave/pi-persona` for
 
 </details>
 
+## Features
+
+| Feature | What you can do |
+|---|---|
+| Parallel workers | Assign each worker a role, tools, skills, model and reasoning effort. In the TUI, a parallel batch reports once when all workers finish and Pi is idle. Headless `pi -p` returns the reports inline. [Delegation](docs/REFERENCE.md#multi-agent-quick-start) |
+| Worker chat and controls | Press **F9** to inspect tool calls, search a conversation, steer a live worker or stop it. After a reload, open **recent workers** to read an eligible saved conversation. [Worker controls](docs/REFERENCE.md#reading-and-messaging-workers) |
+| Personas and councils | Switch personas, gather independent reviews or run a MAGI vote. [Strategies](docs/STRATEGIES.md) |
+| Flows | For work whose steps depend on each other, the model writes a short script: find problems in parallel, verify each one, fix what survives. It runs in the background and reports once. [Flows](docs/REFERENCE.md#flows) |
+| Reviewable edits | Isolate changes in a Git worktree and run a verification command there. A nonzero exit fails the run and preserves the worktree for inspection. [Verification and recovery](docs/REFERENCE.md#verifying-isolated-changes) |
+| Directory-specific instructions | In a trusted workspace with project guidance loaded, Pi requires the model to read applicable nested `AGENTS.md` files before native edits or writes. The same check applies to supervised workers and codemode. [Scope and setup](docs/REFERENCE.md#nested-project-instructions) |
+| Reports and follow-ups | Retrieve a retained report after reload or continue a saved worker’s conversation. After compaction the supervisor gets worker status and pending question IDs. [Report retention](docs/REFERENCE.md#data-retention-and-cleanup) · [Worker continuation](docs/REFERENCE.md#continuing-a-worker-conversation) |
+| Session collaboration | Exchange questions, tasks and evidence between independent Pi sessions and coordinate who edits which files. [Exocom guide](docs/COLLABORATION.md) |
+| Background jobs | Run scripts, watch for events and set timers. Track them alongside workers in F9. [Jobs and timers](docs/MONITORS.md) |
+| Structured findings | Collect findings with file, line, severity and evidence, or validate results against your own format. [Result contracts](docs/REFERENCE.md#structured-results) |
+| Source navigation | Find functions, types and line ranges with `code_outline`. The extension enables Pi’s native `grep`, `find` and `ls` for implicit default toolsets, plus `powershell` on Windows. [Code outline](#explore-source-code) · [Native tools](docs/REFERENCE.md#native-ossearch-tools) |
+| Terminal images | See the screenshot Pi is analyzing directly in its `read` row, or display a local image with `show_image`. [Image preview](#display-an-image) |
+
 ## See it work
 
 <details>
@@ -124,8 +126,6 @@ workers receive it as a queued follow-up. [Worker controls](docs/REFERENCE.md#re
 Use `dev` to build, fix or verify a change. For checks only, try this prompt.
 
 > Run the project’s tests on the current revision and report each command and exit status. Leave the code as it is.
-
-On upgrade, Persona retires recognized, unmodified copies of the former bundled `verify` persona.
 
 Choose `audit` for independent review, `planner` for an implementation plan, or `researcher` for
 a source-backed answer. Use `multiagent` to coordinate different workstreams and `swarm` to apply

@@ -161,6 +161,8 @@ async function fixture(t: TestContext, workers: Record<string, ReturnType<typeof
 	async function open(sessionManager = SessionManager.create(cwd, sessionDir),
 		terminalSettings: { images?: false | "kitty"; showImages?: boolean } = { images: false }) {
 		const settingsManager = SettingsManager.inMemory({
+			// These sessions exercise the transcript after Pi's first-launch Radius overlay has been dismissed.
+			radiusIntroShown: true,
 			quietStartup: true, theme: "dark", retry: { enabled: false }, compaction: { enabled: false },
 			terminal: { trueColor: true, showImages: true, ...terminalSettings },
 		});

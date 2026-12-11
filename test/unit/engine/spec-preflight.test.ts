@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { installedHint, toolModifierFailure, unknownAgentFailure, unknownContractFailure } from "../../../src/engine/spec-preflight.ts";
+import { installedHint, toolSelectorsFailure, unknownAgentFailure, unknownContractFailure } from "../../../src/engine/spec-preflight.ts";
 
 test("installedHint is empty when nothing is installed", () => {
 	assert.equal(installedHint("agents", []), "");
@@ -33,16 +33,23 @@ test("unknownContractFailure names the installed contracts so the caller can sel
 	assert.equal(r.error, '[operator] output contract "Report con stacktrace" not found — installed contracts: default, finding');
 });
 
-test("toolModifierFailure rejects Pi +/− selectors but preserves normal allowlists and empty grants", () => {
-	assert.equal(toolModifierFailure("operator", undefined), undefined);
-	assert.equal(toolModifierFailure("operator", []), undefined);
-	assert.equal(toolModifierFailure("operator", ["read", "mcp_*", "grep*"]), undefined);
+test("worker tool preflight rejects Pi +/− selectors but preserves normal allowlists and empty grants", () => {
+	assert.equal(toolSelectorsFailure("operator", undefined), undefined);
+	assert.equal(toolSelectorsFailure("operator", []), undefined);
+	assert.equal(toolSelectorsFailure("operator", ["read", "mcp_*", "grep*"]), undefined);
 
 	for (const selector of ["-bash", "+edit", "  -bash "]) {
-		const result = toolModifierFailure("operator", ["read", selector]);
+		const result = toolSelectorsFailure("operator", ["read", selector]);
 		assert.equal(result?.ok, false);
 		assert.equal(result?.failureKind, "contract");
 		assert.match(result?.error ?? "", /unsupported tool modifier/);
 		assert.match(result?.error ?? "", /excludeTools/);
+	}
+});
+
+test("allow and deny entries must survive serialization to Pi CLI selectors", () => {
+	for (const entry of ["read,grep", " ls", "ls ", "", "\0"]) {
+		assert.equal(toolSelectorsFailure("scout", [entry])?.failureKind, "contract");
+		assert.equal(toolSelectorsFailure("scout", undefined, [entry])?.failureKind, "contract");
 	}
 });

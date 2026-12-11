@@ -158,7 +158,7 @@ These are the guardrails a contributor must not violate. They are enforced in co
 
 ## Module layout
 
-The supported host is the latest stable Pi (currently 1.9.0). Runtime code uses its public APIs
+The supported host is the latest stable Pi (currently 1.9.1). Runtime code uses its public APIs
 directly; obsolete host facades, ignored SDK options and compatibility-only aliases are removed
 with their callers. Genuine host failures remain explicit rather than fabricating session identity
 or model availability. One-way user-data migrations and retained-history readers are separate data
@@ -199,10 +199,9 @@ and control contracts; merging them into a universal task engine would hide thos
   (`fenceUntrusted` / `attributeInbound`), `supervisor-prompt` (the supervisor's `persona` /
   `persona_*` prompt sections), `ownership` (`findWriteSetOverlaps` /
   `validateParallelWriteSets` / `writeSetPathError` — parallel write-set overlap, shared by
-  `delegate` and `map`'s `ownership` param), `pi-compat` (`MIN_PI_VERSION`, `installedPiVersion`,
-  `satisfiesFloor` — the one place the supported host floor is declared; `package.json`
-  `peerDependencies`, `/doctor`'s `pi:` line, and the README's stated floor trace back to this
-  constant), `models`, `brief` (`buildDelegationBrief` — the per-turn delegation brief: live roster +
+  `delegate` and `map`'s `ownership` param), `pi-compat` (the supported Pi version floor used by
+  qualification and by `/doctor`, which reads the running SDK's public `VERSION`), `models`,
+  `brief` (`buildDelegationBrief` — the per-turn delegation brief: live roster +
   standing hand-off default; and `buildExocomBrief` — the per-turn peer brief: live peers, the
   peer-vs-sub-agent split, and the relevance bound on an exchange), `nudge` (the
   runtime-reinforcement state machines `DelegationNudge` + `PersistenceNudge`, and the call-time wake
@@ -290,7 +289,7 @@ window never catches (OFF by default = unlimited, so a healthy child has no life
 `PI_PERSONA_AGENT_STARTUP_MS`, a **startup deadline** (default 300000, `0` disables) that kills a
 child making ZERO progress — no completed turn, no tokens, no streamed output. It fast-fails the
 "never started" case the generous idle window is too slow for — notably a headless `mcp: true` leg
-whose `pi-mcp-adapter` hangs on interactive OAuth; the first real progress cancels it.
+waiting on server startup or interactive sign-in. The first real progress cancels the startup deadline.
 
 Both engines schedule long watchdog windows in segments within Node's maximum timer delay,
 measuring elapsed time against a monotonic clock. They capture the last observed error at the
@@ -407,8 +406,10 @@ it is not a restart of a running or failed task. The new run retains the assigne
 provider-qualified model, effort and other worker configuration. Current delegate gates, brief
 requirements, launch pool, limits and interactive/headless delivery rules still apply. Overrides
 require a fresh worker. Admission rechecks the owning session and branch, workspace, persona and
-configuration; both engines also compare the effective prompt, selected skills and tool contract
-before provider use. A missing, changed, busy, expired or failed transcript fails closed.
+configuration. Before provider use, both engines fingerprint the worker's prompt configuration,
+available skill catalog, selected skill contents, tool selection and registered tool definitions.
+Pi recomposes other extensions' live prompt sections on each run. A missing, changed, busy, expired
+or failed transcript fails closed.
 
 New worker contracts also save per-component hashes so a rejected continuation can identify
 changes to tool selection, tool definitions, the skill catalog, selected skill instructions or
@@ -565,7 +566,7 @@ untouched. The checkpoint belongs to the compaction entry's session and
 branch. A retry observes the tracker again and the first successful assistant response consumes
 the checkpoint. Session storage, tool results and wake delivery retain their normal contracts.
 
-Idle compaction is retained behind a hard host-qualification gate. Pi 1.4.0 through 1.9.0 have a reproduced
+Idle compaction is retained behind a hard host-qualification gate. Pi 1.4.0 through 1.9.1 have a reproduced
 controller-cleanup race between overlapping manual compactions; a public hook veto cannot prevent
 it. The entry point must return before constructing its scheduler or registering any lifecycle/input
 hooks, regardless of saved preferences or environment overrides. Context settings expose this block
@@ -590,28 +591,24 @@ startup, never to a daemon other sessions are already using. Skill Optimizer is 
 
 ### MCP (and other `session_start`-scoped extensions) in sub-agents
 
-**A sub-agent does NOT share the supervisor's MCP session, and an in-process sub-agent gets NO MCP at
-all.** MCP servers are provided by a separate extension (`pi-mcp-adapter`), which opens its
-connections inside a `session_start` hook:
+The **in-process engine** creates an SDK session and calls `session.prompt()` without binding
+extensions for `session_start`. Pi's built-in MCP extension opens its connections on that event,
+so an in-process leg has no native MCP connection.
 
-- The **in-process engine** builds a fresh `createAgentSession` and only calls `session.prompt()` — it
-  never fires `session_start` (that requires `AgentSession.bindExtensions`). `pi-mcp-adapter` registers
-  its `mcp*`/direct tools at load (they *appear*) but never initializes: calls come back **"MCP not
-  initialized"** — the tools are present but dead.
-- The **child engine** spawns a real `pi -p`, whose normal startup DOES fire `session_start`, so
-  `pi-mcp-adapter` initializes as that child's **own** connection (its own stdio/HTTP clients) — a
-  *separate* MCP session that does not see the supervisor's MCP workspace/interactive-shell state.
+Set `mcp: true` in agent frontmatter or on a `delegate` task to route the leg through the **child
+engine**. The child runs `pi --mode json -p` in the leg's working directory. Print mode binds the
+extensions and emits `session_start`. Native MCP reads the child profile's `mcp.json` (normally
+`~/.pi/agent/mcp.json`), the trusted project's `.pi/mcp.json`, and servers registered by extensions
+in that child. It connects enabled servers in the background. Each stdio connection starts a server
+process, and each HTTP connection opens a separate client. On `session_shutdown`, Pi aborts pending
+MCP work and closes its connections. On Windows, if a launcher exited before shutdown and a
+detached descendant still holds its output pipes, the child process can remain alive until those pipes close.
 
-Firing `session_start` for every in-process sub-agent is deliberately NOT done: it would spin up the
-full MCP fleet N times per fan-out, and the adapter's OAuth/UI/consent machinery assumes an interactive
-session. There is no cheap way to *share* one live MCP connection across sessions here.
-
-**The `mcp: true` opt-in — a delegable MCP leg.** Because the child engine fires `session_start`, a
-sub-agent that needs live MCP tools is routed there: mark the agent `mcp: true` in its frontmatter, or
-pass it on a `delegate` task (`AgentRunSpec.mcp`). The engine runs that leg through `childEngineAt(root)`
-— the same mechanism `isolation: worktree` uses for MCP, minus the git worktree — connecting to the
-SAME servers from `~/.pi/agent/mcp.json`. Cost is one `pi` spawn per leg; for an **HTTP** server it is
-just a client reconnect, not an N× stdio fleet spawn.
+An extension that registers `/mcp`, such as `pi-mcp-adapter`, replaces Pi's built-in MCP support
+for that session and supplies its own configuration, tools and sign-in commands. Persona passes
+`--no-mcp` to child processes without an effective MCP opt-in or when the supervisor started
+with `--no-mcp`. This flag controls Pi's built-in MCP extension. A replacement extension controls
+its own startup.
 
 **Shared state via a server-keyed backend.** The child gets its own MCP session, not the supervisor's
 handle — but a server that keys state (workspaces, shells, artifacts) by a **session id passed as a
@@ -619,32 +616,38 @@ tool argument** lets a child that reconnects to the same HTTP endpoint AND is ha
 operate on the SAME server-side state. Put the session id in the task packet. (A stdio server whose
 state lives in-process is genuinely separate — `mcp: true` there gives the leg its own clean session.)
 
-**Guidance.** Default: treat MCP as a **supervisor capability** — do MCP-dependent work up top and
-hand sub-agents the resulting **artifacts** to reason over. When a leg must DRIVE MCP itself, delegate
-with `mcp: true` and pass the session id. Do not over-restrict such an agent's `tools` allowlist, or
-the `mcp*` tools get filtered out.
+When the supervisor already has the required artifacts, it can pass them directly to a worker.
+When a worker needs MCP, grant access according to the server's tool exposure. Native tools use
+names such as `mcp__<server>__<tool>`; `codemode` or `tool_search` can reach tools with indirect exposure.
+Pass a backend session id only when that server requires one to reuse existing state.
 
 ## The supervisor prompt — Pi sections, never a replacement
 
-Pi builds the system prompt from named sections and diffs them from run to run. An unchanged section
-costs nothing. A changed one is appended to the transcript as a single patch, and a model that accepts
-mid-conversation system messages keeps its cached prefix. `before_agent_start` therefore writes
-pi-persona's share into `event.systemPromptOptions` (`extension/supervisor-prompt.ts` assembles each
-section from the live session; `core/supervisor-prompt.ts` orders them and writes them into the options,
-or appends them to a prompt an earlier extension forced) and never returns `systemPrompt`. A returned prompt would be an opaque replacement:
-it would hide every section added by a later extension, such as the builtin `codemode` and `mcp_servers`
-listings (packages load before builtins), and a byte change would cost a full cache miss on every provider.
+Pi compares named system-prompt sections from run to run. Only changes add patches to the
+transcript. For models that accept mid-conversation system messages, Pi can preserve the earlier
+prefix. Other models receive the updated leading prompt. Actual cache reuse depends on the provider.
+`extension/supervisor-prompt.ts` assembles Persona's sections from the live session and
+`core/supervisor-prompt.ts` writes them into `event.systemPromptOptions` during `before_agent_start`.
+Pi composes these options with sections added by later extensions, including its builtin `codemode`
+and `mcp_servers` listings. If an earlier extension forces an opaque `systemPrompt`, Persona appends
+its own contribution to that text. Pi projects the resulting text as the leading system prompt in
+that case, so later sections do not compose and changes can invalidate the cached prefix.
 
-The sections, in render order after Pi's own (`project_context`, `skills`, `cwd`):
+Persona's sections follow Pi's own, including `project_context`, `skills`, `model` and `cwd`.
+Pi owns the model identity and updates it when the session switches models.
 
 | Section | Content | Changes when |
 |---|---|---|
 | `persona` | an `append` persona's body | the persona changes |
 | `persona_runtime` | runtime-context rule, evidence rule, skill orientation, session-wake guidance | persona or grants change |
 | `persona_clock` | the session anchor ([time awareness](#time-awareness--one-rule-three-granularities)) | its coarse bucket steps |
-| `persona_delegation` | the delegation brief | roster, grants or model candidates change |
+| `persona_delegation` | roster and standing delegation guidance | roster, persona or grants change |
 | `persona_exocom` | the Exocom peer brief (peers in name order) | peers or Exocom grants change |
 | `persona_exocom_pending` | the pending ask, or a ledger failure | an ask opens or settles |
+| `persona_model_candidates` | bounded shortlist for the active provider and base model | candidates or model-discovery access change |
+
+A shortlist update patches only `persona_model_candidates`, keeping the roster and hand-off guidance
+out of the delta. Models that require a single leading system message still receive the full current prompt.
 
 A `replace` persona's body becomes Pi's `customPrompt`, exactly as a `SYSTEM.md` does: it takes the
 place of Pi's default preamble, tool list, rules and docs, while project context, skills, cwd and every
@@ -715,8 +718,8 @@ Pi's base prompt carries no date and no time, so from inside a turn five minutes
 hours look identical. `core/time.ts` renders the three durations that fix that, and the rule that
 decides how precise each may be is a **prompt-cache** rule, not a taste one:
 
-- **Tail surfaces are free.** A tool result or a delivered message is written once and never re-sent
-  as the cached prefix, so precision costs nothing there. An inbound peer delivery dates itself
+- **Messages can carry precise times.** Appending a tool result or a delivered message leaves the
+  existing prefix intact. The timestamp contributes tokens to that message. An inbound peer delivery dates itself
   (`[rune] — reply · sent 20m ago`), and every settled leg reports its wall time on every
   tracker-backed path — the done/failed/stopped report, `intercom result`, and each
   settled line of a peek digest; a running line ends its turns/tokens parenthesis with
@@ -1572,7 +1575,7 @@ User-facing contract: [REFERENCE.md#flows](REFERENCE.md#flows).
   a flow earns its place, beside the council methods). A decision for the operator goes between two flows.
 - **Trust**: the returned value reaches the supervisor fenced and bounded like any completion; a worker's
   text reaches the script unfenced. Calling `ctx.executeTool` after the launching call returned works on
-  Pi 1.9.0 but is not promised by Pi's documentation: `test/integration/flow-script-sdk.test.ts` is the
+  Pi 1.9.1 but is not promised by Pi's documentation: `test/integration/flow-script-sdk.test.ts` is the
   guard at every host upgrade.
 
 ## Discovery & seeding

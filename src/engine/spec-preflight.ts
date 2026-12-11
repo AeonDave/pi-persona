@@ -34,13 +34,18 @@ export function unknownContractFailure(agent: string, requested: string, install
 
 /** Pi's SDK treats leading `+`/`-` entries in `tools` as default-tool modifiers, not as
  *  literal allowlist entries. AgentRunSpec.tools and agent frontmatter use this field as an
- *  allowlist, so reject that syntax before either engine reaches Pi. Use excludeTools for denies. */
-export function toolModifierFailure(agent: string, tools: readonly string[] | undefined): AgentResult | undefined {
+ *  allowlist. Both engines must also agree on each element after the child CLI splits and trims it. */
+export function toolSelectorsFailure(agent: string, tools: readonly string[] | undefined, excludeTools?: readonly string[]): AgentResult | undefined {
 	const modifier = tools?.find((selector) => /^[+-]/.test(selector.trim()));
-	if (modifier === undefined) return undefined;
-	return failure(
+	if (modifier !== undefined) return failure(
 		agent,
 		`[${agent}] unsupported tool modifier "${modifier.trim()}" in tools allowlist; use plain tool names/patterns or excludeTools for denials`,
 		"contract",
 	);
+	for (const [field, entries] of [["tools", tools], ["excludeTools", excludeTools]] as const) {
+		if (entries?.some(entry => !entry || entry !== entry.trim() || /[,\0]/.test(entry))) {
+			return failure(agent, `[${agent}] invalid ${field} entry: use one non-empty, trimmed tool name or pattern per element, without commas or NUL characters`, "contract");
+		}
+	}
+	return undefined;
 }

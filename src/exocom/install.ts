@@ -130,7 +130,7 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 	// directly (flat) — distinct from the broker/intercom plane above, which is strictly
 	// hierarchical (a supervisor and its OWN spawned children). Off by default (host.config.exocom /
 	// --exocom), additionally gated by the active persona's canUseBus capability; no active
-	// persona ⇒ unrestricted (mirrors delegationBrief's own reading of an absent capability set,
+	// persona ⇒ unrestricted (like the delegation brief's interpretation of an absent capability set,
 	// rather than silently refusing to join for an unpersona'd session — see startExocom below).
 	let exocomPlane: ExocomPlane | undefined;
 	const peerPresence = new ExocomPeerPresenceStore();

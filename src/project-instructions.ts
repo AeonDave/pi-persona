@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DEFAULT_MAX_BYTES, getAgentDir, type ContextEventResult, type ContextWithSystemEvent, type ExtensionAPI, type ExtensionContext, type ToolCallEventResult } from "@earendil-works/pi-coding-agent";
-import { cliContextFilesDisabled } from "./extension/pi-cli-args.ts";
+import { parsePiCliArgs } from "./extension/pi-cli-args.ts";
 import {
 	addressesRegularInstruction, displayPath, instructionIn, instructionsFor, isInstructionName, isWithin, MAX_INSTRUCTION_BYTES, pathKey, resolveTarget,
 	type InstructionFile,
@@ -62,7 +62,7 @@ function digest(text: string): string {
 
 /** Independent Pi extension. Native successful reads are the only source of instruction text. */
 export default function projectInstructions(pi: ExtensionAPI): void {
-	if (cliContextFilesDisabled(process.argv)) return;
+	if (parsePiCliArgs(process.argv).noContextFiles) return;
 	let workspace: { cwd: string; root: string } | undefined;
 	const active = new Map<string, ActiveInstructions>();
 	let activeLimit = RECENT_SCOPES;

@@ -40,13 +40,13 @@ import type { AgentRunSpec, InfrastructureFailure, SteerFn, StrategyEngine } fro
 import type { AgentResult } from "../orchestration/types.ts";
 import { makeCodeOutlineTool } from "../tools/code-outline.ts";
 import { cliToolLoadoutIsExplicit, nativeToolNames, withNativeToolDefaults } from "../extension/native-tools.ts";
-import { cliContextFilesDisabled } from "../extension/pi-cli-args.ts";
+import { parsePiCliArgs } from "../extension/pi-cli-args.ts";
 import { looksLikeProviderError } from "./errors.ts";
 import { piHostModuleHint } from "./host-module.ts";
 import { nextChildHandle } from "./handles.ts";
 import { combineSignals } from "./signals.ts";
-import { toolModifierFailure, unknownAgentFailure, unknownContractFailure } from "./spec-preflight.ts";
-import { mergeSessionToolAllowlist } from "./session-tools.ts";
+import { toolSelectorsFailure, unknownAgentFailure, unknownContractFailure } from "./spec-preflight.ts";
+import { mergeSessionToolAllowlist, workerGrantsOutline } from "./session-tools.ts";
 import { modelConfigRemedy } from "./model-registry-diagnostic.ts";
 import { applyEvent, createStreamState, emptyUsage, type ProgressSnapshot, snapshot } from "./stream.ts";
 import { armWatchdogTimeout } from "./watchdog-timeout.ts";
@@ -221,7 +221,7 @@ const createPiSession: CreateInProcSession = async (opts) => {
 		cwd: opts.cwd,
 		agentDir: opts.agentDir,
 		settingsManager,
-		noContextFiles: cliContextFilesDisabled(process.argv),
+		noContextFiles: parsePiCliArgs(process.argv).noContextFiles === true,
 		// A worker never owns the terminal: a package the loader installs must not write git/npm output
 		// over the supervisor's TUI or stderr, nor wait on a credential prompt nobody can answer.
 		packageCommandOutput: "capture",
@@ -464,7 +464,7 @@ export function makeInProcessEngine(deps: InProcessDeps): StrategyEngine {
 			}
 			const thinkingMetadata = thinkingRequested !== undefined ? { thinkingRequested } : {};
 			const tools = spec.tools ?? cfg.tools;
-			const invalidTools = toolModifierFailure(spec.agent, tools);
+			const invalidTools = toolSelectorsFailure(spec.agent, tools, cfg.excludeTools);
 			if (invalidTools) return beforeStart(invalidTools);
 			// A requested contract is a runtime guard, not merely prompt decoration. Resolve it
 			// before model/session construction so a missing name can never run unconstrained.
@@ -593,7 +593,7 @@ export function makeInProcessEngine(deps: InProcessDeps): StrategyEngine {
 					);
 				}
 			}
-			if (tools?.includes("code_outline") && !cfg.excludeTools?.some((pattern) => pattern === "code_outline" || (pattern.endsWith("*") && "code_outline".startsWith(pattern.slice(0, -1))))) {
+			if (workerGrantsOutline(tools, cfg.excludeTools)) {
 				customTools.push(makeCodeOutlineTool() as ToolDefinition);
 			}
 			if (customTools.length > 0) sessionOpts.customTools = customTools;

@@ -33,8 +33,8 @@ export interface DelegateTask {
 	/** Run this task in an isolated git worktree (edits never touch the main tree). */
 	isolation?: "none" | "worktree";
 	verification?: WorktreeVerificationSpec;
-	/** Route this task through the child engine so the sub-agent's MCP (`mcp*`/direct)
-	 *  tools initialize and work (the in-process engine leaves them "not initialized"). */
+	/** Override the agent's MCP setting for this task. True routes it through a Pi child
+	 *  that binds session_start and can open its own MCP connections. */
 	mcp?: boolean;
 	/** Per-leg override (ms) of the shared idle-timeout ceiling — lets ONE legitimately quiet
 	 *  leg wait longer between progress events without changing its siblings' idle window. Ignored

@@ -178,17 +178,15 @@ test("child adapter appends the contract format to the task (and only when one i
 	assert.equal(r.failureKind, "contract");
 });
 
-test("child adapter names an mcp:true leg that fails with no output (MCP-init diagnosis, not an opaque timeout)", async () => {
-	// [sleep] never emits → the startup deadline fires with empty output. An mcp:true leg
-	// that dies mute is almost always the MCP adapter failing to init in the headless child;
-	// the error must say so instead of a bare timeout the operator can't act on.
-	const engine = makeEngine({ resolveAgent, contracts, childOptions: { resolveInvocation: resolveFake, startupTimeoutMs: 120, killGraceMs: 150 } });
-	const r = await engine.run({ agent: "a", task: "hang [sleep]", mcp: true });
+test("child adapter suggests checking MCP when a leg inherits MCP and times out before a turn", async () => {
+	const engine = makeEngine({ resolveAgent: () => ({ ...agents.a!, mcp: true }), contracts, childOptions: { resolveInvocation: resolveFake, startupTimeoutMs: 120, killGraceMs: 150 } });
+	const r = await engine.run({ agent: "a", task: "hang [sleep]" });
 	assert.equal(r.ok, false);
 	assert.equal(r.failureKind, "timeout");
 	assert.match(r.error ?? "", /mcp:true leg never completed a turn/);
-	assert.match(r.error ?? "", /MCP adapter likely hung initializing/);
-	assert.match(r.error ?? "", /\/mcp auth/, "names the concrete pre-auth remedy");
+	assert.match(r.error ?? "", /Check \/mcp in an interactive Pi session/);
+	assert.match(r.error ?? "", /If a native server needs OAuth, run \/mcp login <server>/);
+	assert.match(r.error ?? "", /If an extension replaces \/mcp, use its sign-in command/);
 	assert.match(r.error ?? "", /PI_PERSONA_AGENT_STARTUP_MS/, "names the tuning knob");
 });
 
@@ -203,9 +201,9 @@ test("child adapter does NOT add the MCP hint to an mcp:true leg the operator st
 	assert.doesNotMatch(r.error ?? "", /mcp:true leg/, "a stop is the operator's choice, not a hung MCP adapter");
 });
 
-test("child adapter does NOT add the MCP hint when the leg is not mcp:true", async () => {
-	const engine = makeEngine({ resolveAgent, contracts, childOptions: { resolveInvocation: resolveFake, startupTimeoutMs: 120, killGraceMs: 150 } });
-	const r = await engine.run({ agent: "a", task: "hang [sleep]" });
+test("child adapter omits the MCP hint when the task disables the agent's MCP opt-in", async () => {
+	const engine = makeEngine({ resolveAgent: () => ({ ...agents.a!, mcp: true }), contracts, childOptions: { resolveInvocation: resolveFake, startupTimeoutMs: 120, killGraceMs: 150 } });
+	const r = await engine.run({ agent: "a", task: "hang [sleep]", mcp: false });
 	assert.equal(r.ok, false);
 	assert.doesNotMatch(r.error ?? "", /mcp:true leg/);
 });
@@ -324,6 +322,30 @@ test("child adapter carries an agent tools deny block to the spawned pi process"
 	assert.ok(seen.includes("--exclude-tools") && seen.includes("edit"));
 });
 
+test("native MCP requires a worker opt-in and an explicit task choice overrides its agent", async () => {
+	const resolveAgent = (name: string): AgentConfig => ({
+		name, systemPrompt: "", source: "fixture", ...(name === "research" ? { mcp: true } : {}),
+	});
+	let args: string[] = [];
+	const engine = makeEngine({
+		resolveAgent,
+		childOptions: { resolveInvocation(received) {
+			args = received;
+			return resolveFake(received);
+		} },
+	});
+	for (const [request, disabled] of [
+		[{ agent: "reader" }, true],
+		[{ agent: "research" }, false],
+		[{ agent: "reader", mcp: true }, false],
+		[{ agent: "research", mcp: false }, true],
+	] as const) {
+		const result = await engine.run({ ...request, task: "inspect", tools: ["read", "codemode"] });
+		assert.ok(result.ok);
+		assert.equal(args.includes("--no-mcp"), disabled, JSON.stringify(request));
+	}
+});
+
 test("child adapter rejects a modifier-shaped per-agent tool allowlist before invocation or spawn", async () => {
 	let invoked = false;
 	const restricted = (name: string): AgentConfig | undefined =>
@@ -411,7 +433,7 @@ test("child adapter carries the explicit outline grant only for admitted tools a
 		childOptions,
 	});
 	const excludedEngine = makeEngine({
-		resolveAgent: (name) => name === "outline" ? { name, model: "stub/m", tools: ["code_outline"], excludeTools: ["code_outline"], systemPrompt: "", source: "x" } : undefined,
+		resolveAgent: (name) => name === "outline" ? { name, model: "stub/m", tools: ["code_outline"], excludeTools: ["*_outline"], systemPrompt: "", source: "x" } : undefined,
 		childOptions,
 	});
 	try {
@@ -529,7 +551,7 @@ test("an MCP worker that times out after a configuration warning keeps the timeo
 	const result = await engine.run({ agent: "a", task: "probe", mcp: true });
 	assert.equal(result.failureKind, "timeout");
 	assert.match(result.error ?? "", /timeout/i);
-	assert.doesNotMatch(result.error ?? "", /PRIVATE|OAuth|MCP adapter likely hung/);
+	assert.doesNotMatch(result.error ?? "", /PRIVATE|OAuth|mcp:true leg never completed a turn/);
 });
 
 test("child adapter classifies Pi's missing-provider-key diagnostic as provider", async () => {
@@ -565,7 +587,7 @@ for (const mode of ["stream", "stderr"] as const) {
 		assert.match(result.error ?? "", /updated in place/i);
 		assert.match(result.error ?? "", /fresh Pi process.*same provider\/model/i);
 		assert.match(result.error ?? "", /only if.*fresh process.*fails.*repair/i);
-		assert.doesNotMatch(result.error ?? "", /MCP adapter likely hung initializing/, "a known host-module failure is not an MCP authentication diagnosis");
+		assert.doesNotMatch(result.error ?? "", /mcp:true leg never completed a turn/, "a known host-module failure needs its own diagnostic");
 	});
 }
 

@@ -16,11 +16,13 @@ import { applyEvent, type ChildUsage, createLineReader, createStreamState, type 
 import { armWatchdogTimeout } from "./watchdog-timeout.ts";
 import { deadlineDiagnostic, type WatchdogDeadline } from "./deadline-diagnostic.ts";
 import { safeChildStderr } from "./model-registry-diagnostic.ts";
-import { cliContextFilesDisabled } from "../extension/pi-cli-args.ts";
+import { parsePiCliArgs } from "../extension/pi-cli-args.ts";
 import type { WorkerSession } from "./worker-session.ts";
 
 export interface ChildRunSpec {
 	task: string;
+	/** Opt into the child's native MCP connection, subject to the host's --no-mcp flag. */
+	mcp?: boolean;
 	/** Private session-local extension entry, when selected skill preload is requested. */
 	extensionPath?: string;
 	/** Private contract guard loaded after the selected-skills extension. */
@@ -188,7 +190,9 @@ export async function runChildAgent(
 	const maxLineChars = opts.maxLineChars ?? 32 * 1024 * 1024;
 
 	const args: string[] = ["--mode", "json", "-p"];
-	if (cliContextFilesDisabled(process.argv)) args.push("--no-context-files");
+	const host = parsePiCliArgs(process.argv);
+	if (host.noContextFiles) args.push("--no-context-files");
+	if (!spec.mcp || host.noMcp) args.push("--no-mcp");
 	if (spec.session) args.push("--session", spec.session.file);
 	else args.push("--no-session");
 	if (spec.extensionPath) args.push("--extension", spec.extensionPath);

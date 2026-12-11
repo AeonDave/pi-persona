@@ -271,6 +271,22 @@ test("a script that never stops calling tools is ended at the call ceiling", { t
 	});
 });
 
+test("flow checks worker tool selectors before a nested delegate or council can start a leg", { timeout: 90_000 }, async () => {
+	await withHarness("headless", async (h) => {
+		h.reply({ flow: [
+			"const request = { agent: 'scout', tools: ['catalog_*'] };",
+			"const d = await tools.delegate({ ...request, task: 'inspect catalog' });",
+			"const c = await tools.council({ question: 'inspect catalog', members: [request] });",
+			"return [d.output, c.output];",
+		].join("\n") }, "Done.");
+		await h.session.prompt("Check the two worker requests.");
+		const result = lastText(h.requests[1]!);
+		assert.match(result, /cannot grant a sub-agent tools it lacks/);
+		assert.match(result, /cannot grant a council member tools it lacks/);
+		assert.equal(h.workerTasks.length, 0);
+	}, { persona: "tools:\n  deny: [catalog_private]\n" });
+});
+
 test("stopping a flow ends its script and the workers it is waiting for", { timeout: 90_000 }, async () => {
 	await withHarness("rpc", async (h) => {
 		h.holdWorkers();

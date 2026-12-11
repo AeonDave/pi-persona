@@ -1,11 +1,10 @@
 /**
  * The supervisor's share of the system prompt, in Pi's structured-prompt vocabulary.
  *
- * Pi builds the prompt from named sections and diffs them run to run: an unchanged section costs
- * nothing, a changed one is appended as one patch, and a model that accepts mid-conversation system
- * messages keeps its cached prefix. pi-persona contributes its text as its own sections and never
- * replaces the prompt, so Pi's sections (project context, skills, the builtin `codemode` and
- * `mcp_servers` listings) always reach the model. Pure: no Pi imports.
+ * Pi compares named sections between runs and appends a transcript patch when they change. For models
+ * that accept mid-conversation system messages, this preserves the earlier prefix and lets the
+ * provider reuse its cache. Structured persona options compose with Pi's project context, skills,
+ * and builtin `codemode` and `mcp_servers` listings. Pure: no Pi imports.
  */
 import type { SystemPromptMode } from "./types.ts";
 
@@ -18,6 +17,7 @@ export const SUPERVISOR_SECTIONS = [
 	"persona_delegation",
 	"persona_exocom",
 	"persona_exocom_pending",
+	"persona_model_candidates",
 ] as const;
 
 export type SupervisorSection = (typeof SUPERVISOR_SECTIONS)[number];
@@ -51,7 +51,7 @@ export interface SupervisorPromptTarget {
 
 /** Write the prompt into Pi's chained options: the opening as `customPrompt`, each non-blank section in
  *  {@link SUPERVISOR_SECTIONS} order. Pi starts every run from an empty section map, so a section left
- *  out here is removed from the model's prompt, and one whose text is unchanged costs nothing. */
+ *  out here is removed from the model's prompt. An unchanged section adds no transcript patch. */
 export function applySupervisorPrompt(target: SupervisorPromptTarget, prompt: SupervisorPrompt): void {
 	if (prompt.opening) target.customPrompt = prompt.opening;
 	for (const [name, text] of supervisorEntries(prompt.sections)) target.sections[name] = text;

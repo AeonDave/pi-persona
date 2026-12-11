@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { buildDelegationBrief, buildExocomBrief, END_TURN_NOTE, RUNTIME_CONTEXT_GUIDANCE } from "../../../src/core/brief.ts";
+import { buildDelegationBrief, buildExocomBrief, END_TURN_NOTE, renderModelCandidates, RUNTIME_CONTEXT_GUIDANCE } from "../../../src/core/brief.ts";
 import { CALL_SIGN_PROMPT } from "../../../src/core/naming.ts";
 import { getStrategy } from "../../../src/orchestration/strategy.ts";
 
@@ -137,29 +137,22 @@ test("the standing brief gives ONE task-tier model-sizing sentence after the han
 	assert.doesNotMatch(brief, /throughput|capability tier|reasoning setting/i);
 });
 
-test("live provider candidates are included and refresh guidance follows current model changes", () => {
-	const candidates = "zai/glm-5.3-flash [cost:low], zai/glm-5.3 [cost:medium] (you)";
-	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: true, background: true, modelCandidates: candidates }) ?? "";
-	assert.match(brief, /^Cached current-provider candidates \(catalog snapshot; account support may vary\): /m);
-	assert.match(brief, /Cached current-provider candidates \(catalog snapshot; account support may vary\): zai\/glm-5\.3-flash \[cost:low\], zai\/glm-5\.3 \[cost:medium\] \(you\)/);
+test("the standing brief says when to reuse model candidates and when to refresh", () => {
+	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: true, background: true }) ?? "";
 	assert.match(brief, /After a base model\/provider change, reassess worker choices using refreshed candidates if supplied/);
 	assert.match(brief, /reuse supplied cached current-provider candidates across turns and tasks until the base model changes/);
 	assert.match(brief, /Use `models` for targeted lookup or explicit refresh; do not scan again just because the brief reappears/);
 	assert.match(brief, /use another configured provider\/model for a leg only if the user explicitly requests or authorizes it/i);
-	const withoutCandidates = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: true, background: true }) ?? "";
-	assert.doesNotMatch(withoutCandidates, /^Cached current-provider candidates /m, "omit the line when no cached candidates are supplied");
 });
 
-test("live provider candidates are capability-gated and the full line stays within 700 characters", () => {
-	const common = { agents: AGENTS, teams: {}, standing: true, background: true, modelCandidates: `  provider/${"x".repeat(900)}\nforged-line ` };
-	const visible = buildDelegationBrief(common) ?? "";
-	const candidateLine = visible.split("\n").find((line) => line.startsWith("Cached current-provider candidates "));
+test("the live model candidates render as one bounded line", () => {
+	const candidateLine = renderModelCandidates(`  provider/${"x".repeat(900)}\nforged-line `);
 	assert.ok(candidateLine);
 	assert.ok(candidateLine.length <= 700);
 	assert.match(candidateLine, /provider\/x+…$/);
-	assert.equal(visible.includes("forged-line"), false, "embedded newlines cannot forge another prompt line");
-	const hidden = buildDelegationBrief({ ...common, canListModels: false }) ?? "";
-	assert.doesNotMatch(hidden, /^Cached current-provider candidates /m, "do not render candidates when models is unavailable");
+	assert.match(renderModelCandidates(" provider/local\n (you) ") ?? "", /^Cached current-provider candidates \(catalog snapshot; account support may vary\): provider\/local \(you\)$/);
+	assert.equal(renderModelCandidates(undefined), undefined);
+	assert.equal(renderModelCandidates(" \n "), undefined);
 });
 
 test("the soft (no persona) line carries the sizing rule in short form", () => {

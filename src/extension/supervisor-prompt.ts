@@ -13,13 +13,15 @@ import type { ExocomInstall } from "../exocom/install.ts";
 import type { DisplayPeer } from "../exocom/plane.ts";
 import type { Persona } from "../persona/persona.ts";
 
+export type DelegationPromptSections = Pick<SupervisorPrompt["sections"], "persona_delegation" | "persona_model_candidates">;
+
 export interface SupervisorPromptSource {
 	persona: Persona | undefined;
 	capabilities: EffectiveCapabilities | undefined;
 	/** A tool the model can call right now: active in the host and allowed by the persona. */
 	toolAllowed(name: string): boolean;
 	hasDelegateTarget(): boolean;
-	delegationBrief(ctx: ExtensionContext): string | undefined;
+	delegationSections(ctx: ExtensionContext): DelegationPromptSections;
 	exocom: Pick<ExocomInstall, "plane" | "ledgerFile" | "pendingAskPrompt" | "scope" | "namedByModel">;
 }
 
@@ -47,7 +49,7 @@ export function buildSupervisorPrompt(source: SupervisorPromptSource, ctx: Exten
 			// coarse so the section rarely changes; the precise clock is the per-run hidden message, and
 			// `timer now` refreshes it within a long tool loop.
 			persona_clock: buildSessionAnchor(ctx.sessionManager.getHeader(), now),
-			persona_delegation: source.toolAllowed("delegate") ? source.delegationBrief(ctx) : undefined,
+			...(source.toolAllowed("delegate") ? source.delegationSections(ctx) : {}),
 			...exocomSections(source, ctx),
 		},
 	};

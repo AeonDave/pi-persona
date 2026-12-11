@@ -1,6 +1,6 @@
 /** Explicit verification policy and runtime evidence, independent of worker prose. */
 import { fenceUntrusted } from "./fence.ts";
-import { isAllowed } from "./permissions.ts";
+import { matchesPiTool } from "./permissions.ts";
 
 export const VERIFICATION_DEFAULT_TIMEOUT_MS = 120_000;
 export const VERIFICATION_MAX_TIMEOUT_MS = 3_600_000;
@@ -36,8 +36,8 @@ export function parseVerification(value: unknown): { ok: true; value: WorktreeVe
 /** Explicit worker grants win over the host's resolved defaults; denies always win. */
 export function verificationAllowsBash(tools: readonly string[] | undefined, defaultTools: readonly string[] | undefined, excludeTools?: readonly string[]): boolean {
 	if (tools?.some((tool) => /^[+-]/.test(tool.trim()))) return false;
-	const allow = tools ?? defaultTools;
-	return isAllowed("bash", { ...(allow === undefined ? {} : { allow: [...allow] }), ...(excludeTools === undefined ? {} : { deny: [...excludeTools] }) }, true);
+	if (excludeTools && matchesPiTool("bash", excludeTools)) return false;
+	return tools === undefined ? (defaultTools?.includes("bash") ?? true) : matchesPiTool("bash", tools);
 }
 
 export function renderWorktreeVerification(report: WorktreeVerificationResult): string {

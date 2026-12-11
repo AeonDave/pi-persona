@@ -6,7 +6,7 @@
  * never fragile text parsing.
  */
 
-import { canCallTool, canDelegateTo, type EffectiveCapabilities } from "../core/capabilities.ts";
+import { canCallTool, canDelegateTo, ungrantableTools, type EffectiveCapabilities } from "../core/capabilities.ts";
 
 /** Pull the delegate target agent names out of a delegate tool call's input. */
 export function extractDelegateTargets(input: unknown): string[] {
@@ -24,43 +24,43 @@ export function extractDelegateTargets(input: unknown): string[] {
 	return targets;
 }
 
-/** The tool overrides a delegate call requests for its sub-agents (single + tasks[]). */
-export function extractDelegateTools(input: unknown): string[] {
-	const out: string[] = [];
-	const collect = (o: Record<string, unknown>): void => {
-		if (Array.isArray(o.tools)) for (const t of o.tools) if (typeof t === "string") out.push(t);
-	};
-	if (input && typeof input === "object") {
-		const o = input as Record<string, unknown>;
-		collect(o);
-		if (Array.isArray(o.tasks)) {
-			for (const t of o.tasks) if (t && typeof t === "object") collect(t as Record<string, unknown>);
-		}
+function requestedTools(records: unknown[]): string[] {
+	const selected = new Set<string>();
+	for (const record of records) {
+		if (!record || typeof record !== "object" || Array.isArray(record)) continue;
+		const { tools } = record as Record<string, unknown>;
+		if (Array.isArray(tools)) for (const tool of tools) if (typeof tool === "string") selected.add(tool);
 	}
-	return [...new Set(out)];
+	return [...selected];
+}
+
+/** The tool overrides a delegate call requests for its sub-agents (single + tasks[]). */
+function extractDelegateTools(input: unknown): string[] {
+	if (!input || typeof input !== "object") return [];
+	const { tasks } = input as Record<string, unknown>;
+	return requestedTools(Array.isArray(tasks) ? [input, ...tasks] : [input]);
 }
 
 /** The tool grants a council call requests for its legs: inline `members[].tools`, and any
  *  inline actor param carrying `tools` (`params.judge`, `params.critic`, … — every strategy
  *  parses those as a roster member, so scanning all params cannot miss a newly added one). */
-export function extractCouncilTools(input: unknown): string[] {
-	const out: string[] = [];
-	const collect = (o: unknown): void => {
-		if (!o || typeof o !== "object" || Array.isArray(o)) return;
-		const tools = (o as Record<string, unknown>).tools;
-		if (Array.isArray(tools)) for (const t of tools) if (typeof t === "string") out.push(t);
-	};
-	if (input && typeof input === "object") {
-		const o = input as Record<string, unknown>;
-		if (Array.isArray(o.members)) for (const m of o.members) collect(m);
-		if (o.params && typeof o.params === "object") for (const v of Object.values(o.params)) collect(v);
-	}
-	return [...new Set(out)];
+function extractCouncilTools(input: unknown): string[] {
+	if (!input || typeof input !== "object") return [];
+	const { members, params } = input as Record<string, unknown>;
+	const actors = params && typeof params === "object" ? Object.values(params) : [];
+	return requestedTools(Array.isArray(members) ? [...members, ...actors] : actors);
 }
 
 export interface GateResult {
 	block: true;
 	reason: string;
+}
+
+function gateWorkerTools(caps: EffectiveCapabilities, persona: string, worker: string, selectors: string[]): GateResult | undefined {
+	const rejected = ungrantableTools(caps, selectors);
+	if (rejected === "limit") return { block: true, reason: `Persona "${persona}" could not verify the wildcard grant within its pattern limit. List the required tool names explicitly.` };
+	if (rejected.length) return { block: true, reason: `Persona "${persona}" cannot grant a ${worker} tools it lacks: ${rejected.join(", ")}.` };
+	return undefined;
 }
 
 /** Decide whether a tool call is blocked by the active capabilities; undefined = allow. */
@@ -76,10 +76,7 @@ export function gateToolCall(
 	}
 	if (toolName === "council") {
 		// I4 for council: an inline member/actor is a sub-agent leg, so the same escalation rule applies.
-		const escalated = extractCouncilTools(input).filter((t) => !canCallTool(caps, t));
-		return escalated.length > 0
-			? { block: true, reason: `Persona "${personaLabel}" cannot grant a council member tools it lacks: ${escalated.join(", ")}.` }
-			: undefined;
+		return gateWorkerTools(caps, personaLabel, "council member", extractCouncilTools(input));
 	}
 	if (toolName !== delegateTool) return undefined;
 
@@ -96,12 +93,5 @@ export function gateToolCall(
 	}
 	// I4: a sub-agent's tool override cannot exceed the persona's own capabilities —
 	// otherwise a tools-restricted persona could escalate via `delegate({ tools: [...] })`.
-	const escalated = extractDelegateTools(input).filter((t) => !canCallTool(caps, t));
-	if (escalated.length > 0) {
-		return {
-			block: true,
-			reason: `Persona "${personaLabel}" cannot grant a sub-agent tools it lacks: ${escalated.join(", ")}.`,
-		};
-	}
-	return undefined;
+	return gateWorkerTools(caps, personaLabel, "sub-agent", extractDelegateTools(input));
 }

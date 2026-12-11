@@ -8,6 +8,7 @@
  */
 
 import { isAllowed, type Permission } from "./permissions.ts";
+import { coversToolSelectors } from "./tool-selector-coverage.ts";
 
 export interface RunLimits {
 	maxChildren: number;
@@ -98,6 +99,23 @@ export function canCallTool(caps: EffectiveCapabilities, toolName: string): bool
 	// special-case (kept under a restrictive allowlist even though the allowlist never names it).
 	if (isAllowed(toolName, caps.toolsPerm, true)) return true;
 	return caps.tools.has(toolName);
+}
+
+/** Concrete names use the ordinary call gate. A pattern must respect the same rules
+ * for every tool it could grant, including tools registered only inside the worker. */
+export function ungrantableTools(caps: EffectiveCapabilities, selectors: string[]): string[] | "limit" {
+	const rejected = selectors.filter(name => !name.includes("*") && !canCallTool(caps, name));
+	if (rejected.length) return rejected;
+	const patterns = selectors.filter(name => name.includes("*"));
+	if (!patterns.length) return rejected;
+	const perm = caps.toolsPerm;
+	const allow = perm?.allow ? [...perm.allow] : undefined;
+	if (allow && caps.tools.has(DEFAULT_DELEGATE_TOOL)) allow.push(DEFAULT_DELEGATE_TOOL);
+	if (allow && caps.canUseBus) allow.push(...EXOCOM_TOOL_NAMES);
+	const deny = caps.canUseBus ? perm?.deny ?? [] : [...(perm?.deny ?? []), ...EXOCOM_TOOL_NAMES];
+	const covered = coversToolSelectors(patterns, allow, deny);
+	if (covered === "limit") return "limit";
+	return covered ? [] : patterns;
 }
 
 /** A published Exocom peer may receive a durable ask from any other live participant. Joining is

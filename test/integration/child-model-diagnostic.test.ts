@@ -18,6 +18,6 @@ test("a real Pi startup failure keeps private models.json excerpts out of the wo
 	assert.equal(result.ok, false);
 	assert.match(result.error ?? "", /models\.json/);
 	assert.doesNotMatch(JSON.stringify(result), /PROBEMARK|persona-child-models-test-|Unexpected token/);
-	assert.doesNotMatch(result.error ?? "", /MCP adapter likely hung|OAuth/);
+	assert.doesNotMatch(result.error ?? "", /mcp:true leg never completed a turn|OAuth/);
 	assert.equal(result.failureKind, "agent", "unframed text after the configuration warning cannot authorize a provider reroute");
 });

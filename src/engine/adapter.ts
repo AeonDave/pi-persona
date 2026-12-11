@@ -29,8 +29,8 @@ import { piHostModuleHint } from "./host-module.ts";
 import { nextChildHandle } from "./handles.ts";
 import { combineSignals } from "./signals.ts";
 import { emptyUsage } from "./stream.ts";
-import { toolModifierFailure, unknownAgentFailure, unknownContractFailure } from "./spec-preflight.ts";
-import { mergeSessionToolAllowlist } from "./session-tools.ts";
+import { toolSelectorsFailure, unknownAgentFailure, unknownContractFailure } from "./spec-preflight.ts";
+import { mergeSessionToolAllowlist, workerGrantsOutline } from "./session-tools.ts";
 
 /** The engine-side face of the cross-process broker (spec B3/B4/B7) — a child-engine
  *  spawn's connection to the supervisor-hosted relay. The concrete implementation
@@ -139,7 +139,7 @@ export function makeEngine(deps: EngineAdapterDeps): StrategyEngine {
 				return beforeStart({ agent: spec.agent, output: "", usage: emptyUsage(), ok: false, failureKind: "contract", error: `[${spec.agent}] ${error instanceof Error ? error.message : String(error)}` });
 			}
 			const tools = spec.tools ?? cfg.tools;
-			const invalidTools = toolModifierFailure(spec.agent, tools);
+			const invalidTools = toolSelectorsFailure(spec.agent, tools, cfg.excludeTools);
 			if (invalidTools) return beforeStart(invalidTools);
 
 			// Resolved (and pinned) up front: the SAME def both instructs the member and
@@ -155,7 +155,7 @@ export function makeEngine(deps: EngineAdapterDeps): StrategyEngine {
 			try { if (spec.skills && spec.skills.length > 0) encodedSkills = encodeSelectedSkills(spec.skills); }
 			catch (error) { return beforeStart({ agent: spec.agent, output: "", usage: emptyUsage(), ok: false, failureKind: "contract", error: `[${spec.agent}] ${error instanceof Error ? error.message : String(error)}` }); }
 			const task = contractDef ? `${spec.task}\n\n${contractInstructions(contractDef)}` : spec.task;
-			const childSpec: ChildRunSpec = { task };
+			const childSpec: ChildRunSpec = { task, mcp: spec.mcp ?? cfg.mcp ?? false };
 			if (spec.session) childSpec.session = spec.session;
 			if (spec.session) childSpec.sessionExtensionPath = fileURLToPath(new URL("./session-contract.ts", import.meta.url));
 			if (encodedSkills) childSpec.extensionPath = fileURLToPath(new URL("./skills-extension.ts", import.meta.url));
@@ -180,8 +180,7 @@ export function makeEngine(deps: EngineAdapterDeps): StrategyEngine {
 			if (spec.session) childEnv[SESSION_CONTRACT_ENV] = spec.session.resume ? "resume" : "fresh";
 			if (encodedSkills) childEnv[SELECTED_SKILLS_ENV] = encodedSkills;
 			childOptions.env = childEnv;
-			const outlineExcluded = cfg.excludeTools?.some((pattern) => pattern === "code_outline" || (pattern.endsWith("*") && "code_outline".startsWith(pattern.slice(0, -1))));
-			if (tools?.includes("code_outline") && !outlineExcluded) {
+			if (workerGrantsOutline(tools, cfg.excludeTools)) {
 				childOptions.env = { ...childOptions.env, PI_PERSONA_CODE_OUTLINE: "1" };
 			}
 			if (memoryPersona !== undefined || childOptions.env?.[MEMORY_PERSONA_ENV] !== undefined) {
@@ -282,18 +281,13 @@ export function makeEngine(deps: EngineAdapterDeps): StrategyEngine {
 			else if (!child.ok) result.error = `${tag} ${child.stderr.trim() || `agent failed (exit ${child.exitCode})`}`;
 			const hostModuleHint = !child.ok ? piHostModuleHint(`${child.errorMessage ?? ""}\n${child.stderr}`) : undefined;
 			if (hostModuleHint && result.error) result.error += ` — ${hostModuleHint}`;
-			// MCP-leg diagnosis: an `mcp: true` leg is routed here (the child engine) precisely so
-			// `pi-mcp-adapter` initializes in a fresh headless `pi -p`. When such a leg fails without
-			// completing a single turn, the near-certain cause is the MCP adapter hanging in init —
-			// most often a server that needs INTERACTIVE OAuth, which a headless child can't perform.
-			// Keyed on turns===0 (never really started), not empty output, so an early tool/log line
-			// can't mask it. Name the cause + the fix so the operator never has to guess (a real prod
-			// report: a dead `mcp: true` async delegation with an opaque timeout).
-			if (!child.ok && !selectedFailure && !sessionContractFailure && !hostModuleHint && !child.modelConfigUnavailable && !child.aborted && spec.mcp === true && child.usage.turns === 0) {
+			// A failed MCP leg with zero completed turns may have several causes. Keep the
+			// original diagnostic and give the operator a way to check MCP in the child's profile.
+			if (!child.ok && !selectedFailure && !sessionContractFailure && !hostModuleHint && !child.modelConfigUnavailable && !child.aborted && childSpec.mcp && child.usage.turns === 0) {
 				result.error =
-					`${result.error ?? `${tag} agent failed`} — mcp:true leg never completed a turn: the MCP adapter likely hung initializing in the headless child ` +
-					`(a server needing interactive OAuth can't authenticate without a UI). Fix: authenticate the MCP server once in a normal \`pi\` session (\`/mcp auth\`) so its token is cached — the headless child reuses it; ` +
-					`or drop mcp:true if this leg doesn't need MCP tools. Tune the wait with PI_PERSONA_AGENT_STARTUP_MS (0 disables).`;
+					`${result.error ?? `${tag} agent failed`} — mcp:true leg never completed a turn. Check /mcp in an interactive Pi session with the same profile and working directory. ` +
+					`If a native server needs OAuth, run /mcp login <server>. If an extension replaces /mcp, use its sign-in command. ` +
+					`PI_PERSONA_AGENT_STARTUP_MS controls the startup deadline (0 disables it).`;
 			}
 
 			// Classify the failure so the fallback decorator reroutes ONLY provider errors

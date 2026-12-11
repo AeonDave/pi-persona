@@ -6,17 +6,27 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- Qualify Pi 1.9.1, including its model identity section and Windows MCP shutdown fixes.
+  Update the development-only `minimatch` override to 11.0.12.
+- Child workers now open Pi's native MCP connections only when the agent or task requests
+  `mcp: true`. A task can turn off its agent's default, and the supervisor's `--no-mcp`
+  applies to every child.
+- Check delegated tool patterns against the persona's permissions before launch. The child
+  and in-process engines now interpret allowlists and exclusions consistently.
+- Keep model candidates in their own prompt section so model and catalog changes can reuse
+  the delegation brief. `/doctor` reads the running Pi version directly from its SDK.
+
 ## [1.21.0](https://github.com/AeonDave/pi-persona/releases/tag/v1.21.0) - 2026-12-10
 
 - **Fixed: Pi's own prompt sections now reach the model when pi-persona is loaded.** pi-persona used
   to replace the whole system prompt every run. Because it loads before Pi's builtin extensions,
   that dropped their sections: in codemode `only` mode the model lost the list of tools its scripts
-  can call, and the MCP server list never arrived. It also meant any change to the persona's text
-  cost a full prompt-cache miss on every provider. The persona, its guidance, the session clock, the
+  can call, and the MCP server list never arrived. Changes to the persona's text could also
+  invalidate the cached prefix. The persona, its guidance, the session clock, the
   delegation brief and the Exocom peers are now separate prompt sections (`persona`,
   `persona_runtime`, `persona_clock`, `persona_delegation`, `persona_exocom`,
-  `persona_exocom_pending`). Pi sends only the sections that change, and a model that accepts
-  mid-conversation system messages keeps its cached prefix.
+  `persona_exocom_pending`). Pi records changes as patches. On models that accept
+  mid-conversation system messages, this lets Pi preserve the earlier prefix.
 - **Changed: a `replace` persona now works like Pi's `SYSTEM.md`.** Its body opens the prompt in
   place of Pi's default preamble, tool list, rules and docs; project context, skills, the working
   directory and every other section now stay. A blank body no longer empties the prompt.

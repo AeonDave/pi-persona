@@ -44,11 +44,8 @@ export interface AgentRunSpec {
 	isolation?: "none" | "worktree";
 	/** Explicit shell check in the exact isolated worktree, after the worker and before export. */
 	verification?: WorktreeVerificationSpec;
-	/** Route this leg through the CHILD engine so `pi-mcp-adapter` initializes and the
-	 *  sub-agent's `mcp*`/direct tools actually work (the in-process engine never fires
-	 *  `session_start`, so they come back "MCP not initialized"). Overrides the agent's own
-	 *  `mcp` setting. The child gets its OWN MCP session — pass a server session id in the
-	 *  task to share a server-keyed (HTTP) backend's state. */
+	/** Override the agent's MCP setting for this leg. True routes it through a Pi child
+	 *  with its own connections, subject to the supervisor's --no-mcp flag for native MCP. */
 	mcp?: boolean;
 	/** Per-leg override (ms) of the run's shared idle-timeout ceiling (`RunLimits.timeoutMs`) —
 	 *  lets ONE legitimately slow leg raise its own wall-clock budget without raising the default

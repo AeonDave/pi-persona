@@ -18,6 +18,6 @@ export function piCliArgs(argv: readonly string[]): string[] {
 	return args;
 }
 
-export function cliContextFilesDisabled(argv: readonly string[]): boolean {
-	return parseArgs(piCliArgs(argv)).noContextFiles === true;
+export function parsePiCliArgs(argv: readonly string[]): ReturnType<typeof parseArgs> {
+	return parseArgs(piCliArgs(argv));
 }
