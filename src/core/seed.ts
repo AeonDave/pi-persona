@@ -83,6 +83,9 @@ const PLANNER_REQUIRED_ADDITIONS = ["agents/architect.md"] as const;
 
 export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>> = {
 	"personas/multiagent.md": [
+		// v1.21.0 pristine seed (LF and CRLF).
+		{ size: 1015, sha256: "af4f4c6659cf94fe449122cb0bda9513258bcd046db0f9e07ede5924528d4734" },
+		{ size: 1037, sha256: "5f44844b2d6c20401d096d7e9c82914452c2ef346f638dcbb1ca39fd5bcd1c40" },
 		// Pristine experience refresh before tool preferences (LF and CRLF).
 		{ size: 978, sha256: "ed46c2c7497c410f2cd2e1bba552da976dc20661e597eb940429e11129bde7a6" },
 		{ size: 999, sha256: "ccece5a5c28938e614c797a3eea4690000a7d8643fa1095037a8b96e8f489fc2" },
@@ -91,6 +94,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 2873, sha256: "aa0fc581228cad6d6402d5fb240d93f8393bd594017371681a851fbfe3df17a7" },
 	],
 	"personas/dev.md": [
+		// v1.21.0 pristine seed (LF and CRLF).
+		{ size: 1807, sha256: "70b71948f4372aade638af42fc4d8d465293061c883cef966ec29f1417a3637b" },
+		{ size: 1843, sha256: "8eed31f25a6c7bb9f9cab7f72b769d9b1856a7d85fb1be373bb7c27216762693" },
 		// Pristine experience refresh before tool preferences (LF and CRLF).
 		{ size: 1682, sha256: "4a6351a783cea55d828a7ddc484729fe95e846019375e9792b63ed56aaaf75f7" },
 		{ size: 1714, sha256: "8c77a75987a265affaeb7583c050810863b33a63e903369252cdfde0a7491bf5" },
@@ -119,6 +125,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 3344, sha256: "a11cd85fd22b1c426c5fe148ceab8550f1815aace0702566fea3ad742bc25c13" },
 	],
 	"personas/data.md": [
+		// v1.21.0 pristine seed (LF and CRLF).
+		{ size: 1447, sha256: "3075d9688d6466af06ab4b243105689f679342f326aaef095c17434d8b86461f" },
+		{ size: 1478, sha256: "66cbde49a5c74809e71239420f45d8d78447a50dadc47590e28dbba5e68a7153" },
 		// Pristine experience refresh before tool preferences (LF and CRLF).
 		{ size: 1404, sha256: "4df4913be0b5e78b7f110cb1ef4b087d5962fb0dced6872a3c4a56f342b6438c" },
 		{ size: 1434, sha256: "faa4eb34e7fffaa390e59b7bfdade78f1ef1efad6d3481d1605ee6ccb63ec457" },
@@ -130,6 +139,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 3023, sha256: "a4ae943475720691c7207c3b6448f1a069d1102658ec35732c9025c80d9be0be" },
 	],
 	"personas/planner.md": [
+		// v1.21.0 pristine seed (LF and CRLF).
+		{ size: 1168, sha256: "429771a58cc5f98e212c5919c78a5da8d54155f4e8043d9945873743f458fadf", requiredAdditions: PLANNER_REQUIRED_ADDITIONS },
+		{ size: 1194, sha256: "ed22a5c49e729ce68b6a2e10b444777230febd347a246c7fc388d28b6ab7bfd1", requiredAdditions: PLANNER_REQUIRED_ADDITIONS },
 		// Pristine experience refresh before tool preferences (LF and CRLF).
 		{ size: 1131, sha256: "995f06e9b7997499aff5979b0905cfc448b98866035e1fe71b379b00e416098e", requiredAdditions: PLANNER_REQUIRED_ADDITIONS },
 		{ size: 1156, sha256: "0b64a58c215b196f874889d7fe414773d466f7e0c8204f941df41d6b42023ed0", requiredAdditions: PLANNER_REQUIRED_ADDITIONS },
@@ -147,6 +159,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 2493, sha256: "f8f8a8cdb6110022984556a7102f523411053282f818249c20ec8e0153c810e1", requiredAdditions: PLANNER_REQUIRED_ADDITIONS },
 	],
 	"personas/researcher.md": [
+		// v1.21.0 pristine seed (LF and CRLF).
+		{ size: 1108, sha256: "ff06884f901d21ead69b5db6d405f1be854e5d36cdedd46e97e31bf5c006cccc" },
+		{ size: 1130, sha256: "7924f906c7b91324a75c8a8ecbadcd39d126d4548db5c798aef9d7976b67341e" },
 		// Pristine experience refresh before tool preferences (LF and CRLF).
 		{ size: 1079, sha256: "695253d71cc8f986456cd2b28b0d1b61dc8382612d0ba257b352ce4d18e298c2" },
 		{ size: 1100, sha256: "4a2d3884f3521d0bfd90c5ed573326dd371bbf5aa24e8ddb23cd26790f515367" },
@@ -164,6 +179,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 2643, sha256: "717fcd632de176e339928158516f35a6a4d82588e6ca36083726d1dbcfdc0e18" },
 	],
 	"personas/audit.md": [
+		// v1.21.0 pristine seed (LF and CRLF).
+		{ size: 1204, sha256: "9c7c16727afcab7660d0b870f0c2699fcd29507161672748558c6ab232f27d98" },
+		{ size: 1229, sha256: "dfde92c7cc6686966096d71fa51693fe58e8aceea6c443c0067c65de12f4919c" },
 		// Pristine experience refresh before tool preferences (LF and CRLF).
 		{ size: 1167, sha256: "a3d47de86668c87c6e231d5a530150a19ca6eb89becef6a222bb5b451a783dcc" },
 		{ size: 1191, sha256: "a5990df7624f2d721f23775d231078c8d8dfcd78f704c48c5e64c9a1402f3ebe" },
@@ -199,6 +217,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 	],
 	// v1.7.0–v1.17.1 pristine seeds (LF and CRLF checkout variants); these two had no row before.
 	"personas/judge.md": [
+		// v1.21.0 pristine seed (LF and CRLF).
+		{ size: 1139, sha256: "1ab10782484a21d3a57f14886e7b21a4c0dad068871884c34edb2a0e9950db99" },
+		{ size: 1163, sha256: "b3ebaa078345ce72a4e4cc22d0fe04e561bfe9971db914fb03244544862b5ea6" },
 		// Pristine experience refresh before tool preferences (LF and CRLF).
 		{ size: 1113, sha256: "aef5a26b3294758e60bf8ee2944fdc3c7d6bd8d58a2f050b76b53cb3458e80df" },
 		{ size: 1136, sha256: "5ff3f4580943377385440d04b2623edbc51f949d8336f533ad96888c0cfdfd1e" },
@@ -209,6 +230,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 1810, sha256: "3f0287dd7052f1f0bc65b40dc3af52847c0e5b2295cfcb4001ebe345b9e3fadc" },
 	],
 	"personas/magi.md": [
+		// v1.21.0 pristine seed (LF and CRLF).
+		{ size: 999, sha256: "8c4c9d75ecc6dc5bcc5b20f12abf62e847e80e705d5d449132dd5b853e582939" },
+		{ size: 1021, sha256: "a77f6e4e7f5dde1a4de70621e43c2a07e1fb332fc9698f60f55d1c8e22b9a0a7" },
 		// Pristine experience refresh before tool preferences (LF and CRLF).
 		{ size: 973, sha256: "090c80dba19c8fafeb1f383d966566e46cfe25456bc30907a18f9eec80f5892b" },
 		{ size: 994, sha256: "1eb76f1bf5b013141add4ed3345b4dd54940e80e80a9da6e1af453d00ac1fc41" },
@@ -307,6 +331,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 1058, sha256: "78d7c9e7e6d961b0005d216968196dea28b8ef09a8ccd52b0f7a4de97754a800" },
 	],
 	"personas/elite.md": [
+		// v1.21.0 pristine seed (LF and CRLF).
+		{ size: 11139, sha256: "be1992e044389ead438744001fb4bdcb4a510d0cd7fc6f8e40f9edf287c98052", requiredAdditions: ELITE_REQUIRED_ADDITIONS },
+		{ size: 11296, sha256: "e99f738ef6dc7b3312e839cec381f1cefe0da2f710d8d54d7c694d17de5fec59", requiredAdditions: ELITE_REQUIRED_ADDITIONS },
 		// v1.20.2 pristine seed (LF and CRLF).
 		{ size: 11080, sha256: "dd387fce3c17e871b198126cb1173dac13524115268aa17f0e4fa4c20c625489", requiredAdditions: ELITE_REQUIRED_ADDITIONS },
 		{ size: 11236, sha256: "c71d3e96fe3d1b2bc883e972e40d9c9c6f2dd3c36a5f0a7b616b308338ccba0f", requiredAdditions: ELITE_REQUIRED_ADDITIONS },
@@ -400,6 +427,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 19841, sha256: "2751df2d27066c1d7398be3cc4d72abc4ecba01fb757c34b949bf74d64154dcb", requiredAdditions: ELITE_REQUIRED_ADDITIONS },
 	],
 	"personas/reverser.md": [
+		// v1.21.0 pristine seed (LF and CRLF).
+		{ size: 2929, sha256: "865231add90245e43def4eb497a15eed6939a78e3f2b1a0d14543ce844751915" },
+		{ size: 2954, sha256: "0e29796686570dc94e6e4019914c879f37f1731295d5bf627ca707c6c325bf6f" },
 		// v1.20.2 pristine seed (LF and CRLF).
 		{ size: 2882, sha256: "33173b6661d0d72047390fbbb8ebcb0348c3e273da2f369751a3f6da90ab3241" },
 		{ size: 2906, sha256: "a6c52326ea809d1ab35d7d2cbfd27fc558d18e936a87ca1c727b91289bf1b627" },
@@ -407,6 +437,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 	// Live-peer collaboration landed in v1.12.2. Without these, a seeded copy from 1.7–1.12.1
 	// (and the two earlier untouched hashes) keeps the pre-collaboration prompt forever.
 	"personas/swarm.md": [
+		// v1.21.0 pristine seed (LF and CRLF).
+		{ size: 1332, sha256: "357b0ff03de7461d28d58a8efe0a0eccfa8cfd4be4f84ea9094a58de919ddbed" },
+		{ size: 1361, sha256: "266b5c46ab3f065ba220287ec688cbbe52eabec495f2adeb744a63c124c589de" },
 		// Pristine experience refresh before tool preferences (LF and CRLF).
 		{ size: 1300, sha256: "158e4700f4785d4a69795530f198e877ee197aadfec94632acb05997de93c4d5" },
 		{ size: 1328, sha256: "568a2c35047e3a3c0ba46adcd2274e27d1de9f71f0cf7f62d630de34e7ed61c4" },

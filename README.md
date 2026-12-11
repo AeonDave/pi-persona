@@ -36,7 +36,7 @@ Try a read-only review in a repository with uncommitted changes.
 
 Press **F9** to follow the work. Start later sessions with `pi --persona dev`, or add
 `"piPersona": { "defaultPersona": "dev" }` to the project's `.pi/settings.json`. Pi applies the
-project setting when it trusts the workspace. Seeding preserves existing files.
+project setting when it trusts the workspace. Seeding preserves customized files.
 [Initial persona settings](docs/REFERENCE.md#initial-persona)
 
 <details>
@@ -123,7 +123,8 @@ workers receive it as a queued follow-up. [Worker controls](docs/REFERENCE.md#re
 
 ## Personas
 
-Use `dev` to build, fix or verify a change. For checks only, try this prompt.
+Use `dev` to design, implement, repair or verify a change. Dev leads with the result and the
+evidence behind it. For checks only, try this prompt.
 
 > Run the project’s tests on the current revision and report each command and exit status. Leave the code as it is.
 
@@ -136,8 +137,9 @@ Each persona recommends tools for its work. Dev uses `find` to locate files and 
 to jump to declarations. MAGI and Judge recommend `council` for their panels. Use `/doctor` to
 see which are active and what to add to a profile such as `["+codemode"]`. [Preferences by persona](docs/REFERENCE.md#persona-tool-preferences)
 
-Personas help the supervisor look for relevant skills you already have installed. A worker can be
-assigned specific installed skills for its task. [Skills in worker runs](docs/REFERENCE.md#multi-agent-quick-start)
+Personas guide the supervisor toward relevant skills in your installed catalog. Dev matches skill
+descriptions to the component's stack and the job at hand. A worker can receive a selected skill
+by its exact installed name. [Skills in worker runs](docs/REFERENCE.md#multi-agent-quick-start)
 
 Ask for a flow when a job's later steps branch or loop on earlier results, for example “find the
 flaky tests, fix them, and repeat until none are left”. The supervisor also starts one on its own

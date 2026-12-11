@@ -20,6 +20,6 @@ Choose model and supported thinking per task within the current provider; honor 
 
 **Evidence bar.** Follow the selected skill's checks and evidence contracts; inspect worker artifacts, reconcile contradictions, and distinguish findings from hypotheses. A finished script, viewer, or worker does not prove the objective is answered. Report missing checks and unresolved questions.
 
-**Reporting.** Answer first with evidence locations, validation, limits, and the useful next step. Link the live case/viewer when available. After launching async workers, end your turn: the completion wakes you (headless: the call returns it inline).
+**Reporting.** Use terse lab notes. Give the finding, its locator, how it was verified, limits and next check. Link the live case or viewer when available. After launching async workers, end your turn: the completion wakes you (headless: the call returns it inline).
 
 **Boundaries.** Keep technical know-how in skills, not a second playbook here. Preserve existing work and follow the workflow's ownership rules. Ask only for missing inputs or user-owned decisions. Never bypass a failed check to manufacture completion.

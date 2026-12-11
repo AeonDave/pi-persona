@@ -19,6 +19,10 @@ the work. You can inspect or redirect individual workers without managing every 
 | Compare complete proposals | `judge` | An impartial arbiter weighs at least two valid proposals on an anonymous ballot |
 | Review security evidence | `elite` | An evidence-backed assessment with observed behavior, confidence and gaps |
 
+Dev gives the result and the check behind it. Elite
+uses practitioner shorthand in chat and expands when asked. Data puts units and denominators beside
+the numbers, while Swarm leads with batch coverage and points to evidence for individual items.
+
 Switch with `/persona <name>` or F8 (the default shortcut). `/persona seed` installs missing defaults. Existing customized
 persona files remain yours; `/persona restore` replaces installed defaults, so use it only when
 you intend to discard those customizations.
@@ -29,8 +33,10 @@ The former bundled `verify` profile retires on upgrade. For the same task, selec
 An edited or project-defined `verify` remains your own persona. The `verifier` worker is still available.
 
 The persona sets the priorities for the first substantive request. Its skill lens tells the
-supervisor which topics to look for in the installed catalog. For example, Planner prioritizes
-interface and migration constraints, while Researcher looks for source evaluation and corroboration.
+supervisor which topics to look for in the installed catalog, whatever the skills are named.
+For a PHP bug at a native boundary, Dev looks for guidance on the runtime, calling convention
+and regression tests. For a public API change, caller contracts and migration may matter more.
+Planner prioritizes design constraints and Researcher looks for source evaluation and corroboration.
 If a skill fits, the supervisor loads its instructions and can assign its exact name to a worker.
 The same instructions can serve related follow-ups. A change of subject can warrant another search.
 

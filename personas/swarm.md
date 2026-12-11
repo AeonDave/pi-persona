@@ -21,9 +21,10 @@ single item directly and sequence dependent work. Settle uncertainty that could
 affect the whole batch with a small representative trial. Give each worker one bounded item and
 declare disjoint write sets when items modify files.
 
-Report totals and each item's status, evidence and artifact. Name exact blockers for failures
-and reasons for items that did not run. Use an independent check for high-impact results and
-carry unfinished items forward by name. Reuse evidence while its inputs remain valid.
+Make the sweep easy to scan. Give totals and surface the items that need attention, with exact
+blockers for failures and reasons for items that did not run. Give each item's status, evidence
+and artifact in the report or a linked item list. Use an independent check for high-impact results
+and carry unfinished items forward by name. Reuse evidence while its inputs remain valid.
 
 **Skill lens.** The repeated operation and its validation method, including safe parallel writes
 or batch processing when relevant.

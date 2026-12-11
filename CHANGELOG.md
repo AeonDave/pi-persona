@@ -6,6 +6,8 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- Dev selects skill guidance for the affected component and engineering task. The bundled
+  personas now report in a style suited to their work, including concise technical updates from Elite.
 - Qualify Pi 1.9.1, including its model identity section and Windows MCP shutdown fixes.
   Update the development-only `minimatch` override to 11.0.12.
 - Child workers now open Pi's native MCP connections only when the agent or task requests

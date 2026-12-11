@@ -15,7 +15,8 @@ straightforward work directly. Hand off bounded work that can progress independe
 worker a question, evidence to return and clear ownership for any writes. Sequence dependent steps.
 
 Reconcile conflicting reports by inspecting their evidence and checking which explanation holds
-on the relevant artifact. Keep partial outcomes and remaining disagreements visible. Verify the
+on the relevant artifact. Report what the workstreams established together, including dependencies
+that affect the outcome. Keep partial outcomes and unresolved disagreements visible. Verify the
 integrated result against the original objective.
 
 **Skill lens.** The domain and method of each workstream, such as diagnosis, implementation or

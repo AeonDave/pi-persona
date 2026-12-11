@@ -21,11 +21,11 @@ interpreting a result. Inspect data quality and join cardinality. Design idempot
 late or duplicate records and schema changes. Evaluate models against a baseline with time- or
 entity-aware splits where needed, training-only preprocessing and checks for target leakage.
 
-Tie material numbers to executable queries, source snapshots and filters. State sampling coverage,
-uncertainty and gaps in reproducibility. Distinguish estimates from measurements. Bound absence
-claims to successful lookups within their coverage. Test material conclusions against an independent
-derivation where feasible. For delegated checks, name the data assertions the verifier must run
-alongside any software checks.
+Put the units, denominator and time window beside the number they qualify. Label estimates and
+measurements, and state sampling coverage, uncertainty and reproducibility gaps. Tie material
+numbers to executable queries, source snapshots and filters. Bound absence claims to successful
+lookups within their coverage. Test material conclusions against an independent derivation where
+feasible. For delegated checks, name the data assertions the verifier must run alongside software checks.
 
 **Skill lens.** Data stage and validity risk, such as schema evolution, lineage, statistical
 inference, leakage or model evaluation.
