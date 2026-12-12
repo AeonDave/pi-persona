@@ -104,6 +104,15 @@ test("package inspection accepts only declared resources and host-owned wildcard
 	assert.throws(() => inspectPackage(manifest, files.filter((path) => path !== "src/extension.ts")), /missing.*extension/i);
 });
 
+test("package inspection rejects a missing declared file or an empty resource directory", () => {
+	const required = { ...manifest, files: [...manifest.files, "assets/banner.png", "docs"] };
+	const complete = [...files, "assets/banner.png", "docs/REFERENCE.md"];
+	assert.equal(inspectPackage(required, complete).fileCount, complete.length);
+	for (const missing of ["assets/banner.png", "docs/REFERENCE.md"]) {
+		assert.throws(() => inspectPackage(required, complete.filter((file) => file !== missing)), /missing declared resource/i);
+	}
+});
+
 test("package inspection carries only the packed manifest's runtime dependency specs into preparation", () => {
 	const packed = { ...manifest, dependencies: { "@vscode/tree-sitter-wasm": "0.3.1" },
 		devDependencies: { typescript: "99.0.0" } };

@@ -1,18 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ToolInfo } from "@earendil-works/pi-coding-agent";
 import { installSessionContract } from "../../../src/engine/session-contract.ts";
 
 function harness(resume: boolean, entries: Array<{ type: string; customType: string; data: unknown }> = []) {
 	const handlers = new Map<string, (...args: any[]) => void>();
 	let active = ["read"];
 	let schema = { type: "object", properties: { path: { type: "string" } } };
+	let outputSchema: ToolInfo["outputSchema"];
 	let catalog = [{ name: "audit", description: "audit sources", filePath: "/skills/audit/SKILL.md", baseDir: "/skills/audit", disableModelInvocation: false }];
 	let aborted = 0;
 	const pi = {
 		on: (name: string, handler: (...args: any[]) => void) => handlers.set(name, handler),
 		getActiveTools: () => active,
-		getAllTools: () => [{ name: "read", description: "read a file", parameters: schema, exposure: "direct" }],
+		getAllTools: () => [{ name: "read", description: "read a file", parameters: schema, outputSchema, exposure: "direct" }],
 		appendEntry: (customType: string, data: unknown) => entries.push({ type: "custom", customType, data }),
 	} as unknown as ExtensionAPI;
 	const guard = installSessionContract(pi, resume);
@@ -21,6 +22,7 @@ function harness(resume: boolean, entries: Array<{ type: string; customType: str
 		guard, entries, get aborted() { return aborted; },
 		setActive(value: string[]) { active = value; },
 		setSchema(value: typeof schema) { schema = value; },
+		setOutputSchema(value: typeof outputSchema) { outputSchema = value; },
 		setCatalog(value: typeof catalog) { catalog = value; },
 		run(skills = "selected skill body", appendSystemPrompt = "") {
 			const options = { cwd: "/work", sections: { skills }, skills: catalog, selectedTools: ["read"], hiddenTools: [], toolSnippets: {}, toolGuidelines: {}, promptGuidelines: [], appendSystemPrompt, contextFiles: [] };
@@ -57,6 +59,36 @@ test("changed selected skill body, tool grants or schema abort resume", () => {
 		assert.equal(next.guard.getFailure(), `Worker session contract changed: ${component}`);
 	}
 	assert.doesNotMatch(JSON.stringify(first.entries[0]!.data), /selected skill body|audit sources|read a file/);
+});
+
+const textOutput = { type: "object", properties: { content: { type: "string" } } };
+for (const [change, before, after] of [
+	["changed", textOutput, { type: "object", properties: { content: { type: "number" } } }],
+	["removed", textOutput, undefined],
+	["added", undefined, textOutput],
+] as const) {
+	test(`a tool output schema ${change} on resume aborts before inference`, () => {
+		const first = harness(false);
+		first.setOutputSchema(before);
+		first.run();
+		const next = harness(true, first.entries.slice());
+		next.setOutputSchema(after);
+		next.run();
+		assert.equal(next.aborted, 1);
+		assert.equal(next.guard.wasResumeRejectedAtStart(), true);
+		assert.equal(next.guard.getFailure(), "Worker session contract changed: tool definitions");
+	});
+}
+
+test("reordered tool output schema keys preserve the session contract", () => {
+	const first = harness(false);
+	first.setOutputSchema(textOutput);
+	first.run();
+	const next = harness(true, first.entries.slice());
+	next.setOutputSchema({ properties: textOutput.properties, type: "object" });
+	next.run();
+	assert.equal(next.aborted, 0);
+	assert.equal(next.guard.getFailure(), undefined);
 });
 
 test("a saved digest without component details still enforces the same contract", () => {

@@ -6,6 +6,11 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- Check tool output schemas before resuming a worker. Adding, removing or changing a schema
+  stops the resume before inference and preserves the saved conversation. Reordering keys is safe.
+- Pin the Pi catalog banner and video to the package version. Check the packed resources and
+  verify the release archive against `SHA256SUMS` on GitHub.
+
 ## [1.21.2](https://github.com/AeonDave/pi-persona/releases/tag/v1.21.2) - 2026-12-12
 
 - Target Pi 1.10.0. A flow waits for a connecting or reconnecting tool when Pi reports its

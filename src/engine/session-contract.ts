@@ -24,7 +24,7 @@ function digest(value: object): string {
 
 function fingerprint(pi: ExtensionAPI, options: NormalizedBuildSystemPromptOptions) {
 	const tools = pi.getAllTools().map((tool) => ({
-		name: tool.name, description: tool.description, parameters: tool.parameters,
+		name: tool.name, description: tool.description, parameters: tool.parameters, outputSchema: tool.outputSchema,
 		promptGuidelines: tool.promptGuidelines, reachesTools: tool.reachesTools,
 		exposure: tool.exposure, namespace: tool.namespace, annotations: tool.annotations,
 	})).sort((a, b) => a.name.localeCompare(b.name));

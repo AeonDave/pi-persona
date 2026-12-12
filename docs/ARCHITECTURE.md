@@ -407,7 +407,10 @@ provider-qualified model, effort and other worker configuration. Current delegat
 requirements, launch pool, limits and interactive/headless delivery rules still apply. Overrides
 require a fresh worker. Admission rechecks the owning session and branch, workspace, persona and
 configuration. Before provider use, both engines fingerprint the worker's prompt configuration,
-available skill catalog, selected skill contents, tool selection and registered tool definitions.
+available skill catalog, selected skill contents, tool selection and registered tool definitions,
+including input and output schemas. Object key order does not affect the fingerprint. If a
+session predates output schema checks and a tool now exposes one, start a fresh worker because
+the saved fingerprint cannot confirm the prior schema.
 Pi recomposes other extensions' live prompt sections on each run. A missing, changed, busy, expired
 or failed transcript fails closed.
 

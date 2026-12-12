@@ -86,14 +86,18 @@ export function inspectPackage(manifest: PackageManifest, files: readonly string
 		assert.equal(manifest.dependencies?.[peer], undefined, `Host package ${peer} must not be a runtime dependency`);
 	}
 	const automatic = new Set(["package.json", "README.md", "LICENSE", "LICENSE.md"]);
+	const matches = (file: string, entry: string) => file === entry || file.startsWith(`${entry}/`);
 	for (const file of files) {
 		assert.ok(!file.includes("\\") && !file.startsWith("/") && !file.split("/").includes(".."), `Unsafe package path: ${file}`);
 		assert.ok(!file.split("/").includes("node_modules"), `Bundled dependency: ${file}`);
-		assert.ok(automatic.has(file) || manifest.files?.some((entry) => file === entry || file.startsWith(`${entry}/`)), `Outside package allowlist: ${file}`);
+		assert.ok(automatic.has(file) || manifest.files.some((entry) => matches(file, entry)), `Outside package allowlist: ${file}`);
 	}
 	const extensions = (manifest.pi?.extensions ?? []).map((path) => path.replace(/^\.\//, ""));
 	assert.ok(extensions.length > 0, "Missing package extension declaration");
 	for (const entry of extensions) assert.ok(files.includes(entry), `Missing declared extension: ${entry}`);
+	for (const entry of manifest.files) {
+		assert.ok(files.some((file) => matches(file, entry)), `Missing declared resource: ${entry}`);
+	}
 	return { extensions, fileCount: files.length,
 		runtimeDependencies: Object.entries(manifest.dependencies ?? {}).map(([name, version]) => `${name}@${version}`) };
 }

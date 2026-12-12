@@ -18,11 +18,13 @@ test("release metadata stays aligned", () => {
 	assert.equal(lock.name, pkg.name, "package-lock top-level name must match package.json");
 	assert.equal(lock.packages[""]?.name, pkg.name, "package-lock root package name must match package.json");
 	assert.ok(readme.includes(`pi install npm:${pkg.name}`));
-	assert.ok(readme.includes(`pi install npm:${pkg.name}@${pkg.version}`));
+	assert.ok(readme.includes(`\`pi install npm:${pkg.name}@${pkg.version}\``));
 	assert.equal(lock.version, pkg.version, "package-lock top-level version must match package.json");
 	assert.equal(lock.packages[""]?.version, pkg.version, "package-lock root package version must match package.json");
-	assert.match(readme, new RegExp(`pi-persona@v${pkg.version.replaceAll(".", "\\.")}`));
-	assert.match(changelog, new RegExp(`^## \\[${pkg.version.replaceAll(".", "\\.")}\\]`, "m"));
+	assert.ok(readme.includes(`\`pi install git:github.com/AeonDave/pi-persona@v${pkg.version}\``));
+	const latest = changelog.split(/\r?\n/).find((line) => /^## \[\d/.test(line));
+	assert.ok(latest?.startsWith(`## [${pkg.version}](https://github.com/AeonDave/pi-persona/releases/tag/v${pkg.version})`),
+		"the latest numbered changelog entry must link to the current release");
 });
 
 test("Pi supplies host packages through peer dependencies without runtime copies", () => {
@@ -41,6 +43,7 @@ test("Pi supplies host packages through peer dependencies without runtime copies
 
 test("npm publication is public and explicitly allowlists documentation and artwork", () => {
 	const pkg = JSON.parse(readFileSync(new URL("package.json", root), "utf8")) as {
+		version: string;
 		publishConfig: { access: string };
 		repository: { type: string; url: string };
 		files: string[];
@@ -48,10 +51,11 @@ test("npm publication is public and explicitly allowlists documentation and artw
 	};
 	assert.equal(pkg.publishConfig?.access, "public");
 	assert.equal(pkg.repository?.url, "git+https://github.com/AeonDave/pi-persona.git");
-	for (const [url, asset] of [[pkg.pi.image, "assets/banner.png"], [pkg.pi.video, "assets/demo.mp4"]]) {
-		assert.ok(url && asset);
-		assert.equal(new URL(url).protocol, "https:");
-		assert.ok(url.endsWith(`/${asset}`));
+	for (const [url, base, asset] of [
+		[pkg.pi.image, "https://raw.githubusercontent.com/AeonDave/pi-persona/", "assets/banner.png"],
+		[pkg.pi.video, "https://cdn.jsdelivr.net/gh/AeonDave/pi-persona@", "assets/demo.mp4"],
+	] as const) {
+		assert.equal(url, `${base}v${pkg.version}/${asset}`, `${asset} must use the current release tag`);
 		assert.ok(pkg.files.includes(asset));
 		assert.ok(readFileSync(new URL(asset, root)).length > 0);
 	}

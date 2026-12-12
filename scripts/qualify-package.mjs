@@ -3,7 +3,8 @@
  * node scripts/qualify-package.mjs --host 1.10.0
  * Or pass an installed current-host package path; older host versions are rejected.
  * A version downloads only official Pi packages with scripts disabled; a path copies an installed
- * host into OS temp. All artifacts/logs are retained there for diagnosis. Repack after integration.
+ * host into OS temp. All artifacts/logs are retained there for diagnosis. Only a successful
+ * qualification writes SHA256SUMS alongside the tested archive.
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -151,4 +152,10 @@ for (const [index, target] of requested.entries()) {
 	process.stdout.write(`${JSON.stringify(result)}\n`);
 }
 process.stdout.write(`Report: ${join(root, "report.json")}\n`);
-if (report.hosts.some((host) => host.status !== "PASS")) process.exitCode = 1;
+if (report.hosts.some((host) => host.status !== "PASS")) {
+	process.exitCode = 1;
+} else {
+	const sums = join(root, "SHA256SUMS");
+	await writeFile(sums, `${report.artifact.sha256}  ${packed.filename}\n`);
+	process.stdout.write(`Release assets: ${tarball}\n                ${sums}\n`);
+}

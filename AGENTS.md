@@ -30,6 +30,11 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
     `LIVE_MODEL=<provider/id> npm run smoke:wake` — RPC session, 3-leg `delegate` fan-out, asserts ONE
     wake carrying all results and no peek/timer/sleep polling before it. Run it before a release.
   - Models must be **provider-qualified**, e.g. `claude-pro-max-native/claude-opus-4-8` or `.../claude-haiku-4-5`.
+- Before a release, run `node scripts/qualify-package.mjs --host 1.10.0` on the final commit.
+  A successful run prints the tested tarball and its `SHA256SUMS`. Use that exact tarball for npm
+  and attach both files to the GitHub release before marking it published. The read-only
+  Release assets workflow downloads and verifies the pair. If an attachment was missing, rerun
+  the check after adding it.
 
 ## Conventions
 
