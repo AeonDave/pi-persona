@@ -16,7 +16,7 @@ collects the reports and integrates the results.
 
 ## Quick start
 
-Use **Node.js ≥ 22.19** and configure a model provider in Pi. This checkout targets **Pi 1.9.1**.
+Use **Node.js ≥ 22.19** and configure a model provider in Pi. This checkout targets **Pi 1.10.0**.
 For earlier versions, check the README at the [corresponding Git tag](https://github.com/AeonDave/pi-persona/tags).
 
 ```sh
@@ -124,6 +124,10 @@ workers receive it as a queued follow-up. [Worker controls](docs/REFERENCE.md#re
 
 ## Personas
 
+The 12 bundled personas shape how the supervisor speaks, what it questions and when it digs
+deeper. Skills supply the methods. On the first substantive request, the supervisor looks for
+relevant descriptions in your installed catalog. Skill names can differ across machines.
+
 Use `dev` to design, implement, repair or verify a change. Dev leads with the result and the
 evidence behind it. For checks only, try this prompt.
 
@@ -133,15 +137,17 @@ Choose `minimal` for general work with one line of chat by default. Use
 `audit` for independent review, `planner` for an implementation plan, or `researcher` for
 a source-backed answer. Use `multiagent` to coordinate different workstreams and `swarm` to apply
 one operation across independent items. Choose `magi` for a three-perspective vote with dissent or
-`judge` for a blind comparison of complete proposals. [Full persona guide](docs/EXPERIENCE.md#choose-a-starting-persona)
+`judge` for a blind comparison of complete proposals. Choose `data` for quantitative evidence,
+`reverser` for artifact analysis or `elite` for security assessments, incident response and
+detection validation.
+[Full persona guide](docs/EXPERIENCE.md#choose-a-starting-persona)
 
 Personas can recommend tools for their work. Dev uses `find` to locate files and `code_outline`
 to jump to declarations. MAGI and Judge recommend `council` for their panels. Use `/doctor` to
 see which are active and what to add to a profile such as `["+codemode"]`. [Preferences by persona](docs/REFERENCE.md#persona-tool-preferences)
 
-Personas guide the supervisor toward relevant skills in your installed catalog. Dev matches skill
-descriptions to the component's stack and the job at hand. A worker can receive a selected skill
-by its exact installed name. [Skills in worker runs](docs/REFERENCE.md#multi-agent-quick-start)
+A worker can receive a selected skill by its exact installed name.
+[Skills in worker runs](docs/REFERENCE.md#multi-agent-quick-start)
 
 Ask for a flow when a job's later steps branch or loop on earlier results, for example “find the
 flaky tests, fix them, and repeat until none are left”. The supervisor also starts one on its own

@@ -377,6 +377,16 @@ test("orderByMention: no mention (or no prompt) keeps registry order, and the in
 	assert.deepEqual(orderByMention([], DEV_LIKE), []);
 });
 
+test("orderByMention: configured workers fill gaps after explicit mentions without inventing delegate targets", () => {
+	const defaults = ["verifier", "unavailable", "operator", "verifier"];
+	for (const prompt of [undefined, "Lead with the result."]) {
+		const ordered = names(orderByMention(REGISTRY, prompt, defaults));
+		assert.deepEqual(ordered.slice(0, 2), ["verifier", "operator"]);
+		assert.deepEqual(ordered.slice(2), names(REGISTRY).filter((name) => !defaults.includes(name)));
+	}
+	assert.deepEqual(names(orderByMention(REGISTRY, "Ask the reviewer.", defaults)).slice(0, 3), ["reviewer", "verifier", "operator"]);
+});
+
 test("orderByMention: whole words only — `scouting` is not `scout`, `evidence-verifier` is not `verifier`", () => {
 	assert.deepEqual(names(orderByMention(REGISTRY, "Keep scouting; rescout and scouts are not it.")), names(REGISTRY));
 	const hyphen = names(orderByMention(REGISTRY, "Use the evidence-verifier for replays."));

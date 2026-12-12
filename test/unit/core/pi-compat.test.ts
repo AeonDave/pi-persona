@@ -9,7 +9,7 @@ test("the supported stable floor distinguishes prereleases and ignores build met
 	assert.equal(isSupportedPiVersion(MIN_PI_VERSION), true);
 	assert.equal(isSupportedPiVersion(`${MIN_PI_VERSION}+local.1`), true);
 	assert.equal(isSupportedPiVersion("2.0.0-beta.1"), true);
-	for (const version of ["1.9.0", `${MIN_PI_VERSION}-rc.1`, `${MIN_PI_VERSION}bad`, "garbage"]) {
+	for (const version of ["1.9.1", `${MIN_PI_VERSION}-rc.1`, `${MIN_PI_VERSION}bad`, "garbage"]) {
 		assert.equal(isSupportedPiVersion(version), false, version);
 	}
 });

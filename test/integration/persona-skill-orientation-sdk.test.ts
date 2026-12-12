@@ -59,6 +59,8 @@ for (const source of ["native", "resolver", "empty"] as const) {
 			assert.match(request, /Edit technical prose/);
 			assert.match(request, orientation);
 			assert.match(request, /before substantive work or delegation/i);
+			assert.match(request, /match by description/i);
+			assert.match(request, /new expertise/i);
 			assert.match(request, /reuse .*already loaded/i);
 			assert.match(request, /if none .*continue/i);
 			assert.equal(request.includes("<name>plain-language</name>"), source === "native");

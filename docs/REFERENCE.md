@@ -169,7 +169,9 @@ Pi's grep/find implementations may download their native `rg`/`fd` helper binari
 
 The package also supplies a standalone Pi extension for directory-scoped `AGENTS.md` guidance.
 It applies in trusted workspaces after Pi loads a context file from the working directory or one of
-its ancestors. Add a workspace `AGENTS.md` if only nested files exist. Pi's `--no-context-files`
+its ancestors. A workspace instruction file still counts when a symlink or junction makes Pi
+list that same file only once under the global path. A separate global file alone does not count.
+Add a workspace `AGENTS.md` if only nested files exist. Pi's `--no-context-files`
 and `-nc` disable the feature, including for CLI-launched Persona workers. The extension works
 with or without a selected persona. Installed Persona workers load it through Pi's normal extension
 discovery.
@@ -1245,6 +1247,13 @@ refused (a missing `brief`, for example) reads as an empty result.
 Use `Promise.all` for parallel calls. The script runs in a sandbox with no files, network, timers
 or imports, so everything it does goes through a tool.
 
+Use the exact registered name for a tool, including in `tools[args.name](input)`. If Pi reports
+that its namespace is still connecting, that call waits up to one minute. Other calls can proceed.
+Pi reports pending MCP namespaces for servers with codemode or deferred tools. A direct-only
+server that exceeds Pi's initial startup wait becomes callable once its tools register.
+A failed connection or timeout gives the script `{ ok: false, output }`. Stopping the flow cancels
+its wait and leaves the shared connection available to other callers.
+
 | Limit | Value |
 |---|---|
 | Tool calls per flow | 256; the next call ends the flow as failed |
@@ -1346,7 +1355,7 @@ build retries. A connected broker child's status shows `⇄ <handle>`; if that c
 status flips to `⇄ offline` and a fresh ask on it fails fast instead of hanging.
 
 `/doctor` also reports the installed host's version against this extension's floor: `pi: <version>
-(requires ≥ 1.9.1)`, with a trailing `— BELOW FLOOR` marker once an installed version fails the
+(requires ≥ 1.10.0)`, with a trailing `— BELOW FLOOR` marker once an installed version fails the
 check (`src/core/pi-compat.ts`). `pi: unknown` means the host's own `package.json` could not be
 resolved (a non-standard install layout) — not a failed check.
 

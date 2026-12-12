@@ -422,6 +422,47 @@ test("migration never overwrites a concurrent edit in the final replacement wind
 	assert.ok(result.warnings.some((warning) => warning.includes("changed during migration")));
 });
 
+for (const timing of ["before install", "during install"] as const) {
+	test(`migration preserves an edit through an open descriptor ${timing}`, () => {
+		const b = tempDir("pi-persona-migration-bundled-");
+		const u = userDir();
+		fs.mkdirSync(path.join(b, "personas"), { recursive: true });
+		fs.mkdirSync(path.join(u, "agents"), { recursive: true });
+		const old = "OLD DEFAULT\n";
+		const edited = "MY OWN EDIT\n";
+		const current = "CURRENT DEFAULT\n";
+		const target = path.join(u, "agents", "dev.md");
+		const backup = `${target}.pi-persona-migrate-${process.pid}-fixed.bak`;
+		fs.writeFileSync(path.join(b, "personas", "dev.md"), current);
+		fs.writeFileSync(target, old);
+		const fd = fs.openSync(target, "r+");
+		const edit = (): void => fs.writeFileSync(fd, edited);
+		const installAndEdit = (from: string, to: string): void => {
+			fs.linkSync(from, to);
+			edit();
+		};
+		try {
+			const result = migratePristineSeededDefaults(b, u, {
+				idFactory: () => "fixed",
+				legacyDefaults: { "personas/dev.md": { size: Buffer.byteLength(old), sha256: createHash("sha256").update(old).digest("hex") } },
+				...(timing === "before install" ? { beforeInstall: edit } : { io: { link: installAndEdit } }),
+			});
+			if (timing === "before install") {
+				assert.equal(read(target), edited);
+				assert.deepEqual(result.migrated, []);
+				assert.equal(fs.existsSync(backup), false);
+			} else {
+				assert.equal(read(backup), edited);
+				assert.equal(read(target), current);
+				assert.deepEqual(result.migrated, [target]);
+				assert.ok(result.warnings.some((warning) => warning.includes(backup)));
+			}
+		} finally {
+			fs.closeSync(fd);
+		}
+	});
+}
+
 function backupLockedMigration(beforeInstall?: (target: string) => void) {
 	const b = tempDir("pi-persona-migration-bundled-");
 	const u = userDir();

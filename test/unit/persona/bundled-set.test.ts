@@ -1,4 +1,4 @@
-// The bundled personas as ONE set (elite is a deliberately larger, separate prompt).
+// The bundled personas as ONE set.
 //
 // What a persona declares is data the runtime acts on, and the parsers are lenient by design (an unknown
 // key is dropped, an unknown strategy param only warns). So a typo in a bundled file is silent in
@@ -17,13 +17,12 @@ import { knownParams, validateRequiredParams } from "../../../src/orchestration/
 import { parsePersona, resolveCouncilInvocation } from "../../../src/persona/persona.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
-const ALL_PERSONAS = readdirSync(`${ROOT}personas`)
+const SET = readdirSync(`${ROOT}personas`)
 	.filter((f) => f.endsWith(".md"))
 	.map((f) => {
 		const text = readFileSync(`${ROOT}personas/${f}`, "utf8");
 		return { name: f.slice(0, -3), fm: parseYamlSubset(splitFrontmatter(text).frontmatter), persona: parsePersona(text, f)! };
 	});
-const SET = ALL_PERSONAS.filter(({ name }) => name !== "elite");
 const BUNDLED_AGENTS = new Set(
 	readdirSync(`${ROOT}agents`)
 		.filter((f) => f.endsWith(".md"))
@@ -36,6 +35,7 @@ const DECLARED_METHOD: Record<string, { strategy: string; roster: string; params
 	audit: { strategy: "synthesize", roster: "review", params: { synthesizer: "reviewer" } },
 	data: { strategy: "critic-loop", roster: "repair", params: { rounds: 3 } },
 	dev: { strategy: "critic-loop", roster: "repair", params: { rounds: 3 } },
+	elite: { strategy: "critic-loop", roster: "evidence-assurance", params: { rounds: 3 } },
 	judge: { strategy: "judge", roster: "magi", params: { judge: "reviewer", contract: "default" } },
 	magi: { strategy: "magi", roster: "magi", params: {} },
 	minimal: undefined,
@@ -51,7 +51,7 @@ test("the bundled persona set is the one these tests describe", () => {
 });
 
 test("every bundled persona has the same frontmatter shape: identity, one-line description, uniform prompt mode", () => {
-	const ORDER = ["name", "label", "persona", "description", "coaching", "systemPromptMode", "preferredTools", "delegation", "council"];
+	const ORDER = ["name", "label", "persona", "description", "coaching", "thinking", "systemPromptMode", "preferredTools", "delegation", "council"];
 	for (const { name, fm, persona } of SET) {
 		const keys = Object.keys(fm);
 		assert.deepEqual(keys, ORDER.filter((k) => keys.includes(k)), `${name}: frontmatter keys use the shared order`);
@@ -59,6 +59,9 @@ test("every bundled persona has the same frontmatter shape: identity, one-line d
 		assert.equal(fm.name, name);
 		assert.equal(persona.isPersona, true);
 		assert.equal(persona.systemPromptMode, "append", `${name}: keeps Pi's own tool guidance`);
+		assert.equal(persona.thinking, name === "elite" ? "high" : undefined);
+		assert.equal(persona.orchestration, undefined, `${name}: no mandatory panel`);
+		assert.equal(persona.tools, undefined, `${name}: tool grants belong to the session`);
 		const description = persona.description ?? "";
 		assert.ok(description.length >= 80 && description.length <= 290, `${name}: description is one line saying what it is for (${description.length} chars)`);
 		assert.match(description, /\bPick\b/, `${name}: description says when to pick it`);
@@ -81,8 +84,8 @@ test("bundled tool preferences match the personas' work", () => {
 		reverser: ["find", "grep", "ls", "code_outline"],
 		swarm: ["find", "council"],
 	};
-	assert.deepEqual(ALL_PERSONAS.map(({ name }) => name).sort(), Object.keys(preferences).sort());
-	for (const { name, fm, persona } of ALL_PERSONAS) {
+	assert.deepEqual(SET.map(({ name }) => name).sort(), Object.keys(preferences).sort());
+	for (const { name, fm, persona } of SET) {
 		assert.deepEqual(fm.preferredTools, preferences[name], `${name}: authored preferences`);
 		assert.deepEqual(persona.preferredTools, preferences[name], `${name}: parsed preferences`);
 	}
@@ -92,29 +95,34 @@ const SKILL_TOPICS: Record<string, RegExp> = {
 	audit: /trust boundaries|regression coverage/i,
 	data: /schema evolution|statistical inference/i,
 	dev: /regression testing|debugging/i,
+	elite: /incident response|detection engineering/i,
 	judge: /comparative evaluation|decision criteria/i,
 	magi: /structured decision analysis|risk assessment/i,
 	minimal: /domain.*artifact.*method/i,
 	multiagent: /workstream.*(?:diagnosis|implementation)/i,
 	planner: /interface evolution|data migration/i,
 	researcher: /standards research|source corroboration/i,
+	reverser: /architecture|file format/i,
 	swarm: /safe parallel writes|batch processing/i,
 };
 
-test("stance prompts stay compact and give shared discovery domain-specific topics", () => {
+test("personas stay within their prompt budgets and give shared discovery domain-specific topics", () => {
 	for (const { name, persona } of SET) {
-		if (name === "reverser") continue;
 		const body = persona.body.trim();
 		assert.match(body, /^You (?:are|supervise) /, `${name}: starts with its stance`);
-		assert.ok(Buffer.byteLength(body) <= 1300, `${name}: stance body exceeds 1300 bytes`);
-		const lenses = body.split(/\r?\n\r?\n/).filter((paragraph) => paragraph.startsWith("**Skill lens.** "));
+		// Elite also carries the evidence, incident response and control validation procedures.
+		const budget = name === "elite" ? 12000 : 1300;
+		assert.ok(Buffer.byteLength(body) <= budget, `${name}: body exceeds ${budget} bytes`);
+		const paragraphs = body.split(/\r?\n\r?\n/);
+		assert.equal(paragraphs.filter((p) => p.startsWith("**Voice.** ")).length, 1, `${name}: one explicit voice`);
+		const lenses = paragraphs.filter((paragraph) => paragraph.startsWith("**Skill lens.** "));
 		assert.equal(lenses.length, 1, `${name}: supplies one skill lens`);
 		const lens = lenses[0]!.replace(/\s+/g, " ");
 		const topics = SKILL_TOPICS[name];
 		assert.ok(topics, `${name}: has expected discovery topics`);
 		assert.match(lens, topics, `${name}: discovery topics fit its stance`);
 		assert.doesNotMatch(lens, /`|SKILL\.md|\bskills\/|\*\*Skill lens\.\*\* (?:search|load|read)\b/i, `${name}: leaves discovery mechanics to the shared layer`);
-		assert.doesNotMatch(body, /end your turn|the call returns (?:it|them) inline|\btool_search\b/i, `${name}: leaves wake and discovery guidance to the shared layer`);
+		assert.doesNotMatch(body, /end your turn|the call returns (?:it|them) inline|\btool_search\b|\b(?:search|load) (?:the )?installed skills\b|\bcall `?council`? with\b/im, `${name}: leaves wake and discovery guidance to the shared layer`);
 	}
 });
 
@@ -123,20 +131,6 @@ test("Minimal defaults to one line and preserves decisive steps", () => {
 	assert.match(body, /chat default: one line\. One word if enough/i);
 	assert.match(body, /give only decisive steps in order/i);
 	assert.match(body, /asks for detail or when they prevent a consequential misread/i);
-});
-
-test("Reverser keeps its prompt structure and size budget", () => {
-	const body = SET.find(({ name }) => name === "reverser")!.persona.body.trim();
-	assert.match(body, /^You are /, "starts with its identity");
-	assert.deepEqual([...body.matchAll(/^\*\*([^*]+?)\.\*\* /gm)].map((m) => m[1]), ["Method", "Evidence bar", "Reporting", "Boundaries"]);
-	const bytes = Buffer.byteLength(body);
-	assert.ok(bytes >= 1200 && bytes <= 2500, `Reverser body is 1.2-2.5 KB (${bytes} B)`);
-	assert.match(
-		body.replace(/\s+/g, " "),
-		/end your turn: (?:the|their) [\w ,'-]+ wakes? you(?: once)? \(headless: the call returns (?:it|them) inline\)/,
-		"says to end the turn and that the result wakes it",
-	);
-	assert.doesNotMatch(body, /\b(?:scopeRoe|requiredArtifacts|stopConditions)\b|intercom|untrusted|\bpeek\b|\bsleep\b/i);
 });
 
 test("every bundled persona's declared method is valid against the strategy registry, the teams and the agents", () => {
@@ -165,16 +159,6 @@ test("every bundled persona's declared method is valid against the strategy regi
 	}
 });
 
-test("every bundled persona leaves tool grants to the session rather than imposing allow or deny lists", () => {
-	// Elite has a separate prompt budget, but shares this policy-ownership contract.
-	for (const file of readdirSync(`${ROOT}personas`).filter((f) => f.endsWith(".md"))) {
-		const text = readFileSync(`${ROOT}personas/${file}`, "utf8");
-		const fm = parseYamlSubset(splitFrontmatter(text).frontmatter);
-		assert.equal(fm.tools, undefined, `${file}: no persona-level tool allow/deny`);
-		assert.equal(parsePersona(text, file)!.tools, undefined, `${file}: no parsed tool restriction`);
-	}
-});
-
 test("every bundled persona's delegation policy is spelled as the parser reads it", () => {
 	const POLICY_KEYS = ["preferDirect", "requireBrief", "outputContract", "requireDisjointWrites", "requireFreshVerification", "verificationAgents"];
 	const policies: Record<string, unknown> = {};
@@ -187,30 +171,25 @@ test("every bundled persona's delegation policy is spelled as the parser reads i
 			policies[name] = persona.delegation;
 		}
 	}
-	// A persona that launches writers carries a call-time gate: capabilities are enforced, never prompt-only.
-	assert.deepEqual(policies.swarm, { requireBrief: true, requireDisjointWrites: true });
-	assert.deepEqual(policies.multiagent, { requireBrief: true, requireDisjointWrites: true });
-	assert.deepEqual(policies.reverser, { requireBrief: true, requireDisjointWrites: true });
-	assert.deepEqual(policies.audit, { requireBrief: true });
-	assert.deepEqual(policies.data, {
-		requireBrief: true,
-		requireDisjointWrites: true,
-		requireFreshVerification: true,
-		verificationAgents: ["verifier"],
+	const parallel = { requireBrief: true, requireDisjointWrites: true };
+	const verified = { ...parallel, requireFreshVerification: true, verificationAgents: ["verifier"] };
+	const direct = { preferDirect: true };
+	assert.deepEqual(policies, {
+		audit: { requireBrief: true },
+		data: verified,
+		dev: verified,
+		elite: { requireBrief: true, outputContract: "finding" },
+		minimal: direct,
+		multiagent: parallel,
+		planner: direct,
+		researcher: direct,
+		reverser: parallel,
+		swarm: parallel,
 	});
-	assert.deepEqual(policies.planner, { preferDirect: true });
-	assert.deepEqual(policies.researcher, { preferDirect: true });
-	assert.deepEqual(policies.minimal, { preferDirect: true });
-	assert.deepEqual(policies.dev, {
-		requireBrief: true,
-		requireDisjointWrites: true,
-		requireFreshVerification: true,
-		verificationAgents: ["verifier"],
-	});
-	assert.deepEqual(SET.filter((p) => p.persona.coaching).map((p) => p.name).sort(), ["data", "dev", "multiagent", "planner", "researcher", "reverser", "swarm"]);
+	assert.deepEqual(SET.filter((p) => p.persona.coaching).map((p) => p.name).sort(), ["data", "dev", "elite", "multiagent", "planner", "researcher", "reverser", "swarm"]);
 });
 
-// The bundled agents and teams as ONE set. `evidence-verifier` is the security chain's agent and, like `elite`,
+// The bundled agents and teams as ONE set. `evidence-verifier` is the security chain's agent and
 // is a deliberately separate prompt: it is left out of every size and wording rule here.
 const AGENT_FILES = readdirSync(`${ROOT}agents`).filter((f) => f.endsWith(".md") && f !== "evidence-verifier.md");
 const agentText = (name: string): string => readFileSync(`${ROOT}agents/${name}.md`, "utf8");

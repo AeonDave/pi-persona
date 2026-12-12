@@ -6986,7 +6986,7 @@ test("the sweep reminder names the delegate targets and this session's models (s
 	const roster = action.slice(action.indexOf("— ") + 2, action.lastIndexOf(" — choose"));
 	assert.ok(roster.split(" · ").length <= 4, `at most four targets: ${roster}`);
 	assert.match(roster, /^[a-z][\w-]*( \(|$| · )/, "name first");
-	// Dev's checks-only guidance names the verifier before the repair operator.
+	// Dev's declared verifier and repair team survive edits to the voice and skill lens.
 	assert.deepEqual(roster.split(" · ").slice(0, 2).map((entry) => entry.split(" (")[0]), ["verifier", "operator"]);
 	const models = text.split("\n").find((l) => l.startsWith("  Model candidates (your provider; account support may vary): ")) ?? "";
 	assert.equal(

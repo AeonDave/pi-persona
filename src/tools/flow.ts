@@ -12,6 +12,7 @@ import { extractJsonCandidate } from "../core/contract.ts";
 import { fenceUntrusted } from "../core/fence.ts";
 import { emptyUsage } from "../engine/stream.ts";
 import { expandDetailHint, failureDetails, isInline } from "../extension/shared.ts";
+import { pendingFlowTool, waitForFlowTool } from "../flow/pending-tool.ts";
 import { HostStop, runScript, type HostFunction } from "../flow/sandbox.ts";
 import { runInFlow, type FlowResultDetails } from "../flow/scope.ts";
 import { createRunBudget } from "../orchestration/run-budget.ts";
@@ -67,7 +68,7 @@ function scriptValue(outcome: AgentToolCallOutcome): unknown {
 	return results.length === 1 ? { ...results[0], results } : { ok: !outcome.isError, output, results };
 }
 
-async function runFlow(ctx: ExtensionToolContext, d: FlowToolDeps, label: string, callId: string, params: FlowParams, run: TrackedRun, joined: string[]): Promise<AgentResult> {
+async function runFlow(pi: ExtensionAPI, ctx: ExtensionToolContext, d: FlowToolDeps, label: string, callId: string, params: FlowParams, run: TrackedRun, joined: string[]): Promise<AgentResult> {
 	// The script's own stop: the run's, and the end of the script, which stops what it left running.
 	const stop = new AbortController();
 	const onStop = (): void => stop.abort();
@@ -85,6 +86,12 @@ async function runFlow(ctx: ExtensionToolContext, d: FlowToolDeps, label: string
 		show(`${calls} call${calls === 1 ? "" : "s"} · ${name}`);
 		run.onProgress("script", { turns: calls });
 		try {
+			const ready = pendingFlowTool(pi, ctx, name);
+			if (ready) {
+				const failure = await waitForFlowTool(ready, stop.signal);
+				stop.signal.throwIfAborted();
+				if (failure !== undefined) return { ok: false, output: compactInlineText(`${name} unavailable: ${failure}`, { maxChars: 300 }) };
+			}
 			return scriptValue(await ctx.executeTool(name, input, { signal: stop.signal }));
 		} catch (error) {
 			// Pi returns tool failures as results; it throws only when this session was reloaded or replaced.
@@ -144,8 +151,8 @@ export function registerFlowTool(pi: ExtensionAPI, d: FlowToolDeps): void {
 			args: Type.Optional(Type.Unknown({ description: "Any JSON value; the script reads it as `args`" })),
 			name: Type.Optional(Type.String({ description: "A few words naming this flow on its status row" })),
 		}),
-		// Extensions that register tools late (MCP) finish the ones a script names before it runs.
-		reachesTools: (input) => (typeof input.script === "string" ? input.script.match(/\w+/g) ?? [] : []),
+		// Resolve pending namespaces at the actual call, including names computed by the script.
+		reachesTools: () => [],
 		async execute(callId, params: FlowParams, signal, _onUpdate, ctx) {
 			d.lastCtx = ctx;
 			const name = params.name ? compactInlineText(params.name, { maxChars: 48 }) : "";
@@ -154,7 +161,7 @@ export function registerFlowTool(pi: ExtensionAPI, d: FlowToolDeps): void {
 			// result as ONE completion follow-up; headless sessions join the run before returning.
 			const inline = isInline(ctx);
 			const joined: string[] = [];
-			const id = d.runs.launch({ kind: "flow", label, task: compactInlineText(params.script, { maxChars: 200 }), inline }, (run) => runFlow(ctx, d, label, callId, params, run, joined));
+			const id = d.runs.launch({ kind: "flow", label, task: compactInlineText(params.script, { maxChars: 200 }), inline }, (run) => runFlow(pi, ctx, d, label, callId, params, run, joined));
 			if (!inline) {
 				return { content: [{ type: "text", text: launchReceipt("flow", id, name || "script", "when the script ends") }], details: { runId: id }, isError: false };
 			}

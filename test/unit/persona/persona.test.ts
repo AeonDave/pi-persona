@@ -1,7 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
 import { personaPrompt } from "../../../src/core/supervisor-prompt.ts";
 import { expandCouncilPreset, parsePersona, resolveCouncilInvocation } from "../../../src/persona/persona.ts";
@@ -346,57 +344,6 @@ test("resolveCouncilInvocation rejects an explicit persona with no council even 
 			roster: "magi",
 		}),
 		{ ok: false, error: 'persona "solo" declares no usable council' },
-	);
-});
-
-test("the bundled dev persona uses a sequential fail-closed repair council", () => {
-	const path = fileURLToPath(new URL("../../../personas/dev.md", import.meta.url));
-	const dev = parsePersona(readFileSync(path, "utf8"), path)!;
-	assert.equal(dev.council?.strategy, "critic-loop");
-	assert.equal(dev.council?.roster, "repair");
-	assert.deepEqual(dev.council?.params, { rounds: 3 });
-	assert.deepEqual(dev.delegation, {
-		requireBrief: true,
-		requireDisjointWrites: true,
-		requireFreshVerification: true,
-		verificationAgents: ["verifier"],
-	});
-});
-
-test("the bundled elite persona exposes a sequential evidence-assurance council", () => {
-	const path = fileURLToPath(new URL("../../../personas/elite.md", import.meta.url));
-	const elite = parsePersona(readFileSync(path, "utf8"), path)!;
-	assert.equal(elite.council?.strategy, "critic-loop");
-	assert.equal(elite.council?.roster, "evidence-assurance");
-	assert.deepEqual(elite.council?.params, { rounds: 3 });
-	assert.deepEqual(elite.delegation, { requireBrief: true, outputContract: "finding" });
-	// Supersedes the old persona-authored hard-boundary classifications: operating policy is inherited.
-	assert.match(elite.body, /constraints come from user\/project\/platform/i);
-	assert.match(
-		elite.body,
-		/local (?:CLI|process|stdio).*not (?:proof|evidence) of local (?:target )?egress/is,
-		"Elite does not confuse a local launcher with a locally-originated target request",
-	);
-	assert.match(
-		elite.body,
-		/propagate supplied requirements to\s+workers/i,
-		"Elite carries inherited operating requirements into delegated legs",
-	);
-	assert.match(elite.body, /no extra questionnaires or approval gates/i);
-	assert.doesNotMatch(
-		elite.body,
-		/LOCAL-VERIFIED|ZERO-RETENTION|HOSTED\/LOGGING/i,
-		"Elite does not define its own network, retention or model-route policy classes",
-	);
-	assert.match(
-		elite.body,
-		/## Purple loop[\s\S]*Replay the original plus one variant[\s\S]*lookalike\s+benign control/i,
-		"Elite proves a detection by a replayed technique, a variant, and a quiet lookalike benign control",
-	);
-	assert.doesNotMatch(
-		elite.body,
-		/\bretr(?:y|ies|ied|ying)\b|\bjitter\b/i,
-		"retry policy belongs to Pi's runtime, not the Elite prompt",
 	);
 });
 

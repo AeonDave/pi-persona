@@ -158,7 +158,7 @@ These are the guardrails a contributor must not violate. They are enforced in co
 
 ## Module layout
 
-The supported host is the latest stable Pi (currently 1.9.1). Runtime code uses its public APIs
+The supported host is the latest stable Pi (currently 1.10.0). Runtime code uses its public APIs
 directly; obsolete host facades, ignored SDK options and compatibility-only aliases are removed
 with their callers. Genuine host failures remain explicit rather than fabricating session identity
 or model availability. One-way user-data migrations and retained-history readers are separate data
@@ -566,7 +566,7 @@ untouched. The checkpoint belongs to the compaction entry's session and
 branch. A retry observes the tracker again and the first successful assistant response consumes
 the checkpoint. Session storage, tool results and wake delivery retain their normal contracts.
 
-Idle compaction is retained behind a hard host-qualification gate. Pi 1.4.0 through 1.9.1 have a reproduced
+Idle compaction is retained behind a hard host-qualification gate. Pi 1.4.0 through 1.10.0 have a reproduced
 controller-cleanup race between overlapping manual compactions; a public hook veto cannot prevent
 it. The entry point must return before constructing its scheduler or registering any lifecycle/input
 hooks, regardless of saved preferences or environment overrides. Context settings expose this block
@@ -1499,9 +1499,10 @@ a persona directive lives at the TOP of the prompt and its pull decays as recent
   - **DelegationNudge** — a `tool_result` hook watches the supervisor's own tool stream and, when a
     delegating persona grinds heavy work by hand (output burn since the last `delegate`/`council`/`flow`
     crosses a threshold: 3 substantive calls and ~1k tokens), appends a compact labelled checkpoint
-    (`Trigger` / `Scope` / `Action`, with four delegate targets named in the action, those the persona's own prompt mentions first, and a
-    `Model candidates` line for the session provider) to
-    that command's result for the model and mirrors it into a durable, expandable
+    (`Trigger` / `Scope` / `Action` and a `Model candidates` line for the session provider) to
+    that command's result. The action names up to four eligible targets in order of first mention
+    in the persona, then configured verifiers, explicit council members and finally registry order.
+    It mirrors the checkpoint into a durable, expandable
     `pi-persona-nudge` custom entry for the operator. The entry is TUI-only (no duplicate model
     context or turn) and guarantees visibility even when a built-in/custom tool renderer suppresses
     result `content`. Direct work while a supervisor-owned background run is live does not count toward another routine reminder. Companion maintenance and standalone scripts do not qualify as delegation. A successful hand-off resets the streak; a failed one keeps it and returns the
@@ -1543,6 +1544,10 @@ User-facing contract: [REFERENCE.md#flows](REFERENCE.md#flows).
   not an exception. `flow` is `model-only`, so a script cannot start a flow. A script error, the call
   ceiling, a stop or a replaced session ends the flow and stops what it left running. Each call is checked
   against the persona active when it runs.
+- **Late registrations** (`src/flow/pending-tool.ts`). Flow reports an empty `reachesTools`
+  list. A call to a tool missing from `ctx.tools` waits up to 60 seconds for the most specific
+  pending namespace Pi reports. This covers reconnection while Pi keeps the old registration
+  hidden. Pi's `ctx.executeTool` resolves the tool and applies current permissions after registration.
 - **A script is not a turn**: the guards that protect the supervisor's turn leave a script's calls alone.
   An Exocom ask that arrives while a flow runs holds the model's own calls, not the script's (work admitted
   before the ask continues, like a running worker; an unreadable ledger still fails mutation closed). `intercom peek`/`result` from a script skip the poll
@@ -1577,7 +1582,7 @@ User-facing contract: [REFERENCE.md#flows](REFERENCE.md#flows).
   a flow earns its place, beside the council methods). A decision for the operator goes between two flows.
 - **Trust**: the returned value reaches the supervisor fenced and bounded like any completion; a worker's
   text reaches the script unfenced. Calling `ctx.executeTool` after the launching call returned works on
-  Pi 1.9.1 but is not promised by Pi's documentation: `test/integration/flow-script-sdk.test.ts` is the
+  Pi 1.10.0 but is not promised by Pi's documentation: `test/integration/flow-script-sdk.test.ts` is the
   guard at every host upgrade.
 
 ## Discovery & seeding

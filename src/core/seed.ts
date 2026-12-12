@@ -82,7 +82,15 @@ const ELITE_REQUIRED_ADDITIONS = ["agents/evidence-verifier.md"] as const;
 const PLANNER_REQUIRED_ADDITIONS = ["agents/architect.md"] as const;
 
 export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>> = {
+	"personas/minimal.md": [
+		// 286acf54 pristine seed (LF and CRLF).
+		{ size: 1246, sha256: "5575c39b40bab81e092d510e9a2ad1329ad4f91d325ab56af855cd3f4d34ebfc" },
+		{ size: 1272, sha256: "9009edd687070b22397fd726017c358dab3e4e738e678024611e04d62ed9d258" },
+	],
 	"personas/multiagent.md": [
+		// v1.21.1 pristine seed (LF and CRLF).
+		{ size: 1114, sha256: "26ab517d4b1742a124b56840db3a2b56c048cb02e6f103b18f7fa4d103904be4" },
+		{ size: 1137, sha256: "290412895a60eff1cd6f78cd88458bfe5409912c15234c73eab8ac00559c93d2" },
 		// v1.21.0 pristine seed (LF and CRLF).
 		{ size: 1015, sha256: "af4f4c6659cf94fe449122cb0bda9513258bcd046db0f9e07ede5924528d4734" },
 		{ size: 1037, sha256: "5f44844b2d6c20401d096d7e9c82914452c2ef346f638dcbb1ca39fd5bcd1c40" },
@@ -94,6 +102,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 2873, sha256: "aa0fc581228cad6d6402d5fb240d93f8393bd594017371681a851fbfe3df17a7" },
 	],
 	"personas/dev.md": [
+		// v1.21.1 pristine seed (LF and CRLF).
+		{ size: 1835, sha256: "de13c2971c1d90b098c29ac2fa270f1711a32675ce0b863303c4bd02617a9da1" },
+		{ size: 1867, sha256: "7c45a740141a013c7bd60fa5d183c8e31b2173010a5ca2fd74db420a01045bc6" },
 		// v1.21.0 pristine seed (LF and CRLF).
 		{ size: 1807, sha256: "70b71948f4372aade638af42fc4d8d465293061c883cef966ec29f1417a3637b" },
 		{ size: 1843, sha256: "8eed31f25a6c7bb9f9cab7f72b769d9b1856a7d85fb1be373bb7c27216762693" },
@@ -125,6 +136,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 3344, sha256: "a11cd85fd22b1c426c5fe148ceab8550f1815aace0702566fea3ad742bc25c13" },
 	],
 	"personas/data.md": [
+		// v1.21.1 pristine seed (LF and CRLF).
+		{ size: 1512, sha256: "b131abec3922c658d8518d02eaf0d07adc4e325887bfc5e49c82506b9220ca42" },
+		{ size: 1543, sha256: "bffe3af5e0b5757a66c2c2ddfbb13f5eda197d496f92e4880edb69f9aa7ab50f" },
 		// v1.21.0 pristine seed (LF and CRLF).
 		{ size: 1447, sha256: "3075d9688d6466af06ab4b243105689f679342f326aaef095c17434d8b86461f" },
 		{ size: 1478, sha256: "66cbde49a5c74809e71239420f45d8d78447a50dadc47590e28dbba5e68a7153" },
@@ -139,6 +153,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 3023, sha256: "a4ae943475720691c7207c3b6448f1a069d1102658ec35732c9025c80d9be0be" },
 	],
 	"personas/planner.md": [
+		// v1.21.1 pristine seed (LF and CRLF).
+		{ size: 1249, sha256: "cea27e2bbb7663c652398ae3022b9e436ec5c1df67832f8ca6e777d34853cb3a", requiredAdditions: PLANNER_REQUIRED_ADDITIONS },
+		{ size: 1276, sha256: "250fe852c364678ff1267454d09576653cb332575c2e7039ce90772fda065f3e", requiredAdditions: PLANNER_REQUIRED_ADDITIONS },
 		// v1.21.0 pristine seed (LF and CRLF).
 		{ size: 1168, sha256: "429771a58cc5f98e212c5919c78a5da8d54155f4e8043d9945873743f458fadf", requiredAdditions: PLANNER_REQUIRED_ADDITIONS },
 		{ size: 1194, sha256: "ed22a5c49e729ce68b6a2e10b444777230febd347a246c7fc388d28b6ab7bfd1", requiredAdditions: PLANNER_REQUIRED_ADDITIONS },
@@ -159,6 +176,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 2493, sha256: "f8f8a8cdb6110022984556a7102f523411053282f818249c20ec8e0153c810e1", requiredAdditions: PLANNER_REQUIRED_ADDITIONS },
 	],
 	"personas/researcher.md": [
+		// v1.21.1 pristine seed (LF and CRLF).
+		{ size: 1142, sha256: "f36eb1115285d6be042e2541130dadbd93a4edf43f61944ff0cf8e5d8111015d" },
+		{ size: 1164, sha256: "a1d5fcf940faacebb42aff901315f0df01229a20e11662db1269183ef2c7187e" },
 		// v1.21.0 pristine seed (LF and CRLF).
 		{ size: 1108, sha256: "ff06884f901d21ead69b5db6d405f1be854e5d36cdedd46e97e31bf5c006cccc" },
 		{ size: 1130, sha256: "7924f906c7b91324a75c8a8ecbadcd39d126d4548db5c798aef9d7976b67341e" },
@@ -179,6 +199,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 2643, sha256: "717fcd632de176e339928158516f35a6a4d82588e6ca36083726d1dbcfdc0e18" },
 	],
 	"personas/audit.md": [
+		// v1.21.1 pristine seed (LF and CRLF).
+		{ size: 1217, sha256: "2e824b076c6a865b44673d9afa62e62eb3520adb259235604ba92a63de8f560d" },
+		{ size: 1242, sha256: "1e870536dd47698b1fa1fa154aeb02114e7df9cc406bbb11a29f2990d06a6fde" },
 		// v1.21.0 pristine seed (LF and CRLF).
 		{ size: 1204, sha256: "9c7c16727afcab7660d0b870f0c2699fcd29507161672748558c6ab232f27d98" },
 		{ size: 1229, sha256: "dfde92c7cc6686966096d71fa51693fe58e8aceea6c443c0067c65de12f4919c" },
@@ -217,6 +240,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 	],
 	// v1.7.0–v1.17.1 pristine seeds (LF and CRLF checkout variants); these two had no row before.
 	"personas/judge.md": [
+		// v1.21.1 pristine seed (LF and CRLF).
+		{ size: 1203, sha256: "f1bcc4c691297b80dc80efced78a285161826a6a531d4cb0b6b845f3603738da" },
+		{ size: 1229, sha256: "c0ae3ed3fd4a70792f0a62a1db3b465717be206daf9d62a07a82c9e9f0497637" },
 		// v1.21.0 pristine seed (LF and CRLF).
 		{ size: 1139, sha256: "1ab10782484a21d3a57f14886e7b21a4c0dad068871884c34edb2a0e9950db99" },
 		{ size: 1163, sha256: "b3ebaa078345ce72a4e4cc22d0fe04e561bfe9971db914fb03244544862b5ea6" },
@@ -230,6 +256,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 1810, sha256: "3f0287dd7052f1f0bc65b40dc3af52847c0e5b2295cfcb4001ebe345b9e3fadc" },
 	],
 	"personas/magi.md": [
+		// v1.21.1 pristine seed (LF and CRLF).
+		{ size: 1027, sha256: "8bb42369506011d4b300ab6f418c51113427ef99b69178ef2bc8b43fb124d655" },
+		{ size: 1050, sha256: "16acb3019ee786f0b5ab5502471862fc1d85830050ff593b70fde7d2ff1ea64d" },
 		// v1.21.0 pristine seed (LF and CRLF).
 		{ size: 999, sha256: "8c4c9d75ecc6dc5bcc5b20f12abf62e847e80e705d5d449132dd5b853e582939" },
 		{ size: 1021, sha256: "a77f6e4e7f5dde1a4de70621e43c2a07e1fb332fc9698f60f55d1c8e22b9a0a7" },
@@ -430,6 +459,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 19841, sha256: "2751df2d27066c1d7398be3cc4d72abc4ecba01fb757c34b949bf74d64154dcb", requiredAdditions: ELITE_REQUIRED_ADDITIONS },
 	],
 	"personas/reverser.md": [
+		// v1.21.1 pristine seed (LF and CRLF).
+		{ size: 2944, sha256: "ece51da29ce0eccdb6cc6d645e605d3b60e12388e612c39cdfa936352697f186" },
+		{ size: 2969, sha256: "339b0be69dbee28b23a5e01db71c1d33091f3454b52d19aeefd47791df1b747c" },
 		// v1.21.0 pristine seed (LF and CRLF).
 		{ size: 2929, sha256: "865231add90245e43def4eb497a15eed6939a78e3f2b1a0d14543ce844751915" },
 		{ size: 2954, sha256: "0e29796686570dc94e6e4019914c879f37f1731295d5bf627ca707c6c325bf6f" },
@@ -440,6 +472,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 	// Live-peer collaboration landed in v1.12.2. Without these, a seeded copy from 1.7–1.12.1
 	// (and the two earlier untouched hashes) keeps the pre-collaboration prompt forever.
 	"personas/swarm.md": [
+		// v1.21.1 pristine seed (LF and CRLF).
+		{ size: 1439, sha256: "c5aacccef63086e3278237377e19b9e29396f65ab46da05617b1427dd4924415" },
+		{ size: 1469, sha256: "4cb4d5020951cb3e04bb9d64dc90560ef5e23f30d954d0c4c2f848426558be3b" },
 		// v1.21.0 pristine seed (LF and CRLF).
 		{ size: 1332, sha256: "357b0ff03de7461d28d58a8efe0a0eccfa8cfd4be4f84ea9094a58de919ddbed" },
 		{ size: 1361, sha256: "266b5c46ab3f065ba220287ec688cbbe52eabec495f2adeb744a63c124c589de" },
@@ -776,12 +811,20 @@ export function migratePristineSeededDefaults(
 		const staged = `${target}.pi-persona-migrate-${suffix}.tmp`;
 		const backup = `${target}.pi-persona-migrate-${suffix}.bak`;
 		let stagedOwned = false;
-		// Best-effort: a locked old backup (EBUSY on Windows) must neither undo nor hide an install
-		// that already succeeded, so it is its own warning.
-		const removeBackup = (): void => {
+		const removePristineBackup = (): void => {
+			// An editor can still write to the renamed inode through an open descriptor. Check again
+			// after installing and keep the backup if its contents changed or cannot be verified.
+			// This narrows the race, but verification and unlink are separate filesystem operations.
+			const finalInspection = inspectPristineSeededDefault(backup, spec, io);
+			if (finalInspection.kind !== "legacy") {
+				const detail = finalInspection.kind === "warning" ? finalInspection.detail : "no longer matches the pristine default";
+				warnings.push(`seed migration backup preserved: ${backup}: ${detail}`);
+				return;
+			}
 			try {
 				io.remove(backup);
 			} catch (error) {
+				// A locked backup must neither undo nor hide an install that already succeeded.
 				warnings.push(`seed migration backup remains: ${backup}: ${errorText(error)}`);
 			}
 		};
@@ -817,6 +860,7 @@ export function migratePristineSeededDefaults(
 			// path causes link() to fail with EEXIST rather than replacing its bytes. Both paths
 			// are siblings, so this is same-volume on POSIX and Windows/NTFS alike.
 			io.rename(target, backup);
+			if (!retire) options.beforeInstall?.(target, backup, staged);
 			const backupInspection = inspectPristineSeededDefault(backup, spec, io);
 			if (backupInspection.kind !== "legacy") {
 				if (!restoreBackupIfTargetMissing(target, backup, io)) warnings.push(`seed migration backup preserved: ${backup}`);
@@ -826,17 +870,15 @@ export function migratePristineSeededDefaults(
 			}
 			if (retire) {
 				retired.push(target);
-				removeBackup();
+				removePristineBackup();
 				continue;
 			}
-			options.beforeInstall?.(target, backup, staged);
 			try {
 				placeExclusive(staged, target, io);
 			} catch (error) {
 				if ((error as NodeJS.ErrnoException).code === "EEXIST") {
-					// A concurrent custom edit won the path. Leave it untouched and discard only
-					// the old known-pristine backup.
-					removeBackup();
+					// A concurrent custom edit won the path. Leave it untouched.
+					removePristineBackup();
 					warnings.push(`seed migration target changed during migration; preserved: ${target}`);
 					skipped.push(target);
 					continue;
@@ -845,7 +887,7 @@ export function migratePristineSeededDefaults(
 				throw error;
 			}
 			migrated.push(target);
-			removeBackup();
+			removePristineBackup();
 		} catch (error) {
 			warnings.push(`seed migration replacement warning: ${target}: ${errorText(error)}`);
 		} finally {

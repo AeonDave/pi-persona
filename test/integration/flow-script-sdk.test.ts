@@ -15,6 +15,7 @@ import { test } from "node:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Type } from "typebox";
 
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import {
@@ -24,6 +25,7 @@ import {
 	SessionManager,
 	SettingsManager,
 	type AgentSession,
+	type ExtensionAPI,
 	type ExtensionFactory,
 	type ExtensionUIContext,
 } from "@earendil-works/pi-coding-agent";
@@ -78,6 +80,7 @@ function rpcUIContext(): ExtensionUIContext {
 
 interface Harness {
 	session: AgentSession;
+	pi: ExtensionAPI;
 	cwd: string;
 	/** Every request the supervisor model received, oldest first. */
 	requests: Contentish[][];
@@ -108,7 +111,9 @@ async function withHarness(mode: "rpc" | "headless", run: (h: Harness) => Promis
 		await writeFile(join(cwd, ".pi", "agents", "scout.md"), "---\nname: scout\nmodel: persona-flow-child/fast\n---\nAnswer the task.\n");
 
 		const nested: string[] = [];
+		let api!: ExtensionAPI;
 		const observer: ExtensionFactory = (pi) => {
+			api = pi;
 			pi.on("tool_call", (event) => {
 				if (event.parentToolCallId) nested.push(event.toolName);
 				return event.toolName === "ls" ? { block: true, reason: "ls is blocked by the test gate" } : undefined;
@@ -150,6 +155,7 @@ async function withHarness(mode: "rpc" | "headless", run: (h: Harness) => Promis
 		await session.prompt("/persona flow-probe");
 		await run({
 			session,
+			pi: api,
 			cwd,
 			requests,
 			nested,
@@ -260,6 +266,55 @@ test("a failed, blocked or unknown tool is a value, a script cannot start a flow
 		await h.session.prompt("Run the failing one.");
 		assert.equal(lastText(h.requests[3]!), `flow failed: "Error: gave up (line 2)"`);
 	});
+});
+
+test("flow waits only for the namespace it calls, then checks late tools through Pi and the active persona", { timeout: 30_000 }, async () => {
+	await withHarness("headless", async (h) => {
+		const namespace = { name: "mcp__late" };
+		let ready!: () => void;
+		let fail!: (error: Error) => void;
+		// Pi hides the previous registration while an MCP server reconnects.
+		h.pi.registerTool({
+			name: "mcp__late__ok", label: "Offline", description: "Hidden until reconnect.",
+			namespace, exposure: "hidden", parameters: Type.Object({}),
+			async execute() { throw new Error("stale registration"); },
+		});
+		h.pi.registerPendingNamespace(namespace, new Promise<void>((resolve) => { ready = resolve; }));
+		h.pi.registerPendingNamespace({ name: "mcp__offline" }, new Promise<void>((_, reject) => { fail = reject; }));
+		h.pi.registerPendingNamespace({ name: "mcp" }, new Promise<void>(() => {}));
+		const executed: string[] = [];
+		h.pi.registerTool({
+			name: "mcp__fixture__connect", label: "Connect", description: "Finish the pending registration.",
+			parameters: Type.Object({}), exposure: "codemode",
+			async execute() {
+				for (const name of ["mcp__late__ok", "mcp__late__private"]) {
+					h.pi.registerTool({
+						name, label: name, description: name, namespace, exposure: "codemode", parameters: Type.Object({}),
+						async execute() {
+							executed.push(name);
+							return { content: [{ type: "text", text: "late result" }], details: {} };
+						},
+					});
+				}
+				ready();
+				fail(new Error("fixture disconnected"));
+				return { content: [], details: {} };
+			},
+		});
+		const script = [
+			"if (false) await tools.mcp__unused({});",
+			"const pending = args.names.map(name => tools[name]({}));",
+			"if (!(await tools.mcp__fixture__connect({})).ok) throw Error('fixture unavailable');",
+			"return await Promise.all(pending);",
+		].join("\n");
+		h.reply({ flow: script, args: { names: ["mcp__late__ok", "mcp__late__private", "mcp__offline__status"] } }, "Done.");
+		await h.session.prompt("Use both tools while the server is connecting.");
+		assert.deepEqual(executed, ["mcp__late__ok"], lastText(h.requests[1]!));
+		assert.match(lastText(h.requests[1]!), /late result/);
+		assert.match(lastText(h.requests[1]!), /may not use.*mcp__late__private/);
+		assert.match(lastText(h.requests[1]!), /mcp__offline__status unavailable: fixture disconnected/);
+		assert.deepEqual(h.pi.getAllTools().find((t) => t.name === "flow")?.reachesTools?.({ script }), []);
+	}, { persona: "tools:\n  deny: [mcp__late__private]\n" });
 });
 
 test("a script that never stops calling tools is ended at the call ceiling", { timeout: 90_000 }, async () => {

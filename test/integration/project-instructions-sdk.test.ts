@@ -14,14 +14,36 @@ const localRule = "Use the narrower scope's WIDGET_RULE when modifying files.";
 const rootRule = "ROOT_INSTRUCTIONS_AVAILABLE";
 const projection = "[Nested project instructions]";
 
-async function fixture(t: TestContext, options: { codemode?: boolean; noContextFiles?: boolean; noRead?: boolean; noWorkspaceContext?: boolean; guard?: ExtensionFactory } = {}) {
-	const cwd = tempDir("project-instructions-sdk-");
-	const agentDir = join(cwd, "agent-dir");
-	await mkdir(agentDir);
+interface FixtureOptions {
+	codemode?: boolean;
+	noContextFiles?: boolean;
+	noRead?: boolean;
+	noWorkspaceContext?: boolean;
+	contextAlias?: "agent-directory" | "workspace-file";
+	agentsFilesOverride?: ConstructorParameters<typeof DefaultResourceLoader>[0]["agentsFilesOverride"];
+	guard?: ExtensionFactory;
+}
+
+async function fixture(t: TestContext, options: FixtureOptions = {}) {
+	const root = tempDir("project-instructions-sdk-");
+	const cwd = join(root, "workspace");
+	const agentDir = join(root, "agent-dir");
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
+	t.after(() => {
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+	});
+	await mkdir(cwd);
+	if (options.contextAlias === "agent-directory") await symlink(cwd, agentDir, process.platform === "win32" ? "junction" : "dir");
+	else await mkdir(agentDir);
 	await mkdir(join(cwd, "nested"));
 	await writeFile(join(cwd, "nested", "AGENTS.md"), localRule);
 	await writeFile(join(cwd, "nested", "widget.ts"), "original");
-	if (options.noWorkspaceContext) await writeFile(join(agentDir, "AGENTS.md"), rootRule);
+	if (options.contextAlias === "workspace-file") {
+		await writeFile(join(agentDir, "AGENTS.md"), rootRule);
+		await symlink(join(agentDir, "AGENTS.md"), join(cwd, "AGENTS.md"), "file");
+	} else if (options.noWorkspaceContext) await writeFile(join(agentDir, "AGENTS.md"), rootRule);
 	else await writeFile(join(cwd, "AGENTS.md"), rootRule);
 	const settings = SettingsManager.inMemory({ retry: { enabled: false }, compaction: { enabled: false, keepRecentTokens: 1 }, ...(options.codemode ? { codemode: { mode: "on" } } : {}) });
 	const runtime = await ModelRuntime.create({ authPath: join(agentDir, "auth.json"), modelsPath: null, modelsStorePath: join(agentDir, "models.json"), refreshOnCreate: false, allowModelNetwork: false });
@@ -41,7 +63,8 @@ async function fixture(t: TestContext, options: { codemode?: boolean; noContextF
 		manager.appendMessage({ role: "user", content: "prior input ".repeat(60), timestamp: index * 2 });
 		manager.appendMessage(fauxAssistantMessage("prior answer"));
 	}
-	const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager: settings, extensionFactories: factories, noExtensions: true, noContextFiles: options.noContextFiles ?? false, noSkills: true, noPromptTemplates: true, noThemes: true });
+	const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager: settings, extensionFactories: factories, noExtensions: true, noContextFiles: options.noContextFiles ?? false, noSkills: true, noPromptTemplates: true, noThemes: true,
+		...(options.agentsFilesOverride && { agentsFilesOverride: options.agentsFilesOverride }) });
 	await loader.reload();
 	const { session } = await createAgentSession({
 		cwd, agentDir, model: faux.models[0]!, modelRuntime: runtime, settingsManager: settings, resourceLoader: loader, sessionManager: manager,
@@ -62,7 +85,7 @@ async function fixture(t: TestContext, options: { codemode?: boolean; noContextF
 		}));
 		return session.prompt("Apply the requested change.");
 	}
-	return { cwd, manager, session, requests, promptWith };
+	return { cwd, agentDir, contextPaths: loader.getAgentsFiles().agentsFiles.map(file => file.path), manager, session, settings, requests, promptWith };
 }
 
 function call(tool: string, args: Parameters<typeof fauxToolCall>[1], id: string) {
@@ -161,6 +184,53 @@ for (const option of ["noContextFiles", "noWorkspaceContext"] as const) {
 		assert.equal(await readFile(join(cwd, "nested", "widget.ts"), "utf8"), "updated");
 	});
 }
+
+for (const contextAlias of ["agent-directory", "workspace-file"] as const) {
+	test(`nested instructions recognize the loader's global spelling with the ${contextAlias} alias`, async (t) => {
+		let h: Awaited<ReturnType<typeof fixture>>;
+		try {
+			h = await fixture(t, { contextAlias });
+		} catch (error) {
+			const cause = error as NodeJS.ErrnoException;
+			if (contextAlias !== "workspace-file" || process.platform !== "win32" || cause.code !== "EPERM" || cause.syscall !== "symlink") throw error;
+			t.skip("Windows did not grant file-symlink creation in this profile.");
+			return;
+		}
+		assert.deepEqual(h.contextPaths, [join(h.agentDir, "AGENTS.md")]);
+		await h.promptWith(write("nested/widget.ts", "before"), call("read", { path: "nested/AGENTS.md" }, "guidance"), write("nested/widget.ts", "after"));
+		assert.equal(result(h.requests.at(-1)!, "before").error, true);
+		assert.equal(result(h.requests.at(-1)!, "after").error, false);
+		assert.equal(await readFile(join(h.cwd, "nested/widget.ts"), "utf8"), "updated");
+	});
+}
+
+test("matching instruction text in a separate workspace file does not establish a context grant", async (t) => {
+	const h = await fixture(t, { noWorkspaceContext: true });
+	assert.deepEqual(h.contextPaths, [join(h.agentDir, "AGENTS.md")]);
+	await writeFile(join(h.cwd, "AGENTS.md"), rootRule);
+	await h.promptWith(write("nested/widget.ts", "distinct"));
+	assert.equal(result(h.requests.at(-1)!, "distinct").error, false);
+	assert.doesNotMatch(JSON.stringify(h.requests), /WIDGET_RULE|Nested project instructions/);
+});
+
+test("an SDK override supplying an unrelated path cannot stand in for the global context", async (t) => {
+	const alias = join(tempDir("project-instructions-override-"), "alias");
+	const path = join(alias, "AGENTS.md");
+	const h = await fixture(t, { agentsFilesOverride: () => ({ agentsFiles: [{ path, content: rootRule }] }) });
+	await symlink(h.cwd, alias, process.platform === "win32" ? "junction" : "dir");
+	assert.deepEqual(h.contextPaths, [path]);
+	await h.promptWith(write("nested/widget.ts", "override"));
+	assert.equal(result(h.requests.at(-1)!, "override").error, false);
+	assert.doesNotMatch(JSON.stringify(h.requests), /WIDGET_RULE|Nested project instructions/);
+});
+
+test("a shared context path does not grant nested instructions in an untrusted workspace", async (t) => {
+	const h = await fixture(t, { contextAlias: "agent-directory" });
+	h.settings.setProjectTrusted(false);
+	await h.promptWith(write("nested/widget.ts", "untrusted"));
+	assert.equal(result(h.requests.at(-1)!, "untrusted").error, false);
+	assert.doesNotMatch(JSON.stringify(h.requests), /WIDGET_RULE|Nested project instructions/);
+});
 
 test("native edit rechecks amended guidance and requires fresh delivery after reload", async (t) => {
 	const { cwd, requests, promptWith, session } = await fixture(t);

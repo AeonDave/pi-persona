@@ -642,7 +642,15 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	// Its reminder cites the live delegate targets and the session provider's models (read when it
 	// fires: agents change on /persona reload, the session model on a switch).
 	const delegationNudge = new DelegationNudge(undefined, {
-		roster: () => renderNudgeRoster(orderByMention(delegateTargets(), controller.activePersona?.body)),
+		roster: () => {
+			const persona = controller.activePersona;
+			const council = persona?.council;
+			// Prefer only explicitly configured workers, never an implicit fallback panel.
+			const team = council?.roster && Object.hasOwn(teams, council.roster) ? teams[council.roster] : undefined;
+			const members = council?.membersProblem ? [] : council?.members ?? team ?? [];
+			const preferred = [...(persona?.delegation?.verificationAgents ?? []), ...members.map((m) => rosterSpec(m).agent)];
+			return renderNudgeRoster(orderByMention(delegateTargets(), persona?.body, preferred));
+		},
 		models: () => (toolAllowed("models") && lastCtx?.model ? currentModelCatalog(lastCtx).candidates : undefined),
 	});
 	// Persistence nudge: the counterweight — when a delegated leg comes back BLOCKED/UNKNOWN, remind

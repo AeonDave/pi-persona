@@ -27,9 +27,9 @@ export const END_TURN_NOTE = "never sleep, poll, peek, or arm a timer for it; en
 /** Standing supervisor instruction while a persona is active; its text scopes itself to user requests.
  *  Pi or its discovery extension supplies the actual skills. */
 export const PERSONA_SKILL_ORIENTATION =
-	"On the first substantive user request, before substantive work or delegation, select installed skills that fit the task and your persona's role. " +
-	"Use the skill descriptions Pi shows or a skill resolver available to you. Reuse instructions already loaded and load only the relevant instructions still needed. " +
-	"If none fit or can be loaded, continue with the available context. Revisit the selection only when the task materially changes.";
+	"On the first substantive user request, before substantive work or delegation, select installed skills for the task through your persona's lens. " +
+	"Match by description using Pi's catalog or an available skill resolver. Reuse instructions already loaded and load only the relevant ones still needed. " +
+	"If none fit or can be loaded, continue with the available context. Revisit selection only when a change of task, artifact or phase calls for new expertise.";
 
 /** Stable protocol guidance, not a user-like reminder. */
 export const RUNTIME_CONTEXT_GUIDANCE =

@@ -10,19 +10,19 @@ the work. You can inspect or redirect individual workers without managing every 
 | Implement, fix or check a change | `dev` | A scoped change with evidence, or a checks-only report when you ask for verification without repairs |
 | Handle everyday work with minimal chat | `minimal` | Task-fit skills and terse reasoning notes. One line by default, using shorthand and symbols when they replace words |
 | Build a data pipeline, train or evaluate a model, or analyze data | `data` | Explicit grain, metric definitions, reproducible evidence, and stated uncertainty |
-| Review a change | `audit` | Prioritized, evidence-backed findings; edits only when requested |
-| Turn an idea into an implementation plan | `planner` | Planning first: decisions, dependencies and verifiable steps, with requested implementation as a next step |
+| Review a change | `audit` | A verdict first, then findings by impact, each tied to its source and trigger |
+| Turn an idea into an implementation plan | `planner` | A handoff showing what can start, what must wait and how to check the outcome |
 | Investigate a question | `researcher` | Sources, conclusions, uncertainty, and durable notes when the scope warrants them |
 | Apply one operation across many independent items | `swarm` | Explicit coverage of completed, failed, and remaining items |
-| Reverse engineer an unfamiliar binary or file format | `reverser` | Artifact-led analysis, competing hypotheses, and evidence-backed conclusions |
+| Reverse engineer an unfamiliar binary or file format | `reverser` | Lab notes with exact locations and a clear distinction between observations and hypotheses |
 | Handle everyday research, code, documentation, or mixed tasks | `multiagent` | Task-fit delegation, clear hand-offs, and an integrated answer |
 | Choose between alternatives | `magi` | A vote from three perspectives, with the tally and dissent |
-| Compare complete proposals | `judge` | An impartial arbiter weighs at least two valid proposals on an anonymous ballot |
-| Review security evidence | `elite` | An evidence-backed assessment with observed behavior, confidence and gaps |
+| Compare complete proposals | `judge` | An impartial verdict on an anonymous ballot, with the deciding criterion and the trade-off |
+| Investigate an incident or validate a security control | `elite` | Short technical updates, a UTC evidence trail, independent checks and explicit coverage gaps |
 
-Dev gives the result and the check behind it. Elite
-uses practitioner shorthand in chat and expands when asked. Data puts units and denominators beside
-the numbers, while Swarm leads with batch coverage and points to evidence for individual items.
+The same incident sounds different through each persona. For a slow checkout, Dev leads with the
+cause and the check behind a fix. Data asks which customers and time window the latency figure
+covers. Audit points to the exact change and the conditions that trigger the delay.
 
 Switch with `/persona <name>` or F8 (the default shortcut). `/persona seed` installs missing defaults. Existing customized
 persona files remain yours; `/persona restore` replaces installed defaults, so use it only when
@@ -39,7 +39,11 @@ For a PHP bug at a native boundary, Dev looks for guidance on the runtime, calli
 and regression tests. For a public API change, caller contracts and migration may matter more.
 Planner prioritizes design constraints and Researcher looks for source evaluation and corroboration.
 If a skill fits, the supervisor loads its instructions and can assign its exact name to a worker.
-The same instructions can serve related follow-ups. A change of subject can warrant another search.
+The same instructions can serve related follow-ups. A new task, artifact or phase warrants another
+search when it needs different expertise. With no matching skill, work continues from the available
+context. This selection is guidance to the model. The bundled profiles leave tool access to the
+session. Their [delegation settings](REFERENCE.md#multi-agent-quick-start) still govern how workers
+coordinate writes and verify changes.
 
 Choose a specialist by the work shape: `reverser` for understanding an unfamiliar artifact, `swarm`
 for independent repeated items, and `multiagent` for general-purpose supervision across kinds of work.

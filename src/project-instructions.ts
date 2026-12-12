@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { DEFAULT_MAX_BYTES, getAgentDir, type ContextEventResult, type ContextWithSystemEvent, type ExtensionAPI, type ExtensionContext, type ToolCallEventResult } from "@earendil-works/pi-coding-agent";
 import { parsePiCliArgs } from "./extension/pi-cli-args.ts";
 import {
-	addressesRegularInstruction, displayPath, instructionIn, instructionsFor, isInstructionName, isWithin, MAX_INSTRUCTION_BYTES, pathKey, resolveTarget,
+	addressesRegularInstruction, displayPath, hasWorkspaceContext, instructionIn, instructionsFor, isInstructionName, MAX_INSTRUCTION_BYTES, pathKey, resolveTarget,
 	type InstructionFile,
 } from "./project-instructions/files.ts";
 import { readPage } from "./project-instructions/read-page.ts";
@@ -133,11 +133,7 @@ export default function projectInstructions(pi: ExtensionAPI): void {
 		const cwd = resolve(ctx.cwd);
 		// Pi exposes the approved context list, but it supplies no flag distinguishing an empty
 		// project from a loader that disabled context files. Require positive workspace evidence.
-		const agentDir = getAgentDir();
-		const contextEnabled = ctx.isProjectTrusted() && systemPromptOptions.contextFiles.some(({ path }) => {
-			const directory = dirname(path);
-			return isWithin(directory, cwd) && pathKey(directory) !== pathKey(agentDir);
-		});
+		const contextEnabled = ctx.isProjectTrusted() && hasWorkspaceContext(cwd, getAgentDir(), systemPromptOptions.contextFiles);
 		if (!contextEnabled) {
 			if (workspace) reset();
 			return;

@@ -1,7 +1,7 @@
 /** API baseline of the current stable Pi target. Update with the four pinned development
  * packages and qualify the installed artifact; historical host releases are not maintained.
  * Keep README.md aligned. Host peers remain "*" because Pi supplies them through its loader. */
-export const MIN_PI_VERSION = "1.9.1";
+export const MIN_PI_VERSION = "1.10.0";
 
 const minimum = MIN_PI_VERSION.split(".").map(Number);
 

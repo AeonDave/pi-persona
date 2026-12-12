@@ -4,13 +4,9 @@ import { readdirSync, readFileSync } from "node:fs";
 
 import { parsePersona } from "../../../src/persona/persona.ts";
 
-function persona(name: string) {
-	const path = new URL(`../../../personas/${name}.md`, import.meta.url);
-	return parsePersona(readFileSync(path, "utf8"), path.pathname)!;
-}
-
 function body(name: string): string {
-	return persona(name).body.replace(/\s+/g, " ");
+	const path = new URL(`../../../personas/${name}.md`, import.meta.url);
+	return parsePersona(readFileSync(path, "utf8"), path.pathname)!.body.replace(/\s+/g, " ");
 }
 
 // Discover the complete bundled set so future personas cannot silently miss this contract.
@@ -20,47 +16,58 @@ const names = readdirSync(new URL("../../../personas/", import.meta.url))
 	.sort();
 
 for (const name of names) {
-	test(`${name} has no persona-specific tool veto or invented authorization/scope policy`, () => {
-		const parsed = persona(name);
-		assert.equal(parsed.tools?.allow, undefined, "tool grants belong to the supplied operating context, not a persona");
-		assert.equal(parsed.tools?.deny, undefined, "specialization is a default, not a tool veto");
+	test(`${name} leaves authorization and scope to the operating context`, () => {
 		assert.doesNotMatch(body(name), /confirm irreversible|irreversible steps[^.]*go-ahead|production data is read-only unless|re-pin scope\/ROE|never change existing code by any route|never edit existing code or config|no edit, fix or relaxed check unless/i);
 	});
 }
 
-// The user deliberately superseded the former persona-authored route/retention/approval
-// contracts. These are prompt regressions, not assertions about runtime enforcement.
-test("Elite inherits operating constraints and propagates them without defining its own policy classes", () => {
+test("Elite keeps its voice, evidence standards and inherited requirements", () => {
 	const elite = body("elite");
-	assert.match(elite, /scope, authorization, network, data and action constraints come from (?:the )?user\/project\/platform/i);
-	assert.match(elite, /propagate supplied requirements[^.]*workers/i);
-	assert.match(elite, /no extra questionnaires or approval gates/i);
-	assert.match(elite, /sensitive data[^.]*loaded skills[^.]*inherited requirements/i);
-	assert.doesNotMatch(elite, /LOCAL-VERIFIED|REMOTE\/HOSTED|ZERO-RETENTION|HOSTED\/LOGGING|## (?:Target egress|Evidence) is a hard boundary/i);
-	assert.doesNotMatch(elite, /confirm irreversible|avoid lockout without confirmation|confirm production changes|free models stay off|controlled noise|low-observable|low-noise/i);
+	assert.match(elite, /red, blue and purple/i);
+	assert.match(elite, /hacker slang/i);
+	assert.match(elite, /formal reports/i);
+	assert.match(elite, /static[^.]*observed/i);
+	assert.match(elite, /supplied requirements[^.]*workers/i);
+	assert.match(elite, /access[^.]*route/i);
+	assert.doesNotMatch(elite, /LOCAL-VERIFIED|REMOTE\/HOSTED|ZERO-RETENTION|HOSTED\/LOGGING|approval gates|\bretr(?:y|ies|ied|ying)\b|\bjitter\b/i);
 });
 
-test("Elite retains route and access honesty and objective-driven incident/credential decisions", () => {
+test("Elite requires an evidence trail from collection to independent verification", () => {
 	const elite = body("elite");
-	assert.match(elite, /local CLI\/process\/stdio[^.]*not proof of local target egress/i);
-	assert.match(elite, /when (?:the )?(?:chosen )?route matters[^.]*verify/i);
-	assert.match(elite, /(?:never assume|do not assume)[^.]*workers inherit[^.]*session[^.]*access/i);
-	assert.match(elite, /credential reuse:[^.]*objective-relevant[^.]*rate-limit-aware/i);
-	assert.match(elite, /live attacker activity[^.]*objective and evidence/i);
-	assert.match(elite, /(?:not|never)[^.]*automatic authorization to contain/i);
-	assert.doesNotMatch(elite, /discovering live attacker activity switches to response|stop offensive legs|re-pin scope\/ROE/i);
+	assert.match(elite, /known-good event[^.]*source → forwarder → parser → index/i);
+	assert.match(elite, /acquisition manifest[^.]*path[^.]*size[^.]*sha-?256[^.]*custody/i);
+	assert.match(elite, /analy[sz]e copies[^.]*preserve originals/i);
+	assert.match(elite, /rollback[^.]*restoration/i);
+	assert.match(elite, /evidence-verifier/i);
+	assert.match(elite, /UTC timeline/i);
 });
 
-test("Elite retains blue custody, live oracles, and the technical purple loop without an approval gate", () => {
+test("Elite keeps its offensive security methodology and technical procedures", () => {
 	const elite = body("elite");
-	assert.match(elite, /known-good event end to end[^.]*source → forwarder → parser → index/i);
-	assert.match(elite, /acquisition manifest: path, size, sha256, custody; analyze copies, preserve originals/i);
-	assert.match(elite, /hardening:[^.]*live technique re-test, not config-only validation/i);
-	assert.match(elite, /response automation[^.]*side effects[^.]*supplied operating rules/i);
-	assert.match(elite, /isolate[^.]*side effects/i);
-	assert.doesNotMatch(elite, /confirm or suppress automation first/i);
-	assert.match(elite, /replay the original plus one variant[^.]*lookalike benign control/i);
+	assert.match(elite, /offensive security|pentest/i);
+	assert.match(elite, /instrument before negative/i);
+	assert.match(elite, /map the gate before broad tests/i);
+	assert.match(elite, /breadth before bespoke depth/i);
+	assert.match(elite, /pivoting/i);
+	assert.match(elite, /clock drift[^.]*Kerberos/i);
+	assert.match(elite, /credential reuse/i);
+	assert.match(elite, /never execute unread code/i);
+	assert.match(elite, /findings\.md/i);
+});
+
+test("Elite validates detection with distinct positive cases, a benign control and cleanup", () => {
+	const elite = body("elite");
+	assert.match(elite, /original[^.]*variant[^.]*benign control/i);
+	assert.match(elite, /both[^.]*fire[^.]*control[^.]*quiet/i);
 	assert.match(elite, /verify cleanup/i);
+});
+
+test("Reverser anchors lab notes in the actual artifact and separates hypotheses from observations", () => {
+	const reverser = body("reverser");
+	assert.match(reverser, /lab notes/i);
+	assert.match(reverser, /offset|address/i);
+	assert.match(reverser, /hypothes/i);
+	assert.match(reverser, /viewer/i);
 });
 
 test("Data defines the measurement and keeps reproducibility and coverage visible", () => {
@@ -103,11 +110,10 @@ test("Swarm preserves item ownership, partial coverage and freshness of evidence
 
 test("Dev keeps verification-only requests separate from authorized repairs", () => {
 	const dev = body("dev");
-	assert.match(dev, /checks-only requests[^.]*directly[^.]*`verifier`[^.]*without editing/i);
-	assert.match(dev, /edits[^.]*`operator`[^.]*repair[^.]*authorize changes/i);
-	assert.match(dev, /preserving tests and mitigations/i);
-	assert.match(dev, /reuse recorded results only when[^.]*requested checks[^.]*unchanged tree[^.]*rerun was not requested/i);
-	assert.match(dev, /after relevant edits[^.]*verify the final tree/i);
-	assert.match(dev, /exact command[^.]*exit status[^.]*failure output/i);
-	assert.match(dev, /separately[^.]*passed[^.]*failed[^.]*skipped[^.]*unrun/i);
+	assert.match(dev, /checks-only[^.]*without editing/i);
+	assert.match(dev, /tests and mitigations/i);
+	assert.match(dev, /same checks[^.]*unchanged tree[^.]*no rerun/i);
+	assert.match(dev, /verify the final tree/i);
+	assert.match(dev, /command[^.]*exit status[^.]*failure output/i);
+	assert.match(dev, /passed[^.]*failed[^.]*skipped[^.]*unrun/i);
 });

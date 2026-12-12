@@ -154,21 +154,27 @@ interface NudgeHints {
 /** Longest description carried per agent on the roster line. */
 const ROSTER_DESC_CLIP = 40;
 
-/** Order delegate targets by the active persona's own prompt: agents it names come first, in order of
- *  first mention, then the rest in their given (registry) order. A mention is a whole-word,
+/** Rank eligible targets by first mention, then by configured preferences, then registry order.
+ *  No preference can add an agent to the input list. A mention is a whole-word,
  *  case-insensitive match of the agent's name, so `scouting` is not `scout` and `evidence-verifier` is
- *  not `verifier`. Generic by construction: the persona text is the data, no name is listed here. A
- *  prompt that names no agent (or none at all) leaves the order untouched. Pure; returns a new array. */
-export function orderByMention<T extends { name: string }>(agents: readonly T[], personaPrompt: string | undefined): T[] {
-	if (!personaPrompt) return [...agents];
-	const firstMention = (name: string): number => {
+ *  not `verifier`. Pure. Returns a new array. */
+export function orderByMention<T extends { name: string }>(
+	agents: readonly T[],
+	personaPrompt: string | undefined,
+	preferred: readonly string[] = [],
+): T[] {
+	const prompt = personaPrompt ?? "";
+	if (!prompt && !preferred.length) return [...agents];
+	const rank = (name: string): number => {
 		if (!name) return Number.POSITIVE_INFINITY;
 		const literal = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-		const at = personaPrompt.search(new RegExp(`(?<![\\w-])${literal}(?![\\w-])`, "i"));
-		return at < 0 ? Number.POSITIVE_INFINITY : at;
+		const at = prompt.search(new RegExp(`(?<![\\w-])${literal}(?![\\w-])`, "i"));
+		if (at >= 0) return at;
+		const fallback = preferred.indexOf(name);
+		return fallback < 0 ? Number.POSITIVE_INFINITY : prompt.length + fallback;
 	};
 	return agents
-		.map((agent, index) => ({ agent, index, at: firstMention(agent.name) }))
+		.map((agent, index) => ({ agent, index, at: rank(agent.name) }))
 		.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.index - b.index))
 		.map((entry) => entry.agent);
 }

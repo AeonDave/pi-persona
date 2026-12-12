@@ -6,6 +6,17 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- Target Pi 1.10.0. A flow waits for a connecting or reconnecting tool when Pi reports its
+  namespace as pending, even for computed names. Unused branches no longer delay launch.
+- Keep nested project guidance active when Pi loads one shared instruction file through
+  two paths, such as a Windows directory junction.
+- Give each bundled persona a distinct voice, criteria for deeper investigation and topics for
+  skill discovery. Keep discovery guidance shared. Elite retains a detailed investigation method,
+  incident response procedures and independent checks for detection and hardening.
+- Keep configured verifiers and council members visible in delegation reminders even when the
+  persona describes their roles without naming them.
+- Recheck the previous profile before removing its migration backup. If an editor modified the
+  old file during installation, keep the changed copy and report where to find it.
 - Make terse hacker shorthand Elite's default for chat updates and short answers. Formal reports
   retain the level of detail their audience needs.
 - Add `minimal`, a generalist persona that selects skills by task and keeps reasoning notes and

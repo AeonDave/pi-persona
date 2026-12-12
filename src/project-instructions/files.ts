@@ -1,4 +1,4 @@
-import { lstatSync, realpathSync } from "node:fs";
+import { lstatSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +7,8 @@ import { DEFAULT_MAX_BYTES } from "@earendil-works/pi-coding-agent";
 /** Four native read windows: the most guidance one file may require a request to carry, and the replay cache size. */
 export const MAX_INSTRUCTION_BYTES = 4 * DEFAULT_MAX_BYTES;
 const FILENAMES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD"] as const;
+// Pi also accepts CLAUDE files when choosing its initial project context.
+const HOST_CONTEXT_NAMES = [...FILENAMES, "CLAUDE.md", "CLAUDE.MD"];
 
 export interface InstructionFile {
 	path: string;
@@ -23,6 +25,33 @@ export function pathKey(path: string): string {
 export function isWithin(root: string, path: string): boolean {
 	const difference = relative(root, path);
 	return difference !== ".." && !difference.startsWith(`..${sep}`) && !isAbsolute(difference);
+}
+
+export function hasWorkspaceContext(cwd: string, agentDir: string, files: readonly { path: string }[]): boolean {
+	if (files.some(({ path }) => isWithin(dirname(path), cwd) && pathKey(dirname(path)) !== pathKey(agentDir))) return true;
+	// Pi keeps the global spelling when the same file is also an ancestor's chosen
+	// context. Match that approved file by real path, including a workspace file
+	// linked to a global file outside the checkout. Never read instruction text here.
+	const global = files.find(({ path }) => pathKey(dirname(path)) === pathKey(agentDir) && HOST_CONTEXT_NAMES.includes(basename(path)))?.path;
+	if (!global) return false;
+	try {
+		const approved = pathKey(realpathSync.native(global));
+		let directory = cwd;
+		while (true) {
+			for (const name of HOST_CONTEXT_NAMES) {
+				const path = join(directory, name);
+				if (!statSync(path, { throwIfNoEntry: false })?.isFile()) continue;
+				// Pi chooses the first regular file in this directory. If the loader omitted
+				// that distinct file, the global entry cannot stand in for its approval.
+				if (pathKey(realpathSync.native(path)) !== approved) return false;
+				if (pathKey(path) !== pathKey(global)) return true;
+				break;
+			}
+			const parent = dirname(directory);
+			if (parent === directory) return false;
+			directory = parent;
+		}
+	} catch { return false; }
 }
 
 export function displayPath(root: string, path: string): string {
