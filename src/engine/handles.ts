@@ -12,10 +12,16 @@
  * and collide handles across concurrent runs.
  */
 
+import { MAX_CHILD_HANDLE_CHARS } from "../bus/inproc.ts";
+import { sanitizeDisplayLabel } from "../core/display-label.ts";
+
 let globalChildSeq = 0;
 
 /** The next unique bus handle for a child of `agent` (e.g. `scout#3`). */
 export function nextChildHandle(agent: string): string {
 	globalChildSeq += 1;
-	return `${agent}#${globalChildSeq}`;
+	const suffix = `#${globalChildSeq}`;
+	// Peer attribution accepts ASCII. Reserve the complete sequence even for long names.
+	const ascii = agent.normalize("NFKD").replace(/\p{M}+/gu, "").replace(/[^\x00-\x7f]+/g, "-");
+	return sanitizeDisplayLabel(ascii, "agent", MAX_CHILD_HANDLE_CHARS - suffix.length) + suffix;
 }

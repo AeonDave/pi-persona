@@ -91,6 +91,11 @@ export function flowOf(callId: string): FlowScope | undefined {
 	return flow && callId.startsWith(`${flow.callId}/`) ? flow : undefined;
 }
 
+/** Hooks receive the actual parent id. Other wrappers also issue nested calls. */
+export function issuedByFlow(parentToolCallId: string | undefined): boolean {
+	return parentToolCallId !== undefined && scope.getStore()?.callId === parentToolCallId && running.has(parentToolCallId);
+}
+
 /** Whether a script that is still running issued `callId`. Unlike {@link flowOf}, it answers from anywhere. */
 export function inRunningFlow(callId: string): boolean {
 	for (const id of running) if (callId.startsWith(`${id}/`)) return true;

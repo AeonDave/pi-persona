@@ -5,7 +5,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { buildExocomBrief, PERSONA_SKILL_ORIENTATION, RUNTIME_CONTEXT_GUIDANCE } from "../core/brief.ts";
-import { canCallTool, type EffectiveCapabilities } from "../core/capabilities.ts";
 import { EVIDENCE_GUIDANCE } from "../core/evidence.ts";
 import { personaPrompt, type SupervisorPrompt } from "../core/supervisor-prompt.ts";
 import { buildSessionAnchor } from "../core/time.ts";
@@ -17,7 +16,6 @@ export type DelegationPromptSections = Pick<SupervisorPrompt["sections"], "perso
 
 export interface SupervisorPromptSource {
 	persona: Persona | undefined;
-	capabilities: EffectiveCapabilities | undefined;
 	/** A tool the model can call right now: active in the host and allowed by the persona. */
 	toolAllowed(name: string): boolean;
 	hasDelegateTarget(): boolean;
@@ -58,9 +56,10 @@ export function buildSupervisorPrompt(source: SupervisorPromptSource, ctx: Exten
 function wakeGuidance(source: SupervisorPromptSource, ctx: ExtensionContext): string | undefined {
 	const allowed = source.toolAllowed;
 	const wakes: string[] = [];
+	const canUseShell = allowed("bash");
 	if (allowed("timer")) wakes.push("timer now reads the current clock; timer arm schedules a fixed-time wake (absolute times require a timezone).");
-	if (allowed("script") && allowed("bash")) wakes.push("script runs a job in the background and wakes you when it exits.");
-	if (allowed("monitor") && allowed("bash")) wakes.push("monitor watches an event-producing program and reports file/log/system changes as stdout lines; a job's completion is `script`. Filter changes in the producer; set a useful deadline and event count, and cancel the watch when its purpose ends.");
+	if (canUseShell && allowed("script")) wakes.push("script runs a job in the background and wakes you when it exits.");
+	if (canUseShell && allowed("monitor")) wakes.push("monitor watches an event-producing program and reports file/log/system changes as stdout lines. Filter changes in the producer. Set a useful deadline and event count, and cancel the watch when its purpose ends.");
 	if (!wakes.length) return undefined;
 	// Headless `pi -p` exits when the turn settles, so "end your turn" would drop the wake.
 	const tail = ctx.hasUI
@@ -75,7 +74,7 @@ function exocomSections(
 	source: SupervisorPromptSource,
 	ctx: ExtensionContext,
 ): Pick<SupervisorPrompt["sections"], "persona_exocom" | "persona_exocom_pending"> {
-	const { exocom, capabilities } = source;
+	const { exocom, toolAllowed: callable } = source;
 	if (!exocom.plane) return {};
 	let peers: DisplayPeer[] = [];
 	let pending: string | undefined;
@@ -92,7 +91,6 @@ function exocomSections(
 			pending = `[pi-persona] Exocom ledger unavailable. Treat work ownership and pending asks as unresolved; do not mutate or delegate until storage recovers. (${error instanceof Error ? error.message : String(error)})`;
 		}
 	}
-	const callable = (tool: string): boolean => !capabilities || canCallTool(capabilities, tool);
 	const scope = exocom.scope;
 	const brief = buildExocomBrief(peers.map((p) => {
 		const workspaceId = p.workspace_id ?? scope?.scopeWorkspaceId;
@@ -131,8 +129,6 @@ function exocomSections(
 		// doc) — but the clause it gates is an ask, and an ask needs a channel, not a person.
 		canAskHuman: ctx.hasUI === true,
 		namedByModel: exocom.namedByModel,
-		// Naming changes display metadata only. Pending work still gates every work action.
-		canNameNow: source.toolAllowed("exocom_name"),
 		...(scope ? {
 			joined: scope.joined,
 			scopeCode: scope.scopeCode,

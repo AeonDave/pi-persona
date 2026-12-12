@@ -65,7 +65,12 @@ exceed it. A limit never throws and never cancels. When the next leg asks for a 
 `maxChildren` or the token budget, that leg alone resolves as a failed result with `failureKind: "limit"`
 and `not run: the run's maxChildren limit (N) is spent` or `… token budget (N) is spent (S tokens used)`; the
 engine is not called, no child is used, its row settles as failed, and it is never retried. Legs already
-running finish and their results are kept. Only a user or session abort cancels legs.
+running finish and their results are kept.
+
+An exception that ends the entire strategy also signals cancellation to its running legs.
+The caller receives the original error immediately. An ordinary worker failure leaves
+the other workers running. Stopping a whole `pair` marks its result as cancelled even
+if the driver has finished, preserving the driver's output and both workers' usage.
 
 Each strategy decides what a refused leg means and returns what it already paid for:
 

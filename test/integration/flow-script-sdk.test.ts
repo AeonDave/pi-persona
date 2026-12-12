@@ -466,3 +466,30 @@ test("a script past its flow's run budget gets the refusal as a value and return
 		RUN_LIMITS.maxChildren = most;
 	}
 });
+
+test("malformed and oversized delegations in a flow are refused without spending any of its budget", { timeout: 90_000 }, async () => {
+	const most = RUN_LIMITS.maxChildren;
+	RUN_LIMITS.maxChildren = 2;
+	try {
+		await withHarness("headless", async (h) => {
+			const script = `
+				const malformed = await tools.delegate({});
+				const oversized = await tools.delegate({ tasks: [1, 2, 3].map(n => ({ agent: 'scout', task: 'Oversized ' + n })) });
+				const fitting = await tools.delegate({ tasks: [1, 2].map(n => ({ agent: 'scout', task: 'Fitting ' + n })) });
+				return { invalid: !malformed.ok, refused: !oversized.ok, cause: oversized.output, answers: fitting.results?.map(r => r.output) };
+			`;
+			h.reply({ flow: script }, "Done.");
+			await h.session.prompt("Run it.");
+			assert.deepEqual(h.workerTasks.map((task) => /(?:Oversized|Fitting) \d/.exec(task)?.[0]).sort(), ["Fitting 1", "Fitting 2"]);
+			const result = reported(lastText(h.requests[1]!));
+			assert.deepEqual(result, {
+				invalid: true,
+				refused: true,
+				cause: "flow: this call would start 3 runs and the flow's budget has 2 of 2 left. Start fewer, or return what the script has.",
+				answers: ["plain answer", "plain answer"],
+			});
+		});
+	} finally {
+		RUN_LIMITS.maxChildren = most;
+	}
+});

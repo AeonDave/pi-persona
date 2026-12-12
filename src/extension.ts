@@ -49,7 +49,7 @@ import { isSupportedPiVersion, MIN_PI_VERSION } from "./core/pi-compat.ts";
 import { type EngineAdapterBroker } from "./engine/adapter.ts";
 import { SupervisorBroker } from "./extension/broker-host.ts";
 import { configuredModels, createBuildEngine, DEFAULT_ENGINE_FACTORIES, type EngineFactories } from "./extension/engine.ts";
-import { installHooks, type HookHost } from "./extension/hooks.ts";
+import { installHooks, kickNotifications, type HookHost } from "./extension/hooks.ts";
 import { userAgentDir } from "./extension/agent-dir.ts";
 import { activateNativeTools, resolveToolPreferences } from "./extension/native-tools.ts";
 import { makeCodeOutlineTool } from "./tools/code-outline.ts";
@@ -643,7 +643,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	// fires: agents change on /persona reload, the session model on a switch).
 	const delegationNudge = new DelegationNudge(undefined, {
 		roster: () => renderNudgeRoster(orderByMention(delegateTargets(), controller.activePersona?.body)),
-		models: () => (canDiscoverModels() && lastCtx?.model ? currentModelCatalog(lastCtx).candidates : undefined),
+		models: () => (toolAllowed("models") && lastCtx?.model ? currentModelCatalog(lastCtx).candidates : undefined),
 	});
 	// Persistence nudge: the counterweight — when a delegated leg comes back BLOCKED/UNKNOWN, remind
 	// the supervisor not to bank a premature surrender (same config.nudge gate + hook as above).
@@ -893,7 +893,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	let shadowed: Array<{ name: string; scope: string; path: string }> = [];
 	let definitionCollisions: LoadResult["collisions"] = [];
 	let definitionWarnings: string[] = [];
-	let seedSourceCollisions: string[] = [];
+	let lastSeed: SeedResult | undefined;
 
 	// Remembered selection lives in the persona data folder; only user gestures write it.
 	const readRememberedPersona = (): string | undefined => {
@@ -990,15 +990,17 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	// Install the bundled defaults into the user's agent dir — this is the ONLY way personas/agents
 	// become active (they are not a live builtin layer). `/persona seed` pulls in missing defaults,
 	// `/persona restore` force-overwrites them back to the originals. First-run auto-install is
-	// OPT-IN (PI_PERSONA_SEED=on) and happens once (guarded by the marker); by default nothing is
-	// installed. Best-effort — never block startup on a write error.
+	// OPT-IN (PI_PERSONA_SEED=on) and retries until a complete seed writes the marker.
+	// Best-effort: a write error never blocks startup.
 	const seedMarker = (): string => join(personaDataDir(), ".pi-persona-seeded");
-	function runSeed(force: boolean): SeedResult {
+	function runSeed(ctx: ExtensionContext, force: boolean): SeedResult {
 		const result = seedDefaults(BUNDLED_DIR, personaDataDir(), force);
-		seedSourceCollisions = result.collisions ?? [];
+		lastSeed = result;
+		reportSeedProblems(ctx, result);
+		if (result.warnings?.length) return result;
 		try {
 			mkdirSync(personaDataDir(), { recursive: true });
-			writeFileSync(seedMarker(), "pi-persona: bundled defaults seeded. Delete this file to re-seed on next start.\n");
+			writeFileSync(seedMarker(), "pi-persona: bundled defaults seeded. Delete this file to re-seed on next start.\n", { flag: "wx" });
 		} catch {
 			/* marker is best-effort */
 		}
@@ -1021,11 +1023,21 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		}
 	}
 
-	function reportSeedSourceCollisions(ctx: ExtensionContext, result: SeedResult): void {
-		if (!result.collisions?.length) return;
-		const message = `pi-persona: bundled persona/agent name collision(s): ${compactNameList(result.collisions)}. The persona file was seeded; the ambiguous agent was omitted.`;
-		if (ctx.hasUI) ctx.ui.notify(message, "warning");
-		else process.stderr.write(`${message}\n`);
+	function reportSeedProblems(ctx: ExtensionContext, result: SeedResult): void {
+		if (result.collisions?.length) {
+			const message = `pi-persona: bundled persona/agent name collision(s): ${compactNameList(result.collisions)}. Seeding gives each contested filename to its persona.`;
+			if (ctx.hasUI) ctx.ui.notify(message, "warning");
+			else process.stderr.write(`${message}\n`);
+		}
+		const warnings = result.warnings ?? [];
+		const firstWarning = warnings[0];
+		if (!firstWarning) return;
+		const summary = `pi-persona: seed incomplete · ${result.copied.length} copied · ${warnings.length} failed.`;
+		if (ctx.hasUI) {
+			ctx.ui.notify(`${summary} ${toastCause(firstWarning, 220)} Run /doctor for details.`, "warning");
+		} else {
+			process.stderr.write(`${summary}\n${warnings.map((warning) => toastCause(warning, 500)).join("\n")}\n`);
+		}
 	}
 
 	let monitors: MonitorSession | undefined;
@@ -1115,15 +1127,14 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	};
 
 	const controller = new PersonaController(host, config.delegateDefaultAllow);
-	pi.registerTool(makeCodeOutlineTool({ authorize: () => {
+	/** Use one host selection per prompt. Tool calls always check the live selection. */
+	function toolAllowed(name: string, active: readonly string[] = pi.getActiveTools()): boolean {
 		const caps = controller.capabilities;
-		return pi.getActiveTools().includes("code_outline") && (!caps || canCallTool(caps, "code_outline"));
-	} }));
+		return active.includes(name) && (!caps || canCallTool(caps, name));
+	}
+	pi.registerTool(makeCodeOutlineTool({ authorize: () => toolAllowed("code_outline") }));
 	const configuredProtocol = () => pi.getSettings().terminal?.images;
-	pi.registerTool(makeShowImageTool({ configuredProtocol, authorize: () => {
-		const caps = controller.capabilities;
-		return pi.getActiveTools().includes("show_image") && (!caps || canCallTool(caps, "show_image"));
-	} }));
+	pi.registerTool(makeShowImageTool({ configuredProtocol, authorize: () => toolAllowed("show_image") }));
 	pi.registerToolRenderer(makeReadImageRenderer(configuredProtocol));
 
 	// The semantic comm plane (guardrails §4.2/§4.9): the in-process bus carries a child's
@@ -1234,10 +1245,8 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	});
 	const canRunProgram = (name: "monitor" | "script") => {
 		if (disposed) return false;
-		const caps = controller.capabilities;
 		const active = pi.getActiveTools();
-		return active.includes(name) && active.includes("bash")
-			&& (!caps || (canCallTool(caps, name) && canCallTool(caps, "bash")));
+		return toolAllowed(name, active) && toolAllowed("bash", active);
 	};
 	const canRunMonitor = () => canRunProgram("monitor");
 	const canRunScript = () => canRunProgram("script");
@@ -1499,7 +1508,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		bus,
 		supervisorHandle: SUPERVISOR,
 		verificationShellPath: () => (pi.getSettings() as { shellPath?: string }).shellPath,
-		canVerify: () => !disposed && pi.getActiveTools().includes("bash") && (!controller.capabilities || canCallTool(controller.capabilities, "bash")),
+		canVerify: () => !disposed && toolAllowed("bash"),
 		onFallback: (info) => {
 			try {
 				lastCtx?.ui.notify(toastCause(`${info.agent}: ${info.from} failed, retrying on ${info.to}`, 120), "warning");
@@ -1971,10 +1980,6 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			if (modelCatalog?.key === key) modelCatalog = undefined;
 		}
 	}
-	function canDiscoverModels(): boolean {
-		const caps = controller.capabilities;
-		return pi.getActiveTools().includes("models") && (!caps || canCallTool(caps, "models"));
-	}
 	function currentModelCatalog(ctx: ExtensionContext, refresh = false) {
 		const key = modelCatalogKey(ctx);
 		if (refresh || modelCatalog?.key !== key) {
@@ -2013,15 +2018,24 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		return caps ? agents.filter((a) => canDelegateTo(caps, a.name)) : agents;
 	}
 
-	function delegationSections(ctx: ExtensionContext): DelegationPromptSections {
+	function delegationSections(ctx: ExtensionContext, active: readonly string[]): DelegationPromptSections {
 		const caps = controller.capabilities;
 		if (caps && !canFanOut(caps)) return {};
 		const targets = delegateTargets();
 		const delegation = controller.activePersona?.delegation;
-		const canListModels = canDiscoverModels();
+		const canListModels = toolAllowed("models", active);
 		const candidates = canListModels && targets.length > 0 && ctx.model ? currentModelCatalog(ctx).candidates : undefined;
 		const teamAgents: Record<string, string[]> = {};
-		for (const [name, members] of Object.entries(teams)) teamAgents[name] = members.map((m) => rosterSpec(m).agent);
+		const council = toolAllowed("council", active);
+		if (council) {
+			// A team names a fixed roster. Dropping individual members would promise a
+			// different strategy from the one the runtime actually tries to launch.
+			const available = caps?.delegateTargets ?? new Set(targets.map((agent) => agent.name));
+			for (const [name, members] of Object.entries(teams)) {
+				const names = members.map((member) => rosterSpec(member).agent);
+				if (names.length && names.every((agent) => available.has(agent))) teamAgents[name] = names;
+			}
+		}
 		const brief = buildDelegationBrief({
 			agents: targets.map((a) => ({
 				name: a.name,
@@ -2032,10 +2046,8 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 				...(a.isolation ? { isolation: a.isolation } : {}),
 			})),
 			teams: teamAgents,
-			// Methods are only taught to a persona that can call them: an allowlist without `council` is not
-			// told to convene one (the call would be refused by the capability gate).
-			...(caps && !canCallTool(caps, "council") ? { council: false } : {}),
-			...(caps && !canCallTool(caps, "flow") ? { flow: false } : {}),
+			council,
+			flow: toolAllowed("flow", active),
 			canListModels,
 			standing: controller.activePersona !== undefined,
 			// Interactive sessions ALWAYS delegate in the background; headless (`pi -p`) always
@@ -2146,8 +2158,12 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			lines.push(`definition warnings (${definitionWarnings.length}):`);
 			for (const w of definitionWarnings) lines.push(`  - ${w}`);
 		}
-		if (seedSourceCollisions.length > 0) {
-			lines.push(`bundled seed collisions (${seedSourceCollisions.length}): ${seedSourceCollisions.join(", ")}`);
+		if (lastSeed?.collisions?.length) {
+			lines.push(`bundled seed collisions (${lastSeed.collisions.length}): ${lastSeed.collisions.join(", ")}`);
+		}
+		if (lastSeed?.warnings?.length) {
+			lines.push(`bundled seed warnings (${lastSeed.warnings.length}):`);
+			for (const warning of lastSeed.warnings) lines.push(`  - ${toastCause(warning, 500)}`);
 		}
 		const teamNames = Object.keys(teams);
 		lines.push(`teams (${teamNames.length}): ${teamNames.join(", ") || "—"}`);
@@ -2233,6 +2249,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		stopRequested,
 		steerRegistry,
 		broker,
+		toolAllowed,
 		delegationSections,
 		get agents() { return agents; },
 		get personas() { return personas; },
@@ -2245,7 +2262,6 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		runSeed,
 		seedMarker,
 		personaDataDir,
-		reportSeedSourceCollisions,
 		reportSeedMigration,
 		get seedMigration() { return seedMigration; },
 		reportDataRootMigration,
@@ -2266,15 +2282,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		idleMs: config.idleCompactionMinutes * 60_000,
 		thresholdPercent: config.idleCompactionThresholdPercent,
 		canCompact: () => !hasPendingSessionWork(),
-		onReleased: () => {
-			if (disposed) return;
-			completionNotifier.kick();
-			intercomNotifier.kick();
-			timerNotifier.kick();
-			monitors.kick();
-			exocom.notifier?.kick();
-			exocom.waitNotifier?.kick();
-		},
+		onReleased: () => kickNotifications(hookHost, exocom),
 	});
 	installHooks(pi, hookHost, exocom);
 	installSupervisorContinuity(pi, () => ({
@@ -2600,17 +2608,16 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 				const force = arg === "restore";
 				let result: SeedResult | undefined;
 				const changed = await transitionPersona(ctx, () => {
-					result = runSeed(force);
-					reportSeedSourceCollisions(ctx, result);
+					result = runSeed(ctx, force);
 					const migration = refreshSeedMigration();
 					reportSeedMigration(ctx, migration);
 					reload(ctx);
 					reportDefinitionCollisions(ctx);
 					return personas.find((p) => p.name === controller.activePersona?.name);
 				}, false);
-				if (changed && result) {
+				if (changed && result && !result.warnings?.length) {
 					const kept = result.skipped.length > 0 ? `, kept ${result.skipped.length} existing` : "";
-					ctx.ui.notify(`persona: ${force ? "restored" : "seeded"} ${result.copied.length} default(s) to ${userAgentDir()}${kept}.`, "info");
+					ctx.ui.notify(`persona: ${force ? "restored" : "seeded"} ${result.copied.length} default(s) to ${personaDataDir()}${kept}.`, "info");
 				}
 				return;
 			}

@@ -25,7 +25,7 @@ import { encodeSelectedSkills, installSelectedSkills, SelectedSkillsError } from
 import type { AgentConfig } from "../agents/agent.ts";
 import type { InProcessBus } from "../bus/inproc.ts";
 import { makeContactSupervisorTool } from "../bus/contact.ts";
-import { makeContactPeerTool } from "../bus/peers.ts";
+import { formatPeerIdentity, makeContactPeerTool } from "../bus/peers.ts";
 import { type ContractDef, contractInstructions, parseAndValidate, pinContract, type PinnedContract } from "../core/contract.ts";
 import { sanitizeDisplayLabel } from "../core/display-label.ts";
 import { EVIDENCE_GUIDANCE, shouldAppendEvidenceGuidance } from "../core/evidence.ts";
@@ -264,7 +264,9 @@ const createPiSession: CreateInProcSession = async (opts) => {
 		...(opts.thinkingLevel !== undefined ? { thinkingLevel: opts.thinkingLevel } : {}),
 	};
 	const { session } = await createAgentSession(sessionOptions);
-	const worker: InProcSession = {
+	// Once the native session exists, the engine owns its retirement, including the
+	// shutdown result used to decide whether a cancelled factory's lease can release.
+	return {
 		get thinkingLevel() {
 			const level: unknown = session.thinkingLevel;
 			return isThinkingLevel(level) ? level : undefined;
@@ -291,11 +293,6 @@ const createPiSession: CreateInProcSession = async (opts) => {
 		},
 		dispose: () => session.dispose(),
 	};
-	if (opts.signal?.aborted) {
-		await retireSession(worker);
-		throw new DOMException("Session initialization aborted", "AbortError");
-	}
-	return worker;
 };
 
 /** Resolve a model ref (`provider/id`, or a bare id) to a registry Model. */
@@ -877,7 +874,7 @@ export function makeInProcessEngine(deps: InProcessDeps): StrategyEngine {
 					const self = childHandle;
 					const deliver = (): void => {
 						for (const env of b.takeWhere(self, (e) => !e.expectsReply)) {
-							const from = env.from === supervisorHandle ? "your supervisor" : `peer ${peerLabels.get(env.from) ?? env.from}`;
+							const from = env.from === supervisorHandle ? "your supervisor" : `peer ${formatPeerIdentity(env.from, peerLabels.get(env.from) ?? env.fromLabel)}`;
 							// deliver() runs on the initial flush (BEFORE the run's try/finally below) and
 							// inside the bus.onMessage listener (a SENDER's bus.send call stack) — an
 							// uncaught steer() throw here would leak the bus registration/observer, skip

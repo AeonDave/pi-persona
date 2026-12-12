@@ -565,8 +565,9 @@ a live pending ask on the exact child handle, never inferred from its last activ
 | **Message bus** | bus allowed; in-process children also require `coaching: true` | broker-connected children and coached in-process children get `contact_supervisor`, subject to explicit empty tool grants and exclusions; progress appears in results, completions and `peek`, while a blocking `decision` wakes the supervisor for `intercom reply` |
 | **Sibling peer comm** | strategy opt-in | `debate` and `pair` members always get one-way `contact_peer`; `map` and `synthesize` add it with `params: { peers: true }` |
 
-Addressing is explicit: `steer` uses a run ID from the delegation receipt, while `send` uses the
-exact live bus handle from `list`. A displayed call-sign is not an alias for either address.
+`steer` uses a run ID from the delegation receipt. For `send`, copy the live handle from
+`list` (for example, `scout#2`). The handle stays usable even if the worker has a long name
+or shares a call-sign with another worker. Siblings see the same handle in `contact_peer`.
 `reply` needs a pending ask ID; progress messages and settled questions cannot be answered.
 An archived `result` uses its `ref`, shown in the call card. Its compact range is measured in
 zero-based UTF-16 offsets (start inclusive, end exclusive), not page numbers. See the
@@ -1247,7 +1248,7 @@ or imports, so everything it does goes through a tool.
 | Limit | Value |
 |---|---|
 | Tool calls per flow | 256; the next call ends the flow as failed |
-| Runs a script starts | 64 (one per `delegate` task or `council`); a call past it is `ok: false` and starts nothing |
+| Runs a script starts | 64 (one per `delegate` task or `council`). A batch that cannot fit returns `ok: false`, starts no workers and leaves the remaining budget intact. |
 | Tokens of the runs it waited for | 1,000,000 input and output; once spent, the next launch is `ok: false` |
 | Computation between two awaits | 2 seconds |
 | Memory | 64 MiB |
@@ -1324,10 +1325,13 @@ and F9. Expand the failure card for the original diagnostic.
 `/persona-settings [show]` · `/models [query]` · `/orchestrate <task>` ·
 `/peek [id]` · `/exocom` · `/doctor`.
 
-`/persona off` is the deactivation command. `/persona restore` force-restores every bundled resource
-into the user persona directory: personas and agents, contracts, presets, `teams.yaml`, and
-the shared prompt pair. Existing bundled destinations are overwritten; additional user files are
-not pruned. For example, custom `agents/pippo.md` (a persona) and `agents/pluto.md` (an agent) survive
+`/persona off` deactivates the current persona. After an update, use `/persona seed` to install
+missing defaults. If a copy fails, check `/doctor` for the affected paths and retry after fixing
+them. Opt-in first-run seeding retries an incomplete installation on the next startup.
+
+`/persona restore` overwrites the bundled personas, agents, contracts, presets and `teams.yaml`
+in the user persona directory. It preserves additional files. For example, custom
+`agents/pippo.md` (a persona) and `agents/pluto.md` (an agent) survive
 unchanged. Reusing a bundled destination filename means opting into its replacement. This is not a
 reset of `settings.json`, credentials, sessions or project-local overrides. Definitions are reloaded
 afterward, including any preserved custom persona that was active.

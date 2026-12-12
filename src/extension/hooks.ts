@@ -6,9 +6,10 @@ import { existsSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import type { AgentConfig } from "../agents/agent.ts";
-import { canCallTool, canDelegateTo } from "../core/capabilities.ts";
+import { canDelegateTo } from "../core/capabilities.ts";
 import type { PiPersonaConfig } from "../core/config.ts";
 import { HANDOFF_TOOL_NAMES, longWaitSeconds, type DelegationNudge, type PersistenceNudge, type PollGuard } from "../core/nudge.ts";
+import type { SeedResult } from "../core/seed.ts";
 import { highestIssuedRun, makeRunsEntry, restoreNotice, RUNS_ENTRY_CUSTOM_TYPE } from "../core/session-runs.ts";
 import { parseNativePersonaDefault } from "../core/settings.ts";
 import { withCurrentRunHistory } from "./run-history.ts";
@@ -24,7 +25,7 @@ import { constrainedTurnAllows } from "../exocom/gate.ts";
 import type { LedgerClaim } from "../exocom/ledger.ts";
 import type { DisplayPeer } from "../exocom/plane.ts";
 import { peerClaimFor, WRITE_TOOLS, writeWarningKey, writeWarningReason, writeWarningToastReason } from "../exocom/write-guard.ts";
-import { inRunningFlow } from "../flow/scope.ts";
+import { inRunningFlow, issuedByFlow } from "../flow/scope.ts";
 import {
 	canonicalExocomTelemetryTargets,
 	compactNameList,
@@ -104,7 +105,8 @@ export interface HookHost {
 	broker: { close(): Promise<void> };
 	/** The total shutdown wait; {@link SHUTDOWN_DRAIN_MS} when absent (tests inject a short one). */
 	shutdownDrainMs?: number;
-	delegationSections(ctx: ExtensionContext): DelegationPromptSections;
+	toolAllowed(name: string, active?: readonly string[]): boolean;
+	delegationSections(ctx: ExtensionContext, active: readonly string[]): DelegationPromptSections;
 	get agents(): AgentConfig[];
 	get personas(): Persona[];
 	reload(ctx: ExtensionContext): void;
@@ -113,10 +115,9 @@ export interface HookHost {
 	set personaConfigs(value: PersonaConfigStore);
 	readRememberedPersona(): string | undefined;
 	readonly envDefaultPersona: string | undefined;
-	runSeed(force: boolean): { copied: unknown[] };
+	runSeed(ctx: ExtensionContext, force: boolean): SeedResult;
 	seedMarker(): string;
 	personaDataDir(): string;
-	reportSeedSourceCollisions(ctx: ExtensionContext, result: { copied: unknown[] }): void;
 	reportSeedMigration(ctx: ExtensionContext, result: unknown): void;
 	seedMigration: unknown;
 	reportDataRootMigration(ctx: ExtensionContext): void;
@@ -128,6 +129,27 @@ export interface HookHost {
 	intercomRecipient(input: Record<string, unknown>, askId: string | undefined): string;
 	childUsage: { restore(entries: readonly unknown[]): void };
 	publishPersonaCost: () => void;
+}
+
+/** A settled turn and a released compaction barrier unblock the same delivery queues. */
+export function kickNotifications(h: HookHost, exocom: ExocomInstall): void {
+	if (h.disposed) return;
+	h.completionNotifier.kick();
+	h.intercomNotifier.kick();
+	h.timerNotifier.kick();
+	h.monitors.kick();
+	h.scripts.kick();
+	exocom.notifier?.kick();
+	exocom.waitNotifier?.kick();
+}
+
+/** Pi's CLI loads codemode as a builtin, SDK hosts can install its factory inline.
+ * In only mode this is the model's sole route to exocom_answer. Every tool the
+ * script invokes returns through the call gate with its own name and arguments. */
+function isCodemodeRunner(pi: ExtensionAPI, name: string): boolean {
+	if (name !== "codemode") return false;
+	const tool = pi.getAllTools().find((candidate) => candidate.name === name);
+	return tool?.exposure === "model-only" && (tool.sourceInfo.source === "builtin" || tool.sourceInfo.source === "inline");
 }
 
 export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstall): void {
@@ -146,14 +168,10 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 	// would otherwise see no running child yet. A launch that later fails validation counts until its result lands: accepted.
 	const launching = new Set<string>();
 	const clearInFlight = (): void => { pendingSurrenderRelays.clear(); launching.clear(); };
-	/** A tool the model can call right now: active in the host and allowed by the persona. */
-	const toolAllowed = (name: string): boolean => {
+	const { toolAllowed } = h;
+	const hasDelegateTarget = (active?: readonly string[]): boolean => {
 		const caps = h.controller.capabilities;
-		return pi.getActiveTools().includes(name) && (!caps || canCallTool(caps, name));
-	};
-	const hasDelegateTarget = (): boolean => {
-		const caps = h.controller.capabilities;
-		return toolAllowed("delegate") && h.agents.some((a) => !caps || canDelegateTo(caps, a.name));
+		return toolAllowed("delegate", active) && h.agents.some((a) => !caps || canDelegateTo(caps, a.name));
 	};
 	// ── restore honesty ───────────────────────────────────────────────────────
 	// A reload/resume/`pi -c` ends this instance and with it every background run, armed timer and
@@ -228,9 +246,8 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		// a fresh install shows no h.personas until `/persona seed` or `/persona restore`.
 		if (h.config.seed && !existsSync(h.seedMarker())) {
 			try {
-				const r = h.runSeed(false);
-				h.reportSeedSourceCollisions(ctx, r);
-				if (ctx.hasUI && r.copied.length > 0) {
+				const r = h.runSeed(ctx, false);
+				if (ctx.hasUI && r.copied.length > 0 && !r.warnings?.length) {
 					ctx.ui.notify(`pi-persona: seeded ${r.copied.length} default(s) to ${h.personaDataDir()} — edit them freely; /persona restore brings back the originals.`, "info");
 				}
 			} catch {
@@ -455,25 +472,19 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 			});
 		}
 		if (await processNextDeferredOrchestration()) return;
-		h.completionNotifier.kick();
-		h.intercomNotifier.kick();
-		h.timerNotifier.kick();
-		h.monitors.kick();
-		h.scripts.kick();
-		exocom.notifier?.kick();
-		exocom.waitNotifier?.kick();
+		kickNotifications(h, exocom);
 	});
 
 	pi.on("before_agent_start", (event, ctx) => {
 		h.lastCtx = ctx;
 		h.telemetry?.publish("instance.updated", { ...exocom.currentTelemetryInstance(ctx), status: "active" });
 		const now = Date.now();
+		const active = pi.getActiveTools();
 		const prompt = buildSupervisorPrompt({
 			persona: h.controller.activePersona,
-			capabilities: h.controller.capabilities,
-			toolAllowed,
-			hasDelegateTarget,
-			delegationSections: h.delegationSections,
+			toolAllowed: (name) => toolAllowed(name, active),
+			hasDelegateTarget: () => hasDelegateTarget(active),
+			delegationSections: (ctx) => h.delegationSections(ctx, active),
 			exocom,
 		}, ctx, now);
 		// Pi's chained prompt options preserve sections added by later extensions, including codemode and
@@ -533,9 +544,10 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 				if (constrainedTurnAllows(event.toolName, input)) pending = [];
 				else return reject({ block: true, reason: `exocom: ledger unavailable; mutation/delegation is fail-closed until storage recovers (${error instanceof Error ? error.message : String(error)})` });
 			}
-			// The ask gate holds the model's own calls. A nested call belongs to work that was admitted
-			// before the ask (a flow's script): like a running worker, it is not cut off halfway.
-			if (pending.length > 0 && !event.parentToolCallId && !constrainedTurnAllows(event.toolName, input)) {
+			// Only a previously admitted flow keeps working through an ask. In particular,
+			// codemode's nested calls must pass the same checks as a direct model call.
+			if (pending.length > 0 && !issuedByFlow(event.parentToolCallId)
+				&& !constrainedTurnAllows(event.toolName, input) && !isCodemodeRunner(pi, event.toolName)) {
 				const omitted = pending.length > 1 ? `; ${pending.length - 1} more pending` : "";
 				return reject({
 					block: true,

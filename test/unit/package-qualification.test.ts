@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { runQualificationProcess } from "../../scripts/lib/package-qualification-process.ts";
 import * as qualification from "../../scripts/lib/package-qualification.ts";
 import { MIN_PI_VERSION } from "../../src/core/pi-compat.ts";
-import { inspectPackage, isRealPathWithin, qualificationEnv, resetCandidatePackage, waitForReceipt } from "../../scripts/lib/package-qualification.ts";
+import { inspectPackage, isRealPathWithin, parsePackedPackage, qualificationEnv, resetCandidatePackage, waitForReceipt } from "../../scripts/lib/package-qualification.ts";
 
 const manifest = {
 	name: "@aeondave/pi-persona", version: "1.0.0", files: ["src", "README.md"],
@@ -14,6 +14,29 @@ const manifest = {
 	peerDependencies: Object.fromEntries(["@earendil-works/pi-coding-agent", "@earendil-works/pi-agent-core", "@earendil-works/pi-ai", "@earendil-works/pi-tui", "typebox"].map((name) => [name, "*"])),
 };
 const files = ["package.json", "README.md", "src/extension.ts", "src/core/types.ts"];
+const packed = {
+	name: manifest.name, version: manifest.version, filename: "aeondave-pi-persona-1.0.0.tgz",
+	integrity: "sha512-test", files: files.map((path) => ({ path, size: 12 })),
+};
+
+test("pack qualification reads the expected artifact from array and keyed npm reports", () => {
+	for (const report of [[packed], { [manifest.name]: packed }]) {
+		assert.deepEqual(parsePackedPackage(JSON.stringify(report), manifest), {
+			filename: packed.filename, integrity: packed.integrity, files,
+		});
+	}
+});
+
+test("pack qualification rejects ambiguous artifacts and mismatched package identities", () => {
+	for (const report of [[], [packed, packed], {}, { [manifest.name]: packed, other: packed }]) {
+		assert.throws(() => parsePackedPackage(JSON.stringify(report), manifest), /exactly one/i);
+	}
+	assert.throws(() => parsePackedPackage(JSON.stringify({ other: packed }), manifest), /package name/i);
+	assert.throws(() => parsePackedPackage(JSON.stringify([{ ...packed, name: "other" }]), manifest), /package name/i);
+	assert.throws(() => parsePackedPackage(JSON.stringify({ [manifest.name]: { ...packed, version: "2.0.0" } }), manifest), /package version/i);
+	assert.throws(() => parsePackedPackage(JSON.stringify([{ ...packed, filename: "../outside.tgz" }]), manifest), /filename/i);
+	assert.throws(() => parsePackedPackage(JSON.stringify([{ ...packed, files: [{}] }]), manifest), /file path/i);
+});
 
 test("qualification admits only the declared current Pi host, not a historical host matrix", () => {
 	const gate: unknown = Reflect.get(qualification, "requireCurrentPiHost");

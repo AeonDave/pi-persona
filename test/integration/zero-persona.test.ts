@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import { createEventBus, SessionManager, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -105,5 +107,58 @@ test("F8 with zero personas stays quiet without a UI", async () => {
 		assert.deepEqual(notes, []);
 	} finally {
 		await m.fire("session_shutdown", undefined, ctx);
+	}
+});
+
+test("incomplete seeding reports failed paths and retries at the next startup", async (t) => {
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	const profile = tempDir("pi-persona-incomplete-seed-");
+	process.env.PI_CODING_AGENT_DIR = profile;
+	process.env.PI_PERSONA_SEED = "on";
+	t.after(() => {
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+		delete process.env.PI_PERSONA_SEED;
+	});
+
+	const personaDir = join(profile, "persona");
+	const agents = join(personaDir, "agents");
+	const marker = join(personaDir, ".pi-persona-seeded");
+	mkdirSync(personaDir, { recursive: true });
+	writeFileSync(agents, "This file prevents directory creation.");
+
+	const first = makeMockPi();
+	const { ctx, notes } = makeCtx(true);
+	piPersona(first.pi);
+	await first.fire("session_start", undefined, ctx);
+	try {
+		assert.ok(notes.some((note) => /seed.*failed/i.test(note) && note.includes(".md")), "auto-seed names a failed file");
+		assert.ok(!notes.some((note) => /seeded \d+ default/.test(note)), "partial installation must not announce success too");
+		assert.equal(existsSync(marker), false, "an incomplete auto-seed must remain eligible to retry");
+		notes.length = 0;
+		await first.cmd("persona", "seed", ctx);
+		assert.ok(notes.some((note) => /seed.*failed/i.test(note) && note.includes(".md")), "/persona seed names a failed file");
+		assert.ok(!notes.some((note) => /seeded \d+ default/.test(note)));
+		assert.equal(existsSync(marker), false, "an incomplete explicit seed must also leave the marker absent");
+		notes.length = 0;
+		await first.cmd("doctor", "", ctx);
+		assert.ok(notes.some((note) => /bundled seed warnings/.test(note) && note.includes("minimal.md")), "/doctor lists failures beyond the toast");
+	} finally {
+		await first.fire("session_shutdown", undefined, ctx);
+	}
+
+	unlinkSync(agents);
+	const second = makeMockPi();
+	const next = makeCtx(true).ctx;
+	piPersona(second.pi);
+	await second.fire("session_start", undefined, next);
+	try {
+		assert.ok(existsSync(join(agents, "minimal.md")), "the next startup installs the previously blocked definitions");
+		assert.ok(existsSync(marker), "the successful retry records completion");
+		writeFileSync(marker, "existing completion marker");
+		await second.cmd("persona", "seed", next);
+		assert.equal(readFileSync(marker, "utf8"), "existing completion marker", "seeding never overwrites an existing marker");
+	} finally {
+		await second.fire("session_shutdown", undefined, next);
 	}
 });

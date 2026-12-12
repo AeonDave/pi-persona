@@ -92,3 +92,100 @@ test("runPersonaStrategy keeps the paid members of a run its child limit cut sho
 	assert.match(r?.output ?? "", /answer:first/, "the member already paid for survives");
 	assert.match(r?.output ?? "", /\[second\] failed \(limit\)/);
 });
+
+test("a fatal strategy exception promptly cancels active siblings and silences their late UI events", { timeout: 1_000 }, async () => {
+	const fatal = new Error("host status callback failed");
+	const caller = new AbortController();
+	const started: string[] = [];
+	const published: string[] = [];
+	let enterSibling!: () => void;
+	const siblingEntered = new Promise<void>((resolve) => { enterSibling = resolve; });
+	let releaseSibling!: () => void;
+	const siblingBlocked = new Promise<void>((resolve) => { releaseSibling = resolve; });
+	let captureSibling!: (result: AgentResult) => void;
+	const siblingResult = new Promise<AgentResult>((resolve) => { captureSibling = resolve; });
+	let siblingCancelled = false;
+	let siblingFinished = false;
+	const run = runPersonaStrategy({ mode: "parallel", roster: "panel" }, "t", {
+		engine: {
+			async run(spec, progress, signal, steerable) {
+				started.push(spec.agent);
+				if (spec.agent === "first") await siblingEntered;
+				if (spec.agent === "sibling") {
+					assert.ok(signal);
+					signal.addEventListener("abort", () => { siblingCancelled = true; }, { once: true });
+					enterSibling();
+					await siblingBlocked;
+					progress?.({ tokens: 1, output: "partial" });
+					steerable?.(() => {});
+					siblingFinished = true;
+					return { agent: spec.agent, output: "partial", usage: usage(), ok: false, error: "cancelled", failureKind: "abort" };
+				}
+				return { agent: spec.agent, output: "answer", usage: usage(), ok: true };
+			},
+		},
+		teams: { panel: ["first", "sibling", "queued"] },
+		limits: { ...LIMITS, maxConcurrency: 2 },
+		signal: caller.signal,
+		onAgentStatus: (agent, status) => {
+			if (agent === "first" && status === "done") throw fatal;
+			published.push(`${agent}:${status}`);
+		},
+		onAgentProgress: (agent) => { published.push(`${agent}:progress`); },
+		onAgentSteerable: (agent) => { published.push(`${agent}:steerable`); },
+		onAgentResult: (result) => { if (result.agent === "sibling") captureSibling(result); },
+	});
+	try {
+		await assert.rejects(run, (error) => error === fatal);
+		assert.equal(siblingFinished, false, "error delivery does not wait for an engine's cancellation cleanup");
+		assert.equal(siblingCancelled, true, "the already-running sibling received the cancellation");
+		assert.equal(caller.signal.aborted, false, "fatal cleanup is scoped to this strategy invocation");
+	} finally {
+		releaseSibling();
+	}
+	const result = await siblingResult;
+	assert.equal(result.output, "partial", "the terminal capture still receives partial work");
+	assert.deepEqual(published, ["first:running", "sibling:running"]);
+	await new Promise<void>((resolve) => setImmediate(resolve));
+	assert.deepEqual(started, ["first", "sibling"], "the remaining queued member never launched");
+});
+
+test("a strategy member's ordinary failure leaves its siblings running and retains their results", async () => {
+	const run = await runPersonaStrategy({ mode: "parallel", roster: "panel" }, "t", {
+		engine: {
+			async run(spec, _progress, signal) {
+				if (spec.agent === "first") return { agent: spec.agent, output: "", usage: usage(), ok: false, error: "model failed", failureKind: "agent" };
+				assert.equal(signal?.aborted, false);
+				return { agent: spec.agent, output: "sibling's answer", usage: usage(), ok: true };
+			},
+		},
+		teams: { panel: ["first", "sibling"] },
+		limits: { ...LIMITS, maxConcurrency: 1 },
+	});
+	assert.equal(run?.ok, false);
+	assert.match(run?.output ?? "", /model failed/);
+	assert.match(run?.output ?? "", /sibling's answer/);
+	assert.equal(run?.usage.input, 2);
+});
+
+test("caller cancellation still reports the stopped member's status", async () => {
+	const caller = new AbortController();
+	const statuses: string[] = [];
+	let sawAbort: boolean | undefined;
+	const run = await runPersonaStrategy({ mode: "parallel", roster: "panel" }, "t", {
+		engine: {
+			async run(spec, _progress, signal) {
+				caller.abort();
+				sawAbort = signal?.aborted;
+				return { agent: spec.agent, output: "partial", usage: usage(), ok: false, error: "cancelled", failureKind: "abort" };
+			},
+		},
+		teams: { panel: ["worker"] },
+		limits: LIMITS,
+		signal: caller.signal,
+		onAgentStatus: (_agent, status, result) => { statuses.push(result?.failureKind ?? status); },
+	});
+	assert.equal(sawAbort, true);
+	assert.deepEqual(statuses, ["running", "abort"]);
+	assert.equal(run?.failureKind, "abort");
+});

@@ -64,12 +64,16 @@ import { registerExocomWorkTools } from "../tools/exocom-work.ts";
 import { registerExocomCollaborationTools } from "../tools/exocom-collaboration.ts";
 import { registerExocomProfileTool } from "../tools/exocom-profile.ts";
 import { collaborationWriteIntent, deliverCollaborationOffer } from "./collaboration-delivery.ts";
+import { collaborationOfferStatus } from "./collaboration.ts";
 import type { SessionIdentity } from "../extension/identity.ts";
 import { WriteWarnings } from "./write-guard.ts";
 import { ExocomPeerPresenceStore, projectExocomPeerPresence, type ExocomPeerPresence } from "./presence.ts";
 import { authorizeReload, createReloadSnapshot, EXOCOM_RELOAD_ENTRY, findReloadSnapshot, takeReloadId, unconsumedReloadIds, type ReloadSnapshot } from "./reload.ts";
 
-interface ExocomNotice extends PresentedNotice { receipt?: { sender: string; id: string } }
+interface ExocomNotice extends PresentedNotice {
+	receipt?: { sender: string; id: string };
+	openEventId?: string;
+}
 
 export interface ExocomHost {
 	readonly pi: ExtensionAPI;
@@ -295,6 +299,28 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 	function deliverNotice(text: string, notices: readonly PresentedNotice[], customType = "exocom_received"): void {
 		sendPersonaFollowUp(pi, text, customType, buildCommunicationCardDetails("exocom", notices.map((notice) => notice.message ?? { text: notice.text.replace(/^\[pi-persona\]\s*/, "") })));
 	}
+	function deliverInboundNotices(text: string, notices: readonly ExocomNotice[]): void {
+		let live = notices;
+		if (notices.some((notice) => notice.openEventId !== undefined)) {
+			// A queued ask can close, and an invitation can expire or lose its task.
+			// Wake the recipient only for the generations that are still actionable.
+			try {
+				const state = currentLedgerState();
+				const open = new Set(pendingAsksTo(state, exocomSessionId).map((ask) => ask.msg_id));
+				const now = Date.now();
+				if (state.collaboration) {
+					for (const offer of state.collaboration.offers) {
+						if (offer.to_session === exocomSessionId && collaborationOfferStatus(offer, state.collaboration.tasks, now) === "open") open.add(offer.msg_id);
+					}
+				}
+				live = notices.filter((notice) => notice.openEventId === undefined || open.has(notice.openEventId));
+			} catch {
+				// A failed read cannot establish closure. Preserve the accepted batch.
+			}
+		}
+		if (live.length === 0) return;
+		deliverNotice(live.length === notices.length ? text : boundExocomInboundBatch(live.map((notice) => notice.text)), live);
+	}
 
 	// A tiny, stable name→color hash for the `color` this session publishes in its registry entry
 	// and telemetry descriptor — exocom peers carry no persona "label colour" of their own to read,
@@ -499,7 +525,7 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 			// (mirrors the bridge's own `sendFollowUp` for inbound cross-process text).
 			exocomNotifier = new IdleCoalescingNotifier<ExocomNotice>({
 				isIdle: () => exocomAcceptsDelivery() && host.canDeliverNotifications(),
-				deliver: deliverNotice,
+				deliver: deliverInboundNotices,
 				// A burst of independent peers must not turn one idle wake into an unbounded model
 				// payload. Each item is already attributed and peer-fenced by buildInboundDelivery;
 				// boundCompletionSurface keeps every retained line's quote prefix (its tail starts at a line
@@ -539,17 +565,25 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 				clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
 				debounceMs: 200,
 			});
-			const fireWaiters = (answer: LedgerAnswer, label?: string): boolean => {
-				let fired = false;
+			const clearAnsweredWaiters = (answer: LedgerAnswer): boolean => {
+				let matched = false;
 				for (let i = exocomWaiters.length - 1; i >= 0; i--) {
 					const waiter = exocomWaiters[i]!;
 					if (waiter.work_key !== answer.work_key || waiter.ask_id !== answer.ask_id) continue;
 					clearTimeout(waiter.handle);
 					exocomWaiters.splice(i, 1);
-					exocomWaitNotifier?.notify(answerNotice(answer, label));
-					fired = true;
+					matched = true;
 				}
-				return fired;
+				return matched;
+			};
+			const collectAnswer = (answer: LedgerAnswer) => {
+				// The receipt can be read before the signed frame arrives. Collecting it also
+				// consumes that wake and every timeout still armed for the answered question.
+				clearAnsweredWaiters(answer);
+				exocomSeen?.seenBefore(answer.from_session, answer.msg_id);
+				exocomWaitNotifier?.discard((item) => waitNoticeMatchesAskId(item.text, answer.ask_id));
+				exocomNotifier?.discard((item) => waitNoticeMatchesAskId(item.text, answer.ask_id));
+				return { status: "answered" as const, answer };
 			};
 			const armExocomWait = (work_key: string, ask_id: string, timeoutMs: number) => {
 				// One snapshot supplies both branches. If an answer commits after this read, the
@@ -560,9 +594,7 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 				const existing = answerFor(initial, ask_id, sessionId);
 				if (existing) {
 					if (existing.work_key !== work_key) throw new Error("exocom_wait: work_key does not match the retained answer");
-					exocomWaitNotifier?.discard((item) => waitNoticeMatchesAskId(item.text, ask_id));
-					exocomNotifier?.discard((item) => waitNoticeMatchesAskId(item.text, ask_id));
-					return { status: "answered" as const, answer: existing };
+					return collectAnswer(existing);
 				}
 				const pending = initial.asks.find((ask) => ask.ask_id === ask_id && ask.from_session === sessionId);
 				if (!pending) throw new Error(`exocom_wait: no pending outbound ask "${ask_id}"`);
@@ -573,9 +605,12 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 					if (idx >= 0) exocomWaiters.splice(idx, 1);
 					try {
 						const landed = answerFor(currentLedgerState(), ask_id, sessionId);
-						exocomWaitNotifier?.notify(landed
-							? answerNotice(landed)
-							: { text: `[pi-persona] exocom wait timed out after ${timeoutMs}ms · work_key=${work_key} ask_id=${ask_id}` });
+						if (landed) {
+							collectAnswer(landed);
+							exocomWaitNotifier?.notify(answerNotice(landed));
+						} else {
+							exocomWaitNotifier?.notify({ text: `[pi-persona] exocom wait timed out after ${timeoutMs}ms · work_key=${work_key} ask_id=${ask_id}` });
+						}
 					} catch (error) {
 						exocomWaitNotifier?.notify({ text: `[pi-persona] exocom wait could not read the ledger · ask_id=${ask_id} · ${error instanceof Error ? error.message : String(error)}` });
 					}
@@ -599,10 +634,7 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 					throw error;
 				}
 				if (raced) {
-					disarm();
-					exocomWaitNotifier?.discard((item) => waitNoticeMatchesAskId(item.text, ask_id));
-					exocomNotifier?.discard((item) => waitNoticeMatchesAskId(item.text, ask_id));
-					return { status: "answered" as const, answer: raced };
+					return collectAnswer(raced);
 				}
 				return { status: "waiting" as const, id };
 			};
@@ -785,7 +817,10 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 					if (frame.kind === "offer") {
 						const delivery = deliverCollaborationOffer(frame, state, sessionId, label, Date.now());
 						if (!delivery.accepted) { exocomSeen?.forget(frame.from_session, frame.msg_id); return delivery; }
-						if (delivery.notice) exocomNotifier?.notify({ text: delivery.notice.text, message: { from: label, text: delivery.notice.preview, id: frame.offer_id, kind: "offer" } });
+						if (delivery.notice) exocomNotifier?.notify({
+							text: delivery.notice.text, openEventId: frame.msg_id,
+							message: { from: label, text: delivery.notice.preview, id: frame.offer_id, kind: "offer" },
+						});
 					} else if (frame.kind === "ask") {
 						if (frame.to_session !== sessionId) {
 							exocomSeen?.forget(frame.from_session, frame.msg_id);
@@ -797,14 +832,19 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 							return { accepted: false, reason: "ask is not durable in the shared ledger" };
 						}
 						const block = pendingAskBlock([stored], () => label);
-						if (block) exocomNotifier?.notify({ text: block, message: { from: label, text: stored.question, id: stored.ask_id, kind: "ask" } });
+						if (block) exocomNotifier?.notify({
+							text: block,
+							openEventId: stored.msg_id,
+							message: { from: label, text: stored.question, id: stored.ask_id, kind: "ask" },
+						});
 					} else {
 						const stored = answerFor(state, frame.ask_id, sessionId);
 						if (!stored || stored.msg_id !== frame.msg_id || stored.work_key !== frame.work_key) {
 							exocomSeen?.forget(frame.from_session, frame.msg_id);
 							return { accepted: false, reason: "answer is not durable for this requester" };
 						}
-						if (!fireWaiters(stored, label)) exocomNotifier?.notify(answerNotice(stored, label));
+						const notifier = clearAnsweredWaiters(stored) ? exocomWaitNotifier : exocomNotifier;
+						notifier?.notify(answerNotice(stored, label));
 					}
 					return { accepted: true };
 				},
@@ -846,6 +886,11 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 					targetForSession: (id) => exocomPlane?.listPeers().find((peer) => peer.session_id === id)?.target,
 				});
 				registerExocomProfileTool(pi, () => exocomPlane);
+				// Pi applies the host's tool selectors when each registration refreshes its registry.
+				// A filtered-out closer leaves the peer unable to answer or decline an incoming ask.
+				if (!pi.getAllTools().some((tool) => tool.name === "exocom_answer")) {
+					throw new Error("Allow exocom_answer in the Pi session's tool selection to join Exocom.");
+				}
 				admitLedgerSession(ledgerFile, sessionId, Date.now(), EXOCOM.LEDGER_RESULT_TTL_MS, publish);
 			});
 			exocomPlane = plane;

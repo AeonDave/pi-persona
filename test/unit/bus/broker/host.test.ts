@@ -692,6 +692,24 @@ test("the label siblings see comes from the supervisor's record, not the child",
 	} finally { await host.close(); }
 });
 
+test("a queued peer note keeps its sender's alias after the sender disconnects", async () => {
+	const bus = new InProcessBus();
+	const { host, server } = await startHost(bus);
+	try {
+		// The adapter registers mailboxes before either worker connects.
+		bus.register("a#1", "Alpha");
+		bus.register("b#2", "Beta");
+		const tokenB = expectChild(host, "b#2", { label: "Beta", group: "run", peers: true });
+		const a = await registered(server, "a#1", expectChild(host, "a#1", { label: "Alpha", group: "run", peers: true }));
+		a.send({ t: "send", to: "b#2", kind: "progress", text: "note", msgId: randomUUID(), expectsReply: false });
+		a.send({ t: "bye" });
+		const b = await registered(server, "b#2", tokenB);
+		const note = b.frames.find((f) => f.t === "deliver");
+		assert.equal(note?.from, "a#1");
+		assert.equal(note?.fromLabel, "Alpha");
+	} finally { await host.close(); }
+});
+
 test("an oversize send is an invalid frame and a raw 70 KiB frame drops the connection", async () => {
 	const bus = new InProcessBus();
 	bus.register("supervisor");

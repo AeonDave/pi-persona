@@ -217,7 +217,36 @@ test("seedDefaults tolerates a bundled dir missing some asset folders", () => {
 	const u = userDir();
 	const r = seedDefaults(dir, u, false);
 	assert.equal(r.copied.length, 1);
+	assert.equal(r.warnings, undefined);
 	assert.ok(fs.existsSync(path.join(u, "agents", "a.md")));
+});
+
+test("a failed persona listing cannot give a shared destination to the wrong agent", () => {
+	const b = bundled();
+	const u = userDir();
+	const personas = path.join(b, "personas");
+	const reviewer = path.join(u, "agents", "reviewer.md");
+	fs.renameSync(personas, personas + ".saved");
+	fs.writeFileSync(personas, "not a directory");
+	const partial = seedDefaults(b, u, false);
+	assert.ok(partial.warnings?.some((warning) => warning.includes(personas)));
+	assert.equal(fs.existsSync(reviewer), false);
+	assert.equal(read(path.join(u, "teams.yaml")), "magi: [a, b, c]");
+
+	fs.unlinkSync(personas);
+	fs.renameSync(personas + ".saved", personas);
+	seedDefaults(b, u, false);
+	assert.equal(read(reviewer), "PERSONA reviewer");
+});
+
+test("a directory in place of a seeded file is a failed copy, never an installed default", () => {
+	const u = userDir();
+	const target = path.join(u, "agents", "sample.md");
+	fs.mkdirSync(target, { recursive: true });
+	const result = seedDefaults(bundled(), u, false);
+	assert.ok(result.warnings?.some((warning) => warning.includes(target)));
+	assert.ok(!result.skipped.includes(target));
+	assert.ok(fs.statSync(target).isDirectory());
 });
 
 test("migratePristineSeededDefaults upgrades only an exact old bundled copy", () => {

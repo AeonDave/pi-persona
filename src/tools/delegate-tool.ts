@@ -782,8 +782,8 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 						: [];
 			const veto = ledger.vet(requested);
 			if (veto) return { content: [{ type: "text", text: veto }], details: failureDetails({}), isError: true };
-			// A script's workers draw on its flow's budget. Checked last, so only a call that would launch takes from it.
-			const overBudget = flow && admitFlowRuns(flow, Math.min(params.tasks?.length || 1, d.RUN_LIMITS.maxChildren));
+			// A script's entire batch must fit in the flow's budget. Checked last, so only a call that would launch takes from it.
+			const overBudget = flow && admitFlowRuns(flow, requested.length);
 			if (overBudget) return { content: [{ type: "text", text: overBudget }], details: failureDetails({}), isError: true };
 			if (params.tasks && params.tasks.length > 0) {
 				const tasks = params.tasks.slice(0, d.RUN_LIMITS.maxChildren);

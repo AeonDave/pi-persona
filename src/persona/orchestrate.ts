@@ -103,17 +103,23 @@ export async function runPersonaStrategy(
 	const adhocMembers = orch.members && orch.members.length > 0 ? orch.members : undefined;
 	const teams = adhocMembers ? { ...deps.teams, [ADHOC_MEMBERS_KEY]: adhocMembers } : deps.teams;
 	const base = { engine: deps.engine, roster: makeRoster(teams) };
-	const sdkDeps: SDKDeps = { ...base, limits: deps.limits };
-	if (deps.signal) sdkDeps.signal = deps.signal;
+	const fatal = new AbortController();
+	const signal = deps.signal ? AbortSignal.any([deps.signal, fatal.signal]) : fatal.signal;
+	const sdkDeps: SDKDeps = { ...base, limits: deps.limits, signal };
+	// Fatal failure lets the visible caller tear down immediately. A sibling still cleaning up
+	// must not recreate its rows or controls, but its final result can still be archived.
+	const untilFatal = <Args extends unknown[]>(callback: (...args: Args) => void) => (...args: Args): void => {
+		if (!fatal.signal.aborted) callback(...args);
+	};
 	if (deps.sessionModel) sdkDeps.sessionModel = deps.sessionModel;
 	if (deps.getSessionModel) sdkDeps.getSessionModel = deps.getSessionModel;
 	if (deps.onModelFallback) sdkDeps.onModelFallback = deps.onModelFallback;
 	if (deps.log) sdkDeps.log = deps.log;
-	if (deps.onAgentStatus) sdkDeps.onAgentStatus = deps.onAgentStatus;
+	if (deps.onAgentStatus) sdkDeps.onAgentStatus = untilFatal(deps.onAgentStatus);
 	if (deps.onAgentResult) sdkDeps.onAgentResult = deps.onAgentResult;
-	if (deps.onAgentProgress) sdkDeps.onAgentProgress = deps.onAgentProgress;
-	if (deps.onAgentStart) sdkDeps.onAgentStart = deps.onAgentStart;
-	if (deps.onAgentSteerable) sdkDeps.onAgentSteerable = deps.onAgentSteerable;
+	if (deps.onAgentProgress) sdkDeps.onAgentProgress = untilFatal(deps.onAgentProgress);
+	if (deps.onAgentStart) sdkDeps.onAgentStart = untilFatal(deps.onAgentStart);
+	if (deps.onAgentSteerable) sdkDeps.onAgentSteerable = untilFatal(deps.onAgentSteerable);
 	if (deps.canSpawn) sdkDeps.canSpawn = deps.canSpawn;
 
 	const input: StrategyInput = { task, params: orch.params ?? {} };
@@ -122,5 +128,10 @@ export async function runPersonaStrategy(
 	if (adhocMembers) input.roster = ADHOC_MEMBERS_KEY;
 	else if (orch.roster) input.roster = orch.roster;
 
-	return strategy.run(input, makeSDK(sdkDeps));
+	try {
+		return await strategy.run(input, makeSDK(sdkDeps));
+	} catch (error) {
+		fatal.abort(error);
+		throw error;
+	}
 }

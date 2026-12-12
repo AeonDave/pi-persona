@@ -428,12 +428,13 @@ test("buildExocomBrief: an unnamed self still gets a name-yourself line with no 
 });
 
 test("buildExocomBrief: an unavailable naming tool suppresses the bootstrap", () => {
+	const options = { ...XOPTS, namedByModel: false, tools: { ...ALL_EXOCOM_TOOLS, name: false } };
 	assert.equal(
-		buildExocomBrief([], { ...XOPTS, namedByModel: false, canNameNow: false }),
+		buildExocomBrief([], options),
 		undefined,
 		"without peers, suppressing the bootstrap leaves no synthetic brief",
 	);
-	const withPeer = buildExocomBrief(PEERS, { ...XOPTS, namedByModel: false, canNameNow: false }) ?? "";
+	const withPeer = buildExocomBrief(PEERS, options) ?? "";
 	assert.doesNotMatch(withPeer, /FIRST action.*exocom_name/is);
 	assert.match(withPeer, /exocom peers/i, "only the conflicting bootstrap is suppressed");
 });
@@ -501,7 +502,6 @@ test("buildExocomBrief: unavailable Exocom actions are not taught in the capabil
 	const brief = buildExocomBrief(PEERS, {
 		...XOPTS,
 		namedByModel: false,
-		canNameNow: true,
 		tools: {
 			...ALL_EXOCOM_TOOLS,
 			name: false,

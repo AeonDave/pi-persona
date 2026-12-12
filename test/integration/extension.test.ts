@@ -3026,12 +3026,17 @@ test("the brief teaches council only to a persona that can call it", async () =>
 	const { ctx } = makeCtx(cwd);
 	await m.fire("session_start", undefined, ctx);
 	await m.cmd("persona", "all-methods", ctx);
+	m.pi.setActiveTools(["read", "delegate"]);
+	const inactive = m.startRun({ systemPrompt: "BASE" }, ctx).prompt as string;
+	assert.doesNotMatch(inactive, /by problem class|Write a `flow`/, "registration alone does not make methods available");
+	m.pi.setActiveTools(["read", "delegate", "council", "flow"]);
 	const full = m.startRun({ systemPrompt: "BASE" }, ctx).prompt as string;
 	assert.match(full, /by problem class/);
+	assert.match(full, /Write a `flow`/);
 	await m.cmd("persona", "no-methods", ctx);
 	const limited = m.startRun({ systemPrompt: "BASE" }, ctx).prompt as string;
 	assert.match(limited, /You are the supervisor: you own the objective/);
-	assert.doesNotMatch(limited, /by problem class|contested fork/, "no method is taught that the capability gate would refuse");
+	assert.doesNotMatch(limited, /by problem class|contested fork|Write a `flow`/, "no method is taught that the capability gate would refuse");
 });
 
 test("a custom persona opts into delegation policy behavior through frontmatter, not its name", async () => {
@@ -4365,9 +4370,12 @@ test("stopping a queued async leg removes it before it can reach the engine", as
 test("before_agent_start filters the brief roster to the persona's delegate allowlist", async () => {
 	const m = makeMockPi();
 	piPersona(m.pi);
-	const { ctx } = makeCtx(projectCwdWithLockedPersona());
+	const cwd = projectCwdWithLockedPersona();
+	fs.writeFileSync(path.join(cwd, ".pi", "teams.yaml"), "pair-ok: [scout, scout]\nmixed: [scout, reviewer]\nmissing: [unknown-agent]\n");
+	const { ctx } = makeCtx(cwd);
 	await m.fire("session_start", undefined, ctx);
 	await m.cmd("persona", "locked", ctx); // delegate: { allow: [scout] }
+	m.pi.setActiveTools([...m.activeToolNames(), "council"]);
 
 	const injected = m.startRun({ systemPrompt: "BASE" }, ctx);
 	assert.match(injected.prompt, /\[pi-persona\] Sub-agents:/);
@@ -4375,6 +4383,8 @@ test("before_agent_start filters the brief roster to the persona's delegate allo
 	assert.match(injected.prompt, /scout.*\[tools=read,grep,find,ls,code_outline\]/, "the live roster exposes the target's effective tool grant");
 	assert.doesNotMatch(injected.prompt, /- reviewer\b/, "a filtered-out agent is not listed");
 	assert.doesNotMatch(injected.prompt, /- operator\b/, "a filtered-out agent is not listed");
+	assert.match(injected.prompt, /pair-ok\[scout×2\]/);
+	assert.doesNotMatch(injected.prompt, /mixed\[|missing\[|review\[|swarm\[/, "never offer a team with denied or missing members");
 });
 
 test("tool_call gating blocks delegation outside a restrictive project persona's allowlist", async () => {
@@ -7938,6 +7948,12 @@ test("--exocom=<code> joins another workspace while advertising the Pi's real wo
 		assert.match(brief, /different files.*inspect files in your own workspace/i);
 		assert.match(brief, /cannot claim its home paths/i);
 		assert.doesNotMatch(brief, /exocom_claim\(/, "foreign membership must not teach an unavailable claim call");
+		assert.match(brief, /exocom_send\(/);
+		assert.match(brief, /exocom_ask\(/);
+		corpus.pi.setActiveTools(corpus.activeToolNames().filter((name) => !["exocom_name", "exocom_send", "exocom_ask"].includes(name)));
+		const narrowed = corpus.startRun({ systemPrompt: "BASE" }, corpusCtx).prompt as string;
+		assert.match(narrowed, /exocom_task\(/, "the callable collaboration actions remain discoverable");
+		assert.doesNotMatch(narrowed, /exocom_(name|send|ask)\b/, "host-disabled calls disappear from the next brief");
 
 		await (team.tool("exocom_send") as { execute: AnyFn }).execute("cross-send", {
 			target: externalTarget,
@@ -8719,10 +8735,14 @@ test("the ledger protocol canonicalizes ask targets, gates the receiver, and sur
 
 		const blocked = b.fire("tool_call", { toolCallId: "blocked-edit", toolName: "delegate", input: {} }, ctxB);
 		assert.equal(blocked?.block, true, "a canonical pending ask activates the receiver-side tool gate");
-		assert.equal(
-			b.fire("tool_call", { toolCallId: "flow-1/1", parentToolCallId: "flow-1", toolName: "delegate", input: {} }, ctxB)?.block, undefined,
-			"a call from work admitted before the ask (a flow's script) is not cut off halfway",
-		);
+		const nested = { toolCallId: "flow-1/1", parentToolCallId: "flow-1", toolName: "delegate", input: {} };
+		assert.equal(b.fire("tool_call", nested, ctxB)?.block, true, "a parent call id alone cannot exempt a nested launch");
+		assert.equal(b.fire("tool_call", { toolCallId: "replacement", toolName: "codemode", input: {} }, ctxB)?.block, true,
+			"an unknown replacement cannot stand in for Pi's script runner");
+		await runInFlow({ callId: "flow-1", rootId: "async:run-1", onProgress() {}, joined: [], budget: createRunBudget(RUN_LIMITS) }, async () => {
+			assert.equal(b.fire("tool_call", nested, ctxB)?.block, undefined, "an admitted flow continues");
+			assert.equal(b.fire("tool_call", { ...nested, parentToolCallId: "other" }, ctxB)?.block, true, "the running script must own this call");
+		});
 		assert.match(blocked?.reason ?? "", new RegExp(askId));
 		assert.doesNotMatch(blocked?.reason ?? "", /Is src\/auth\.ts/, "the gate points to the ask id without repeating peer text already present in the system prompt");
 		const askDelivery = b.sentMessages().find((sent) => (sent.message as { customType?: string }).customType === "exocom_received");

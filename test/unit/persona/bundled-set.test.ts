@@ -38,6 +38,7 @@ const DECLARED_METHOD: Record<string, { strategy: string; roster: string; params
 	dev: { strategy: "critic-loop", roster: "repair", params: { rounds: 3 } },
 	judge: { strategy: "judge", roster: "magi", params: { judge: "reviewer", contract: "default" } },
 	magi: { strategy: "magi", roster: "magi", params: {} },
+	minimal: undefined,
 	multiagent: undefined,
 	planner: { strategy: "critic-loop", roster: "design", params: { rounds: 2 } },
 	researcher: undefined,
@@ -73,6 +74,7 @@ test("bundled tool preferences match the personas' work", () => {
 		elite: ["find", "grep", "ls", "code_outline", "powershell"],
 		judge: ["council"],
 		magi: ["council"],
+		minimal: [],
 		multiagent: ["delegate", "intercom"],
 		planner: ["find", "code_outline"],
 		researcher: ["find", "grep"],
@@ -92,6 +94,7 @@ const SKILL_TOPICS: Record<string, RegExp> = {
 	dev: /regression testing|debugging/i,
 	judge: /comparative evaluation|decision criteria/i,
 	magi: /structured decision analysis|risk assessment/i,
+	minimal: /domain.*artifact.*method/i,
 	multiagent: /workstream.*(?:diagnosis|implementation)/i,
 	planner: /interface evolution|data migration/i,
 	researcher: /standards research|source corroboration/i,
@@ -113,6 +116,13 @@ test("stance prompts stay compact and give shared discovery domain-specific topi
 		assert.doesNotMatch(lens, /`|SKILL\.md|\bskills\/|\*\*Skill lens\.\*\* (?:search|load|read)\b/i, `${name}: leaves discovery mechanics to the shared layer`);
 		assert.doesNotMatch(body, /end your turn|the call returns (?:it|them) inline|\btool_search\b/i, `${name}: leaves wake and discovery guidance to the shared layer`);
 	}
+});
+
+test("Minimal defaults to one line and preserves decisive steps", () => {
+	const body = SET.find(({ name }) => name === "minimal")!.persona.body.replace(/\s+/g, " ");
+	assert.match(body, /chat default: one line\. One word if enough/i);
+	assert.match(body, /give only decisive steps in order/i);
+	assert.match(body, /asks for detail or when they prevent a consequential misread/i);
 });
 
 test("Reverser keeps its prompt structure and size budget", () => {
@@ -190,6 +200,7 @@ test("every bundled persona's delegation policy is spelled as the parser reads i
 	});
 	assert.deepEqual(policies.planner, { preferDirect: true });
 	assert.deepEqual(policies.researcher, { preferDirect: true });
+	assert.deepEqual(policies.minimal, { preferDirect: true });
 	assert.deepEqual(policies.dev, {
 		requireBrief: true,
 		requireDisjointWrites: true,

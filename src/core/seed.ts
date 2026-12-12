@@ -331,6 +331,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 1058, sha256: "78d7c9e7e6d961b0005d216968196dea28b8ef09a8ccd52b0f7a4de97754a800" },
 	],
 	"personas/elite.md": [
+		// v1.21.1 pristine seed (LF and CRLF).
+		{ size: 11478, sha256: "e7978944d34be62a74df01403a119b5b026db122984b9d5fd09fa593d4e4f855", requiredAdditions: ELITE_REQUIRED_ADDITIONS },
+		{ size: 11640, sha256: "ac5b33f6efd787f7e1b4987acf3e394b05aaeebb4c51d293d3b677f114075fca", requiredAdditions: ELITE_REQUIRED_ADDITIONS },
 		// v1.21.0 pristine seed (LF and CRLF).
 		{ size: 11139, sha256: "be1992e044389ead438744001fb4bdcb4a510d0cd7fc6f8e40f9edf287c98052", requiredAdditions: ELITE_REQUIRED_ADDITIONS },
 		{ size: 11296, sha256: "e99f738ef6dc7b3312e839cec381f1cefe0da2f710d8d54d7c694d17de5fec59", requiredAdditions: ELITE_REQUIRED_ADDITIONS },
@@ -497,14 +500,6 @@ export interface SeedMigrationIO extends SeedFileIO {
 	link?: (from: string, to: string) => void;
 	rename?: (from: string, to: string) => void;
 	remove?: (path: string) => void;
-}
-
-function listByExt(dir: string, ext: string): string[] {
-	try {
-		return readdirSync(dir).filter((f) => f.toLowerCase().endsWith(ext));
-	} catch {
-		return []; // a bundled asset folder may be absent — that is fine
-	}
 }
 
 interface ResolvedSeedFileIO {
@@ -872,6 +867,16 @@ export function seedDefaults(bundledDir: string, userDir: string, force: boolean
 	const skipped: string[] = [];
 	const collisions: string[] = [];
 	const warnings: string[] = [];
+	const listByExt = (sub: string, ext: string): string[] | undefined => {
+		const dir = join(bundledDir, sub);
+		try {
+			return readdirSync(dir).filter((f) => f.toLowerCase().endsWith(ext));
+		} catch (error) {
+			if (isMissing(error)) return []; // Optional asset folder.
+			warnings.push(`${dir}: ${errorText(error)}`);
+			return undefined;
+		}
+	};
 	const place = (src: string, dst: string): void => {
 		// Per-file fault isolation, same posture as the migration path below: a locked or
 		// unreadable destination is a warning, never an abort of the remaining defaults.
@@ -887,7 +892,7 @@ export function seedDefaults(bundledDir: string, userDir: string, force: boolean
 			// `existsSync` follows symlinks and leaves a TOCTOU window. Inspect the directory entry,
 			// then still use exclusive creation so an editor/process that wins the race is preserved.
 			try {
-				lstatSync(dst);
+				if (lstatSync(dst).isDirectory()) throw new Error("expected a file, found a directory");
 				skipped.push(dst);
 				return;
 			} catch (error) {
@@ -921,10 +926,12 @@ export function seedDefaults(bundledDir: string, userDir: string, force: boolean
 
 	// Personas + agents share <user>/agents. Seed personas first so a colliding basename has one
 	// deterministic on-disk owner; seedDefaults returns the collision names for diagnostics.
-	const personaFiles = listByExt(join(bundledDir, "personas"), ".md");
+	const personaFiles = listByExt("personas", ".md");
 	const ownedByPersona = new Set(personaFiles);
-	for (const f of personaFiles) place(join(bundledDir, "personas", f), join(userDir, "agents", f));
-	for (const f of listByExt(join(bundledDir, "agents"), ".md")) {
+	for (const f of ownedByPersona) place(join(bundledDir, "personas", f), join(userDir, "agents", f));
+	// If we could not enumerate the personas, an agent could take a persona's name permanently.
+	const agentFiles = personaFiles && listByExt("agents", ".md");
+	for (const f of agentFiles ?? []) {
 		if (ownedByPersona.has(f)) {
 			collisions.push(f.slice(0, -3));
 			skipped.push(join(userDir, "agents", f));
@@ -938,7 +945,7 @@ export function seedDefaults(bundledDir: string, userDir: string, force: boolean
 		["contracts", ".contract.json"],
 		["presets", ".preset.json"],
 	] as const) {
-		for (const f of listByExt(join(bundledDir, sub), ext)) place(join(bundledDir, sub, f), join(userDir, sub, f));
+		for (const f of listByExt(sub, ext) ?? []) place(join(bundledDir, sub, f), join(userDir, sub, f));
 	}
 
 	// teams.yaml — a single merged file.

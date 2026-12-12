@@ -20,11 +20,15 @@ test("contact_peer description states the default send budget", () => {
 test("contact_peer list shows only the run's own peers (engine-scoped), never the whole bus", async () => {
 	const bus = new InProcessBus();
 	for (const h of ["supervisor", "a#1", "b#2", "stranger#9"]) bus.register(h);
-	const tool = makeContactPeerTool(bus, "a#1", { listPeers: () => [{ handle: "b#2", label: "b#2 (SECURITY)" }] });
+	const tool = makeContactPeerTool(bus, "a#1", { listPeers: () => [{ handle: "b#2", label: "SECURITY" }] });
 	const r = await tool.execute("t1", { action: "list" }, undefined, undefined, CTX);
-	assert.match(text(r), /b#2 \(SECURITY\)/);
+	assert.match(text(r), /SECURITY/);
+	const route = text(r).match(/b#2/)?.[0];
+	assert.ok(route, "a named peer's send handle must be visible to the model");
 	assert.doesNotMatch(text(r), /stranger#9/, "a concurrent run's child is not visible");
 	assert.doesNotMatch(text(r), /supervisor/);
+	await tool.execute("t2", { action: "send", to: route, message: "review this" }, undefined, undefined, CTX);
+	assert.equal(bus.pending("b#2")[0]?.text, "review this");
 });
 
 test("contact_peer send delivers a one-way note to a live peer", async () => {

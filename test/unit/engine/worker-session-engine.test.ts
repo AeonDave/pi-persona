@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
-import { SessionManager, type ModelRegistry } from "@earendil-works/pi-coding-agent";
+import { AgentSession, ModelRegistry, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import { makeInProcessEngine, SHUTDOWN_PROOF_MS, type CreateSessionOptions, type InProcSession } from "../../../src/engine/inproc.ts";
 import { makeEngine } from "../../../src/engine/adapter.ts";
 
@@ -239,6 +239,32 @@ test("a stop that arrives during the shutdown handshake keeps the completed run'
 	} finally {
 		rmSync(cwd, { recursive: true, force: true });
 	}
+});
+
+test("cancellation during native session creation preserves a failed shutdown proof", async (t) => {
+	const cwd = mkdtempSync(join(tmpdir(), "persona-worker-native-stop-"));
+	t.after(() => rmSync(cwd, { recursive: true, force: true }));
+	const runtime = await ModelRuntime.create({
+		authPath: join(cwd, "auth.json"), modelsPath: join(cwd, "models.json"), modelsStorePath: join(cwd, "models-store.json"),
+		allowModelNetwork: false, refreshOnCreate: false,
+	});
+	const registry = new ModelRegistry(runtime);
+	const model = registry.getAll()[0]!;
+	const controller = new AbortController();
+	const buildContext = SessionManager.prototype.buildSessionContext;
+	t.mock.method(SessionManager.prototype, "buildSessionContext", function (this: SessionManager, ...args: Parameters<typeof buildContext>) {
+		controller.abort();
+		return buildContext.apply(this, args);
+	});
+	const abort = t.mock.method(AgentSession.prototype, "abort", async () => { throw new Error("shutdown failed"); });
+	const engine = makeInProcessEngine({ cwd, agentDir: cwd, modelRegistry: registry, resolveAgent: testAgent });
+	const result = await engine.run({
+		agent: "a", task: "cancel before prompting", model: model.provider + "/" + model.id,
+		session: { file: join(cwd, "worker.jsonl"), resume: false },
+	}, undefined, controller.signal);
+	assert.equal(abort.mock.callCount(), 1);
+	assert.equal(result.failureKind, "abort");
+	assert.equal(result.sessionQuiescent, false);
 });
 
 test("a session run cancelled during initialization whose factory rejects is quiescent: no session ever existed", async () => {

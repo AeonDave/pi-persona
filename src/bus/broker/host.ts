@@ -191,7 +191,7 @@ export async function startBrokerHost(deps: StartBrokerHostDeps): Promise<Broker
 		const conn = connections.get(handle);
 		if (!conn) return;
 		for (const env of bus.takeWhere(handle, () => true)) {
-			const fromLabel = expected.get(env.from)?.label;
+			const fromLabel = expected.get(env.from)?.label ?? env.fromLabel;
 			conn.write({
 				t: "deliver",
 				from: env.from,

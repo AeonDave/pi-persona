@@ -23,7 +23,7 @@ import { makeContactSupervisorTool } from "./bus/contact.ts";
 import { activateNativeTools } from "./extension/native-tools.ts";
 import type { MsgKind } from "./bus/inproc.ts";
 import type { ContactTransport } from "./bus/contact-transport.ts";
-import { makeContactPeerTool, type PeerInfo } from "./bus/peers.ts";
+import { formatPeerIdentity, makeContactPeerTool, type PeerInfo } from "./bus/peers.ts";
 import { attributeInbound } from "./core/fence.ts";
 import { isToken } from "./bus/broker/messages.ts";
 
@@ -164,7 +164,7 @@ export function installBridge(pi: ExtensionAPI, ctx: ExtensionContext, deps: Ins
 	// exactly the in-process delivery bridge's rule (`engine/inproc.ts`).
 	client.onDeliver((evt: DeliverEvent) => {
 		if (ended) return;
-		const from = evt.from === SUPERVISOR_HANDLE ? "your supervisor" : `peer ${evt.fromLabel ?? evt.from}`;
+		const from = evt.from === SUPERVISOR_HANDLE ? "your supervisor" : `peer ${formatPeerIdentity(evt.from, evt.fromLabel)}`;
 		sendFollowUp(pi, attributeInbound(from, evt.text));
 	});
 

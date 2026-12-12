@@ -229,6 +229,14 @@ export async function runChildAgent(
 
 	try {
 		const exitCode = await new Promise<number>((resolveP) => {
+			// Prompt preparation may have yielded since admission. A stop before launch
+			// leaves the transcript quiescent and must never start a child or send its task.
+			if (signal?.aborted) {
+				aborted = true;
+				quiescent = true;
+				resolveP(1);
+				return;
+			}
 			const inv = resolveInvocation(args);
 			// A stale broker wiring in the SUPERVISOR's own environment must not leak into a
 			// plain child: PI_PERSONA_BUS would boot the child's bridge against a dead (or
@@ -462,6 +470,9 @@ export async function runChildAgent(
 			proc.stdout?.on("data", (d: string) => {
 				if (oversizedLine) return; // already failing loudly — stop processing the flood
 				const fed = reader.feed(d);
+				// Completed events precede any oversized trailing line. Keep their usage and
+				// tool transitions even when this same read forces the run to stop.
+				for (const line of fed.lines) onLine(line);
 				// An unterminated line over maxLineChars is stream noise (or a stuck flood),
 				// never a leg's real output. Dropping it silently would let a flooded leg
 				// "succeed" on truncated output — kill the child and fail LOUDLY instead.
@@ -473,7 +484,6 @@ export async function runChildAgent(
 				// Inside a line the engine does not read, nothing was read. That is not output, so the
 				// idle window keeps running and stops a line of that kind that never ends.
 				if (fed.skipped) return;
-				for (const l of fed.lines) onLine(l);
 				noteProgress(); // first real progress cancels the startup deadline
 				emitProgress(snapshot(state));
 				armTimeout(); // output → reset the idle clock

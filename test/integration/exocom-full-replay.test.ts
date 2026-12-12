@@ -29,7 +29,9 @@ test("an authenticated duplicate is acknowledged even when the inbox is full", {
 	const receiverId = "receiver-full";
 	const ctx = { cwd: dir, hasUI: true, sessionManager: { getSessionId: () => receiverId }, isIdle: () => false, getContextUsage: () => undefined,
 		ui: { notify() {}, setWidget() {}, setStatus() {} } } as unknown as ExtensionContext;
-	const pi = { getFlag: () => false, registerTool() {}, getAllTools: () => [], getActiveTools: () => [], setActiveTools() {} } as unknown as ExtensionAPI;
+	const registered = new Set<string>();
+	const pi = { getFlag: () => false, registerTool: (tool: { name: string }) => registered.add(tool.name),
+		getAllTools: () => Array.from(registered, (name) => ({ name })), getActiveTools: () => [], setActiveTools() {} } as unknown as ExtensionAPI;
 	const host = { pi, identity: { chosen: true, name: "receiver" }, config: { exocom: true }, controller: {}, lastCtx: ctx, disposed: false,
 		canDeliverNotifications: () => false, delegationNudge: { reset() {} }, exocomArgs: {}, userAgentDir: () => dir } as unknown as ExocomHost;
 	const installed = installExocom(pi, host);

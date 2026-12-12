@@ -641,7 +641,7 @@ Pi owns the model identity and updates it when the session switches models.
 | `persona` | an `append` persona's body | the persona changes |
 | `persona_runtime` | runtime-context rule, evidence rule, skill orientation, session-wake guidance | persona or grants change |
 | `persona_clock` | the session anchor ([time awareness](#time-awareness--one-rule-three-granularities)) | its coarse bucket steps |
-| `persona_delegation` | roster and standing delegation guidance | roster, persona or grants change |
+| `persona_delegation` | allowed workers, teams whose full roster is available, and delegation guidance | roster, persona or grants change |
 | `persona_exocom` | the Exocom peer brief (peers in name order) | peers or Exocom grants change |
 | `persona_exocom_pending` | the pending ask, or a ledger failure | an ask opens or settles |
 | `persona_model_candidates` | bounded shortlist for the active provider and base model | candidates or model-discovery access change |
@@ -1242,7 +1242,9 @@ metadata, `exocom_status`, explicit collaboration reads (`exocom_task` list/get,
 read, `exocom_profile` get), and read-only filesystem tools. Profile `set`/`clear` and all other
 mutations remain unavailable until the ask is settled. The gate holds the model's own calls: work
 admitted before the ask keeps running, a worker and the calls of a flow's script alike (an unreadable
-ledger still fails mutation closed for every call). Naming does not settle an ask. The bounded
+ledger still fails mutation closed for every call). Pi's `codemode` can carry an answer in
+`only` mode. Each tool it calls passes the same gate as a direct call. Only a matching parent
+in a running flow's async scope identifies work admitted earlier. Naming does not settle an ask. The bounded
 `pendingAskPrompt` explains the outstanding obligation. `exocom_wait` is non-blocking. Only an
 activation that completed startup may release the session's claims, asks and tasks during shutdown.
 A second process resuming the same native session in the same scope leaves the first process's
@@ -1689,6 +1691,8 @@ must pass. The broker's transport is the only OS-specific code, confined to `bus
   failure), so one blown leg can't discard the fan-out's completed — already billed — siblings.
   A rejection that reaches `sdk.parallel` is run-fatal by construction (a throwing host
   callback or thunk; a run limit is not one — it is the refused leg's own result): the batch stops pulling new items and rethrows the FIRST error immediately.
+  `runPersonaStrategy` signals cancellation to in-flight siblings on that fatal path.
+  Their final results still reach storage. Late callbacks cannot recreate controls or rows.
   `runPersonaStrategy` returns `null` only for "nothing to run" (a persona naming no mode) — that
   is not a failure.
 - The controller captures model and thinking before their first override and restores each when

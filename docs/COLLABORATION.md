@@ -44,6 +44,9 @@ never imply approval. Continue only independent work already authorized, or retu
 
 Start participating sessions with `--exocom` in the same workspace, or join an existing scope with
 its code as described in [the user guide](EXPERIENCE.md#work-with-another-pi-through-exocom).
+Keep `exocom_answer` available when selecting tools. If Pi excludes it, the session stays
+outside the pool so nobody can send it a question it cannot settle.
+
 Use `exocom_list` to find stable qualified targets and self-reported profiles. A profile's capabilities
 and availability are suggestions for choosing a colleague, not verified skills, reservations or tool
 permissions. Missing availability is **unknown**. Profiles disappear when the Exocom plane stops.
@@ -92,7 +95,13 @@ to that user; there is no automatic arbitration or authority transfer between pe
 
 Use `exocom_ask` only when a peer's answer must gate the next action. Unlike an offer, an ask constrains
 its addressee until `exocom_answer` settles it; `ok: false` declines, with the reason as `evidence`. Identity metadata and explicit read actions
-remain available, and work the addressee already started (a worker, a running flow) continues. `exocom_wait` arms a nonblocking wake; it does not block the current tool call.
+remain available, and work the addressee already started (a worker, a running flow) continues.
+In Pi's `codemode only` mode, a script can answer the question. Writes and new delegations
+stay blocked until the answer or decline succeeds.
+
+`exocom_wait` returns an available answer immediately or schedules a wake. Collecting an
+answer cancels its pending wake. A queued question or invitation that has already closed
+is skipped when the recipient becomes idle.
 
 ## Publishing evidence
 

@@ -64,6 +64,38 @@ test("child adapter forwards mixed effort separately from opaque model ids and r
 	assert.equal((await engine.run({ agent: "a", task: "t" })).thinkingRequested, "medium");
 });
 
+test("stopping a child while its prompt is being prepared skips process launch", async () => {
+	const controller = new AbortController();
+	let invoked = false;
+	const engine = makeEngine({
+		resolveAgent,
+		childOptions: { resolveInvocation: (args) => { invoked = true; return resolveFake(args); } },
+	});
+	const pending = engine.run({ agent: "a", task: "cancel before launch" }, undefined, controller.signal);
+	controller.abort();
+	const result = await pending;
+	assert.equal(result.failureKind, "abort");
+	assert.equal(result.sessionQuiescent, true);
+	assert.equal(invoked, false);
+});
+
+test("a child stream overflow preserves the usage already reported in the same write", async () => {
+	const message = { role: "assistant", content: [], stopReason: "toolUse", usage: { input: 31, output: 7 } };
+	const payload = JSON.stringify({ type: "message_end", message }) + "\n" + "x".repeat(256);
+	const engine = makeEngine({
+		resolveAgent,
+		childOptions: {
+			maxLineChars: 200,
+			resolveInvocation: () => ({ command: process.execPath, args: ["-e", "process.stdout.write(process.argv[1])", "--", payload] }),
+		},
+	});
+	const result = await engine.run({ agent: "a", task: "report usage first" });
+	assert.equal(result.ok, false);
+	assert.match(result.error ?? "", /unterminated line/);
+	assert.equal(result.usage.input, 31);
+	assert.equal(result.usage.output, 7);
+});
+
 test("child adapter rejects malformed explicit thinking before invocation", async () => {
 	let invoked = false;
 	const engine = makeEngine({ resolveAgent, childOptions: { resolveInvocation: (args) => { invoked = true; return resolveFake(args); } } });

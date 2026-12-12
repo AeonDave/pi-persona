@@ -1566,6 +1566,31 @@ test("pair stays ok when the navigator fails — the driver's work is the delive
 	assert.equal(r.structured?.navigatorOk, false);
 });
 
+test("pair stops when the whole run is cancelled after the driver's work has completed", async () => {
+	const controller = new AbortController();
+	const enter = entryBarrier(2);
+	const sdk = makeSDK({
+		engine: {
+			async run(spec, _progress, signal) {
+				await enter();
+				if (spec.agent === "driver") return { agent: spec.agent, output: "finished draft", usage: usage(), ok: true };
+				assert.ok(signal);
+				if (!signal.aborted) await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+				return { agent: spec.agent, output: "", usage: usage(), ok: false, error: "aborted", failureKind: "abort" };
+			},
+		},
+		roster: { team: () => ["driver", "navigator"] },
+		limits: LIMITS,
+		signal: controller.signal,
+		onAgentResult: (result) => { if (result.agent === "driver") controller.abort(); },
+	});
+	const result = await pair.run({ task: "build it", roster: "repair", params: {} }, sdk);
+	assert.equal(result.ok, false);
+	assert.equal(result.failureKind, "abort");
+	assert.match(result.output, /finished draft/);
+	assert.equal(result.usage.input, 2);
+});
+
 test("pair warns (without clamping) when maxConcurrency < 2 — the live exchange degrades to sequential runs", async () => {
 	const logs: string[] = [];
 	const engine: StrategyEngine = {

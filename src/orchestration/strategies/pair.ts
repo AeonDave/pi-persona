@@ -53,8 +53,9 @@ export const pair: Strategy = {
 		const review = results[1];
 		if (!work || !review) throw new Error("pair: a member run went missing");
 
-		// The driver's work IS the deliverable; the navigator's review is attached when it
-		// produced one, and its failure only degrades the pair to a solo run.
+		// The driver's work is the deliverable. A missing navigator review degrades the pair
+		// to a solo run, but cancelling the whole run still marks that deliverable partial.
+		const cancelled = sdk.signal?.aborted === true;
 		const lines = [work.output];
 		if (review.ok && review.output.trim()) lines.push(`\n--- navigator review (${navigator.agent}) ---\n${review.output.trim()}`);
 		else if (!review.ok) lines.push(`\n--- navigator did not review (${navigator.agent}): ${review.error ?? review.failureKind ?? "failed"} ---`);
@@ -63,9 +64,12 @@ export const pair: Strategy = {
 			output: lines.join("\n"),
 			structured: { driver: driver.agent, navigator: navigator.agent, driverOk: work.ok, navigatorOk: review.ok },
 			usage: sumUsage([work, review].map((r) => r.usage)),
-			ok: work.ok,
+			ok: work.ok && !cancelled,
 		};
-		if (!work.ok) {
+		if (cancelled) {
+			result.error = "the run was aborted";
+			result.failureKind = "abort";
+		} else if (!work.ok) {
 			const cause = summarizeFailedResults([work], "the driver failed");
 			result.error = cause.error;
 			result.failureKind = cause.failureKind;

@@ -4,7 +4,7 @@ import { Text } from "@earendil-works/pi-tui";
 import { renderWakeToolCall, wakeCallBody } from "../ui/wake-tool-call.ts";
 import { Type } from "typebox";
 import { armWakeAdvice, failureDetails } from "../extension/shared.ts";
-import { formatRemaining, type TimerScheduler } from "../core/timer.ts";
+import { formatRemaining, type TimerArmRequest, type TimerScheduler } from "../core/timer.ts";
 import { formatDuration, parseInstant } from "../core/time.ts";
 import { compactInlineText } from "../ui/presentation.ts";
 import { renderLiteralToolResult } from "../ui/literal-tool-result.ts";
@@ -45,7 +45,7 @@ export function registerTimerTool(pi: ExtensionAPI, d: TimerToolDeps): void {
 			"the local timezone and numeric offset.",
 		].join(" "),
 		parameters: TimerToolParams,
-		async execute(_id, params, _signal, _onUpdate, ctx) {
+		async execute(_id, params, signal, _onUpdate, ctx) {
 			d.lastCtx = ctx;
 			if (params.action === "now") {
 				const now = d.timerScheduler.now();
@@ -75,6 +75,9 @@ export function registerTimerTool(pi: ExtensionAPI, d: TimerToolDeps): void {
 					: { content: [{ type: "text", text: `No armed timer with id "${params.id}" (it may have already fired or been cancelled).` }], details: failureDetails({ action: "cancel", ok: false }), isError: true };
 			}
 			// action === "arm"
+			if (signal?.aborted) {
+				return { content: [{ type: "text", text: "timer arm cancelled before scheduling." }], details: failureDetails({ action: "arm", ok: false }), isError: true };
+			}
 			const message = params.message?.trim() ?? "";
 			if (!message) {
 				return { content: [{ type: "text", text: "timer arm needs { message } — the follow-up text injected on wake." }], details: failureDetails({ action: "arm", ok: false }), isError: true };
@@ -85,7 +88,7 @@ export function registerTimerTool(pi: ExtensionAPI, d: TimerToolDeps): void {
 			if (params.delaySeconds !== undefined && params.atIso !== undefined) {
 				return { content: [{ type: "text", text: "timer arm needs { delaySeconds } or { atIso }, not both." }], details: failureDetails({ action: "arm", ok: false }), isError: true };
 			}
-			const arm: { message: string; label?: string; delayMs?: number; atEpochMs?: number } = { message };
+			const arm: TimerArmRequest = { message };
 			if (params.label !== undefined) arm.label = params.label;
 			if (params.atIso !== undefined) {
 				const at = parseInstant(params.atIso);

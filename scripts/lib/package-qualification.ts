@@ -45,6 +45,39 @@ interface PackageManifest {
 	dependencies?: Record<string, string>;
 }
 
+/** npm reports the packed artifact in an array or an object keyed by package name. */
+export function parsePackedPackage(output: string, expected: Pick<PackageManifest, "name" | "version">): {
+	filename: string; integrity: string; files: string[];
+} {
+	const report: unknown = JSON.parse(output);
+	let packed: unknown;
+	if (Array.isArray(report)) {
+		assert.equal(report.length, 1, "Expected exactly one package in the npm pack report");
+		packed = report[0];
+	} else {
+		assert.ok(report && typeof report === "object", "Expected an npm pack report");
+		const keys = Object.keys(report);
+		assert.equal(keys.length, 1, "Expected exactly one package in the npm pack report");
+		assert.equal(keys[0], expected.name, "Unexpected package name in the npm pack report key");
+		packed = Reflect.get(report, expected.name);
+	}
+	assert.ok(packed && typeof packed === "object" && !Array.isArray(packed), "Missing artifact in the npm pack report");
+	const { name, version, filename, integrity, files } = packed as Record<string, unknown>;
+	assert.equal(name, expected.name, "Unexpected package name in the npm pack report");
+	assert.equal(version, expected.version, "Unexpected package version in the npm pack report");
+	assert.ok(typeof filename === "string" && filename.endsWith(".tgz") && !/[\\/:\0]/u.test(filename), "Invalid filename in the npm pack report");
+	assert.ok(typeof integrity === "string" && integrity.length > 0, "Missing integrity in the npm pack report");
+	assert.ok(Array.isArray(files), "Missing files in the npm pack report");
+	return {
+		filename,
+		integrity,
+		files: files.map((entry: unknown) => {
+			assert.ok(entry && typeof entry === "object" && "path" in entry && typeof entry.path === "string", "Invalid file path in the npm pack report");
+			return entry.path;
+		}),
+	};
+}
+
 export function inspectPackage(manifest: PackageManifest, files: readonly string[]): { extensions: string[]; fileCount: number; runtimeDependencies: string[] } {
 	assert.equal(manifest.name, "@aeondave/pi-persona");
 	assert.ok(manifest.files?.length, "Package needs an explicit allowlist");

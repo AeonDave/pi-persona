@@ -68,7 +68,8 @@ the TUI names them once at startup. [Native tools and permissions](docs/REFERENC
 | Pin the Git tag | `pi install git:github.com/AeonDave/pi-persona@v1.21.1` |
 | Update an unpinned npm install | `pi update npm:@aeondave/pi-persona` |
 
-Restart Pi after updating. Change pins explicitly. When moving from Git to npm, remove the exact
+Restart Pi after updating. Run `/persona seed` to add new personas and workers while keeping
+your edits. Change pins explicitly. When moving from Git to npm, remove the exact
 Git source first, for example `pi remove git:github.com/AeonDave/pi-persona` for an unpinned install.
 
 </details>
@@ -128,12 +129,13 @@ evidence behind it. For checks only, try this prompt.
 
 > Run the project’s tests on the current revision and report each command and exit status. Leave the code as it is.
 
-Choose `audit` for independent review, `planner` for an implementation plan, or `researcher` for
+Choose `minimal` for general work with one line of chat by default. Use
+`audit` for independent review, `planner` for an implementation plan, or `researcher` for
 a source-backed answer. Use `multiagent` to coordinate different workstreams and `swarm` to apply
 one operation across independent items. Choose `magi` for a three-perspective vote with dissent or
 `judge` for a blind comparison of complete proposals. [Full persona guide](docs/EXPERIENCE.md#choose-a-starting-persona)
 
-Each persona recommends tools for its work. Dev uses `find` to locate files and `code_outline`
+Personas can recommend tools for their work. Dev uses `find` to locate files and `code_outline`
 to jump to declarations. MAGI and Judge recommend `council` for their panels. Use `/doctor` to
 see which are active and what to add to a profile such as `["+codemode"]`. [Preferences by persona](docs/REFERENCE.md#persona-tool-preferences)
 

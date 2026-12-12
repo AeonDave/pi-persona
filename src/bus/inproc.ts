@@ -36,6 +36,8 @@ export const MAX_RETAINED_MESSAGE_CHARS = 256_000;
 export const MAX_INBOX_MESSAGES = 200;
 /** Largest message body a child may put on the bus: its tools bound it, the broker host enforces it. */
 export const MAX_MESSAGE_CHARS = 8_000;
+/** A generated child address fits intact beside a display alias in Intercom. */
+export const MAX_CHILD_HANDLE_CHARS = 40;
 
 export interface InProcessBusOptions {
 	/** Override the unread-envelope bound for focused tests or a future host policy. */
@@ -185,7 +187,7 @@ export class InProcessBus {
 		const labelFor = (id: string) => this.labels.get(id) ?? sanitizeDisplayLabel(id, "peer", 120);
 		const label = labelFor(handle);
 		const collision = [...this.inboxes.keys()].some((id) => id !== handle && labelFor(id) === label);
-		return collision ? `${label} [${sanitizeDisplayLabel(handle, "peer", 40)}]` : label;
+		return collision ? `${label} [${sanitizeDisplayLabel(handle, "peer", MAX_CHILD_HANDLE_CHARS)}]` : label;
 	}
 
 	/** One-way message (default `progress`). Returns false if the recipient is not registered

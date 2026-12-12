@@ -6,6 +6,25 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- Make terse hacker shorthand Elite's default for chat updates and short answers. Formal reports
+  retain the level of detail their audience needs.
+- Add `minimal`, a generalist persona that selects skills by task and keeps reasoning notes and
+  replies short while preserving the evidence and exact details.
+- Honor cancellation before launching a child process or arming a timer. Keep a saved worker's
+  transcript locked if cancellation during startup leaves shutdown unconfirmed.
+- Count usage from complete child events even if the next line exceeds the stream limit.
+- Keep worker addresses usable across Intercom and peer messaging, including when names
+  overlap or a sender finishes before the recipient reads its message.
+- Reject a flow's oversized batch before starting any worker. Preserve partial output when
+  stopping a pair and cancel outstanding workers if the entire strategy throws.
+- Skip closed Exocom questions and invitations, and prevent a late notification from
+  repeating an answer already collected by `exocom_wait`.
+- Allow Exocom answers in Pi's `codemode only` mode while keeping nested writes and
+  new delegations blocked until the question is settled. A session that excludes
+  `exocom_answer` stays out of the peer pool.
+- Report incomplete installs in `/doctor` and retry incomplete first-run seeding on the next startup.
+- Keep delegation, team, background job and Exocom guidance in sync with the tools and workers available in Pi.
+
 ## [1.21.1](https://github.com/AeonDave/pi-persona/releases/tag/v1.21.1) - 2026-12-11
 
 - Dev selects skill guidance for the affected component and engineering task. The bundled

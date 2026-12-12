@@ -20,7 +20,7 @@
  */
 
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,6 +40,10 @@ import {
 	type ToolResultEvent,
 } from "@earendil-works/pi-coding-agent";
 import piPersona from "../../src/extension.ts";
+import { commitLedgerEvent, loadLedger } from "../../src/exocom/ledger.ts";
+import { endpoint, ledgerPath, workspaceHash } from "../../src/exocom/paths.ts";
+import { ExocomPlane } from "../../src/exocom/plane.ts";
+import { readAll } from "../../src/exocom/registry.ts";
 import { TELEMETRY_EVENT_NAME } from "../../src/telemetry/contract.ts";
 
 /** The nudge's own marker, as rendered by the production renderer (`core/nudge.ts`). */
@@ -137,7 +141,7 @@ interface Harness {
  * hooks, no production test seam. The observer is an ordinary extension factory registered
  * alongside them; it only records what the host hands it.
  */
-async function harness(options: { persona: string; tools: string[]; cwd: string; agentDir: string; customTools?: ToolDefinition[]; codemode?: "on" | "only" }): Promise<Harness> {
+async function harness(options: { persona: string; tools: string[]; cwd: string; agentDir: string; customTools?: ToolDefinition[]; codemode?: "on" | "only"; builtinCodemode?: boolean; excludeTools?: string[] }): Promise<Harness> {
 	const notifications: string[] = [];
 	const results: CapturedResult[] = [];
 	const nudges: string[] = [];
@@ -173,7 +177,9 @@ async function harness(options: { persona: string; tools: string[]; cwd: string;
 		cwd: options.cwd,
 		agentDir: options.agentDir,
 		settingsManager: settings,
-		extensionFactories: [piPersona, createCodemodeExtension(), observer],
+		extensionFactories: [piPersona, options.builtinCodemode
+			? { name: "codemode", factory: createCodemodeExtension(), replaceable: true, builtin: true }
+			: createCodemodeExtension(), observer],
 		noContextFiles: true,
 		noSkills: true,
 		noPromptTemplates: true,
@@ -206,6 +212,7 @@ async function harness(options: { persona: string; tools: string[]; cwd: string;
 		sessionManager: SessionManager.inMemory(options.cwd),
 		settingsManager: settings,
 		tools: options.tools,
+		...(options.excludeTools && { excludeTools: options.excludeTools }),
 		...(options.customTools && { customTools: options.customTools }),
 	});
 	session.subscribe((event) => {
@@ -256,6 +263,100 @@ async function exists(path: string): Promise<boolean> {
 	}
 }
 
+async function exocomScaffold(t: TestContext) {
+	// Scope both Unix endpoints to a short private TMPDIR, even when macOS supplies a long path.
+	const root = await mkdtemp(join(process.platform === "win32" ? tmpdir() : "/tmp", "pp-exo-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const { cwd, agentDir } = await scaffold(root);
+	const settings = { PI_CODING_AGENT_DIR: agentDir, PI_PERSONA_EXOCOM: "1", ...(process.platform !== "win32" && { TMPDIR: root }) };
+	for (const [key, value] of Object.entries(settings)) {
+		const previous = process.env[key];
+		t.after(() => {
+			if (previous === undefined) delete process.env[key];
+			else process.env[key] = previous;
+		});
+		process.env[key] = value;
+	}
+	await writeFile(join(cwd, ".pi", "agents", "review-peer.md"), "---\nname: review-peer\npersona: true\n---\nReview the current work.\n");
+	return { cwd, agentDir };
+}
+
+for (const builtinCodemode of [false, true]) {
+	test(`native codemode only (${builtinCodemode ? "CLI builtin" : "SDK inline"}): an addressed peer can answer an Exocom ask while nested writes stay gated`, { timeout: 30_000 }, async (t) => {
+		const { cwd, agentDir } = await exocomScaffold(t);
+		const hash = workspaceHash(cwd);
+		const file = ledgerPath(agentDir, hash);
+		const sender = "reviewer";
+		const answers: string[] = [];
+		const peer = new ExocomPlane({ agentDir, hash, identity: { session_id: sender, name: "Reviewer", persona: "", purpose: "",
+			color: "", model: "offline", cwd, endpoint: endpoint(agentDir, hash, sender, process.platform) },
+			getCard: () => ({ name: "Reviewer", persona: "", model: "offline", context_pct: 0, inbox: 0 }), onInbound: () => ({ accepted: true }),
+			onSemantic: (frame) => { if (frame.kind === "answer") answers.push(frame.evidence); return { accepted: true }; } });
+		let h: Harness | undefined;
+		try {
+			await peer.start();
+			h = await harness({ persona: "review-peer", cwd, agentDir, codemode: "only", builtinCodemode, tools: ["codemode", "write", "exocom_answer"] });
+			assert.equal(h.session.getAllTools().find((tool) => tool.name === "codemode")?.sourceInfo.source, builtinCodemode ? "builtin" : "inline");
+			const recipient = h.session.sessionManager.getSessionId();
+			assert.ok(peer.listPeers().some((entry) => entry.session_id === recipient));
+			// Record a durable ask with its optional wake deferred. The next ordinary turn must be able to close it.
+			assert.ok(commitLedgerEvent(file, { kind: "ask", ask_id: "ready", work_key: "review", question: "Ready?",
+				from_session: sender, from_name: "Reviewer", to_session: recipient, msg_id: "ask", ts: new Date().toISOString() }).ok);
+			const calls = [
+				'try { await tools.write({path:"before.txt",content:"early"}); } catch (e) { text("NESTED WRITE: " + e.message); }',
+				'await tools.exocom_answer({ask_id:"ready",work_key:"review",ok:true,evidence:"Ready to proceed"});',
+				'await tools.write({path:"after.txt",content:"ready"});',
+			];
+			const replies: string[] = [];
+			let visibleTools: string[] = [];
+			h.setResponses([...calls.map((code, index) => (context: TranscriptContext) => {
+				replies.push(lastToolResultText(context.messages));
+				if (index === 0) {
+					const head = resolveTranscript(context, false).messages[0];
+					if (head?.role === "system") visibleTools = head.toolsAdded?.map((tool) => tool.name) ?? [];
+				}
+				return fauxAssistantMessage(fauxToolCall("codemode", { code }, { id: `cm-${index}` }), { stopReason: "toolUse" });
+			}), () => fauxAssistantMessage("done")]);
+			await h.session.prompt("Check the pending question, answer it, then resume writing.");
+			assert.deepEqual(visibleTools, ["codemode"]);
+			assert.match(replies[1] ?? "", /NESTED WRITE: .*pending ask/i);
+			assert.equal(await exists(join(cwd, "before.txt")), false);
+			assert.deepEqual(answers, ["Ready to proceed"]);
+			assert.equal(loadLedger(file).asks.length, 0);
+			assert.equal(await exists(join(cwd, "after.txt")), true);
+
+			// A resolved question changes one section. Presence updates alone must leave
+			// the reusable system prefix and tool declarations untouched.
+			const { session } = h;
+			const patches = () => session.messages.filter((message) => message.role === "system");
+			const initial = patches().length;
+			h.setResponses([fauxAssistantMessage("ok"), fauxAssistantMessage("ok")]);
+			await h.session.prompt("Continue after the answer.");
+			assert.equal(patches().length, initial + 1);
+			assert.deepEqual(patches().at(-1)?.sections, { persona_exocom_pending: null });
+			peer.setProfile({ capabilities: ["review"], availability: "busy" });
+			await h.session.prompt("Same peer, new availability.");
+			assert.equal(patches().length, initial + 1);
+		} finally {
+			try { await h?.dispose(); } finally { await peer.stop(); }
+		}
+	});
+}
+
+test("Exocom keeps a session out of the peer pool when its host tool selection excludes answering", async (t) => {
+	const { cwd, agentDir } = await exocomScaffold(t);
+	for (const selection of [{ tools: ["read"] }, { tools: ["read", "exocom_*"], excludeTools: ["exocom_answer"] }]) {
+		const h = await harness({ persona: "review-peer", cwd, agentDir, ...selection });
+		try {
+			assert.ok(h.session.getCallableToolNames().includes("read"));
+			assert.equal(h.session.getAllTools().some((tool) => tool.name === "exocom_answer"), false);
+			assert.deepEqual(h.session.getActiveToolNames().filter((name) => name.startsWith("exocom_")), []);
+			assert.deepEqual(readAll(agentDir, workspaceHash(cwd)).map((peer) => peer.session_id), []);
+			assert.ok(h.notifications.some((message) => message.includes("exocom_answer")), h.notifications.join("\n"));
+		} finally { await h.dispose(); }
+	}
+});
+
 test("native codemode harness joins extension shutdown before deleting its temporary profile", async () => {
 	const root = await mkdtemp(join(tmpdir(), "pi-persona-codemode-shutdown-"));
 	const { cwd, agentDir } = await scaffold(root);
@@ -287,7 +388,10 @@ test("native codemode only: the supervisor prompt keeps Pi's codemode section be
 	let h: Harness | undefined;
 	try {
 		await writeFile(join(cwd, ".pi", "agents", "native-probe.md"), "---\nname: native-probe\nlabel: Native Probe\npersona: true\n---\nNative codemode probe supervisor.\n");
-		h = await harness({ persona: "native-probe", tools: ["read", "codemode", "delegate"], cwd, agentDir, codemode: "only" });
+		h = await harness({
+			persona: "native-probe", cwd, agentDir, codemode: "only",
+			tools: ["read", "codemode", "delegate", "council", "flow", "models", "bash", "monitor", "script"],
+		});
 		const { session, setResponses } = h;
 		const prompts: string[] = [];
 		const reply = (context: TranscriptContext) => {
@@ -295,7 +399,7 @@ test("native codemode only: the supervisor prompt keeps Pi's codemode section be
 			prompts.push(system?.role === "system" ? getSystemMessageText(system) : "");
 			return fauxAssistantMessage("ok");
 		};
-		setResponses([reply, reply]);
+		setResponses([reply, reply, reply]);
 		const systemMessages = () => session.messages.filter((message) => message.role === "system").length;
 
 		await session.prompt("First request.");
@@ -310,6 +414,20 @@ test("native codemode only: the supervisor prompt keeps Pi's codemode section be
 		assert.ok(first.indexOf("<persona_delegation>") < first.indexOf("<codemode>"), "the builtin section follows pi-persona's");
 		assert.equal(second, first, "the second run sees the same prompt");
 		assert.equal(systemMessages(), afterFirst, "an unchanged prompt appends no system patch");
+		assert.match(first, /Convene `council`/);
+		assert.match(first, /Write a `flow`/);
+		assert.match(first, /Use `models`/);
+		assert.match(first, /script runs a job in the background/);
+
+		session.setActiveToolsByName(["read", "codemode", "delegate", "bash", "monitor"]);
+		await session.prompt("Only delegation and the monitor are available now.");
+		const narrowed = prompts[2] ?? "";
+		const delegation = narrowed.match(/<persona_delegation>\n([\s\S]*?)<\/persona_delegation>/)?.[1] ?? "";
+		const runtime = narrowed.match(/<persona_runtime>\n([\s\S]*?)<\/persona_runtime>/)?.[1] ?? "";
+		assert.match(delegation, /Hand-off shape: delegate\(/, "codemode-only keeps the available delegation");
+		assert.doesNotMatch(delegation, /\bcouncil\b|\bflow\b|`models`/);
+		assert.match(runtime, /monitor watches/);
+		assert.doesNotMatch(runtime, /`script`|script runs a job/);
 	} finally {
 		await h?.dispose();
 		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;

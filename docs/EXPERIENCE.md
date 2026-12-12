@@ -8,6 +8,7 @@ the work. You can inspect or redirect individual workers without managing every 
 | Your request | Start with | What to expect |
 |---|---|---|
 | Implement, fix or check a change | `dev` | A scoped change with evidence, or a checks-only report when you ask for verification without repairs |
+| Handle everyday work with minimal chat | `minimal` | Task-fit skills and terse reasoning notes. One line by default, using shorthand and symbols when they replace words |
 | Build a data pipeline, train or evaluate a model, or analyze data | `data` | Explicit grain, metric definitions, reproducible evidence, and stated uncertainty |
 | Review a change | `audit` | Prioritized, evidence-backed findings; edits only when requested |
 | Turn an idea into an implementation plan | `planner` | Planning first: decisions, dependencies and verifiable steps, with requested implementation as a next step |

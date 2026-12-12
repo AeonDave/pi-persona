@@ -148,6 +148,7 @@ function memberSummary(members: string[]): string {
  */
 export function buildDelegationBrief(input: BriefInput): string | undefined {
 	if (input.agents.length === 0 && !input.standing) return undefined;
+	const council = input.council !== false;
 
 	if (input.agents.length === 0) {
 		const installed = input.installedCount ?? input.agents.length;
@@ -167,7 +168,7 @@ export function buildDelegationBrief(input: BriefInput): string | undefined {
 		// Say WHY and name the fix, instead of letting the first delegation attempts teach
 		// the model that delegation is broken here.
 		return (
-			"[pi-persona] No sub-agents are installed yet, so `delegate`/`council` cannot run. " +
+			`[pi-persona] No sub-agents are installed yet, so ${council ? "`delegate`/`council`" : "`delegate`"} cannot run. ` +
 			"Suggest the user run `/persona seed` once (it installs the bundled agents: operator, " +
 			"scout, reviewer, research, verifier, …)."
 		);
@@ -184,7 +185,7 @@ export function buildDelegationBrief(input: BriefInput): string | undefined {
 	}
 
 	const teamNames = Object.keys(input.teams).slice(0, MAX_LISTED);
-	if (teamNames.length > 0) {
+	if (council && teamNames.length > 0) {
 		lines.push(
 			`Teams (rosters for council/strategies): ${teamNames.map((t) => `${t}[${memberSummary(input.teams[t] ?? [])}]`).join(" · ")}`,
 		);
@@ -192,7 +193,6 @@ export function buildDelegationBrief(input: BriefInput): string | undefined {
 	lines.push("Presentation: Pi already renders tool calls and their output. Do not narrate upcoming commands or stream a worklog; surface only decisions, blockers, and the final synthesis." +
 		(input.background ? " If only background results remain, end your turn without an interim summary; give the conclusion after the wake." : ""));
 	// Problem class -> method: one standing line; the council tool's description carries the per-strategy detail.
-	const council = input.council !== false;
 	const flowRule = input.flow === false ? "" : ` Write a \`flow\` only when later steps branch or loop on earlier results${council ? " in a shape none of these covers" : ""}.`;
 	const methods = `${council ? ` Convene \`council\` by problem class (${DECISION_CLASSES}).` : ""}${flowRule}`;
 	const inlineRule = "Keep decisions and synthesis inline; delegate bounded execution when it saves supervisor time or enables parallel progress. Do one-step, trivial, session-bound, or faster work directly; do not launch a worker just to avoid one quick call.";
@@ -299,8 +299,6 @@ export interface ExocomBriefInput {
 	 * the placeholder is not an identity, and the model should invent one.
 	 */
 	namedByModel?: boolean;
-	/** False when the naming tool is unavailable; naming only changes session metadata. */
-	canNameNow?: boolean;
 	joined?: boolean;
 	scopeCode?: string;
 	homeWorkspaceLabel?: string;
@@ -331,7 +329,7 @@ export function exocomNameYourselfLine(): string {
 }
 
 export function buildExocomBrief(peers: ExocomPeerBrief[], input: ExocomBriefInput): string | undefined {
-	const invent = input.tools.name && input.namedByModel === false && input.canNameNow !== false ? exocomNameYourselfLine() : undefined;
+	const invent = input.tools.name && input.namedByModel === false ? exocomNameYourselfLine() : undefined;
 	if (peers.length === 0) return invent;
 	const lines: string[] = [
 		input.tools.send
@@ -397,7 +395,7 @@ export function buildExocomBrief(peers: ExocomPeerBrief[], input: ExocomBriefInp
 			? `External-workspace ledger: repository-relative claims belong to the joined workspace, not your home files, so this instance cannot claim its home paths.${ask}${close}${input.tools.progress ? " Progress notes remain available." : ""}${input.tools.release ? " Release of your outbound asks remains available." : ""}${status}${postcard}${evidence}`
 			: `Repository claims are unavailable to this persona in this workspace; do not attempt repository claims.${ask}${close}${outboundLifecycle}${status}${postcard}${evidence}`;
 	lines.push(ledger);
-	if (input.tools.task) lines.push("Shared objectives between independent colleagues: exocom_task({ action: \"list\" }) discovers bounded tasks. Create a clearly scoped task, then let one peer voluntarily take it; pickup reserves its declared write set atomically. Finish with an explicit done/abandoned outcome. Stale tasks are not permission to take over. Each peer remains responsible to its own user; task ownership grants no supervisor authority. Action offer sends an expiring invitation, never an obligation; reserve exocom_ask for a blocking question.");
+	if (input.tools.task) lines.push("Shared objectives between independent colleagues: exocom_task({ action: \"list\" }) discovers bounded tasks. Create a clearly scoped task, then let one peer voluntarily take it; pickup reserves its declared write set atomically. Finish with an explicit done/abandoned outcome. Stale tasks are not permission to take over. Each peer remains responsible to its own user; task ownership grants no supervisor authority. Action offer sends an expiring invitation, never an obligation.");
 	if (input.tools.publish) lines.push("exocom_publish shares an explicit bounded evidence excerpt and lets peers retrieve it by message id. Verify attributed evidence; a result archive reference never gives another session access to your archive.");
 	if (input.tools.profile) lines.push("exocom_profile advertises self-reported capability tags and availability for discovery. These are not permissions, verified skills or a guarantee of availability; unknown stays unknown.");
 	// The line above bounds WHETHER to open a thread; this one bounds how long it stays open. The

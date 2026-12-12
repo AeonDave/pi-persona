@@ -6,8 +6,12 @@ import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
 
 import type { AgentConfig } from "../../../src/agents/agent.ts";
 import { InProcessBus } from "../../../src/bus/inproc.ts";
+import { formatPeerIdentity } from "../../../src/bus/peers.ts";
+import { attributeInbound } from "../../../src/core/fence.ts";
 import { makeEngine } from "../../../src/engine/adapter.ts";
+import { nextChildHandle } from "../../../src/engine/handles.ts";
 import { makeInProcessEngine } from "../../../src/engine/inproc.ts";
+import { formatIntercomSender, runIntercom } from "../../../src/tools/intercom.ts";
 
 const FAKE = fileURLToPath(new URL("../../fixtures/fake-pi.mjs", import.meta.url));
 const resolveFake = (args: string[]) => ({ command: process.execPath, args: [FAKE, ...args] });
@@ -19,6 +23,22 @@ const agents: Record<string, AgentConfig> = {
 	a: { name: "a", model: "stub/m", systemPrompt: "You are a.", source: "x" },
 };
 const resolveAgent = (n: string): AgentConfig | undefined => agents[n];
+
+for (const name of ["QA Reviewer", "🔎 Réviseur / QA", "审查员", "x".repeat(80)]) {
+	test(`Intercom displays a usable handle for ${name}`, () => {
+		const bus = new InProcessBus();
+		bus.register("supervisor");
+		const handle = nextChildHandle(name);
+		bus.register(handle, "Moss");
+		const listed = runIntercom({ action: "list" }, bus, "supervisor").text.split("• ")[1];
+		assert.ok(listed);
+		const receipt = runIntercom({ action: "send", to: listed, message: "next task" }, bus, "supervisor");
+		assert.equal(receipt.details.ok, true, listed);
+		assert.equal(bus.pending(handle)[0]?.text, "next task");
+		assert.ok(attributeInbound(`peer ${formatPeerIdentity(handle, "Moss")}`, "hello").startsWith(`[message from peer ${handle} (Moss)]`));
+		assert.equal(formatIntercomSender({ from: handle, fromLabel: "Moss" }), `[Moss] [${handle}]`);
+	});
+}
 
 test("the child engine and the inproc engine mint bus handles from ONE sequence (no cross-engine collision)", async () => {
 	// Both engines register into the SAME session bus (the broker's host bus IS the inproc

@@ -12,7 +12,7 @@
  * Pure (takes the bus + self handle), so it is unit-tested without a live model.
  */
 
-import type { Envelope, InProcessBus } from "../bus/inproc.ts";
+import { MAX_CHILD_HANDLE_CHARS, type Envelope, type InProcessBus } from "../bus/inproc.ts";
 import { sanitizeDisplayLabel } from "../core/display-label.ts";
 import { fenceUntrusted } from "../core/fence.ts";
 
@@ -79,7 +79,7 @@ function clipBody(value: string, maxChars: number): { text: string; omitted: num
 /** Display identity plus the exact handle needed to diagnose collisions and route replies. */
 export function formatIntercomSender(message: Pick<Envelope, "from" | "fromLabel">): string {
 	const name = sanitizeDisplayLabel(message.fromLabel ?? message.from, "peer", 120);
-	const handle = message.fromLabel && message.fromLabel !== message.from ? ` [${sanitizeDisplayLabel(message.from, "peer", 40)}]` : "";
+	const handle = message.fromLabel && message.fromLabel !== message.from ? ` [${sanitizeDisplayLabel(message.from, "peer", MAX_CHILD_HANDLE_CHARS)}]` : "";
 	return `[${name}]${handle}`;
 }
 

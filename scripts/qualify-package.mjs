@@ -13,7 +13,7 @@ import { findPackageJSON } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { HOST_PEERS, inspectPackage, isRealPathWithin, qualificationEnv, resetCandidatePackage, requireCurrentPiHost } from "./lib/package-qualification.ts";
+import { HOST_PEERS, inspectPackage, isRealPathWithin, parsePackedPackage, qualificationEnv, resetCandidatePackage, requireCurrentPiHost } from "./lib/package-qualification.ts";
 import { runQualificationProcess } from "./lib/package-qualification-process.ts";
 import { copyHostInstallation } from "./lib/copy-host-installation.ts";
 
@@ -43,14 +43,14 @@ async function command(label, executable, args, cwd = root, childEnv = env, time
 	return result.stdout;
 }
 const manifest = JSON.parse(await readFile(join(repo, "package.json"), "utf8"));
-const [packed] = JSON.parse(await command("pack", process.execPath, [npmCli, "pack", repo, "--json", "--pack-destination", root, ...npmFlags]));
-const inventory = inspectPackage(manifest, packed.files.map((entry) => entry.path));
+const packed = parsePackedPackage(await command("pack", process.execPath, [npmCli, "pack", repo, "--json", "--pack-destination", root, ...npmFlags]), manifest);
+const inventory = inspectPackage(manifest, packed.files);
 const tarball = join(root, packed.filename);
 const archiveFiles = (await command("tar-inventory", "tar", ["-tzf", packed.filename])).trim().split(/\r?\n/).filter((name) => !name.endsWith("/")).map((name) => {
 	assert.ok(name.startsWith("package/"), `Unexpected archive root: ${name}`);
 	return name.slice(8);
 });
-assert.deepEqual([...archiveFiles].sort(), packed.files.map((entry) => entry.path).sort(), "Archive differs from npm's inspected inventory");
+assert.deepEqual([...archiveFiles].sort(), [...packed.files].sort(), "Archive differs from npm's inspected inventory");
 const report = {
 	artifact: { tarball, sha256: createHash("sha256").update(await readFile(tarball)).digest("hex"), integrity: packed.integrity, ...inventory, files: archiveFiles },
 	source: { head: (await command("source-head", "git", ["rev-parse", "HEAD"], repo)).trim(), status: await command("source-status", "git", ["status", "--short"], repo), qualificationScope: "installed-artifact execution; full-suite and adversarial review are separate gates" },

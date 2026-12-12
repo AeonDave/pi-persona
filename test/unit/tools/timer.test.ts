@@ -20,6 +20,14 @@ function harness(now = 1_000_000) {
 	return { tools, timerScheduler };
 }
 
+test("timer arm skips a cancelled call without scheduling a wake", async () => {
+	const { tools, timerScheduler } = harness();
+	const result = await tools.get("timer").execute("call", { action: "arm", message: "wake me", delaySeconds: 60 }, AbortSignal.abort());
+	assert.deepEqual(timerScheduler.list(), []);
+	assert.equal(result.isError, true);
+	assert.match(result.content[0]?.text ?? "", /cancelled/i);
+});
+
 test("timer arm refuses a missing message instead of storing an empty follow-up", async () => {
 	const { tools } = harness();
 	const result = await tools.get("timer").execute("call-1", { action: "arm", delaySeconds: 60 });

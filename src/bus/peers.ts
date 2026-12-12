@@ -35,6 +35,13 @@ export interface PeerInfo {
 	label: string;
 }
 
+/** Every peer identity shown to a sibling starts with the handle accepted by send. */
+export function formatPeerIdentity(handle: string, label?: string): string {
+	if (!label || label === handle) return handle;
+	// Unnamed members with a role already carry the handle and role hint together.
+	return label.startsWith(`${handle} (`) ? label : `${handle} (${label})`;
+}
+
 export interface ContactPeerDeps {
 	/** The live peers of THIS run (excluding self) — scoped by the engine, never the whole bus. */
 	listPeers: () => PeerInfo[] | Promise<PeerInfo[]>;
@@ -77,9 +84,10 @@ export function makeContactPeerTool(bus: Pick<ContactTransport, "send">, selfHan
 		async execute(_toolCallId, params: Static<typeof PeerParams>, signal, _onUpdate, _ctx) {
 			if (params.action === "list") {
 				const peers = await deps.listPeers();
+				const rows = peers.map(({ handle, label }) => `• ${formatPeerIdentity(handle, label)}`);
 				return result(
-					peers.length > 0
-						? `Reachable peers:\n${peers.map((p) => `• ${p.label}`).join("\n")}`
+					rows.length > 0
+						? `Reachable peers:\n${rows.join("\n")}`
 						: "(no peers are currently reachable — they may all have finalized; proceed solo)",
 					{ action: "list", peers: peers.map((p) => p.handle) },
 				);

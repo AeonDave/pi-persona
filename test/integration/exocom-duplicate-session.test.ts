@@ -25,8 +25,10 @@ function session(dir: string, id: string, name: string, registerTool: (tool: Ins
 		isIdle: () => false, getContextUsage: () => undefined,
 		ui: { notify(message: string, level: string) { notices.push({ message, level }); }, setWidget() {}, setStatus() {} },
 	} as unknown as ExtensionContext;
+	const registered = new Set<string>();
 	const pi = {
-		getFlag: () => false, registerTool, getAllTools: () => [], getActiveTools: () => [],
+		getFlag: () => false, registerTool: (tool: InstalledTool) => { registerTool(tool); registered.add(tool.name); },
+		getAllTools: () => Array.from(registered, (name) => ({ name })), getActiveTools: () => [],
 		appendEntry: (customType: string, data: unknown) => entries.push({ type: "custom", customType, data }),
 	} as unknown as ExtensionAPI;
 	const host = {
@@ -325,6 +327,35 @@ test("an armed waiter wakes when a successor has already retired the old pending
 		assert.match(notices[0]!.text, /wait ended.*ask_id=pending-review/);
 	} finally {
 		await first.exocom.stop(); await next.exocom.stop(); await sender.exocom.stop();
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test("collecting a durable answer settles an armed wait before its signed wake arrives", async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "exo-collected-answer-"));
+	const tools = new Map<string, InstalledTool>();
+	const requester = session(dir, "requester", "Requester", (tool) => tools.set(tool.name, tool));
+	const peer = session(dir, "peer", "Peer");
+	try {
+		await Promise.all([requester.start(), peer.start()]);
+		const correlation = { work_key: "review", ask_id: "ready" };
+		await tools.get("exocom_ask")!.execute("ask", { ...correlation, target: "Peer", question: "Ready?" });
+		t.mock.timers.enable({ apis: ["setTimeout"] });
+		const wait = tools.get("exocom_wait")!;
+		await wait.execute("arm", { ...correlation, timeoutMs: 200 });
+		const answer = { kind: "answer" as const, ...correlation, from_session: "peer", from_name: "Peer",
+			msg_id: "answer-receipt", ts: new Date().toISOString(), ok: true, evidence: "Ready to proceed" };
+		assert.ok(commitLedgerEvent(peer.exocom.ledgerFile, answer).ok);
+		const collected = await wait.execute("collect", correlation) as { details: { status: string; msg_id: string } };
+		assert.equal(collected.details.status, "answered");
+		assert.equal(collected.details.msg_id, answer.msg_id);
+		await peer.exocom.plane!.sendSemantic("Requester", answer);
+		t.mock.timers.tick(200);
+		assert.deepEqual(requester.exocom.waitNotifier!.peekPending(), []);
+		assert.deepEqual(requester.exocom.notifier!.peekPending(), []);
+	} finally {
+		t.mock.timers.reset();
+		await peer.exocom.stop(); await requester.exocom.stop();
 		await rm(dir, { recursive: true, force: true });
 	}
 });
