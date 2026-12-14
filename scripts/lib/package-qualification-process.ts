@@ -1,4 +1,4 @@
-/** Bounded OS process seam used only by the package qualifier (never a shell). */
+/** Bounded OS process seam for qualification and offline experiments (never a shell). */
 import { spawn, type ChildProcess } from "node:child_process";
 
 export function stopQualificationProcessTree(child: ChildProcess): void {

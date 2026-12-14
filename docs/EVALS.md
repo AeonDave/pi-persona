@@ -8,10 +8,17 @@ This checkout-only pilot compares **plain Pi** with **Persona direct** on one sm
 npm run evals -- --recovery
 ```
 
-This separate offline experiment (`locker-recovery-v1`) uses the real strategy SDK and
-`critic-loop` with deterministic workers. It makes no provider requests. It simulates a pause
-in memory after reading two frozen records, then changes the first record from R1 to R2.
-The preview compares source contents without running workers. The blue source is unchanged.
+This offline experiment (`locker-recovery-v2`) uses two temporary source files, a real Node
+child process for each stage and the strategy SDK's `critic-loop` with deterministic workers.
+No provider requests. The writer saves two findings and deliberately exits with code 75
+before synthesis. The parent changes the red record from R1 to R2. A fresh reader checks
+the fixture grants before opening the checkpoint, checks its SHA-256 against the writer's
+receipt and compares each finding against the current source, key and fixture version.
+
+A missing, duplicate or mismatched finding needs recomputation. A denied fixture grant stops
+the preview instead. A missing or corrupt checkpoint file fails the experiment. These checks
+exercise a controlled handoff, not authentication, Pi permissions or crash recovery. The parent
+remains alive, and the checkpoint is deleted with the disposable directory.
 
 | Method | Steps after the change | Expected cost in fixture steps |
 |---|---|---:|
@@ -19,16 +26,25 @@ The preview compares source contents without running workers. The blue source is
 | Prefix (reuse only until first changed input) | red, blue, synthesis, review | 4 |
 | Selective | red, synthesis, review | 3 |
 
-The report lists calls, not token or time estimates. One avoided source read is **not** a
-25% saving in provider costs. This ordering deliberately tests where prefix reuse loses;
+The report counts analysis, synthesis and review, not the file reads needed to check freshness.
+One avoided analysis is **not** a 25% saving in provider costs. This ordering deliberately tests where prefix reuse loses;
 if the second input alone changes, the first is reusable under either policy.
 
-A hand-written answer key checks both claims and citations. A wrong answer, redundant read,
-missing review or unexpected call order fails the experiment. Two additional controls feed
-the same stale draft to the reviewer: the first writer uses the feedback and earns approval
-on review two; the other ignores it and exhausts its two rounds with the critique intact.
-`rounds` records open, newly added and fixed defect IDs. The expected refusal in `stuck`
-is a passing control, not a successful draft.
+A hand-written answer key checks both claims and citations. A separate exact comparison checks the final report. A wrong answer, redundant analysis,
+missing review or unexpected call order fails the experiment. Each round tracks open, added,
+fixed and reopened defect IDs. The report includes five scripted controls:
+
+| Control | Expected observation |
+|---|---|
+| `repaired` | Both stale findings close on review two of a possible four. |
+| `stuck` | Two rounds spent; the last draft and unresolved critique remain. |
+| `regression` | A fixed claim breaks again while its citation is corrected. Review four approves the repair. |
+| `blocked` | Identical rejected draft twice, in a four-round trial. The pilot cancels the loop and labels the outcome blocked. |
+| `lateRepair` | Same drafts and budget, guard off. The third draft succeeds. |
+
+The last pair is a counterexample to unconditional early stopping. The guard exists **only
+in the experiment**. The production loop still requires explicit approval; it does not guess
+progress from repeated prose.
 
 This is not a persisted graph, a new capability of `flow`, or a model-quality comparison.
 There is no arbitrary script replay or reuse of historical approvals.

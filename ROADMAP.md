@@ -62,18 +62,19 @@ Those tests do not establish that orchestration beats plain Pi on task outcomes.
 - Next: preserve which check, inputs and reviewer informed a
   decision. Distinguish accepted, needs revision, blocked, exhausted, unverified and stale only
   where the producer can establish the distinction. Never infer approval from text markers.
-- [Offline repair controls](docs/EVALS.md) now track open, added and fixed findings on one task.
-  Next, test reopening a finding and recognizing stalled repairs before the cap. Carry specific
-  open, new, fixed or reopened findings. Stop or ask for help if the same defect returns without
-  new evidence. Keep explicit approval and cancellation semantics. No mandatory LLM judge.
+- [Offline repair controls](docs/EVALS.md) track open, added, fixed and reopened findings.
+  Two identical rejected drafts were followed by a valid third draft in a controlled trial.
+  Do not auto-stop on repeated text. Test stronger evidence or a supervisor decision before
+  adopting a progress rule. Keep explicit approval and cancellation. No mandatory LLM judge.
 
 **P2 — Demonstrate selective recovery (B, F, G), conditional on P1 and measurements.**
 
 1. [Two-source pilot](docs/EVALS.md) implemented offline. When the first source changed, selective
    recovery kept the other analysis and ran three steps versus four for restart and prefix replay.
-   This is a deterministic call trace, not evidence of live savings or a persistent resume.
-   Next gate: invalidate missing or mismatched evidence on a real interrupted investigation and
-   measure actual costs before adding runtime persistence.
+   The pilot now crosses a process boundary with temporary files. It checks stale, missing,
+   duplicate and damaged evidence and models revoked access. It does not resume a Pi session.
+   Next gate: compare real worker outcomes and costs with restart and prefix replay under
+   changed permissions and interrupted sessions before adding runtime persistence.
 2. Only then consider inspectable saved workflows and bounded, session-owned checkpoints for
    explicit dependencies. Revalidate grants, contract, inputs, configuration and freshness.
    Unknown means recompute or ask, not trust. Do not replay arbitrary JavaScript or shell effects.
