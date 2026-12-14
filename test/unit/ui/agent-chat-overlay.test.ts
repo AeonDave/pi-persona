@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { Container, KeybindingsManager, TUI_KEYBINDINGS, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import type { WorkerChatSnapshot } from "../../../src/core/worker-chat.ts";
+import { reviewCounts } from "../../../src/core/defects.ts";
+import { reviewRows } from "../../../src/ui/review-rows.ts";
 import { AgentOverlay } from "../../../src/ui/agent-overlay.ts";
 import { AgentTree, progressPatch, type AgentNode } from "../../../src/ui/agent-tree.ts";
 
@@ -13,6 +15,24 @@ const chat: WorkerChatSnapshot = { truncated: false, blocks: [
 	{ kind: "tool", id: "t", name: "external", arguments: '{"query":"inspect"}', output: "recorded result", status: "done" },
 	{ kind: "assistant", id: "a", text: "final worker message" },
 ] };
+
+test("F9 critic reviews are count-only, newest first and never assume a missing check succeeded", () => {
+	const review = { status: "unverified" as const, rounds: 4, checks: [
+		{ open: ["D1", "D2"], ref: "hidden" }, { open: ["D2"] }, { open: ["D1", "D2"] },
+	] };
+	const rows = reviewRows([
+		{ id: "run-1", status: "failed", review: { status: "exhausted", rounds: 12 } },
+		{ id: "run-2", status: "stopped", review: { status: "cancelled", rounds: 0, checks: [] } },
+		{ id: "run-3", status: "failed", review: reviewCounts(review) },
+	]);
+	assert.match(rows[1]!.label, /unverified/);
+	assert.match(rows[1]!.output!, /Round 3.*2 open.*1 reopened/);
+	assert.match(rows[1]!.output!, /No valid check for round 4/);
+	assert.match(rows[2]!.output!, /No review round started/);
+	assert.doesNotMatch(rows[3]!.output!, /0 open|No valid check/);
+	assert.doesNotMatch(JSON.stringify(rows), /hidden|D1|D2/);
+	assert.deepEqual(reviewRows([]), []);
+});
 
 test("F9 renders a worker chat, returns to the same group/list selection and keeps fallback details", (t) => {
 	const tree = new AgentTree();

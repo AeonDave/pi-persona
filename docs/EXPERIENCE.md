@@ -98,6 +98,11 @@ Exocom updates show the assigned sender name and a short body; expanded details 
 and trust diagnostics. A receipt confirms submission, not that the worker followed the instruction.
 
 - **F9** opens the live panel with workers, Exocom peers and separate timer, monitor and script groups.
+  Expand **Recent reviews** with Space and open a row with Enter. This read-only group shows
+  up to five review results retained during this activation, newest first. The critic's verdict
+  is separate from execution status. Defect counts appear only for valid checks; a missing
+  final check does not resolve earlier findings. Use Intercom for full reports or saved history
+  after reload. F9 and the `flow` workflow both work without the `pi-persona-flow` dashboard.
   Space or Left/Right folds a resource group; clicking its heading above the editor does the same
   in alternate-screen mode. The two views share fold state. Enter opens a resource's details;
   `x` stops a timer or program, while peers are read-only and have no worker controls.

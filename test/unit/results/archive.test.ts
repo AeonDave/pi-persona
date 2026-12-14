@@ -36,6 +36,24 @@ function custom(data: unknown): unknown {
 	return { type: "custom", customType: TERMINAL_RESULT_ENTRY, data };
 }
 
+test("recent reviews use only this activation's retained roots and expose detached counts", () => {
+	const h = host();
+	const criticReview = { status: "unverified" as const, rounds: 2, checks: [{ open: ["D1"], ref: ref(91), draftRef: ref(92) }] };
+	const observed = { ...input("first", "SECRET"), status: "failed" as const, criticReview };
+	saved(h.archive.save(observed));
+	saved(h.archive.save({ ...observed, originKey: "second", originRunId: "run-2" }));
+	saved(h.archive.save(input("not-a-review")));
+	const { originRunId: _root, ...leg } = observed;
+	saved(h.archive.save({ ...leg, originKey: "leg" }));
+	const rows = h.archive.recentReviews(1);
+	assert.deepEqual(rows, [{ id: "run-2", status: "failed", review: {
+		status: "unverified", rounds: 2, checks: [{ open: 1, added: 1, fixed: 0, reopened: 0 }],
+	} }]);
+	rows[0]!.review.checks![0]!.open = 7;
+	assert.equal(h.archive.recentReviews(2)[1]?.review.checks?.[0]?.open, 1);
+	assert.deepEqual(new TerminalResultArchive(h.deps).recentReviews(5), []);
+});
+
 test("runtime verification evidence survives reopen and participates in immutable payload identity", () => {
 	const h = host();
 	const verification: WorktreeVerificationResult = { command: "npm test", cwd: "/isolated/worktree", status: "failed", exitCode: 2, output: "1 failed", outputTruncated: false, durationMs: 20 };

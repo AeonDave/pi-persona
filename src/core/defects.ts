@@ -2,6 +2,7 @@
  * leave the loop as metadata; the critic's descriptions are untrusted prose. */
 import { inspectContractData, isContractObject } from "./contract-data.ts";
 import { stripTerminalControls } from "./fence.ts";
+import type { CriticReview } from "./types.ts";
 
 export const MAX_DEFECT_ROUNDS = 8;
 export const MAX_DEFECTS = 8;
@@ -25,6 +26,15 @@ export function defectChanges(checks: readonly DefectCheck[]) {
 		for (const id of open) seen.add(id);
 		return { open, added, fixed, reopened };
 	});
+}
+
+export type ReviewCounts = ReturnType<typeof reviewCounts>;
+
+/** Shared F9 and telemetry projection. Absence of tracking is not zero defects. */
+export function reviewCounts({ status, rounds, checks }: CriticReview) {
+	return { status, rounds, ...(checks ? { checks: defectChanges(checks).map(({ open, added, fixed, reopened }) => ({
+		open: open.length, added: added.length, fixed: fixed.length, reopened: reopened.length,
+	})) } : {}) };
 }
 
 interface Finding { id: string; issue: string; state: "open" | "fixed"; evidence: string }

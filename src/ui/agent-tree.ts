@@ -1,3 +1,4 @@
+import type { ReviewCounts } from "../core/defects.ts";
 import { compactTokens } from "../core/format.ts";
 import { formatDuration } from "../core/time.ts";
 import { isThinkingLevel, type ThinkingLevel } from "../core/types.ts";
@@ -19,7 +20,7 @@ import { formatUsage } from "./usage.ts";
  */
 
 export type AgentNodeStatus = "running" | "done" | "failed" | "stopped";
-export type AgentNodeKind = "subagent" | "delegate" | "council" | "flow" | "monitor" | "timer" | "script" | "resource-group" | "peer" | "activity";
+export type AgentNodeKind = "subagent" | "delegate" | "council" | "flow" | "monitor" | "timer" | "script" | "resource-group" | "peer" | "activity" | "review";
 
 export interface AgentNode {
 	id: string;
@@ -57,7 +58,7 @@ export interface AgentNode {
 export type AgentTreeChange =
 	| { type: "added"; node: AgentNode }
 	| { type: "updated"; node: AgentNode }
-	| { type: "removed"; nodes: AgentNode[] }
+	| { type: "removed"; nodes: AgentNode[]; review?: { rootId: string; counts: ReviewCounts } }
 	| { type: "cleared"; nodes: AgentNode[] };
 
 export interface FlatRow {
@@ -88,7 +89,7 @@ export function isWakeSource(node: Pick<AgentNode, "kind">): boolean {
 
 /** Local companion work shares the view but is neither an agent nor a wake source. */
 export function isNonAgentNode(node: Pick<AgentNode, "kind">): boolean {
-	return isWakeSource(node) || node.kind === "activity" || node.kind === "resource-group" || node.kind === "peer";
+	return isWakeSource(node) || node.kind === "review" || node.kind === "activity" || node.kind === "resource-group" || node.kind === "peer";
 }
 
 type CountedNode = { id: string; parentId?: string | undefined; status: AgentNodeStatus; kind?: NonNullable<AgentNode["kind"]> };
@@ -736,7 +737,7 @@ export class AgentTree {
 	}
 
 	/** Remove a node and all its descendants. */
-	remove(id: string): void {
+	remove(id: string, counts?: ReviewCounts): void {
 		const doomed = new Set<string>([id]);
 		for (let grew = true; grew; ) {
 			grew = false;
@@ -750,7 +751,7 @@ export class AgentTree {
 		const removed = this.nodes.filter((n) => doomed.has(n.id)).map(copyNode);
 		if (removed.length === 0) return;
 		this.nodes = this.nodes.filter((n) => !doomed.has(n.id));
-		this.emit({ type: "removed", nodes: removed });
+		this.emit({ type: "removed", nodes: removed, ...(counts ? { review: { rootId: id, counts } } : {}) });
 	}
 
 	/** Explicit lifecycle reset: readers may retain a pruned node after the registry empties. */

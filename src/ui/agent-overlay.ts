@@ -37,7 +37,7 @@ import { inspectorFrame } from "./inspector-frame.ts";
 import { cumulativeUsageLine, groupLegBrief, groupLegMetadata, groupLegStatus, isAgentGroup, projectAgentGroup } from "./agent-group.ts";
 import { visibleWindow } from "./model-picker.ts";
 import { compactInlineText, OPEN_SEQUENCE_TAIL, sanitizeTerminalText } from "./presentation.ts";
-import { foldedRows, isFoldableRow, projectPeers, projectResourceGroups, RECENT_WORKERS_GROUP_ID, type PeerPresence } from "./resource-groups.ts";
+import { foldedRows, isFoldableRow, projectPeers, projectResourceGroups, RECENT_WORKERS_GROUP_ID, REVIEW_GROUP_ID, type PeerPresence } from "./resource-groups.ts";
 import type { WorkerChatSnapshot } from "../core/worker-chat.ts";
 import { inspectorShortcut, WorkerChatView } from "./worker-chat.ts";
 import { fieldPrefix, keyLabel, legendRows, navigationKeys, TITLED_FIELD_MIN_WIDTH, titledField, windowRule, type LabelledAction } from "./window-chrome.ts";
@@ -118,6 +118,7 @@ export interface AgentOverlayActions {
 	onPeersChanged?: (listener: () => void) => () => void;
 	/** Existing tracker retention, projected here only; settled workers never regain controls. */
 	recentWorkers?: () => readonly AgentNode[];
+	reviewRows?: () => readonly AgentNode[];
 	/** Metadata captured on opening F9. The selected native transcript is read on demand. */
 	savedWorkers?: readonly SavedWorkerRow[];
 	keybindings?: KeybindingsManager;
@@ -191,6 +192,7 @@ export class AgentOverlay extends Container implements Focusable {
 		this.resetSteerInput();
 		this.collapsedGroups = actions.collapsedGroups ?? new Set();
 		this.collapsedGroups.add(RECENT_WORKERS_GROUP_ID);
+		this.collapsedGroups.add(REVIEW_GROUP_ID);
 		this.now = actions.now ?? Date.now;
 		this.clock = new LiveClock({ intervalMs: 1_000, isLive: () => tree.hasRunning(), onTick: () => this.refresh() });
 		this.unsubscribe = tree.onChange((change) => {
@@ -356,7 +358,7 @@ export class AgentOverlay extends Container implements Focusable {
 				nodes.push({ ...node, parentId: RECENT_WORKERS_GROUP_ID });
 			}
 		}
-		return [...nodes, ...projectPeers(this.actions.peerSnapshot?.() ?? [])];
+		return [...nodes, ...(this.actions.reviewRows?.() ?? []), ...projectPeers(this.actions.peerSnapshot?.() ?? [])];
 	}
 
 	private selectableRows(snap: AgentNode[] = this.viewNodes()): FlatRow[] {

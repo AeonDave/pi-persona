@@ -17,6 +17,19 @@ Single delegates publish their terminal progress before tree removal, so a compl
 `done` in the telemetry instead of being mistaken for a stopped in-flight leg.
 Monitor and timer rows of the local agent tree are not agents and are never published: no `agent.*` event carries a `monitor:` or `timer:` id.
 
+A v2 `agent.removed` event for a council root may carry `review: { status, rounds, checks? }`.
+Only a strategy observation supplies it. The critic's status is `approved` (execution `done`),
+`exhausted` or `unverified` (`failed`), or `cancelled` (`stopped`). Rounds count critiques
+entered, including a failed or interrupted last one. No observation means no verdict.
+Optional `checks` is the ordered list of validated rounds in defect mode (at most eight).
+Each row contains only integer counts `open`, `added`, `fixed`, `reopened` from zero to eight.
+A missing final row is **not** a check with zero open defects. No defect IDs, quotations,
+drafts, critiques or result references cross this boundary. Invalid review metadata is
+discarded without losing the removal. Older events need no changes.
+
+`flow` is the workflow tool in pi-persona. The optional `pi-persona-flow` viewer can
+display these events; attaching, disconnecting or replaying does not run any tools.
+
 The pi-persona producer writes semantic projections under `telemetry/v2/<workspace>/<producerId>/`. `<workspace>` always identifies the Pi process's actual cwd; joining another Exocom scope does not rewrite telemetry identity. It never persists task/prompt text, tool arguments/activity, model output, paths, secrets, or message bodies. Known pi-persona event payloads are allowlisted; an unreviewed producer event retains only its envelope/type (payload `{}`) at the producer and consumer boundary. Future producers must add a reviewed allowlist/schema before publishing data intended for a consumer.
 
 JSONL compaction is atomic and hysteretic. It preserves the initial `instance.started` anchor and complete records; the configured byte limit is therefore a soft bound for an anchor plus one complete event. The `.previous` backup is recovered after an interrupted swap.

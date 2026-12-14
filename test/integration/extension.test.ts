@@ -4747,6 +4747,89 @@ test("council strategy switch drops profile params but still warns on explicitly
 	assert.match(notes.join("\n"), /ignoring unknown param\(s\) \[rounds\] for "pair"/);
 });
 
+test("terminal council review survives pruning in F9 and sends only counts on the owning root", async () => {
+	const cwd = tempDir("pi-persona-review-ui-");
+	const m = makeMockPi();
+	let round = 0;
+	const engine: StrategyEngine = { run: async (spec) => {
+		const draft = "DRAFT-CANARY " + round;
+		const issue = "ISSUE-CANARY";
+		if (spec.outputContract !== "defect-review") return {
+			agent: spec.agent, output: draft, usage: emptyUsage(), ok: true,
+			structured: { status: "approved", rounds: 41, criticReview: { status: "approved", rounds: 41 } },
+		};
+		round++;
+		return { agent: spec.agent, output: "CRITIQUE-CANARY", usage: emptyUsage(), ok: true, structured: {
+			stance: round === 1 ? "revise" : "approve", result: "CRITIQUE-CANARY",
+			defects: [{ id: "D1", issue, state: round === 1 ? "open" : "fixed", evidence: round === 1 ? "QUOTE-CANARY" : draft }],
+		} };
+	} };
+	piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
+	const { ctx } = makeCtx(cwd);
+	const ui: string[] = [];
+	try {
+		await m.fire("session_start", undefined, ctx);
+		const result = await (m.tool("council") as { execute: AnyFn }).execute("review-counter",
+			{ question: "PROMPT-CANARY", strategy: "critic-loop", roster: "repair", params: { rounds: 2, defects: true } }, undefined, undefined, ctx);
+		assert.equal(result.isError, false);
+		await m.cmd("agents", "", { ...ctx, mode: "tui", hasUI: true, ui: { ...ctx.ui, custom: async (factory: AnyFn) => {
+			const overlay = factory({ terminal: { rows: 26, columns: 100 }, requestRender() {} },
+				{ fg: (_role: string, s: string) => s, bold: (s: string) => s }, new KeybindingsManager(TUI_KEYBINDINGS), () => {});
+			try {
+				for (const key of ["", " ", "j", "\n", "s", "x"]) {
+					if (key) overlay.handleInput(key);
+					ui.push(overlay.render(100).join("\n"));
+				}
+			} finally { overlay.dispose(); }
+		} } });
+	} finally { await m.fire("session_shutdown", {}, ctx); }
+	const events = readTelemetryEvents(cwd);
+	const reviews = events.filter(e => e.payload.review).map(({ type, payload }) => ({ type, payload }));
+	assert.deepEqual(reviews, [{ type: "agent.removed", payload: { id: "async:run-1", status: "done", review: {
+		status: "approved", rounds: 2, checks: [
+			{ open: 1, added: 1, fixed: 0, reopened: 0 },
+			{ open: 0, added: 0, fixed: 1, reopened: 0 },
+		],
+	} } }]);
+	assert.equal(events.filter(e => e.type === "agent.removed" && e.payload.id === "async:run-1").length, 1);
+	assert.doesNotMatch(JSON.stringify(events), /CANARY|result:|draftRef|\bD1\b/);
+	assert.match(ui[0]!, /Recent reviews/);
+	assert.match(ui[1]!, /approved.*2 rounds/);
+	assert.match(ui[3]!, /Round 1.*1 open.*1 added/);
+	assert.match(ui[3]!, /Round 2.*0 open.*1 fixed/);
+	assert.doesNotMatch(ui.join("\n"), /CANARY|result:|\bD1\b|x stop|s steer|pending \/ unknown/);
+});
+
+test("a stopped critic is not a failed council and an invalid recheck never certifies a fix", async () => {
+	for (const stop of [true, false]) {
+		const cwd = tempDir("pi-persona-review-incomplete-");
+		const m = makeMockPi();
+		let round = 0;
+		const engine: StrategyEngine = { run: async spec => {
+			if (spec.outputContract !== "defect-review") return { agent: spec.agent, output: "draft " + round, ok: true, usage: emptyUsage() };
+			if (++round === 1) return {
+				agent: spec.agent, output: "incomplete", ok: true, usage: emptyUsage(),
+				structured: { stance: "revise", result: "check", defects: [{ id: "D1", issue: "missing", state: "open", evidence: "missing" }] },
+			};
+			if (stop) return { agent: spec.agent, output: "", ok: false, failureKind: "abort", usage: emptyUsage() };
+			return { agent: spec.agent, output: "approved", structured: { stance: "approve", result: "pass", defects: [] }, ok: true, usage: emptyUsage() };
+		} };
+		piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
+		const { ctx } = makeCtx(cwd);
+		try {
+			await m.fire("session_start", undefined, ctx);
+			const result = await (m.tool("council") as { execute: AnyFn }).execute("review-counter",
+				{ question: "review", strategy: "critic-loop", roster: "repair", params: { rounds: 2, defects: true } }, undefined, undefined, ctx);
+			assert.equal(result.isError, true);
+		} finally { await m.fire("session_shutdown", {}, ctx); }
+		const removed = readTelemetryEvents(cwd).filter(e => e.type === "agent.removed" && e.payload.id === "async:run-1");
+		assert.equal(removed.length, 1);
+		assert.deepEqual(removed[0]?.payload, { id: "async:run-1", status: stop ? "stopped" : "failed", review: {
+			status: stop ? "cancelled" : "unverified", rounds: 2, checks: [{ open: 1, added: 1, fixed: 0, reopened: 0 }],
+		} });
+	}
+});
+
 test("council exposes critic-loop exhaustion as an error with the unresolved review", async () => {
 	const rejecting: StrategyEngine = {
 		run: async (spec) =>
@@ -5340,6 +5423,11 @@ test("critic-loop exhaustion stays failed across the mandatory-orchestration bou
 	assert.match(prompt, /UNRESOLVED CRITIQUE/);
 	assert.match(prompt, /tests still fail/);
 	assert.doesNotMatch(prompt, /produced the result below\. Present and build on it as your answer/i);
+	await m.fire("session_shutdown", {}, ctx);
+	const reviewed = readTelemetryEvents(cwd).filter(e => e.payload.review);
+	assert.equal(reviewed.length, 1);
+	assert.equal(reviewed[0]?.payload.status, "failed");
+	assert.deepEqual(reviewed[0]?.payload.review, { status: "exhausted", rounds: 1 });
 });
 
 test("an aborted mandatory orchestration is reported as cancelled and never told to resume", async () => {

@@ -9,6 +9,7 @@ export const RESOURCE_GROUP_IDS: Record<ResourceKind, string> = {
 	timer: "ui:resources:timer", monitor: "ui:resources:monitor", script: "ui:resources:script",
 };
 const kinds: readonly ResourceKind[] = ["timer", "monitor", "script"];
+export const REVIEW_GROUP_ID = "ui:resources:reviews";
 export const PEER_GROUP_ID = "ui:resources:peers";
 /** F9-only completed-worker projection; never enters the runtime tree or widget. */
 export const RECENT_WORKERS_GROUP_ID = "ui:resources:recent-workers";
@@ -37,7 +38,7 @@ export function projectPeers(peers: readonly PeerPresence[]): AgentNode[] {
 }
 
 export function isResourceGroup(id: string): boolean {
-	return id === PEER_GROUP_ID || id === RECENT_WORKERS_GROUP_ID || kinds.some((kind) => RESOURCE_GROUP_IDS[kind] === id);
+	return id === REVIEW_GROUP_ID || id === PEER_GROUP_ID || id === RECENT_WORKERS_GROUP_ID || kinds.some((kind) => RESOURCE_GROUP_IDS[kind] === id);
 }
 
 /** Retain category preferences but release fold state for delegate batches removed from the tree. */

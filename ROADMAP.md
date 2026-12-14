@@ -39,9 +39,9 @@ Passing tests do not establish that orchestration beats plain Pi on task outcome
 | B · Incremental work | Interrupted-session comparison complete. A saved delegate is not a saved workflow. | No automatic recovery or replay. |
 | C · Self-correcting orchestration | [`critic-loop`](docs/STRATEGIES.md) revises a draft against criticism. Its outcome and optional per-round defect history survive session reopen. | Keep retries bounded. Only explicit critic approval succeeds; the operator decides acceptance. |
 | D · Persona Evals | [Offline controls and opt-in live comparisons](docs/EVALS.md) are available in the checkout. | Add a case for a concrete failure, not another benchmark by default. |
-| E · Method choice | Direct work, delegate, council and flow remain operator-supervised. | No automatic method, model or provider changes. |
+| E · Method choice | Direct work, `delegate`, `council` and `flow` remain operator-supervised. | No automatic method, model or provider changes. |
 | F · Context | [Mind continuation comparison](docs/EVALS.md#mind-and-a-short-continuation) complete. An earlier goal can go stale. | Prefer an explicit current task. No automatic task carryover. Idle compaction remains blocked. |
-| G · Operator view | Intercom shows review and execution status separately in retained results. F9 and optional Flow expose work in progress. | No new dashboard or second archive. |
+| G · Operator view | Intercom preserves the review separately from execution. F9 and the optional `pi-persona-flow` viewer show terminal review summaries. | No new dashboard or second archive. |
 
 ### Recovery decision · 2026-12-14
 
@@ -99,7 +99,7 @@ tool, archive, model call or wake.
 - This is for text corrections. An exact quotation supports inspection, not proof of
   correctness. It does not replace a command check or operator acceptance.
 
-**P2 — Recovery and Mind comparisons closed; operator view remains a candidate (B, F, G).**
+**P2 — Recovery and Mind comparisons closed; review visibility implemented on this branch (B, F, G).**
 
 - [Offline invalidation](docs/EVALS.md#evidence-invalidation) separated stale citations
   from changed claims. The [worker](docs/EVALS.md#pi-worker-recovery) and
@@ -122,10 +122,12 @@ tool, archive, model call or wake.
   the request repeated the current goal. Do not infer the active task from an old
   label. [Operator guidance](docs/EXPERIENCE.md#continue-a-task-with-mind) uses the existing
   Context view. No automatic carryover, transcript store, vector database or second compactor.
-- Persona owns execution facts; Mind owns knowledge. Use existing F9 and Flow surfaces
-  for verified dependencies, stale work and decisions. Flow projects only
-  [privacy-preserving telemetry](docs/TELEMETRY.md), never raw prompts, paths,
-  commands or worker output. No new daemon or dashboard as source of truth.
+- `pi-persona` runs the subagent workflow (`flow`) and owns the review facts.
+  **F9 → Recent reviews** shows retained critic verdicts, rounds and optional defect
+  counts without needing a companion. The optional **`pi-persona-flow`** plugin is a
+  read-only viewer of [telemetry](docs/TELEMETRY.md), not a workflow engine. It shows
+  the same counts, never drafts, critique text, paths or result references. Intercom
+  remains the place to inspect evidence. No new archive, daemon or automatic action.
 
 **P3 — Conditional: choose less work (D, E).** Compare direct work, delegation,
 review, council, Mind and workflow variants only for a named decision. Keep held-out

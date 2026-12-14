@@ -135,6 +135,8 @@ import { modelEffortText } from "./ui/model-effort.ts";
 import type { AgentProgress, AgentStatus, SteerFn } from "./orchestration/sdk.ts";
 import { knownParams, strategyNames } from "./orchestration/strategy.ts";
 import { compactMemberResult } from "./orchestration/render.ts";
+import { reviewCounts } from "./core/defects.ts";
+import { reviewRows } from "./ui/review-rows.ts";
 import { settleAsyncTreeNode } from "./ui/async-settlement.ts";
 import type { AgentResult, FailureKind } from "./orchestration/types.ts";
 import { defaultChildThinking, resolveLegThinking } from "./core/leg-thinking.ts";
@@ -628,7 +630,8 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			for (const node of change.nodes.filter((n) => !isNonAgentNode(n))) {
 				lastAgentProjection.delete(node.id);
 				const status = node.status === "running" ? "stopped" : telemetryStatus(node);
-				producer.publish("agent.removed", { id: node.id, status });
+				const review = node.kind === "council" && node.id === change.review?.rootId ? change.review.counts : undefined;
+				producer.publish("agent.removed", { id: node.id, status, ...(review ? { review } : {}) });
 			}
 			return;
 		}
@@ -870,6 +873,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 						kind: "subagent", agent: record.spec.agent, model: record.model, detail: "saved conversation",
 						...(record.thinking ? { thinking: record.thinking } : {}),
 					})),
+					reviewRows: () => reviewRows(results.archive?.recentReviews(5) ?? []),
 					recentWorkers: () => tracker.list().filter((run) => run.status !== "running" && run.progress.chat !== undefined)
 						.sort((a, b) => (b.settledAt ?? 0) - (a.settledAt ?? 0)).map((run): AgentNode => ({
 							id: `async:${run.id}`, label: runDisplayName(run), parentId: undefined,
@@ -1898,9 +1902,11 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		results.activate(ctx);
 		const { rootId, signal, live } = visibleRoot(`${idPrefix}:${label}`, tracked);
 		const capture = results.bind(rootId);
+		let review: AgentResult["criticReview"];
 		// Only the top-level UNTRACKED root carries an origin run id (`untrackedRootRunId`), so the
 		// persona-cost rebuild counts its aggregate once; a tracked run's own tracker record does that.
 		const finish = (result: AgentResult): AgentResult => {
+			review = result.criticReview;
 			if (!tracked) result.resultReceipt = capture("root", result, { label, originRunId: untrackedRootRunId() });
 			return result;
 		};
@@ -1928,7 +1934,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			// cooperatively between rounds, so an aborted run stops convening instead of running every
 			// remaining round against an already-cancelled engine (docs/STRATEGIES.md).
 			const result = await runPersonaStrategy(orch, task, { engine, teams, limits: RUN_LIMITS, ...sessionModelDep(ctx), signal, ...strategyTreeDeps(rootId, models, tracked), onAgentResult, ...strategySpawnGate(), ...modelFallbackDep(ctx) });
-			agentTree.update(rootId, { status: signal.aborted ? "stopped" : result?.ok === false ? "failed" : "done" });
+			agentTree.update(rootId, { status: signal.aborted || result?.failureKind === "abort" ? "stopped" : result?.ok === false ? "failed" : "done" });
 			return finish(result ?? { agent: label, output: "", ok: false, usage: emptyUsage(), error: "No strategy result", failureKind: "contract" });
 		} catch (error) {
 			finish({ agent: label, output: "", ok: false, usage: emptyUsage(), error: error instanceof Error ? error.message : String(error), failureKind: signal.aborted ? "abort" : "agent" });
@@ -1937,7 +1943,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		} finally {
 			clearStops(rootId);
 			clearSteers(rootId);
-			agentTree.remove(rootId);
+			agentTree.remove(rootId, review && reviewCounts(review));
 		}
 	}
 

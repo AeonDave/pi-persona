@@ -6,6 +6,9 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- Show recent critic verdicts and optional defect counts in F9. Publish the same summary on
+  terminal council telemetry for read-only viewers, without report content or references.
+
 - Retry exclusive Exocom ledger lock creation when Windows briefly denies access during
   handoff. Disjoint claims no longer fail on the first sharing violation. Persistent errors
   still fail within the existing lock retry budget.

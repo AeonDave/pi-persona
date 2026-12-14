@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { reviewCounts } from "../core/defects.ts";
 import {
 	createTerminalResultRecord, isResultRef, readStoredBodyPage, parseTerminalResultInput,
 	parseTerminalResultRecord, payloadBytes,
@@ -110,6 +111,16 @@ export class TerminalResultArchive {
 			ok: true, summary: summary(found.record, this.storage(found.retained)), ...result.page,
 			...this.evidence(found.record, found.retained),
 		};
+	}
+
+	/** Current activation only. Never hydrate history or parse report bodies during a UI paint. */
+	recentReviews(limit: number) {
+		const rows = [];
+		for (let i = this.retained.length - 1; i >= 0 && rows.length < limit; i--) {
+			const { originRunId, status, criticReview } = this.retained[i]!.record;
+			if (originRunId && criticReview) rows.push({ id: originRunId, status, review: reviewCounts(criticReview) });
+		}
+		return rows.reverse();
 	}
 
 	list(request: ResultListRequest = {}): ResultSummaryPage {
