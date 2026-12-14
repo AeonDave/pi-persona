@@ -93,6 +93,12 @@ export async function runSession<T>(workspace: PilotSession, manager: SessionMan
 		const selected = runtime.getPhysicalModel(pin.provider, pin.id);
 		assert.ok(selected && pin.provider !== "locker-controller" && (!selected.type || selected.type === "chat"),
 			`No bundled physical chat model ${ref}`);
+		// Delegate resolves pins against the synchronous registry. With refreshOnCreate
+		// disabled, only a full availability pass populates its credential-filtered snapshot.
+		if (model && maxCalls > 0) {
+			const available = await runtime.getAvailable(undefined, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+			assert.ok(available.some(m => m.provider === pin.provider && m.id === pin.id), `${ref} unavailable for delegation`);
+		}
 		type Attempt = { call: Call; task: string; response?: Promise<AssistantMessage> };
 		let active: Attempt | undefined;
 		const stream = runtime.streamSimple.bind(runtime);
@@ -189,8 +195,12 @@ export async function runSession<T>(workspace: PilotSession, manager: SessionMan
 					const msg = await attempt.response;
 					assert.ok(msg && msg.stopReason === "stop" && msg.provider === pin.provider && msg.model === pin.id, "incomplete model response");
 					const answer = contentText(msg.content).trim();
-					// A completed blank supervisor answer is a quality rejection, not a transport failure.
-					if (report !== undefined) assert.ok(answer && report.includes(fenceUntrusted(answer)), "worker answer not delivered");
+					if (report !== undefined) {
+						// A settled blank review is malformed. Pi renders that body without a fence.
+						const emptyReview = name === "review" && (!answer || answer === "(no output)");
+						const delivered = emptyReview ? report.includes("\n(no output)") : answer && report.includes(fenceUntrusted(answer));
+						assert.ok(delivered, "worker answer not delivered");
+					}
 					return answer;
 				} finally {
 					active = undefined;

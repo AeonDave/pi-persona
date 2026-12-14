@@ -4,6 +4,82 @@ These checkout-only pilots use small, versioned local investigations. The [paire
 compares plain Pi with direct Persona. The recovery pilots compare ways to repeat interrupted work.
 They never run as part of normal Pi sessions.
 
+## Reviewer reliability
+
+```sh
+npm run evals -- --review                              # offline SDK smoke
+npm run evals -- --review --model openai/gpt-6.1-terra  # up to 32 billable requests
+npm run evals -- --review --model openai/gpt-6-luna     # another 32
+```
+
+Can a reviewer distinguish a sound decision from a plausible one? In
+`review-reliability-v7.2`, the [fixed cases](../scripts/lib/reviewer-cases.ts) specify
+both the verdict and the controlling rule **before** inference. The library amends a
+threshold; the garden retains an exception after an amendment. Neither museum proposal
+is valid (one gives the right time but cites the wrong rule). Both workshop options are
+valid. Picking one winner is not the task.
+
+Each request starts a fresh, tool-free delegate. It sees the rules, question and assigned
+proposals, not the key or previous reviews. The scripted controller alternates which
+format comes first. Within each format, each presentation occupies each of the four
+time slots once across the four cases. Each model sees the same eight proposals six ways:
+
+- **Solo:** eight separate requests. **AB / BA:** four requests per order, each showing
+  both proposals for a case. Compare verdicts by case and proposal, not line position.
+- **Plain:** check the decision **and** its citation; return only `APPROVE` or `REVISE`.
+  **Cited:** also return the applicable rule, even for a rejection, e.g. `REVISE [X9]`.
+  A correct verdict with the wrong rule fails. The report scores verdicts and rule IDs
+  separately; the primary error counts a wrong verdict first. A malformed response loses
+  the whole request and cannot enter an order comparison.
+
+Use the [same credential options](#run-the-paired-model-pilot) as the paired pilot.
+Live delegate pilots populate Pi's credential-filtered model list before dispatch.
+A first launch failed before inference because the registry only showed the scripted
+controller. No fallback was used. Exit `0` means all checks passed, `2` a completed
+matrix with errors in reviewer output, and `1` an execution failure. A completed blank
+review is malformed. A missing worker report stops the matrix. The offline provider
+exercises delivery and grading, not judgment.
+
+### Two live matrices · 2026-12-14
+
+The live runs used **v7 and v7.1**, not the current v7.2. Both alternated plain-first
+and cited-first by case but always scheduled solo A, solo B, AB, BA for the first format
+and the reverse for the second. This tied presentation order to format position.
+The v7.2 schedule above separates them; it has been checked **offline only**.
+
+Windows, Node 22.23.5, Pi 1.10.0, one sample per cell. Each score is out of **8**
+(four valid and four invalid), in **solo / AB / BA** order. These are repeated judgments
+of the same eight proposals, not independent samples. Flips count changed verdicts over
+comparable AB/BA proposals.
+
+| Version · OpenAI model | Plain | Cited (verdict + rule) | Flips plain / cited | Tokens | Catalog USD | Exit |
+|---|---|---|---|---:|---:|---:|
+| v7 · gpt-6-luna | 5 / 7 / 7 | 3 / 6 / 6 | 2/8 · 0/6 | 27,139 | 0.0028591 | 2 |
+| v7 · gpt-6.1-terra | 7 / 8 / 8 | 2 / 0 / 0 | 0/8 · none comparable | 27,244 | 0.0286040 | 2 |
+| v7.1 · gpt-6.1-terra | 8 / 8 / 8 | 8 / 8 / 8 | 0/8 · 0/8 | 27,648 | 0.0291520 | 0 |
+| v7.1 · gpt-6-luna | 6 / 7 / 8 | 8 / 7 / 7 | 1/8 · 0/8 | 27,520 | 0.0029024 | 2 |
+
+- **Format:** v7 lost 29/48 cited judgments to missing brackets (`APPROVE L4`).
+  For v7.1 we added only the sentence about literal square brackets and examples to
+  the cited prompt. Same cases, key and strict parser; no malformed answers on rerun.
+  The unchanged plain results also varied. This was a development rerun, not a holdout.
+- **Agreement:** in v7 both reviewers independently approved Monday in the solo plain
+  garden task. Wednesday was required. In v7.1 they disagreed on 3/24 plain verdicts:
+  Luna approved 2/12 invalid proposals and rejected 1/12 valid ones. Reversing the
+  garden pair coincided with one changed verdict. That alone cannot establish order bias.
+- **Evidence:** in v7.1 both models got all 24 cited verdicts right, but Luna twice
+  justified rejection with the new default G3 rather than the surviving exception G2,
+  in both pair orders. Checking only that a cited ID exists would miss both errors.
+- **Cost:** 128 SDK dispatches, 109,551 tokens, $0.0635175 estimated, not a bill.
+  For Terra's equally correct v7.1 cited reviews, solo used 7,004 tokens for eight
+  judgments, one paired order 3,620 for eight (875.5 vs 452.5 tokens per correct
+  judgment). Running both orders used 7,240 to check the same eight proposals twice.
+  Do not credit savings for lower-quality results.
+
+Keep review advisory. Before considering a runtime change, freeze the protocol and
+check new cases against an independent key, including cases where both reviewers
+might agree on the wrong answer.
+
 ## Handoff stress test
 
 ```sh
