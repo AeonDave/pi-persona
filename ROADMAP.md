@@ -22,19 +22,21 @@ zero and an operator accepting a deliverable are three different facts.
 
 ### What we have and what is missing
 
-The [December review baseline](https://github.com/AeonDave/pi-persona/actions/runs/49014445384)
-is commit `3007ccd9`, one change beyond 1.21.2. The runtime tests passed on Windows and Ubuntu.
-Those tests do not establish that orchestration beats plain Pi on task outcomes.
+The [December baseline](https://github.com/AeonDave/pi-persona/actions/runs/49014445384)
+is `3007ccd9`, one change beyond 1.21.2. The table describes the **development branch**,
+not the published package. [Branch CI](https://github.com/AeonDave/pi-persona/actions/runs/49386251134)
+passed on Windows and Ubuntu at `21ad4371`. That run predates the Exocom lock fix in `87273004`.
+Passing tests do not establish that orchestration beats plain Pi on task outcomes.
 
-| Track | In place | Next decision |
+| Track | Status on this branch | Decision |
 |---|---|---|
-| A · Verification evidence | Isolated Git changes, runtime command observations, session-owned result references. A text-only patch could pass a check on the unchanged checkout. | Which exact artifact was present at the check? What invalidates that evidence? |
-| B · Incremental work | Strategies, programmable `flow`, saved successful delegates, retained worktrees and report retrieval. | Continuing a worker is not resuming a workflow. Can a changed input invalidate only its dependents? |
-| C · Repair loops | Bounded `critic-loop`, explicit approval, last reviewed draft and unresolved critique, retry guards. | Did a revision close defects or just consume another round? |
-| D · Persona Evals | Unit, integration and live smoke tests, plus a paired [compaction pilot](docs/plans/2026-10-20-compaction-evaluation-proposal.md). | Which method delivers correct results at the lowest total cost, including failed attempts? |
-| E · Method choice | Direct work, delegate, council and flow, with model and provider pins. | When does an extra worker actually help? |
-| F · Context | Pi owns compaction. Persona restores a bounded supervisor snapshot. Mind selects scoped references and handoffs. | After a correction and a short “continue”, does the final artifact follow the current constraint? |
-| G · Operator view | F9, Intercom, Exocom and the optional Flow telemetry dashboard. | Can the operator see why a result needs attention without reading the whole transcript? |
+| A · Verification evidence | Worktree checks record the Git base and input/export patch hashes. Text-only proposals cannot pass verification. | Keep command success separate from artifact validity. |
+| B · Incremental work | Interrupted-session comparison complete. A saved delegate is not a saved workflow. | No automatic recovery or replay. |
+| C · Repair loops | `critic-loop` returns a structured outcome. The terminal archive retains execution status but not that outcome. | **Next: preserve the distinction after reopening a session.** |
+| D · Persona Evals | [Offline controls and opt-in live comparisons](docs/EVALS.md) are available in the checkout. | Add a case for a concrete failure, not another benchmark by default. |
+| E · Method choice | Direct work, delegate, council and flow remain operator-supervised. | No automatic method, model or provider changes. |
+| F · Context | Pi owns compaction. The bounded handoff was a fixture, not a general chat filter. | Keep Mind retrieval comparisons separate. Idle compaction remains blocked. |
+| G · Operator view | F9, Intercom, Exocom and optional Flow already expose work in progress. | Start with existing result reads. Do not add a dashboard or a second archive. |
 
 ### Recovery decision · 2026-12-14
 
@@ -47,92 +49,84 @@ citations separately, not adding persistent replay or treating a reviewer vote a
 
 ### Delivery order and decision gates
 
-**P0 — Fix the false green and establish a baseline (A, D).** Current development slice:
+**P0 — Complete on the development branch (A, D).**
 
-- [Worktree verification](docs/REFERENCE.md#verifying-isolated-changes) needs an actual patch
-  before and after the check. Preserve a proposed patch without applying it. Neither prose nor
-  files created solely by the check can replace the missing edit. Keep unverified proposals usable.
-- [Persona Evals](docs/EVALS.md) starts with one versioned investigation: original evidence,
-  a superseding source and insufficient evidence. Compare plain Pi with direct Persona using
-  the same model, task and limits. Offline controls test the scorer and wiring, not model quality.
-  Live trials require explicit opt-in and can incur charges. The [first run](docs/EVALS.md)
-  tied on quality (3/3 each); Persona used more tokens. Publish losses as well as wins.
-- Grow the corpus from failures: bug fixes with held-out tests, review with known false positives,
-  contradictory sources, incorrect approvals, compaction, interrupted branches, conflicting writes
-  and a simulated external action whose reply was lost. Keep held-out cases separate from tuning.
+- [Worktree verification](docs/REFERENCE.md#verifying-isolated-changes) requires an actual
+  patch before and after the check. A complete worker edit must survive. If the exported
+  patch differs, recheck it. An unchanged hash does not establish coverage, ignored-file
+  state or environment identity. No verification is automatically reused.
+- The [paired baseline](docs/EVALS.md#first-paired-run--2026-12-14) tied at 3/3 correct
+  for plain Pi and direct Persona; Persona used more tokens. The [evaluation guide](docs/EVALS.md)
+  records the controls, negative results, costs and limits. Offline trials check wiring,
+  not model quality. Live trials require explicit opt-in and can incur charges.
 
-**P1 — Tie evidence to an artifact before reusing anything (A, C).**
+**P1 — Next: keep the review outcome when a report is reopened (A, C, G).**
 
-- First slice: pin the Git base and compare input and exported patch SHA-256 values in the existing
-  verification report. Surface changes even in a short result listing. This compares snapshots,
-  not coverage, ignored files or environment. No automatic reuse follows from matching hashes.
-- Implemented in `critic-loop`: [structured review outcomes](docs/STRATEGIES.md) distinguish
-  approval, exhaustion, cancellation and an unverified result. This is not operator acceptance.
-- Next: preserve which check, inputs and reviewer informed a
-  decision. Distinguish accepted, needs revision, blocked, exhausted, unverified and stale only
-  where the producer can establish the distinction. Never infer approval from text markers.
-- [Offline repair controls](docs/EVALS.md) track open, added, fixed and reopened findings.
-  Two identical rejected drafts were followed by a valid third draft in a controlled trial.
-  Do not auto-stop on repeated text. Test stronger evidence or a supervisor decision before
-  adopting a progress rule. Keep explicit approval and cancellation. No mandatory LLM judge.
+An operator reading a saved report should be able to distinguish an exhausted loop
+from an unverified review without parsing error messages. In an offline check at
+`87273004`, a one-round `critic-loop` with scripted workers was saved through
+`SessionResults` and reopened with Pi's native session manager. The error messages
+survived, but the archive kept no structured review outcome or round count.
 
-**P2 — Demonstrate selective recovery (B, F, G), conditional on P1 and measurements.**
+| One-round case | Strategy outcome | Archived execution status |
+|---|---|---|
+| Explicit approval | `approved` | `done` |
+| Revision requested at the limit | `exhausted` | `failed` |
+| Missing critic stance | `unverified` | `failed` |
+| Aborted critic | `cancelled` | `stopped` |
 
-1. [Two-source pilot](docs/EVALS.md#evidence-invalidation): five offline trials from one
-   interrupted checkpoint distinguish a stale citation from a changed answer under the
-   same ID. All 15 reports were correct. Restart, prefix and selective took 20, 17 and
-   14 post-stop steps respectively, with fresh synthesis and review every time. These
-   are fixture steps, not token savings. The pilot crosses a process boundary, checks
-   missing, duplicate and damaged evidence and models revoked access. It does not resume
-   a Pi session.
-   [Worker pilot](docs/EVALS.md#pi-worker-recovery): a separate SDK trial aborted a supervisor
-   turn and forked its saved session. Revoking Pi read or delegation access in separate forks
-   prevented worker dispatch. Across three live source conditions all nine reports were correct.
-   Selective beat prefix only when the first record changed. Including setup, worker token use
-   then dropped from 4,203 to 3,509. The supervisor was scripted.
-   [Document pilot](docs/EVALS.md#document-recovery-with-supervisor-usage): two models,
-   four changes including a shared dependency, 24 correct drafts, 22 accepted, no stale
-   reuse in 14 reused findings. Planning and synthesis used 86% of post-stop tokens.
-   [Context pilot](docs/EVALS.md#context-before-supervision): on matched inputs, a bounded
-   evidence handoff and a manual Pi summary both retained a corrected user rule. The handoff
-   used fewer tokens without a summary call. All 24 reports were correct; eight were rejected
-   by the reviewer. Keep this experiment out of normal sessions.
-   [Handoff stress test](docs/EVALS.md#handoff-stress-test): later defaults must not erase
-   a sealed-item exception. A missing record triggered one host read; a missing or denied
-   original blocked work. Model-authored citations and a prompt revision produced false
-   approvals. Binding the source revision in code instead gave eight correct decisions on
-   the two refined cases. The short packet used 62.6% fewer tokens including review.
-   [Frozen check](docs/EVALS.md#frozen-handoff-check): eight correct decisions on
-   two new cases, only five accepted. One reviewer approved three incorrect alternatives,
-   including two with full history.
-   [Reviewer reliability](docs/EVALS.md#reviewer-reliability): both models approved the
-   same wrong answer in a solo review. After clarifying citation syntax, all 48 cited
-   verdicts were correct, but two relied on the wrong rule.
-   [Frozen reviewer check](docs/EVALS.md#frozen-reviewer-check): on four new cases,
-   Terra scored 48/48 and Luna 46/48. Luna approved the right color with the wrong
-   citation and the wrong color with the right citation. Keep review advisory.
-   The [session comparison](docs/EVALS.md#interrupted-pi-sessions-decision) closes this
-   experiment. No automatic filtering or persistence on this evidence.
-2. **Outside this pilot:** inspectable saved workflows and bounded, session-owned checkpoints for
-   explicit dependencies. Revalidate grants, contract, inputs, configuration and freshness.
-   Unknown means recompute or ask, not trust. Do not replay arbitrary JavaScript or shell effects.
-   Respect user stop. Reconcile uncertain external actions read-only before any authorized retry.
-   A local journal cannot guarantee exactly-once publication.
-3. Compare Mind's current retrieval with a compact active-task reference at equal budget. Score
-   missed constraints, wrong recalls and compliance in the output, including negation and corrections.
-   Do not add a transcript store, vector database or second compactor without evidence.
-4. Show stale conclusions, dependencies, verification status, required decisions and saved work
-   through existing F9 and Flow surfaces. Persona owns execution facts, Mind owns knowledge,
-   Flow projects [privacy-preserving telemetry](docs/TELEMETRY.md). No raw prompts, paths,
-   commands or worker output in telemetry. No new daemon or dashboard as source of truth.
+Acceptance checks for this one change:
 
-**P3 — Choose less work (D, E).** Compare direct, read-only delegation, independent review,
-council, Mind and workflow variants on paired tasks. Vary one factor at a time. Report false
-accepts and false rejections with denominators, errors, repeatability, p50/p95 latency, human
-interventions, tokens, cache use, duplicated work and total cost per correct accepted result.
-Unknown cost is not free; no accepted results means the ratio is undefined. Test cache sharing
-only across compatible contexts. Start with observations, then suggestions if held-out results
-justify them. Never silently change provider, billing, model pins or permissions.
+1. Reproduce the four cases in [terminal-result tests](test/integration/terminal-results.test.ts).
+   Keep execution status separate. Review approval is not operator acceptance.
+2. Carry only the outcome and round count set by the [strategy](src/orchestration/strategies/critic-loop.ts)
+   through [capture](src/extension/results.ts) and the existing
+   [result record](src/results/record.ts). Never promote a worker's status, an agent
+   name or prose into trusted evidence. No arbitrary structured payloads.
+3. Verify that Intercom listings and paged reads agree before and after reopening,
+   including a truncated body. Older records and unrelated results have no inferred
+   verdict. Preserve storage limits, owner checks, fencing and usage accounting.
+   No new tool, archive, model call or wake.
+
+Later, link the exact check, inputs and reviewer to a decision only where the producer
+can establish them. The [repair controls](docs/EVALS.md#two-source-recovery-experiment)
+show why identical rejected drafts do not justify stopping: a third draft succeeded.
+Keep explicit approval and cancellation; no mandatory model judge.
+
+**P2 — Recovery pilot closed; other items are candidates (B, F, G).**
+
+- [Offline invalidation](docs/EVALS.md#evidence-invalidation) separated stale citations
+  from changed claims. The [worker](docs/EVALS.md#pi-worker-recovery) and
+  [document](docs/EVALS.md#document-recovery-with-supervisor-usage) pilots tested
+  interrupted sessions, revoked grants and shared dependencies. The
+  [final comparison](docs/EVALS.md#interrupted-pi-sessions-decision) supports the
+  no-rollout decision above. Do not reopen this as a feature by default.
+- [Context comparisons](docs/EVALS.md#context-before-supervision) and the
+  [handoff stress test](docs/EVALS.md#handoff-stress-test) used explicitly labelled
+  inputs. The [frozen handoff](docs/EVALS.md#frozen-handoff-check) and
+  [reviewer checks](docs/EVALS.md#frozen-reviewer-check) exposed incorrect approvals,
+  including one with the right citation. Keep review advisory.
+- Any future checkpoint design must revalidate grants, contract, inputs, configuration
+  and freshness. Unknown means recompute or ask. Respect stop; do not replay arbitrary
+  JavaScript or shell effects. Reconcile uncertain external actions read-only before
+  any authorized retry. A local journal cannot guarantee exactly-once publication.
+- Mind: compare retrieval with a compact active-task reference at equal budget. Score
+  missed constraints, wrong recalls and compliance after negation and corrections.
+  No transcript store, vector database or second compactor without evidence.
+- Persona owns execution facts; Mind owns knowledge. Use existing F9 and Flow surfaces
+  for verified dependencies, stale work and decisions. Flow projects only
+  [privacy-preserving telemetry](docs/TELEMETRY.md), never raw prompts, paths,
+  commands or worker output. No new daemon or dashboard as source of truth.
+
+**P3 — Conditional: choose less work (D, E).** Compare direct work, delegation,
+review, council, Mind and workflow variants only for a named decision. Keep held-out
+cases separate from tuning. Useful controls include conflicting writes, a bug fix with
+unseen tests and an external action whose reply was lost. Report false accepts and
+rejections with denominators, repeatability, p50/p95 latency, human interventions,
+tokens, cache use, duplicated work and total cost per correct accepted result.
+Unknown cost is not free; no accepted results means the ratio is undefined. Test cache
+sharing only across compatible contexts. Start with observations, then suggestions if
+held-out results justify them. Never silently change provider, billing, model pins or permissions.
 
 ### Design references, not performance promises
 
@@ -220,8 +214,10 @@ Files: `stream.ts`, `async.ts`, `inproc.ts`, `child.ts`, `adapter.ts`, `sdk.ts`,
 
 ## Earlier integration plans — permission integration & companion ecosystem
 
-These are proposals from the 1.18 planning cycle, not a list of shipped features or part of P0–P3.
-Operator-selected policy stays independent of persona identity; the examples below are design notes.
+These are historical proposals from the 1.18 planning cycle, not shipped features or
+part of P0–P3. The old priority labels below apply only to that cycle. The examples of
+persona-based grants and output modes are **not current requirements**. Any access
+profile must be selected independently of persona identity.
 
 ### 🔒 1. `pi-persona-policy` adapter — `@gotgenes/pi-permission-system` integration
 
@@ -394,7 +390,7 @@ No code changes planned until the audit completes.
 | **Native idle compaction** | Authorized defaults: off, 15 minutes idle, context above 40%, one attempt per idle episode. Implementation restored behind an explicit host qualification block; settings disclose unavailability. [Policy and admission checks](docs/plans/2026-10-20-compaction-evaluation-proposal.md#authorized-idle-timing-and-failed-admission-gate) | Activation blocked: overlapping manual compaction corrupts controller cleanup (Pi 1.4.0 through 1.10.0) ([reproduction and tested fix](https://github.com/earendil-works/pi/issues/7738#issuecomment-6436968518)). No environment or saved-setting bypass; unlock only after supported-host qualification |
 | **Compaction outcome evaluation** | The supervisor checkpoint is implemented. The [open proposal](docs/plans/2026-10-20-compaction-evaluation-proposal.md) describes how to compare task outcomes and costs after repeated compactions. | Comparative evaluation and custom summaries await separate authorization |
 | **Token-budget alerting** | Operator-visible warning when a child approaches its token budget | Low |
-| **Permission system built-in presets** | Ship `permission:` blocks in bundled persona seed files | Blocked on `pi-persona-policy` |
+| **Permission system presets** | Operator-selected profiles, independent of bundled personas | Earlier proposal, not scheduled |
 
 ---
 
