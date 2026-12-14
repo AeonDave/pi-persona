@@ -403,31 +403,55 @@ This is neither crash recovery nor automatic persistence of `flow`.
 npm run evals -- --recovery
 ```
 
-This offline experiment (`locker-recovery-v2`) uses two temporary source files, a real Node
-child process for each stage and the strategy SDK's `critic-loop` with deterministic workers.
-No provider requests. The writer saves two findings and deliberately exits with code 75
-before synthesis. The parent changes the red record from R1 to R2. A fresh reader checks
-the fixture grants before opening the checkpoint, checks its SHA-256 against the writer's
-receipt and compares each finding against the current source, key and fixture version.
+The offline `locker-invalidation-v8` pilot uses two temporary files, real Node processes
+and the strategy SDK's `critic-loop` with deterministic workers. There are no provider
+requests. The writer saves `red=7 [R1]` and `blue=4 [B1]`, then deliberately exits
+with code 75 before synthesis. Five independent trials start from **that same
+checkpoint**, not from the previous trial's result.
 
-A missing, duplicate or mismatched finding needs recomputation. A denied fixture grant stops
-the preview instead. A missing or corrupt checkpoint file fails the experiment. These checks
-exercise a controlled handoff, not authentication, Pi permissions or crash recovery. The parent
-remains alive, and the checkpoint is deleted with the disposable directory.
+A fresh reader checks the simulated grants before opening the checkpoint, checks its
+SHA-256 against the writer's receipt and reads both current sources. A saved finding
+must match the source content, key, claim and snapshot format. A missing, duplicate
+or mismatched finding needs recomputation. A denied grant stops the preview; a missing
+or altered checkpoint file fails the experiment. The parent stays alive and removes
+the temporary directory afterwards. These are fixture checks, not authentication,
+real Pi permissions or crash recovery.
 
-| Method | Steps after the change | Expected cost in fixture steps |
-|---|---|---:|
-| Restart | red, blue, synthesis, review | 4 |
-| Prefix (reuse only until first changed input) | red, blue, synthesis, review | 4 |
-| Selective | red, synthesis, review | 3 |
+### Evidence invalidation
 
-The report counts analysis, synthesis and review, not the file reads needed to check freshness.
-One avoided analysis is **not** a 25% saving in provider costs. This ordering deliberately tests where prefix reuse loses;
-if the second input alone changes, the first is reusable under either policy.
+`stale` identifies work affected by a source change, not necessarily a wrong answer.
+`priorDefects` separately grades the two captured claims and citations against the
+current answer key. With `R2: 7`, locker 7 is still correct but the old citation is
+not. With `R1: 9`, the ID still matches but the old locker number is wrong. In both
+cases the red finding must be checked again. The selective run's `findings` show the
+claim, digest and origin (`checkpoint` or `analysis`) actually used for synthesis.
 
-A hand-written answer key checks both claims and citations. A separate exact comparison checks the final report. A wrong answer, redundant analysis,
-missing review or unexpected call order fails the experiment. Each round tracks open, added,
-fixed and reopened defect IDs. The report includes five scripted controls:
+| Trial | Current record changed | Defect in the original findings | Reusable | Restart / prefix / selective steps |
+|---|---|---|---|---|
+| `none` | Neither | None | Both | 4 / 2 / 2 |
+| `citation` | Red → R2: 7 | Red citation | Blue | 4 / 4 / 3 |
+| `claim` | Red → R1: 9 | Red conclusion | Blue | 4 / 4 / 3 |
+| `both` | Red → R2: 9 | Red conclusion and citation | Blue | 4 / 4 / 3 |
+| `second` | Blue → B2: 6 | Blue conclusion and citation | Red | 4 / 3 / 3 |
+
+On 2026-12-14 all 15 reports matched the independent key. Restart reran both analyses.
+Prefix kept only findings before the first changed source in red–blue order. Selective
+kept either independent finding if still valid. Every method ran synthesis and review
+anew, even without a change. The five trials took **20 / 17 / 14** post-stop steps
+respectively. `savedSteps` compares the recorded calls in each trial. The six steps
+saved over restart and three over prefix were analyses, not skipped reviews. These
+counts exclude initial capture, process and file I/O, freshness checks and separate
+repair controls. They do not measure time, tokens or monetary savings.
+
+An intact digest can also describe an incorrect claim. A negative test supplies an
+incorrect blue finding with an intact receipt. Restart corrects it, but selective
+synthesis must deliver the supplied error to review and fail, not silently repeat
+the blue analysis. The deterministic reviewer checks drafts against a hand-written
+key. A separate exact comparison checks the final report and call order. A wrong
+answer, redundant analysis or missing review fails the experiment.
+
+The following controls use the `both` trial. Each round tracks open, added, fixed
+and reopened defect IDs:
 
 | Control | Expected observation |
 |---|---|

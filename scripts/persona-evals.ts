@@ -177,7 +177,7 @@ export function exitCode(report: Awaited<ReturnType<typeof evaluate>>): number {
 if (import.meta.main) {
 	try {
 		const args = process.argv.slice(2);
-		if (args.length === 1 && args[0] === "--help") console.log(`${USAGE}\nDefault: local SDK smoke. --recovery: offline two-source experiment. --workers: Pi worker sessions. --documents: metered planning and synthesis. --context: compare full history, native summary and handoff. --handoff: multi-turn exception and evidence controls. --review: solo and paired review, with and without clause IDs. --model opts into billable provider inference.\nPi may refresh an explicit auth file in place.`);
+		if (args.length === 1 && args[0] === "--help") console.log(`${USAGE}\nDefault: local SDK smoke. --recovery: offline claim and citation changes from one checkpoint. --workers: Pi worker sessions. --documents: metered planning and synthesis. --context: compare full history, native summary and handoff. --handoff: multi-turn exception and evidence controls. --review: solo and paired review, with and without clause IDs. --model opts into billable provider inference.\nPi may refresh an explicit auth file in place.`);
 		else if (args.length === 1 && args[0] === "--recovery") {
 			const { recoveryEval } = await import("./lib/recovery-eval.ts");
 			console.log(JSON.stringify(await recoveryEval(), null, 2));

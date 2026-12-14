@@ -69,10 +69,13 @@ Those tests do not establish that orchestration beats plain Pi on task outcomes.
 
 **P2 — Demonstrate selective recovery (B, F, G), conditional on P1 and measurements.**
 
-1. [Two-source pilot](docs/EVALS.md) implemented offline. When the first source changed, selective
-   recovery kept the other analysis and ran three steps versus four for restart and prefix replay.
-   The pilot now crosses a process boundary with temporary files. It checks stale, missing,
-   duplicate and damaged evidence and models revoked access. It does not resume a Pi session.
+1. [Two-source pilot](docs/EVALS.md#evidence-invalidation): five offline trials from one
+   interrupted checkpoint distinguish a stale citation from a changed answer under the
+   same ID. All 15 reports were correct. Restart, prefix and selective took 20, 17 and
+   14 post-stop steps respectively, with fresh synthesis and review every time. These
+   are fixture steps, not token savings. The pilot crosses a process boundary, checks
+   missing, duplicate and damaged evidence and models revoked access. It does not resume
+   a Pi session.
    [Worker pilot](docs/EVALS.md#pi-worker-recovery): a separate SDK trial aborted a supervisor
    turn and forked its saved session. Revoking Pi read or delegation access in separate forks
    prevented worker dispatch. Across three live source conditions all nine reports were correct.
@@ -99,9 +102,9 @@ Those tests do not establish that orchestration beats plain Pi on task outcomes.
    [Frozen reviewer check](docs/EVALS.md#frozen-reviewer-check): on four new cases,
    Terra scored 48/48 and Luna 46/48. Luna approved the right color with the wrong
    citation and the wrong color with the right citation. Keep review advisory.
-   Next gate: change a source and distinguish a superseded citation with an unchanged
-   answer from a changed answer under the same rule ID. Show what must be rechecked
-   and what remains valid. No automatic filtering or persistence on this evidence.
+   Next gate: repeat the separate citation and conclusion changes in an interrupted
+   Pi session, measuring work saved at equal quality with the supervisor included.
+   No automatic filtering or persistence on this evidence.
 2. Only then consider inspectable saved workflows and bounded, session-owned checkpoints for
    explicit dependencies. Revalidate grants, contract, inputs, configuration and freshness.
    Unknown means recompute or ask, not trust. Do not replay arbitrary JavaScript or shell effects.

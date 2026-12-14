@@ -14,6 +14,8 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   with offline scorer controls, an opt-in comparison against plain Pi and a two-source
   recovery experiment (`npm run evals -- --recovery`). The experiment checks a temporary
   cross-process handoff, reopened defects and the cost of stopping a repair too early.
+  Five trials from one checkpoint distinguish changed conclusions from stale citations
+  and report which findings were reused and how many analysis steps were avoided.
   `npm run evals -- --workers` compares recovery policies in fresh Pi forks after a controlled
   interruption. `--documents` measures supervisor planning, synthesis, worker usage and
   stale reuse on two related documents. Evals keeps partial usage on failure and separates

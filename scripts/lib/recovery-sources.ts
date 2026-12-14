@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import { runQualificationProcess } from "./package-qualification-process.ts";
 import { qualificationEnv } from "./package-qualification.ts";
 
-export const suite = "locker-recovery-v2";
+// Shared snapshot format, independent of the experiment using it.
+const checkpointFormat = "locker-recovery-v2";
 export const keys = ["red", "blue"] as const;
 type Key = typeof keys[number];
 type Sources = Readonly<Record<Key, string>>;
@@ -22,7 +23,7 @@ export function readClaim(key: Key, source: string) {
 }
 
 function identity(key: Key, source: string, claim: string) {
-	return sha(JSON.stringify([suite, key, source, claim]));
+	return sha(JSON.stringify([checkpointFormat, key, source, claim]));
 }
 
 export function snapshot(key: Key, source: string, claim = readClaim(key, source)) {
@@ -62,8 +63,10 @@ async function restore(expected: string | undefined, grants: string[]) {
 	assert.equal(sha(data), expected, "checkpoint changed after writer exit");
 	const { writerPid, rows }: { writerPid: number; rows: ReturnType<typeof snapshot>[] } = JSON.parse(data);
 	const current = { red: await readFile("red", "utf8"), blue: await readFile("blue", "utf8") };
-	return { writerPid, readerPid: process.pid, current, ...preview(rows, current, allowed) };
+	return { writerPid, readerPid: process.pid, captured: rows, current, ...preview(rows, current, allowed) };
 }
+
+export type SourcePlan = Awaited<ReturnType<typeof restore>>;
 
 if (import.meta.main) {
 	const [stage, expected, ...grants] = process.argv.slice(2);
@@ -85,17 +88,26 @@ export function sourceStage(dir: string, stage: "capture" | "preview", ...args: 
 		{ cwd: dir, env: qualificationEnv(process.env, dir), timeoutMs: 30_000 });
 }
 
-export async function interruptedSources(original: Sources, newRed: string) {
+/** Each counterfactual starts from the same sealed checkpoint, never the previous trial. */
+export async function interruptedSources(original: Sources, variants: readonly Sources[]) {
 	const dir = await mkdtemp(join(tmpdir(), "pi-persona-locker-"));
 	try {
 		for (const key of keys) await writeFile(join(dir, key), original[key]);
 		const child = await sourceStage(dir, "capture");
 		assert.equal(child.code, paused, child.stderr);
-		await writeFile(join(dir, "red"), newRed);
-		const reader = await sourceStage(dir, "preview", child.stdout.trim(), ...keys);
-		assert.equal(reader.code, 0, reader.stderr);
-		const plan: Awaited<ReturnType<typeof restore>> = JSON.parse(reader.stdout);
-		return { ...plan, exitCode: child.code };
+		const digest = child.stdout.trim();
+		const plans: SourcePlan[] = [];
+		for (const variant of variants) {
+			for (const key of keys) await writeFile(join(dir, key), variant[key]);
+			const reader = await sourceStage(dir, "preview", digest, ...keys);
+			assert.equal(reader.code, 0, reader.stderr);
+			const plan: SourcePlan = JSON.parse(reader.stdout);
+			assert.deepEqual(plan.current, variant);
+			plans.push(plan);
+		}
+		assert.ok(plans[0], "no recovery variants");
+		const { writerPid, captured: findings } = plans[0];
+		return { checkpoint: { writerPid, exitCode: child.code, digest, findings }, plans };
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}

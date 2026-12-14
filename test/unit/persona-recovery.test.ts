@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { keys, preview, snapshot, sourceStage } from "../../scripts/lib/recovery-sources.ts";
-import { assertRecovery, recoveryEval, review } from "../../scripts/lib/recovery-eval.ts";
+import { assertRecovery, recoveryEval, review, runPolicy } from "../../scripts/lib/recovery-eval.ts";
 
 let run: ReturnType<typeof recoveryEval>;
 const experiment = () => run ??= recoveryEval();
@@ -52,39 +53,84 @@ test("a fresh process checks access before opening a missing checkpoint and reje
 	} finally { await rm(dir, { recursive: true, force: true }); }
 });
 
+const updated = "red=9 [R2]\nblue=4 [B1]";
+
 test("the independent reviewer rejects wrong conclusions, stale citations and extra claims", () => {
-	assert.deepEqual(review("red=9 [R2]\nblue=4 [B1]"), []);
-	assert.deepEqual(review("red=7 [R2]\nblue=4 [B1]"), ["red:claim"]);
-	assert.deepEqual(review("red=9 [R1]\nblue=4 [B1]"), ["red:citation"]);
-	assert.deepEqual(review("red=9 [R2]\nblue=8 [B0]"), ["blue:claim", "blue:citation"]);
-	assert.deepEqual(review("red=9 [R2]\nblue=4 [B1]\nred=7 [R1]"), ["format"]);
+	assert.deepEqual(review(updated, updated), []);
+	assert.deepEqual(review("red=7 [R2]\nblue=4 [B1]", updated), ["red:claim"]);
+	assert.deepEqual(review("red=9 [R1]\nblue=4 [B1]", updated), ["red:citation"]);
+	assert.deepEqual(review("red=9 [R2]\nblue=8 [B0]", updated), ["blue:claim", "blue:citation"]);
+	assert.deepEqual(review(updated + "\nred=7 [R1]", updated), ["format"]);
 });
 
-test("changing the first input preserves only the independent branch and saves one measured step", async () => {
+test("a fresh digest cannot rescue an incorrect finding or hide a synthesis that bypassed it", async () => {
+	const now = { ...current, red: "R2: 9" };
+	const wrong = snapshot("blue", current.blue, "blue=8 [B1]");
+	const captured = [red, wrong];
+	const { saved } = preview(captured, now, allowed);
+	assert.deepEqual(saved, { blue: wrong.claim }, "the digest establishes provenance, not truth");
+	const plan = { current: now, captured, saved };
+	const { result: restart } = await runPolicy("restart", plan, updated);
+	assertRecovery(restart, updated, ["red", "blue"]);
+	const { result, findings } = await runPolicy("selective", plan, updated);
+	assert.deepEqual(findings[1], { ...wrong, origin: "checkpoint" });
+	assert.deepEqual(result.calls, ["red", "synthesis", "review", "synthesis", "review"]);
+	assert.deepEqual(result.rounds[0]?.open, ["blue:claim"]);
+	assert.equal(result.status, "exhausted");
+	assert.equal(result.ok, false);
+	assert.ok(result.output.startsWith("red=9 [R2]\nblue=8 [B1]\n"));
+	assert.throws(() => assertRecovery(result, updated, ["red"]), /invalid recovery/);
+});
+
+test("one interrupted checkpoint separates stale citations, changed conclusions and valid work", async () => {
 	const report = await experiment();
-	assert.equal(report.suite, "locker-recovery-v2");
+	assert.equal(report.suite, "locker-invalidation-v8");
 	assert.equal(report.checkpoint.exitCode, 75);
 	assert.ok(Number.isSafeInteger(report.checkpoint.writerPid));
 	assert.notEqual(report.checkpoint.writerPid, process.pid);
-	assert.ok(Number.isSafeInteger(report.checkpoint.readerPid));
-	assert.notEqual(report.checkpoint.readerPid, process.pid);
-	assert.deepEqual(report.checkpoint.reusable, ["blue"]);
-	assert.deepEqual(report.stale, ["red", "synthesis", "review"]);
-	assert.deepEqual(report.restart.calls, ["red", "blue", "synthesis", "review"]);
-	assert.deepEqual(report.prefix.calls, report.restart.calls);
-	assert.deepEqual(report.selective.calls, ["red", "synthesis", "review"]);
-	assert.equal(report.savedSteps, 1);
-	for (const run of [report.restart, report.prefix, report.selective]) {
-		assert.equal(run.status, "approved");
-		assert.equal(run.output, "red=9 [R2]\nblue=4 [B1]");
+	const receipt = JSON.stringify({ writerPid: report.checkpoint.writerPid, rows: [red, blue] });
+	assert.equal(report.checkpoint.digest, createHash("sha256").update(receipt).digest("hex"));
+	assert.deepEqual(report.checkpoint.findings, [red, blue]);
+	assert.deepEqual(report.trials.map(t => t.change), ["none", "citation", "claim", "both", "second"]);
+	const expected = [
+		["red=7 [R1]\nblue=4 [B1]", [], ["red", "blue"], [], []],
+		["red=7 [R2]\nblue=4 [B1]", ["red:citation"], ["blue"], ["red", "blue"], ["red"]],
+		["red=9 [R1]\nblue=4 [B1]", ["red:claim"], ["blue"], ["red", "blue"], ["red"]],
+		[updated, ["red:claim", "red:citation"], ["blue"], ["red", "blue"], ["red"]],
+		["red=7 [R1]\nblue=6 [B2]", ["blue:claim", "blue:citation"], ["red"], ["blue"], ["blue"]],
+	] as const;
+	for (const [i, trial] of report.trials.entries()) {
+		const [output, defects, reusable, prefix, selective] = expected[i]!;
+		assert.ok(Number.isSafeInteger(trial.readerPid));
+		assert.notEqual(trial.readerPid, process.pid);
+		assert.deepEqual(trial.reusable, reusable);
+		assert.deepEqual(trial.stale, selective.length ? [...selective, "synthesis", "review"] : []);
+		assert.deepEqual(trial.priorDefects, defects);
+		assert.deepEqual(trial.restart.calls, ["red", "blue", "synthesis", "review"]);
+		assert.deepEqual(trial.prefix.calls, [...prefix, "synthesis", "review"]);
+		assert.deepEqual(trial.selective.calls, [...selective, "synthesis", "review"]);
+		assert.deepEqual(trial.savedSteps, { vsRestart: 2 - selective.length, vsPrefix: prefix.length - selective.length });
+		for (const run of [trial.restart, trial.prefix, trial.selective]) {
+			assert.equal(run.status, "approved");
+			assert.equal(run.output, output);
+		}
+		assert.deepEqual(trial.findings.map(row => row.key), keys);
+		for (const [j, { origin, ...finding }] of trial.findings.entries()) {
+			const reused: boolean = reusable.some(key => key === finding.key);
+			assert.equal(origin, reused ? "checkpoint" : "analysis");
+			assert.equal(finding.digest === report.checkpoint.findings[j]?.digest, reused);
+			assert.deepEqual(finding, snapshot(finding.key, trial.current[finding.key], output.split("\n")[j]!));
+		}
 	}
 });
 
 test("a passing answer cannot hide stale input, redundant work or a missing review", async () => {
-	const { selective } = await experiment();
-	assert.throws(() => assertRecovery({ ...selective, output: "red=7 [R1]\nblue=4 [B1]" }, true), /invalid recovery/);
-	for (const calls of [["red", "blue", "synthesis", "review"], ["red", "review"], ["red", "synthesis"]]) {
-		assert.throws(() => assertRecovery({ ...selective, calls }, true), /unexpected calls/);
+	const { selective } = (await experiment()).trials.find(t => t.change === "both")!;
+	for (const output of ["red=7 [R2]\nblue=4 [B1]", "red=9 [R1]\nblue=4 [B1]"]) {
+		assert.throws(() => assertRecovery({ ...selective, output }, updated, ["red"]), /invalid recovery/);
+	}
+	for (const calls of [["red", "blue", "synthesis", "review"], ["red", "review"], ["red", "synthesis"], ["synthesis", "review"]]) {
+		assert.throws(() => assertRecovery({ ...selective, calls }, updated, ["red"]), /unexpected calls/);
 	}
 });
 
