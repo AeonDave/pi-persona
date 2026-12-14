@@ -95,10 +95,13 @@ Those tests do not establish that orchestration beats plain Pi on task outcomes.
    including two with full history.
    [Reviewer reliability](docs/EVALS.md#reviewer-reliability): both models approved the
    same wrong answer in a solo review. After clarifying citation syntax, all 48 cited
-   verdicts were correct, but two relied on the wrong rule. The revised v7.2 schedule
-   separates format and presentation order and has only run offline. Next gate: freeze it
-   and repeat on unseen cases with an independent key. Agreement alone is not evidence
-   of correctness. No automatic filtering or persistence on this evidence.
+   verdicts were correct, but two relied on the wrong rule.
+   [Frozen reviewer check](docs/EVALS.md#frozen-reviewer-check): on four new cases,
+   Terra scored 48/48 and Luna 46/48. Luna approved the right color with the wrong
+   citation and the wrong color with the right citation. Keep review advisory.
+   Next gate: change a source and distinguish a superseded citation with an unchanged
+   answer from a changed answer under the same rule ID. Show what must be rechecked
+   and what remains valid. No automatic filtering or persistence on this evidence.
 2. Only then consider inspectable saved workflows and bounded, session-owned checkpoints for
    explicit dependencies. Revalidate grants, contract, inputs, configuration and freshness.
    Unknown means recompute or ask, not trust. Do not replay arbitrary JavaScript or shell effects.

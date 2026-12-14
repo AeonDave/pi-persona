@@ -42,10 +42,10 @@ exercises delivery and grading, not judgment.
 
 ### Two live matrices · 2026-12-14
 
-The live runs used **v7 and v7.1**, not the current v7.2. Both alternated plain-first
+The development runs used **v7 and v7.1**. Both alternated plain-first
 and cited-first by case but always scheduled solo A, solo B, AB, BA for the first format
 and the reverse for the second. This tied presentation order to format position.
-The v7.2 schedule above separates them; it has been checked **offline only**.
+The v7.2 schedule separates them; the [frozen check](#frozen-reviewer-check) uses new cases.
 
 Windows, Node 22.23.5, Pi 1.10.0, one sample per cell. Each score is out of **8**
 (four valid and four invalid), in **solo / AB / BA** order. These are repeated judgments
@@ -76,9 +76,49 @@ comparable AB/BA proposals.
   judgment). Running both orders used 7,240 to check the same eight proposals twice.
   Do not credit savings for lower-quality results.
 
-Keep review advisory. Before considering a runtime change, freeze the protocol and
-check new cases against an independent key, including cases where both reviewers
-might agree on the wrong answer.
+### Frozen reviewer check
+
+On 2026-12-14 we froze v7.2 at `dcdef821`. Two tool-free sessions of
+`openai/gpt-6.2-sol` supplied four new synthetic cases and their keys. We checked
+the keys against the rules before running either reviewer. Only the case array
+changed in an isolated copy. No prompt tuning, retries or changes to grading.
+
+| OpenAI model | Plain solo / AB / BA | Cited solo / AB / BA | False approvals | False rejections | Tokens | Catalog USD | Exit |
+|---|---|---|---:|---:|---:|---:|---:|
+| gpt-6-luna | 8 / 8 / 7 | 7 / 8 / 8 | 2/24 | 0/24 | 28,404 | 0.0029908 | 2 |
+| gpt-6.1-terra | 8 / 8 / 8 | 8 / 8 / 8 | 0/24 | 0/24 | 28,500 | 0.0300040 | 0 |
+
+Scores are out of eight per presentation. Across 64 requests (56,904 tokens,
+$0.0329948 estimated), the models disagreed on two of 48 matched judgments.
+Both disagreements were false approvals by Luna on the Lark printing task.
+On review-edition covers, P2 requires blue for Lark, P3 for **Finch**.
+
+- **Right color, wrong source:** Luna rejected “blue [P3]” in plain AB but
+  approved it in BA. This was the only verdict flip; it does not prove order bias.
+- **Wrong color, right source:** in a cited solo review Luna returned
+  `APPROVE [P2]` for “gray [P2]”. Both reviewers named the correct rule in all
+  48 cited judgments combined. Even a correct rule ID did not guarantee that the
+  verdict followed the rule.
+
+The credit threshold, festival gate and loan options passed every presentation.
+Neither model produced a malformed response. There was no shared wrong verdict
+here, but the shared error in v7 still rules out treating agreement as proof.
+These are repeated observations on eight proposals from one synthetic set, not
+independent estimates of model reliability.
+
+Terra got all eight cited judgments right in each presentation. Solo used 7,188
+tokens, one paired order 3,741 (48% fewer). Running both orders to check for
+flips cost 7,482 tokens (4% more than solo). Keep review advisory. Next, test
+whether changing a source invalidates the citation, the conclusion or both.
+
+[Cases, fixed key and all 64 responses](reviews/2026-12-14-reviewer-holdout.json)
+are in request order per model. A and B index the first and second proposal;
+each response line follows the indicated order. To replay, use a separate copy
+of `dcdef821` with its locked dependencies. In `scripts/lib/reviewer-cases.ts`
+replace only the `cases` array literal with `JSON.stringify(record.cases, null, "\t")`,
+where `record` is the parsed JSON above. Keep the semicolon and LF line endings. Compare the module SHA-256 with `fixtureModuleSha256`
+and use the commands above. The ordinary `--review` command still uses the
+development cases. Live replay costs money and may give different answers.
 
 ## Handoff stress test
 
