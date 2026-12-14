@@ -110,6 +110,7 @@ export class SessionResults {
 				...(result.modelUsed ? { model: result.modelUsed.slice(0, 512) } : {}),
 				...(result.thinkingRequested ? { thinkingRequested: result.thinkingRequested } : {}),
 				...(result.thinkingEffective ? { thinkingEffective: result.thinkingEffective } : {}),
+				...(result.criticReview === undefined ? {} : { criticReview: result.criticReview }),
 				...(result.verification === undefined ? {} : { verification: result.verification }),
 				...(result.error ? { error: result.error.slice(0, 2048) } : {}),
 				usage: { input: result.usage.input, output: result.usage.output,

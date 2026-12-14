@@ -20,6 +20,11 @@ This is the acceptance scenario, **not a capability we ship today**. The demonst
 about doing less work safely, not launching fifty agents. A run finishing, a command exiting
 zero and an operator accepting a deliverable are three different facts.
 
+**Where self-correction happens.** Track **C** runs the bounded loop: draft → critique →
+revise → review again. **A** supplies evidence, **D** tests whether the changes help,
+and **G** shows the operator how the loop ended. **B** concerns reuse after interruption,
+**E** method choice and **F** context. None of those three is required to correct a draft.
+
 ### What we have and what is missing
 
 The [December baseline](https://github.com/AeonDave/pi-persona/actions/runs/49014445384)
@@ -32,11 +37,11 @@ Passing tests do not establish that orchestration beats plain Pi on task outcome
 |---|---|---|
 | A · Verification evidence | Worktree checks record the Git base and input/export patch hashes. Text-only proposals cannot pass verification. | Keep command success separate from artifact validity. |
 | B · Incremental work | Interrupted-session comparison complete. A saved delegate is not a saved workflow. | No automatic recovery or replay. |
-| C · Repair loops | `critic-loop` returns a structured outcome. The terminal archive retains execution status but not that outcome. | **Next: preserve the distinction after reopening a session.** |
+| C · Self-correcting orchestration | [`critic-loop`](docs/STRATEGIES.md) revises a draft against criticism. Its outcome and round count survive session reopen. | Keep retries bounded. Only explicit critic approval succeeds; the operator decides acceptance. |
 | D · Persona Evals | [Offline controls and opt-in live comparisons](docs/EVALS.md) are available in the checkout. | Add a case for a concrete failure, not another benchmark by default. |
 | E · Method choice | Direct work, delegate, council and flow remain operator-supervised. | No automatic method, model or provider changes. |
 | F · Context | Pi owns compaction. The bounded handoff was a fixture, not a general chat filter. | Keep Mind retrieval comparisons separate. Idle compaction remains blocked. |
-| G · Operator view | F9, Intercom, Exocom and optional Flow already expose work in progress. | Start with existing result reads. Do not add a dashboard or a second archive. |
+| G · Operator view | Intercom shows review and execution status separately in retained results. F9 and optional Flow expose work in progress. | No new dashboard or second archive. |
 
 ### Recovery decision · 2026-12-14
 
@@ -60,33 +65,27 @@ citations separately, not adding persistent replay or treating a reviewer vote a
   records the controls, negative results, costs and limits. Offline trials check wiring,
   not model quality. Live trials require explicit opt-in and can incur charges.
 
-**P1 — Next: keep the review outcome when a report is reopened (A, C, G).**
+**P1 — Implemented on this branch: preserve the review outcome (A, C, G).**
 
-An operator reading a saved report should be able to distinguish an exhausted loop
-from an unverified review without parsing error messages. In an offline check at
-`87273004`, a one-round `critic-loop` with scripted workers was saved through
-`SessionResults` and reopened with Pi's native session manager. The error messages
-survived, but the archive kept no structured review outcome or round count.
+[Intercom](docs/REFERENCE.md#supervising-running-sub-agents--the-intercom-plane) now distinguishes an exhausted loop
+from an unverified review without parsing error messages. The existing terminal
+record retains `criticReview.status` and `criticReview.rounds` alongside execution
+status. The [native-session regression](test/integration/terminal-results.test.ts)
+covers these cases, including a stop during generator teardown:
 
-| One-round case | Strategy outcome | Archived execution status |
+| Case | Strategy outcome | Archived execution status |
 |---|---|---|
 | Explicit approval | `approved` | `done` |
 | Revision requested at the limit | `exhausted` | `failed` |
 | Missing critic stance | `unverified` | `failed` |
 | Aborted critic | `cancelled` | `stopped` |
+| Initial generator timed out before review | `unverified` (0 rounds) | `failed` |
+| Operator stopped the run during that timeout | `cancelled` (0 rounds) | `stopped` |
 
-Acceptance checks for this one change:
-
-1. Reproduce the four cases in [terminal-result tests](test/integration/terminal-results.test.ts).
-   Keep execution status separate. Review approval is not operator acceptance.
-2. Carry only the outcome and round count set by the [strategy](src/orchestration/strategies/critic-loop.ts)
-   through [capture](src/extension/results.ts) and the existing
-   [result record](src/results/record.ts). Never promote a worker's status, an agent
-   name or prose into trusted evidence. No arbitrary structured payloads.
-3. Verify that Intercom listings and paged reads agree before and after reopening,
-   including a truncated body. Older records and unrelated results have no inferred
-   verdict. Preserve storage limits, owner checks, fencing and usage accounting.
-   No new tool, archive, model call or wake.
+Only the [strategy](src/orchestration/strategies/critic-loop.ts) supplies the observation.
+A worker's name, prose or structured response cannot create one. Older records do not
+acquire inferred verdicts. The observation survives body truncation without a new
+tool, archive, model call or wake.
 
 Later, link the exact check, inputs and reviewer to a decision only where the producer
 can establish them. The [repair controls](docs/EVALS.md#two-source-recovery-experiment)

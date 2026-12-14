@@ -29,7 +29,10 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   check Pi's available models before dispatch. Inference stays offline unless requested
   with `--model`.
 - Make the critic loop own its review status. Distinguish approval from exhaustion, cancellation
-  and an incomplete review, and keep the ruling visible alongside its status.
+  and an incomplete review, and keep the ruling visible alongside its status. Intercom
+  preserves the review outcome and round count separately from execution status in
+  live results, saved listings and paged reads after a session is reopened. A stop during
+  initial generator teardown now cancels the loop even if the generator reports a timeout.
 - Check tool output schemas before resuming a worker. Adding, removing or changing a schema
   stops the resume before inference and preserves the saved conversation. Reordering keys is safe.
 - Pin the Pi catalog banner and video to the package version. Check the packed resources and

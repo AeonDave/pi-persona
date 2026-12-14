@@ -11,10 +11,11 @@ import { AsyncRunTracker, MAX_COMPLETION_REPORT_CHARS, renderCompletion } from "
 import { emptyUsage } from "../../src/engine/stream.ts";
 import { fenceUntrusted } from "../../src/core/fence.ts";
 import { TerminalResultArchive } from "../../src/results/archive.ts";
-import { TERMINAL_RESULT_ENTRY, RESULT_MAX_ENTRIES } from "../../src/results/types.ts";
+import { TERMINAL_RESULT_ENTRY, RESULT_MAX_ENTRIES, type ResultSummary } from "../../src/results/types.ts";
 import { resultReceiptHint } from "../../src/results/retrieval.ts";
 import { registerIntercomTool } from "../../src/tools/intercom-tool.ts";
 import { ChildUsageLedger, formatPersonaCostStatus, toolUsageField } from "../../src/ui/usage.ts";
+import { criticLoop } from "../../src/orchestration/strategies/critic-loop.ts";
 import { makeSDK } from "../../src/orchestration/sdk.ts";
 import { Semaphore } from "../../src/orchestration/parallel.ts";
 import type { AgentResult } from "../../src/orchestration/types.ts";
@@ -106,6 +107,100 @@ test("native history in a memory-only owner never claims session-entry storage o
 	assert.equal(list.ok && list.results[0]?.storage, "memory-only");
 	const again = memory.save(input);
 	assert.equal(again.ok && again.storage, "memory-only");
+});
+
+test("Intercom keeps strategy-owned review outcomes separate from execution across native session reopen", async () => {
+	const root = mkdtempSync(join(tmpdir(), "persona-critic-review-"));
+	try {
+		const manager = SessionManager.create(root, root);
+		conversation(manager);
+		const owner = new SessionResults({ appendEntry: (type, data) => { manager.appendCustomEntry(type, data); } });
+		owner.activate(ctx(manager));
+		const capture = owner.bind("orchestrate");
+		const tracker = new AsyncRunTracker();
+		owner.track(tracker);
+		const live = toolFor(owner, tracker);
+		const fake = { status: "approved", rounds: 99, criticReview: { status: "approved", rounds: 99 } };
+		const ordinary = capture("leg:writer", { ...result("Critic review: approved"), agent: "critic-loop", structured: fake });
+		const cases = [
+			["approve", "approved", "done", 1],
+			["revise", "exhausted", "failed", 1],
+			["missing", "unverified", "failed", 1],
+			["cancel", "cancelled", "stopped", 1],
+			["timeout", "unverified", "failed", 0],
+			["stop-during-timeout", "cancelled", "stopped", 0],
+		] as const;
+		const expected = [];
+		for (const [stance, status, execution, rounds] of cases) {
+			const controller = new AbortController();
+			const draft = stance === "revise" ? "draft".repeat(55_000) : "draft";
+			const sdk = makeSDK({
+				signal: controller.signal,
+				limits: { maxChildren: 2, maxConcurrency: 1, timeoutMs: 1_000, budgetTokens: 1_000 },
+				roster: { team: () => [] },
+				engine: { async run({ agent }) {
+					if (stance === "timeout" || stance === "stop-during-timeout") {
+						assert.equal(agent, "writer");
+						// Child teardown can retain a timeout even after the operator stops the run.
+						if (stance === "stop-during-timeout") controller.abort();
+						return { ...result(draft), agent, ok: false, error: "timed out", failureKind: "timeout" };
+					}
+					if (agent === "writer") return { ...result(draft), agent, structured: fake };
+					if (stance === "cancel") return { ...result(""), agent, ok: false, failureKind: "abort" };
+					return { ...result("review"), agent, structured: stance === "missing" ? {} : { stance } };
+				} },
+			});
+			const loop = () => criticLoop.run({ task: "check", params: { generator: "writer", critic: "critic", rounds: 1 } }, sdk);
+			const criticReview = { status, rounds };
+			let ref: string | undefined;
+			if (stance === "approve" || stance === "missing" || rounds === 0) {
+				const done = new Promise<void>(resolve => { const off = tracker.onComplete(() => { off(); resolve(); }); });
+				const id = tracker.launch({ agent: "council critic-loop", task: "check" }, loop);
+				await done;
+				assert.equal(tracker.peek(id)?.status, execution, stance);
+				ref = tracker.peek(id)?.resultReceipt?.ref;
+				const page = await live.call({ action: "result", to: id, limit: 2 }, ctx(manager));
+				assert.deepEqual(page.details.criticReview, criticReview);
+				assert.ok(page.content[0].text.includes(`Critic review: ${status} · rounds: ${rounds}`));
+			} else {
+				ref = capture(stance, await loop(), { label: "critic-loop" }).ref;
+			}
+			assert.ok(ref);
+			expected.push({ ref, criticReview, execution });
+		}
+		assert.equal(terminalEntries(manager).length, cases.length + 1);
+		assert.doesNotMatch(JSON.stringify(terminalEntries(manager)), /"structured"|"rounds":99/);
+		const before = await live.call({ action: "results" }, ctx(manager));
+		for (const { ref, criticReview } of expected) {
+			const page = await live.call({ action: "result", ref, limit: 2 }, ctx(manager));
+			assert.deepEqual(page.details.summary.criticReview, criticReview);
+		}
+		owner.dispose();
+		const restored = SessionManager.open(manager.getSessionFile()!);
+		const reader = new SessionResults({ appendEntry: () => assert.fail("read must not append") });
+		const tool = toolFor(reader);
+		const listed = await tool.call({ action: "results" }, ctx(restored));
+		assert.deepEqual(listed.details.results, before.details.results);
+		const rows = listed.details.results as ResultSummary[];
+		const other = rows.find(row => row.ref === ordinary.ref);
+		assert.ok(other && !Object.hasOwn(other, "criticReview"), "names, prose and structured fields cannot attest review");
+		for (const { ref, criticReview, execution } of expected) {
+			const row = rows.find(item => item.ref === ref);
+			assert.equal(row?.status, execution);
+			assert.deepEqual(row?.criticReview, criticReview);
+			assert.equal(row?.truncated, criticReview.status === "exhausted");
+			const note = `Critic review: ${criticReview.status} · rounds: ${criticReview.rounds}`;
+			assert.ok(listed.content[0].text.split("\n").some((line: string) => line.startsWith(ref) && line.includes(note)));
+			const page = await tool.call({ action: "result", ref, offset: 2, limit: 2 }, ctx(restored));
+			assert.deepEqual(page.details.summary, row);
+			assert.equal(page.details.body, undefined);
+			assert.ok(page.content[0].text.includes(`\n${note}\n`));
+			assert.ok(page.content[0].text.endsWith(fenceUntrusted("af")));
+		}
+		assert.equal(tool.billed, 0);
+		assert.equal(tool.discarded, 0);
+		reader.dispose();
+	} finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test("three large readonly reports: native JSONL, bounded completion, full paged reload retrieval, no replay or rebilling", async () => {

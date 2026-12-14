@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
-import { isThinkingLevel } from "../core/types.ts";
+import { isThinkingLevel, type CriticReview } from "../core/types.ts";
 import { parseWorktreeVerificationResult } from "../core/worktree-verification-record.ts";
 import {
 	RESULT_MAX_BODY_CHARS, RESULT_MAX_RECORD_BYTES, RESULT_PROVENANCES, RESULT_READ_DEFAULT, RESULT_READ_MAX, TERMINAL_STATUSES,
-	type TerminalResultInput, type TerminalResultRecord, type TerminalUsage,
+	type TerminalResultInput, type TerminalResultRecord, type TerminalStatus, type TerminalUsage,
 } from "./types.ts";
 
 const INPUT_KEYS = ["originKey", "originRunId", "status", "agent", "label", "model", "thinkingRequested",
-	"thinkingEffective", "usage", "verification", "createdAt", "body", "provenance", "error"];
+	"thinkingEffective", "usage", "criticReview", "verification", "createdAt", "body", "provenance", "error"];
 const RECORD_KEYS = [...INPUT_KEYS, "version", "ref", "payloadHash", "originalChars", "storedChars", "truncated"];
 const USAGE_KEYS = ["input", "output", "cacheRead", "cacheWrite", "cost", "turns"];
 const RESULT_REF_PATTERN = /^result:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -59,6 +59,20 @@ function validFields(value: Record<string, unknown>): boolean {
 		&& (value.usage === undefined || usage(value.usage));
 }
 
+// Validate a supplied observation; the execution status alone never implies a review.
+const reviewExecution = {
+	approved: "done", exhausted: "failed", unverified: "failed", cancelled: "stopped",
+} as const satisfies Record<CriticReview["status"], TerminalStatus>;
+
+function copyReview(value: CriticReview, execution: TerminalStatus): CriticReview {
+	if (!object(value) || !onlyKeys(value, ["status", "rounds"])
+		|| !Object.hasOwn(value, "status") || !Object.hasOwn(value, "rounds")
+		|| typeof value.status !== "string" || !Object.hasOwn(reviewExecution, value.status)
+		|| reviewExecution[value.status] !== execution || !counter(value.rounds)
+		|| (value.status === "approved" && value.rounds === 0)) throw new Error("Invalid critic review");
+	return { status: value.status, rounds: value.rounds };
+}
+
 /** Fixed key order and detached metadata for canonical equality and caller immutability. */
 function fields(value: TerminalResultInput): TerminalResultInput {
 	const u = value.usage;
@@ -78,6 +92,7 @@ function fields(value: TerminalResultInput): TerminalResultInput {
 			...(u.cost === undefined ? {} : { cost: u.cost }),
 			...(u.turns === undefined ? {} : { turns: u.turns }),
 		} }),
+		...(value.criticReview === undefined ? {} : { criticReview: copyReview(value.criticReview, value.status) }),
 		...(verification === undefined ? {} : { verification }),
 		...(value.createdAt === undefined ? {} : { createdAt: value.createdAt }),
 		body: value.body, provenance: value.provenance,

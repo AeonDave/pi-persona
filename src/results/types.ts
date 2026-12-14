@@ -1,4 +1,4 @@
-import type { ThinkingLevel } from "../core/types.ts";
+import type { CriticReview, ThinkingLevel } from "../core/types.ts";
 import type { WorktreeVerificationResult } from "../core/worktree-verification.ts";
 
 export const TERMINAL_RESULT_ENTRY = "pi-persona-terminal-result";
@@ -44,6 +44,7 @@ export interface TerminalResultInput {
 	thinkingRequested?: ThinkingLevel;
 	thinkingEffective?: ThinkingLevel;
 	usage?: TerminalUsage;
+	criticReview?: CriticReview;
 	/** Runtime-observed evidence, separate from worker prose and retained if body is truncated. */
 	verification?: WorktreeVerificationResult;
 	/** Epoch milliseconds. Omit to stamp a NEW record with the injected clock. */

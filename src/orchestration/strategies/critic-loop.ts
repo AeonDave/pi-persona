@@ -12,6 +12,7 @@
  * quietly swapped for a roster member — the antagonist slot is the whole point of the loop.
  */
 
+import type { CriticReview } from "../../core/types.ts";
 import { fenceUntrusted } from "../../core/fence.ts";
 import { parseAuxActor } from "../params.ts";
 import { sumUsage } from "../reducers.ts";
@@ -33,10 +34,12 @@ function reviewRounds(value: unknown): number {
 /** A loop the run cancelled — distinct from work the critic rejected or failed to review,
  *  so the supervisor records it as cancelled rather than as a failed review. */
 function cancelled(rounds: number, output: string, usages: AgentResult["usage"][]): AgentResult {
+	const criticReview: CriticReview = Object.freeze({ status: "cancelled", rounds });
 	return {
 		agent: "critic-loop",
 		output,
-		structured: { rounds, criticOk: false, cancelled: true, status: "cancelled" },
+		criticReview,
+		structured: { ...criticReview, criticOk: false, cancelled: true },
 		usage: sumUsage(usages),
 		ok: false,
 		error: "the run was aborted",
@@ -81,11 +84,9 @@ export const criticLoop: Strategy = {
 		// also runs a revision. Keep those future legs available before spending an optional retry.
 		let work = await sdk.agent({ ...genSpec, task: input.task }, { reserveChildren: 2 * maxRounds - 1 });
 		all.push(work);
-		// A stop that lands WHILE a leg is running shows up only as that leg settling — `sdk.signal`
-		// (checked at the boundaries) is read a round too late for it, and a caller may pass none at
-		// all. So this check (and the two below) tests the leg. Nothing was drafted here, and
-		// `criticOk` must not read as "the critic was fine" when no critique ever ran.
-		if (!work.ok && work.failureKind === "abort") return cancelled(0, work.output, all.map((r) => r.usage));
+		// A run stop wins even if the generator reports an earlier timeout during teardown.
+		// A leg can also be stopped independently, without a run signal.
+		if (sdk.signal?.aborted || (!work.ok && work.failureKind === "abort")) return cancelled(0, work.output, [work.usage]);
 		let rounds = 0;
 		let criticFailure: AgentResult | undefined;
 		let revisionFailure: AgentResult | undefined;
@@ -161,7 +162,7 @@ export const criticLoop: Strategy = {
 			usage: sumUsage(all.map((r) => r.usage)),
 			ok: work.ok && approved && !criticFailure && !revisionFailure && !protocolError,
 		};
-		let status = approved ? "approved" : "unverified";
+		let status: CriticReview["status"] = approved ? "approved" : "unverified";
 		if (criticFailure) {
 			result.error = `the critic failed: ${criticFailure.error ?? "no critique produced"}`;
 			if (criticFailure.failureKind) result.failureKind = criticFailure.failureKind;
@@ -182,7 +183,8 @@ export const criticLoop: Strategy = {
 		}
 		if (result.failureKind === "limit") status = "exhausted";
 		// Strategy-owned review state takes precedence over fields in the draft.
-		result.structured = { ...(work.structured ?? {}), rounds, criticOk: approved, status };
+		result.criticReview = Object.freeze({ status, rounds });
+		result.structured = { ...(work.structured ?? {}), ...result.criticReview, criticOk: approved };
 		return result;
 	},
 };

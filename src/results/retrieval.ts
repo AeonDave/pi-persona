@@ -1,7 +1,7 @@
 /** Supervisor-facing terminal receipts and the shared fenced page projection. No lifecycle effects. */
 import { patchObservation } from "../core/worktree-verification.ts";
 import { fenceUntrusted } from "../core/fence.ts";
-import { RESULT_READ_DEFAULT, RESULT_READ_MAX, type ResultStorage, type SaveOutcome, type TerminalStatus, type VerificationSummary } from "./types.ts";
+import { RESULT_READ_DEFAULT, RESULT_READ_MAX, type ResultStorage, type SaveOutcome, type TerminalStatus, type ResultSummary, type VerificationSummary } from "./types.ts";
 import type { StoredBodyPage } from "./record.ts";
 
 export interface ResultReceipt {
@@ -62,16 +62,24 @@ export function pageLiveResult(body: string, offset = 0, limit = RESULT_READ_DEF
 }
 
 /** Only runtime enum/numeric observations become trusted text; command content stays paged. */
-export function runtimeVerificationSummary(report: VerificationSummary | undefined): string {
-	if (!report) return "";
+function runtimeVerificationSummary(report: VerificationSummary): string {
 	const patch = report.patchChanged === undefined ? "" : ` · ${patchObservation(report.patchChanged)}`;
 	return `Runtime verification observation: ${report.status} · ${report.exitCode === undefined ? "no exit observed" : `exit ${report.exitCode}`} · ${report.durationMs} ms${report.outputTruncated ? " · command output truncated" : ""}${patch}.`;
 }
 
+type Observations = Pick<ResultSummary, "criticReview" | "verification">;
+
+export function resultObservations({ criticReview, verification }: Observations): string[] {
+	const lines: string[] = [];
+	if (criticReview) lines.push(`Critic review: ${criticReview.status} · rounds: ${criticReview.rounds}`);
+	if (verification) lines.push(runtimeVerificationSummary(verification));
+	return lines;
+}
+
 /** Metadata is caller-owned; report and diagnostic text are always independently fenced. */
-export function projectResultPage(page: StoredBodyPage, error?: string, verification?: VerificationSummary): string {
+export function projectResultPage(page: StoredBodyPage, error?: string, observations: Observations = {}): string {
 	const cause = error ? `\nFailure detail:\n${fenceUntrusted(error.slice(0, 2048))}` : "";
-	const observed = runtimeVerificationSummary(verification);
+	const observed = resultObservations(observations).join("\n");
 	const next = page.nextOffset === undefined ? "end of stored body" : `next offset: ${page.nextOffset}`;
 	return `Page offset ${page.offset}; ${page.body.length} UTF-16 units; ${next}.${observed ? `\n${observed}` : ""}${cause}\n${page.body === "(no output)" ? page.body : fenceUntrusted(page.body)}`;
 }

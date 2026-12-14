@@ -157,6 +157,27 @@ test("intercom schema teaches exact bus handles and run-id routing, each in one 
 	assert.doesNotMatch(tool.description, /coaching|broker/i);
 });
 
+test("critic review and round count remain visible in compact listings and saved pages", async () => {
+	const h = archiveHarness();
+	const { tool } = toolWith(h.archive);
+	const saved = h.save("activation/review", "final answer", {
+		label: "council critic-loop", status: "done", criticReview: { status: "approved", rounds: 2 },
+	});
+	for (const args of [
+		{ action: "results" },
+		{ action: "result", ref: saved.ref, limit: 2 },
+		{ action: "result", ref: saved.ref, offset: "final answer".length },
+	]) {
+		const response = await tool.execute("review", args, undefined, undefined, {});
+		const compact = card(tool, response, false, { args });
+		assert.match(compact, /Critic review: approved · rounds: 2/);
+		assertBounded(compact);
+		const full = card(tool, response, true, { args }).replace(/\s+/g, " ");
+		assert.match(full, /Critic review: approved · rounds: 2/);
+		assert.match(full, /\bdone\b/);
+	}
+});
+
 test("results collapsed: compact purpose line with the retained count, then a bounded listing", async () => {
 	const h = archiveHarness();
 	for (let i = 0; i < 25; i++) h.save(`activation/r-${i}`, `report ${i}`);

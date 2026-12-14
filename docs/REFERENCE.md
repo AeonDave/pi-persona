@@ -590,6 +590,14 @@ An archived `result` uses its `ref`, shown in the call card. Its compact range i
 zero-based UTF-16 offsets (start inclusive, end exclusive), not page numbers. See the
 [address table and failure guidance](COLLABORATION.md#supervising-a-leg).
 
+For a `critic-loop` ruling, Intercom shows the review separately from execution:
+`Critic review: exhausted · rounds: 2` means the loop ran out of rounds or budget,
+not that the operator approved anything. `unverified` indicates a failed leg or
+missing verdict. Both can accompany `failed`. See [review outcomes](STRATEGIES.md).
+The live result and every saved page carry the observation; saved listings and
+pages expose `criticReview` in their summaries even when the body was truncated.
+Older records and runs without a strategy outcome omit it.
+
 Periodic unread-message wakes and completion wakes share a 12,000-character delivery bound.
 When content is clipped, a retained footer supplies the consumed message IDs for explicit
 `intercom message` retrieval within the bus's retention window. A failed host send leaves its

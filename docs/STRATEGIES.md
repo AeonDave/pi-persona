@@ -143,7 +143,13 @@ Only an explicit successful critic approval yields `approved`. A final negative 
 round cap or a refused budget admission yields `exhausted`; a stop yields `cancelled`. A broken
 review protocol or other failed leg yields `unverified`. The original error and failure kind
 remain available. Neither a draft's status field nor text claiming approval decides the outcome.
-Approval means the critic accepted the draft, not that an external command verified it.
+Approval means the critic accepted the draft, not that an external command verified it
+or the operator accepted it. The strategy also sets `AgentResult.criticReview` from its
+own status and round counter, separate from the generator's structured fields. Rounds
+count critiques entered, not successful verdicts: an interrupted critique counts, and
+a stop or failure before the first critique leaves zero. If the run is stopped while
+its first generator is timing out, the loop reports cancellation; the generator's own
+failure remains a timeout. No review is inferred if the strategy never returned a result.
 
 `map`'s `verify` is the one mechanism here with a measured multi-agent gain in the literature: a
 single read-only review pass per completed unit of work, not swarm autonomy for its own sake. It

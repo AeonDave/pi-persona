@@ -29,7 +29,7 @@ import { flowOf } from "../flow/scope.ts";
 import { emptyUsage } from "../engine/stream.ts";
 import { toolUsageField, type ChildUsageLedger } from "../ui/usage.ts";
 import type { TerminalResultArchive } from "../results/archive.ts";
-import { pageLiveResult, projectResultPage, resultReceiptHint, runtimeVerificationSummary } from "../results/retrieval.ts";
+import { pageLiveResult, projectResultPage, resultReceiptHint, resultObservations } from "../results/retrieval.ts";
 import type { WorkerConversations } from "../extension/conversations.ts";
 
 export interface IntercomToolDeps {
@@ -214,7 +214,20 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 				const archive = d.archive(ctx);
 				if (params.action === "results") {
 					const page = archive.list({ ...(params.cursor !== undefined ? { cursor: params.cursor } : {}), ...(params.limit !== undefined ? { limit: params.limit } : {}) });
-					const text = page.ok ? ["Saved terminal reports (not live workers):", ...page.results.map((r) => `${r.ref} · ${sanitizeDisplayLabel(r.label ?? r.agent)} · ${r.status} · ${r.storage}${r.truncated ? " · truncated" : ""}${r.verification ? ` · ${runtimeVerificationSummary(r.verification)}` : ""}`), ...(page.nextCursor !== undefined ? [`nextCursor: ${page.nextCursor}`] : []), ...(page.warnings.length ? [`Storage warnings: ${page.warnings.join(", ")}`] : [])].join("\n") : page.message;
+					const text = page.ok ? [
+						"Saved terminal reports (not live workers):",
+						...page.results.map(r => {
+							const label = sanitizeDisplayLabel(r.label ?? r.agent);
+							const storage = r.storage + (r.truncated ? " · truncated" : "");
+							// Put both outcomes ahead of a long council label in the compact preview.
+							const fields = r.criticReview
+								? [r.ref, r.status, ...resultObservations(r), storage, label]
+								: [r.ref, label, r.status, storage, ...resultObservations(r)];
+							return fields.join(" · ");
+						}),
+						...(page.nextCursor !== undefined ? [`nextCursor: ${page.nextCursor}`] : []),
+						...(page.warnings.length ? [`Storage warnings: ${page.warnings.join(", ")}`] : []),
+					].join("\n") : page.message;
 					return { content: [{ type: "text", text }], details: { action: "results", ...page }, isError: !page.ok };
 				}
 				const page = archive.read({ ref: params.ref!, ...(params.offset !== undefined ? { offset: params.offset } : {}), ...(params.limit !== undefined ? { limit: params.limit } : {}) });
@@ -225,7 +238,7 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 				// bounded metadata exactly like the live result path (no whole page hidden there).
 				const { body: _pageBody, ...pageMeta } = page;
 				return {
-					content: [{ type: "text", text: `${page.summary.ref} · ${page.summary.status} · ${page.summary.storage}${page.summary.truncated ? " · saved body truncated" : ""}\n${projectResultPage(page, page.summary.error, page.summary.verification)}` }],
+					content: [{ type: "text", text: `${page.summary.ref} · ${page.summary.status} · ${page.summary.storage}${page.summary.truncated ? " · saved body truncated" : ""}\n${projectResultPage(page, page.summary.error, page.summary)}` }],
 					details: { action: "result", ...pageMeta }, isError: false,
 				};
 			}
@@ -250,7 +263,8 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 				const page = pageLiveResult(full, params.offset, params.limit);
 				if (!page) return { content: [{ type: "text", text: "Invalid result offset/limit; use nextOffset and 2..16000 units." }], details: failureDetails({ action: "result", ...targetSnapshot }), isError: true };
 				const collecting = params.collect === true || (page.offset === 0 && page.endOfStoredBody);
-				const body = projectResultPage(page, run.error);
+				const review = run.result?.criticReview ? { criticReview: run.result.criticReview } : {};
+				const body = projectResultPage(page, run.error, review);
 				const receipt = resultReceiptHint(run.resultReceipt);
 				const displayRun = displayRunTarget(run.id);
 				const modelUsed = observedRunModel(run);
@@ -270,7 +284,7 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 				d.publishPersonaCost();
 				const response = {
 					content: [{ type: "text" as const, text: `${run.id} (${displayRun}) · ${run.status}${took ? ` · ${took}` : ""}${modelUsed ? `\nObserved model: ${modelUsed}` : ""}\n${body}${receipt ? `\n${receipt}` : ""}${note ? `\n\n${note}` : ""}` }],
-					details: { action: "result", ok: true, status: run.status, ...targetSnapshot, ...(modelUsed ? { modelUsed } : {}), page: { offset: page.offset, nextOffset: page.nextOffset, endOfStoredBody: page.endOfStoredBody }, ...(run.resultReceipt ? { resultReceipt: { ...run.resultReceipt } } : {}) },
+					details: { action: "result", ok: true, status: run.status, ...targetSnapshot, ...review, ...(modelUsed ? { modelUsed } : {}), page: { offset: page.offset, nextOffset: page.nextOffset, endOfStoredBody: page.endOfStoredBody }, ...(run.resultReceipt ? { resultReceipt: { ...run.resultReceipt } } : {}) },
 					isError: false,
 					...toolUsageField(billed),
 				};
@@ -394,7 +408,7 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 			const details = (result.details ?? {}) as {
 				action?: string; ok?: boolean; runId?: string; busId?: string; askId?: string; target?: string; message?: string; sentMessage?: string; modelUsed?: string;
 				results?: Array<{ truncated?: boolean }>;
-				summary?: { ref?: string; storage?: string; storedChars?: number; truncated?: boolean; error?: string };
+				summary?: { ref?: string; storage?: string; storedChars?: number; truncated?: boolean; error?: string; criticReview?: unknown };
 				offset?: number; nextCursor?: number; nextOffset?: number; warnings?: readonly string[];
 			};
 			const state = context?.state as IntercomRenderState | undefined;
@@ -511,7 +525,7 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 				const flagLine = flags.length > 0 ? `\n${theme.fg("dim", compactInlineText(flags.join(" · "), { maxChars: 100 }))}` : "";
 				// The payload's receipt header and paging diagnostic line are replaced by the purpose
 				// line; the fence wrapper is dropped by the preview, leaving the page body quoted.
-				const previewSource = start === end && !archivedPage.error ? "(empty page)" : full.split("\n").slice(2).join("\n");
+				const previewSource = start === end && !archivedPage.error && !archivedPage.criticReview ? "(empty page)" : full.split("\n").slice(2).join("\n");
 				const preview = compactVisibleText(previewSource, { maxLines: 3, maxLineChars: 100 });
 				return new Text(`${theme.fg("success", purpose)}${flagLine}\n${theme.fg("toolOutput", preview.text)}${preview.truncated ? `\n${theme.fg("dim", expandDetailHint(context))}` : ""}`, 0, 0);
 			}

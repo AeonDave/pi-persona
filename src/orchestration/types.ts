@@ -2,7 +2,7 @@
  * Orchestration-layer types shared by the SDK, strategies, and reducers.
  */
 
-import type { ThinkingLevel } from "../core/types.ts";
+import type { CriticReview, ThinkingLevel } from "../core/types.ts";
 import type { ChildUsage } from "../engine/stream.ts";
 import type { ConversationWorktree, WorktreeRecovery } from "../core/worktree-recovery.ts";
 import type { ResultReceipt } from "../results/retrieval.ts";
@@ -47,6 +47,8 @@ export interface AgentResult {
 	output: string;
 	/** Validated structured fields (when the agent ran against a contract). */
 	structured?: Record<string, unknown>;
+	/** Only critic-loop sets this. Never read a review from a worker's structured payload. */
+	criticReview?: CriticReview;
 	/** Runtime-observed command evidence; never supplied by worker prose. */
 	verification?: WorktreeVerificationResult;
 	/** Terminal archive observation; memory-only is not a durable receipt. */

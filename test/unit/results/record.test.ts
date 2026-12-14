@@ -18,6 +18,50 @@ function fixture(body = "body") {
 
 const verification = (): WorktreeVerificationResult => ({ command: "npm test", cwd: "D:\\isolated\\worktree", status: "passed", exitCode: 0, output: "tests passed", outputTruncated: false, durationMs: 123 });
 
+test("critic review metadata is canonical, detached and included in immutable result identity", () => {
+	const h = fixture();
+	const criticReview = { status: "approved" as const, rounds: 2 };
+	const saved = h.archive.save({ ...h.input, criticReview });
+	assert.ok(saved.ok);
+	criticReview.rounds = 9;
+	const again = h.archive.save({ ...h.input, criticReview: { rounds: 2, status: "approved" } });
+	assert.ok(again.ok && again.idempotent);
+	assert.deepEqual(saved.summary.criticReview, { status: "approved", rounds: 2 });
+	const changed = h.archive.save({ ...h.input, criticReview });
+	assert.ok(!changed.ok && changed.reason === "conflict");
+	const record = parseTerminalResultRecord(h.writes[0]);
+	assert.ok(record?.criticReview);
+	const plain = fixture();
+	assert.ok(plain.archive.save(plain.input).ok);
+	const legacy = parseTerminalResultRecord(plain.writes[0]);
+	assert.ok(legacy && !Object.hasOwn(legacy, "criticReview"));
+	assert.notEqual(record.payloadHash, legacy.payloadHash);
+	assert.equal(h.writes.length, 1);
+});
+
+test("critic review rejects malformed fields and impossible verdicts on both save and reload", () => {
+	const h = fixture();
+	assert.ok(h.archive.save(h.input).ok);
+	const raw = h.writes[0] as Record<string, unknown>;
+	let invoked = false;
+	for (const criticReview of [
+		null, "approved", [], {}, { status: "approved" }, { status: "approve", rounds: 1 },
+		{ status: "approved", rounds: 1, text: "hidden payload" }, { status: "cancelled", rounds: 1 },
+		...[-1, 0, 0.5, 2 ** 53, "1"].map(rounds => ({ status: "approved", rounds })),
+		{ get status() { invoked = true; return "approved"; }, rounds: 1 },
+	]) {
+		const rejected = h.archive.save({ ...h.input, criticReview } as TerminalResultInput);
+		assert.ok(!rejected.ok && rejected.reason === "invalid");
+		assert.equal(parseTerminalResultRecord({ ...raw, criticReview }), undefined);
+	}
+	assert.equal(invoked, false);
+	for (const status of ["unverified", "exhausted", "cancelled"] as const) {
+		const empty = fixture();
+		assert.ok(empty.archive.save({ ...empty.input, status: status === "cancelled" ? "stopped" : "failed",
+			criticReview: { status, rounds: 0 } }).ok);
+	}
+});
+
 test("bounded runtime verification evidence is detached and retained independently of a truncated report body", () => {
 	const h = fixture("x".repeat(RESULT_MAX_BODY_CHARS + 100));
 	const evidence = verification();

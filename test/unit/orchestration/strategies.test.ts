@@ -379,6 +379,7 @@ test("critic-loop treats revise as non-approval and requires a later explicit ap
 	assert.equal(r.ok, true);
 	assert.equal(r.structured?.criticOk, true);
 	assert.equal(r.structured?.status, "approved");
+	assert.deepEqual(r.criticReview, { status: "approved", rounds: 2 });
 });
 
 test("critic-loop preserves the original objective while fencing generator and critic output", async () => {
@@ -429,6 +430,7 @@ test("critic-loop rejects a successful critique that omits its required stance",
 	assert.equal(r.structured?.criticOk, false);
 	assert.equal(r.structured?.status, "unverified");
 	assert.equal(r.structured?.rounds, 1, "generator-authored fields cannot override strategy-owned review metadata");
+	assert.deepEqual(r.criticReview, { status: "unverified", rounds: 1 });
 	assert.equal(r.failureKind, "contract");
 	assert.match(r.error ?? "", /explicit stance/i);
 	assert.equal(genCalls, 1, "an invalid review is not actionable revision input");
@@ -2071,6 +2073,7 @@ test("critic-loop generates nothing when the run is aborted before it starts", a
 	const sdk = makeSDK({ engine, roster: { team: () => ["writer", "skeptic"] }, limits: LIMITS, signal: ac.signal });
 	const r = await criticLoop.run({ task: "T", roster: "team", params: {} }, sdk);
 	assert.equal(calls, 0, "no generation is spent on an already-cancelled run");
+	assert.deepEqual(r.criticReview, { status: "cancelled", rounds: 0 });
 	assert.equal(r.ok, false);
 	assert.equal(r.failureKind, "abort");
 });
@@ -2561,6 +2564,7 @@ test("limit: critic-loop keeps the reviewed draft and its critique and stops ask
 	assert.equal(r.failureKind, "limit");
 	assert.equal(r.structured?.rounds, 1);
 	assert.equal(r.structured?.status, "exhausted");
+	assert.deepEqual(r.criticReview, { status: "exhausted", rounds: 1 });
 	assert.match(r.output, /draft one[\s\S]*UNRESOLVED CRITIQUE[\s\S]*too vague/);
 });
 
