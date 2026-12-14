@@ -203,6 +203,100 @@ test("Intercom keeps strategy-owned review outcomes separate from execution acro
 	} finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test("defect checks link the exact draft and critic reports through Intercom after reopen", async () => {
+	const root = mkdtempSync(join(tmpdir(), "persona-defect-receipts-"));
+	try {
+		const manager = SessionManager.create(root, root);
+		conversation(manager);
+		const owner = new SessionResults({ appendEntry: (type, data) => { manager.appendCustomEntry(type, data); } });
+		owner.activate(ctx(manager));
+		const capture = owner.bind("orchestrate");
+		const drafts = ["41", "42"];
+		const sdk = makeSDK({
+			limits: { maxChildren: 4, maxConcurrency: 1, timeoutMs: 1_000, budgetTokens: 1_000 },
+			roster: { team: () => [] },
+			engine: { async run({ agent }) {
+				if (agent === "writer") return { ...result(drafts.shift()!), agent };
+				const fixed = drafts.length === 0;
+				const report = { result: "check", stance: fixed ? "approve" : "revise",
+					defects: [{ id: "D1", issue: "Incorrect sum", state: fixed ? "fixed" : "open", evidence: fixed ? "42" : "41 is wrong" }] };
+				return { ...result(JSON.stringify(report)), agent, structured: report };
+			} },
+			onAgentResult: (leg, key) => { leg.resultReceipt = capture(`leg:${key}`, leg); },
+		});
+		const outcome = await criticLoop.run({ task: "19 + 23", params: { generator: "writer", critic: "critic", defects: true } }, sdk);
+		assert.equal(outcome.output, "42");
+		const receipt = capture("root", outcome);
+		assert.equal(receipt.storage, "session-entry");
+		assert.equal(terminalEntries(manager).length, 5);
+		owner.dispose();
+		const restored = SessionManager.open(manager.getSessionFile()!);
+		const reader = new SessionResults({ appendEntry: () => assert.fail("read must not append") });
+		const tool = toolFor(reader);
+		const list = await tool.call({ action: "results" }, ctx(restored));
+		const rows = list.details.results as ResultSummary[];
+		const checks = rows.find(row => row.ref === receipt.ref)?.criticReview?.checks;
+		assert.ok(checks && checks.length === 2);
+		assert.doesNotMatch(JSON.stringify(rows), /Incorrect sum|41 is wrong/);
+		assert.match(list.content[0].text, /Defects at round 2: 0 open/);
+		const page = await tool.call({ action: "result", ref: receipt.ref, limit: 2 }, ctx(restored));
+		assert.match(page.content[0].text, /round 1: open D1; added D1/);
+		assert.match(page.content[0].text, /round 2: open none; fixed D1/);
+		assert.ok(page.content[0].text.endsWith(fenceUntrusted("42")));
+		for (const [i, check] of checks.entries()) {
+			assert.ok(check.draftRef && check.ref);
+			assert.ok(page.content[0].text.includes(check.draftRef) && page.content[0].text.includes(check.ref));
+			const draft = await tool.call({ action: "result", ref: check.draftRef }, ctx(restored));
+			const critic = await tool.call({ action: "result", ref: check.ref }, ctx(restored));
+			assert.ok(draft.content[0].text.endsWith(fenceUntrusted(i ? "42" : "41")));
+			assert.match(critic.content[0].text, i ? /> .*"evidence":"42"/ : /> .*"evidence":"41 is wrong"/);
+		}
+		assert.equal(tool.billed, 0);
+		assert.equal(tool.discarded, 0);
+		reader.dispose();
+	} finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("a saved defect history does not promise a memory-only leg after session reopen", async () => {
+	const root = mkdtempSync(join(tmpdir(), "persona-defect-memory-"));
+	try {
+		const manager = SessionManager.create(root, root);
+		conversation(manager);
+		const owner = new SessionResults({ appendEntry: (type, data) => {
+			if ((data as { agent: string }).agent === "critic") throw new Error("critic append failed");
+			manager.appendCustomEntry(type, data);
+		} });
+		owner.activate(ctx(manager));
+		const capture = owner.bind("orchestrate");
+		const sdk = makeSDK({
+			limits: { maxChildren: 2, maxConcurrency: 1, timeoutMs: 1_000, budgetTokens: 1_000 },
+			roster: { team: () => [] },
+			engine: { async run({ agent }) {
+				const structured = { result: "correct", stance: "approve", defects: [] };
+				return agent === "writer" ? { ...result("42"), agent }
+					: { ...result(JSON.stringify(structured)), agent, structured };
+			} },
+			onAgentResult: (leg, key) => { leg.resultReceipt = capture(`leg:${key}`, leg); },
+		});
+		const outcome = await criticLoop.run({ task: "19 + 23", params: { generator: "writer", critic: "critic", defects: true } }, sdk);
+		const receipt = capture("root", outcome);
+		assert.equal(receipt.storage, "session-entry");
+		const listed = owner.archive!.list();
+		assert.ok(listed.ok);
+		const critic = listed.results.find(row => row.agent === "critic")!;
+		assert.equal(critic.storage, "memory-only");
+		const draftRef = listed.results.find(row => row.agent === "writer")!.ref;
+		owner.dispose();
+		const restored = SessionManager.open(manager.getSessionFile()!);
+		const reader = new SessionResults({ appendEntry: () => assert.fail("read must not append") });
+		const page = await toolFor(reader).call({ action: "result", ref: receipt.ref }, ctx(restored));
+		assert.deepEqual(page.details.summary.criticReview.checks, [{ open: [], draftRef }]);
+		assert.ok(!page.content[0].text.includes(critic.ref));
+		assert.ok(page.content[0].text.includes(draftRef));
+		reader.dispose();
+	} finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test("three large readonly reports: native JSONL, bounded completion, full paged reload retrieval, no replay or rebilling", async () => {
 	const root = mkdtempSync(join(tmpdir(), "persona-terminal-results-"));
 	try {

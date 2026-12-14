@@ -2,7 +2,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { fenceUntrusted } from "../core/fence.ts";
-import { resultReceiptHint } from "../results/retrieval.ts";
+import { resultObservations, resultReceiptHint } from "../results/retrieval.ts";
 import { expandDetailHint, failureDetails, formatCouncilCallLabel, isInline, toastCause } from "../extension/shared.ts";
 import { knownParams, strategyCatalog, validateRequiredParams } from "../orchestration/strategy.ts";
 import { memberBaseLabel, parseRuntimeRosterMember, type RosterMember } from "../orchestration/roster.ts";
@@ -194,15 +194,18 @@ ${strategyCatalog()}`,
 				};
 				// Status is metadata, not the ruling. Let the renderer use the first body line.
 				const headline = s.headline ?? (typeof s.count === "number" ? `${s.count} member results` : "");
+				const defects = result.criticReview?.checks ? resultObservations(result).join("\n") : "";
+				const reason = defects && result.output && result.error ? `\n${fenceUntrusted(result.error)}` : "";
 				const details = {
 					launch,
 					ok: result.ok,
+					...(defects ? { criticReview: result.criticReview } : {}),
 					headline,
 					status: s.status,
 					tally: s.tally,
 					usedFallback: s.usedFallback,
 					items: s.items,
-					body: humanizeAggregateResult(result) ?? result.output,
+					body: defects ? `${result.output}\n\n${defects}` : humanizeAggregateResult(result) ?? result.output,
 					strategy,
 					roster: panel,
 					persona,
@@ -215,7 +218,7 @@ ${strategyCatalog()}`,
 					// The ruling is sub-agent (council member) text — fence it like every other
 					// path that hands sub-agent output to the supervisor.
 					// A run stopped before it convened has no ruling, only its cause: show that, not an empty fence.
-					content: [{ type: "text", text: `${fenceUntrusted(result.output || result.error || "")}${run?.resultReceipt ? `\n\n${resultReceiptHint(run.resultReceipt)}` : ""}${paramNote}${flow ? "" : d.drainBusBlock()}` }],
+					content: [{ type: "text", text: `${fenceUntrusted(result.output || result.error || "")}${defects ? `\n\n${defects}${reason}` : ""}${run?.resultReceipt ? `\n\n${resultReceiptHint(run.resultReceipt)}` : ""}${paramNote}${flow ? "" : d.drainBusBlock()}` }],
 					details: result.ok ? details : failureDetails(details),
 					isError: !result.ok,
 					...toolUsageField(usage),

@@ -316,6 +316,21 @@ test("persona defaults still resolve exactly as before when the call omits strat
 	assert.deepEqual(borrowed.calls[0]?.orch, { mode: "strategy", strategy: "judge", roster: "magi", params: { judge: "reviewer" } });
 });
 
+test("a headless defect review escalates an unverified recheck without claiming closure", async () => {
+	const criticReview = { status: "unverified" as const, rounds: 2, checks: [{ open: ["D1"] }] };
+	const h = councilHarness({ result: ruling("draft", { criticReview, ok: false, error: "missing recheck for D1",
+		structured: { status: "unverified" }, failureKind: "contract" }) });
+	const r = await h.headless({ question: "Check it", strategy: "critic-loop", roster: "repair", params: { defects: true } });
+	assert.ok(r.isError);
+	assert.deepEqual(r.details.criticReview, criticReview);
+	assert.match(r.content[0].text, /Critic review: unverified/);
+	assert.match(r.content[0].text, /round 1: open D1/);
+	assert.match(r.content[0].text, /No valid defect check for round 2/);
+	assert.match(r.content[0].text, /> missing recheck for D1/);
+	assert.ok(r.content[0].text.includes(fenceUntrusted("draft")));
+	assert.doesNotMatch(r.content[0].text, /fixed D1/);
+});
+
 test("a critic-loop approval keeps the actual ruling as the compact body fallback", async () => {
 	const h = councilHarness({ result: ruling("Use the local index", { structured: { status: "approved" } }) });
 	const r = await h.headless({ question: "Which index?", strategy: "critic-loop", roster: "repair" });

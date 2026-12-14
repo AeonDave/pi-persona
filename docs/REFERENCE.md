@@ -404,11 +404,11 @@ or inline actor param. A bare agent name keeps the 180-second default.
 ### Structured results
 
 `outputContract` takes a contract **name**, not an inline shape — `/doctor` lists what's installed.
-`default` is built in; `/persona seed` installs bundled contracts including `finding` and `findings`.
+`default` is built in. Bundled files include `defect-review`, `finding` and `findings`.
 Naming one that
 isn't installed is rejected before any worker
 spawns, checked across every task in a parallel batch: `delegate: unknown output contract(s) "x" —
-nothing was spawned. Installed contracts: default, finding, findings` (the list is capped at 16 names; a
+nothing was spawned. Installed contracts: default, defect-review, finding, findings` (the list is capped at 16 names; a
 `, …` marker is appended only when more than 16 are installed).
 
 The `findings` contract returns a required `result` string and up to 50 `findings`, each with
@@ -597,6 +597,15 @@ missing verdict. Both can accompany `failed`. See [review outcomes](STRATEGIES.m
 The live result and every saved page carry the observation; saved listings and
 pages expose `criticReview` in their summaries even when the body was truncated.
 Older records and runs without a strategy outcome omit it.
+
+With [defect tracking](STRATEGIES.md#defect-driven-review), `criticReview.checks`
+contains one snapshot per valid review. `open` lists the unresolved IDs at that
+round. When available, `ref` points to the critic's report and `draftRef` to the
+draft it reviewed. Read either via `intercom { action: "result", ref: "result:…" }`.
+Only session-entry references are linked; a missing or memory-only receipt is omitted.
+The ordinary retention and ownership limits still apply. The list shows the
+last valid open count; result pages show changes by round. A missing or interrupted
+last check does not imply a fix.
 
 Periodic unread-message wakes and completion wakes share a 12,000-character delivery bound.
 When content is clipped, a retained footer supplies the consumed message IDs for explicit

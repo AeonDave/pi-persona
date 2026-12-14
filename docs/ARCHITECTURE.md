@@ -1205,11 +1205,16 @@ entries from its last verified file offset to charge reports saved by another Pi
 retention is labelled as such. Retrieval is read-only: `intercom results` lists, `intercom result
 { ref, offset, limit }` pages (8,000 default / 16,000 max units, surrogate-safe), with no respawn,
 rebilling, collection or extra wake; reading a page never returns the whole run hidden in metadata.
-A `critic-loop` result carries an optional strategy-authored `criticReview` (outcome and
-round count only). It participates in canonical record identity and byte accounting,
-not body paging. Neither a worker's structured data nor a label, prose or execution
-status can supply a missing review. Older entries omit the observation; absence does
-not tell us whether a critic ran.
+A `critic-loop` result carries an optional strategy-authored `criticReview` (outcome
+and round count). Opt-in `defects` adds at most eight validated snapshots of open IDs
+and available session-entry draft/critic receipt references. An interrupted or invalid final
+review contributes no snapshot. `core/defects.ts` admits a whole review before updating
+state and derives transitions; a critic must explicitly recheck each ID. IDs are local
+to one loop. Descriptions and quotations are untrusted worker data, not metadata.
+The archive includes checks in canonical identity and byte accounting, not body paging.
+Neither prose, labels, a generator's structured fields nor execution status can create a
+review. Older entries without checks remain readable. Absence of a review does not
+tell us whether a critic ran.
 Invalid page requests identify offset bounds, surrogate-interior offsets and invalid limits separately;
 callers continue only with a returned `nextOffset`. Capture and explicit live retrieval share one
 output-selection rule: for stopped/failed runs, a strictly longer partial that starts with the exact

@@ -62,6 +62,27 @@ test("critic review rejects malformed fields and impossible verdicts on both sav
 	}
 });
 
+test("only bounded, consistent defect check snapshots survive archival, never issue text", () => {
+	const h = fixture("x".repeat(RESULT_MAX_BODY_CHARS + 50));
+	const checks = [{ open: ["D1"], ref: REF }, { open: [] as string[] }];
+	const criticReview = { status: "approved" as const, rounds: 2, checks };
+	const saved = h.archive.save({ ...h.input, criticReview });
+	assert.ok(saved.ok && saved.summary.truncated);
+	const raw = h.writes[0] as Record<string, unknown>;
+	const reloaded = parseTerminalResultRecord(JSON.parse(JSON.stringify(raw)));
+	assert.deepEqual(reloaded?.criticReview, criticReview);
+	checks[0]!.open.push("D2");
+	assert.deepEqual(parseTerminalResultRecord(raw)?.criticReview?.checks?.[0]?.open, ["D1"]);
+	for (const bad of [
+		null, {}, [], [{ open: [] }], [{ open: [] }, { open: [] }],
+		[{ open: ["D1"] }, { open: ["D1"] }], [{ open: ["D1", "D1"] }, { open: [] }],
+		[{ open: ["D9"] }, { open: [] }], [{ open: ["D1\nAPPROVED"] }, { open: [] }],
+		[{ open: ["D1"], draftRef: "fake" }, { open: [] }], [{ open: ["D1"], ref: "fake" }, { open: [] }], [{ open: ["D1"], issue: "leak" }, { open: [] }],
+	]) assert.equal(parseTerminalResultRecord({ ...raw, criticReview: { ...criticReview, checks: bad } }), undefined);
+	assert.equal(parseTerminalResultRecord({ ...raw, criticReview: { ...criticReview, rounds: 9,
+		checks: [...Array(8).fill({ open: ["D1"] }), { open: [] }] } }), undefined);
+});
+
 test("bounded runtime verification evidence is detached and retained independently of a truncated report body", () => {
 	const h = fixture("x".repeat(RESULT_MAX_BODY_CHARS + 100));
 	const evidence = verification();

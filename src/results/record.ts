@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { inspectContractData } from "../core/contract-data.ts";
+import { isDefectId, MAX_DEFECT_ROUNDS, MAX_DEFECTS } from "../core/defects.ts";
 import { isThinkingLevel, type CriticReview } from "../core/types.ts";
 import { parseWorktreeVerificationResult } from "../core/worktree-verification-record.ts";
 import {
@@ -64,13 +66,31 @@ const reviewExecution = {
 	approved: "done", exhausted: "failed", unverified: "failed", cancelled: "stopped",
 } as const satisfies Record<CriticReview["status"], TerminalStatus>;
 
+function copyChecks(review: CriticReview) {
+	const { checks, rounds, status } = review;
+	if (checks === undefined) return {};
+	// A refused, invalid or interrupted final critique has no valid observation.
+	if (!Array.isArray(checks) || rounds > MAX_DEFECT_ROUNDS || checks.length > rounds
+		|| checks.length < rounds - 1 || (status === "approved" && checks.length !== rounds)
+		|| inspectContractData(checks, 4, 2_048)) throw new Error("Invalid defect history");
+	return { checks: checks.map((check, index) => {
+		const approved = status === "approved" && index === rounds - 1;
+		if (!object(check) || !onlyKeys(check, ["open", "ref", "draftRef"]) || !Array.isArray(check.open)
+			|| check.open.length > MAX_DEFECTS || !check.open.every(isDefectId)
+			|| new Set(check.open).size !== check.open.length || (check.open.length === 0) !== approved
+			|| (check.ref !== undefined && !isResultRef(check.ref))
+			|| (check.draftRef !== undefined && !isResultRef(check.draftRef))) throw new Error("Invalid defect check");
+		return { open: [...check.open], ...(check.ref ? { ref: check.ref } : {}), ...(check.draftRef ? { draftRef: check.draftRef } : {}) };
+	}) };
+}
+
 function copyReview(value: CriticReview, execution: TerminalStatus): CriticReview {
-	if (!object(value) || !onlyKeys(value, ["status", "rounds"])
+	if (!object(value) || !onlyKeys(value, ["status", "rounds", "checks"])
 		|| !Object.hasOwn(value, "status") || !Object.hasOwn(value, "rounds")
 		|| typeof value.status !== "string" || !Object.hasOwn(reviewExecution, value.status)
 		|| reviewExecution[value.status] !== execution || !counter(value.rounds)
 		|| (value.status === "approved" && value.rounds === 0)) throw new Error("Invalid critic review");
-	return { status: value.status, rounds: value.rounds };
+	return { status: value.status, rounds: value.rounds, ...copyChecks(value) };
 }
 
 /** Fixed key order and detached metadata for canonical equality and caller immutability. */

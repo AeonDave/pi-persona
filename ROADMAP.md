@@ -37,7 +37,7 @@ Passing tests do not establish that orchestration beats plain Pi on task outcome
 |---|---|---|
 | A · Verification evidence | Worktree checks record the Git base and input/export patch hashes. Text-only proposals cannot pass verification. | Keep command success separate from artifact validity. |
 | B · Incremental work | Interrupted-session comparison complete. A saved delegate is not a saved workflow. | No automatic recovery or replay. |
-| C · Self-correcting orchestration | [`critic-loop`](docs/STRATEGIES.md) revises a draft against criticism. Its outcome and round count survive session reopen. | Keep retries bounded. Only explicit critic approval succeeds; the operator decides acceptance. |
+| C · Self-correcting orchestration | [`critic-loop`](docs/STRATEGIES.md) revises a draft against criticism. Its outcome and optional per-round defect history survive session reopen. | Keep retries bounded. Only explicit critic approval succeeds; the operator decides acceptance. |
 | D · Persona Evals | [Offline controls and opt-in live comparisons](docs/EVALS.md) are available in the checkout. | Add a case for a concrete failure, not another benchmark by default. |
 | E · Method choice | Direct work, delegate, council and flow remain operator-supervised. | No automatic method, model or provider changes. |
 | F · Context | Pi owns compaction. The bounded handoff was a fixture, not a general chat filter. | Keep Mind retrieval comparisons separate. Idle compaction remains blocked. |
@@ -87,10 +87,17 @@ A worker's name, prose or structured response cannot create one. Older records d
 acquire inferred verdicts. The observation survives body truncation without a new
 tool, archive, model call or wake.
 
-Later, link the exact check, inputs and reviewer to a decision only where the producer
-can establish them. The [repair controls](docs/EVALS.md#two-source-recovery-experiment)
-show why identical rejected drafts do not justify stopping: a third draft succeeded.
-Keep explicit approval and cancellation; no mandatory model judge.
+**P1.5 — Defect-driven self-correction (A, C, G), opt-in on this branch.**
+
+- [`critic-loop` with `defects: true`](docs/STRATEGIES.md#defect-driven-review) tracks
+  open, added, fixed and reopened IDs. Revisions target open issues; critics recheck
+  the full list. An omission is not a fix. Intercom links each valid check to the
+  draft and critique when the existing archive retained them.
+- No new reviewer, automatic escalation call or hidden retry. The supervisor gets
+  outstanding issues when the budget runs out. The [repair controls](docs/EVALS.md#two-source-recovery-experiment)
+  show why identical rejected drafts do not justify stopping: a third draft succeeded.
+- This is for text corrections. An exact quotation supports inspection, not proof of
+  correctness. It does not replace a command check or operator acceptance.
 
 **P2 — Recovery pilot closed; other items are candidates (B, F, G).**
 

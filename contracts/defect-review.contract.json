@@ -1,0 +1,21 @@
+{
+	"name": "defect-review",
+	"fields": {
+		"result": {"type": "string", "required": true, "minLength": 1},
+		"stance": {"type": "enum", "required": true, "values": ["approve", "reject", "revise"]},
+		"defects": {
+			"type": "array",
+			"required": true,
+			"maxItems": 8,
+			"items": {
+				"type": "object",
+				"fields": {
+					"id": {"type": "enum", "required": true, "values": ["D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8"]},
+					"issue": {"type": "string", "required": true, "minLength": 1},
+					"state": {"type": "enum", "required": true, "values": ["open", "fixed"]},
+					"evidence": {"type": "string", "required": true, "minLength": 1}
+				}
+			}
+		}
+	}
+}

@@ -221,7 +221,7 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 							const storage = r.storage + (r.truncated ? " · truncated" : "");
 							// Put both outcomes ahead of a long council label in the compact preview.
 							const fields = r.criticReview
-								? [r.ref, r.status, ...resultObservations(r), storage, label]
+								? [r.ref, r.status, ...resultObservations(r, true), storage, label]
 								: [r.ref, label, r.status, storage, ...resultObservations(r)];
 							return fields.join(" · ");
 						}),

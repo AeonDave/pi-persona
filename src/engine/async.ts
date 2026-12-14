@@ -11,7 +11,7 @@
 
 import type { ProgressSnapshot, ToolEvent } from "./stream.ts";
 import type { AgentResult } from "../orchestration/types.ts";
-import { resultReceiptHint, selectTerminalOutput, type ResultReceipt } from "../results/retrieval.ts";
+import { resultObservations, resultReceiptHint, selectTerminalOutput, type ResultReceipt } from "../results/retrieval.ts";
 import { DEFAULT_ASYNC_RETAIN } from "../core/config.ts";
 import { clipCodeUnits, MAX_DISPLAY_LABEL_CHARS, sanitizeDisplayLabel, sanitizeStatusLabel } from "../core/display-label.ts";
 import { compactTokens } from "../core/format.ts";
@@ -748,6 +748,9 @@ export function buildCompletionReport(runs: AsyncRun[], fence: (text: string) =>
 		return [`${r.id}: requested ${isThinkingLevel(requested) ? requested : "unknown"}; observed Pi effort ${isThinkingLevel(observed) ? observed : "unknown"}`];
 	});
 	if (efforts.length > 0) blocks.push(`\nThinking (not provider cognition):\n${efforts.join("\n")}`);
+	for (const run of runs.slice(0, MAX_ASYNC_STATUS_ROWS)) {
+		if (run.result?.criticReview?.checks) blocks.push(`\n${run.id}: ${resultObservations(run.result).join("\n")}`);
+	}
 	for (const r of done) {
 		// Only fence REAL output — an empty/whitespace result gets a plain "(no output)", never an
 		// empty <fence></fence> shell (there's nothing untrusted to guard, and the empty block reads

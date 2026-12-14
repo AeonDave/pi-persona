@@ -1,6 +1,7 @@
 /** Offline counterfactuals from one two-source checkpoint. The strategy and
  * budget are real; the workers are deterministic. No workflow replay. */
 import assert from "node:assert/strict";
+import { defectChanges, type DefectCheck } from "../../src/core/defects.ts";
 import { fenceUntrusted } from "../../src/core/fence.ts";
 import { emptyUsage } from "../../src/engine/stream.ts";
 import { makeSDK } from "../../src/orchestration/sdk.ts";
@@ -34,8 +35,7 @@ export function review(draft: string, expected: string): string[] {
 }
 
 async function checkReport(expected: string, calls: string[], generate: (round: number) => string | undefined, limit = 2, stopOnRepeat = true) {
-	const rounds: { open: string[]; fixed: string[]; added: string[]; reopened: string[] }[] = [];
-	const seen = new Set<string>();
+	const checks: DefectCheck[] = [];
 	const stop = new AbortController();
 	let previousDraft: string | undefined;
 	let draft = "";
@@ -52,20 +52,16 @@ async function checkReport(expected: string, calls: string[], generate: (round: 
 					assert.ok(task.includes(fenceUntrusted(feedback)), "writer did not receive feedback");
 					assert.ok(task.includes(fenceUntrusted(draft)), "writer did not receive the previous draft");
 				}
-				draft = generate(rounds.length) ?? draft;
+				draft = generate(checks.length) ?? draft;
 				return { ...leg, output: draft };
 			}
 			assert.equal(agent, "review");
 			assert.ok(task.includes(fenceUntrusted(draft)), "critic did not receive the current draft");
 			const open = review(draft, expected);
-			const previous = rounds.at(-1)?.open ?? [];
-			const added = open.filter(id => !seen.has(id));
-			const reopened = open.filter(id => seen.has(id) && !previous.includes(id));
-			rounds.push({ open, added, reopened, fixed: previous.filter(id => !open.includes(id)) });
-			for (const id of open) seen.add(id);
+			checks.push({ open });
 			// Only in this frozen fixture does the same draft imply identical evidence.
 			// Do not cancel a completed review or turn a spent budget into an early stop.
-			if (stopOnRepeat && open.length && rounds.length < limit && draft === previousDraft) stop.abort();
+			if (stopOnRepeat && open.length && checks.length < limit && draft === previousDraft) stop.abort();
 			previousDraft = draft;
 			feedback = open.length ? `Correct these defects: ${open.join(", ")}` : "Approved";
 			return { ...leg, output: feedback, structured: { stance: open.length ? "revise" : "approve" } };
@@ -74,7 +70,7 @@ async function checkReport(expected: string, calls: string[], generate: (round: 
 	const result = await criticLoop.run({ task: "Report both locker assignments with their current citations.",
 		params: { generator: "synthesis", critic: "review", rounds: limit } }, sdk);
 	const status = result.structured?.status;
-	return { calls, rounds, limit, status, outcome: stop.signal.aborted ? "blocked" : status, ok: result.ok, output: result.output };
+	return { calls, rounds: defectChanges(checks), limit, status, outcome: stop.signal.aborted ? "blocked" : status, ok: result.ok, output: result.output };
 }
 
 /** Score the trace independently of the invalidation decision. */

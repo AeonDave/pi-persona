@@ -1,4 +1,6 @@
 /** Supervisor-facing terminal receipts and the shared fenced page projection. No lifecycle effects. */
+import { defectChanges } from "../core/defects.ts";
+import type { CriticReview } from "../core/types.ts";
 import { patchObservation } from "../core/worktree-verification.ts";
 import { fenceUntrusted } from "../core/fence.ts";
 import { RESULT_READ_DEFAULT, RESULT_READ_MAX, type ResultStorage, type SaveOutcome, type TerminalStatus, type ResultSummary, type VerificationSummary } from "./types.ts";
@@ -69,9 +71,33 @@ function runtimeVerificationSummary(report: VerificationSummary): string {
 
 type Observations = Pick<ResultSummary, "criticReview" | "verification">;
 
-export function resultObservations({ criticReview, verification }: Observations): string[] {
+/** IDs are validated; issue and evidence prose stay inside the critic's fenced report. */
+function defectReport(review: CriticReview | undefined, compact: boolean): string {
+	if (!review?.checks) return "";
+	const checks = review.checks;
+	const last = checks.at(-1);
+	if (!last) return "Defects: no valid check";
+	if (compact) return `Defects at round ${checks.length}: ${last.open.length} open`;
+	const lines = defectChanges(checks).map(({ open, added, fixed, reopened }, index) => {
+		const { ref, draftRef } = checks[index]!;
+		const delta = [
+			added.length && `added ${added.join(",")}`,
+			fixed.length && `fixed ${fixed.join(",")}`,
+			reopened.length && `reopened ${reopened.join(",")}`,
+		].filter(Boolean).join("; ");
+		const change = delta || (index ? "unchanged" : "");
+		return [`Defects round ${index + 1}: open ${open.join(",") || "none"}${change ? "; " + change : ""}`,
+			ref && `review ${ref}`, draftRef && `draft ${draftRef}`].filter(Boolean).join(" · ");
+	});
+	if (checks.length !== review.rounds) lines.push(`No valid defect check for round ${review.rounds}.`);
+	return lines.join("\n");
+}
+
+export function resultObservations({ criticReview, verification }: Observations, compact = false): string[] {
 	const lines: string[] = [];
 	if (criticReview) lines.push(`Critic review: ${criticReview.status} · rounds: ${criticReview.rounds}`);
+	const defects = defectReport(criticReview, compact);
+	if (defects) lines.push(defects);
 	if (verification) lines.push(runtimeVerificationSummary(verification));
 	return lines;
 }

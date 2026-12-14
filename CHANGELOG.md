@@ -28,6 +28,9 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   both orders, scoring verdicts and cited rules against a fixed key. Live delegate pilots
   check Pi's available models before dispatch. Inference stays offline unless requested
   with `--model`.
+- Add opt-in defect tracking to `critic-loop` for text drafts. Revisions target open
+  issues, fixes require quoted evidence and later reviews can reopen them. Intercom
+  shows changes by round with links to retained draft and critic reports.
 - Make the critic loop own its review status. Distinguish approval from exhaustion, cancellation
   and an incomplete review, and keep the ruling visible alongside its status. Intercom
   preserves the review outcome and round count separately from execution status in

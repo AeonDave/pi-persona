@@ -127,7 +127,7 @@ request. Tasks and result grants are excluded from this display identity.
 | `fanout` | Every roster agent on the same task in parallel, then `aggregate`. Sections are labelled by lens (`reviewer · SECURITY`); `structured.results[i].member` carries the label when it differs from the agent name. | — | roster-role |
 | `pipeline` | Roster in SEQUENCE, each builds on the prior output; answer = last step. | — | roster-role |
 | `map` | A splitter breaks the task into a runtime list; a worker runs once per item in parallel, then `aggregate`; sections are labelled `item N: <text>`. | `maxItems` (default AND ceiling: the children the run has left − 1 without verification, halved and rounded down with `verify`, minimum 1; the splitter takes a slot; a larger value is clamped and the drop is noted in the output), `peers` (false), `ownership` ("off" — "off"/"declare"/"enforce": ignore, record, or gate on the splitter's per-item `writeSet`; always exposed as `structured.items`, a per-item status ledger), `verify` ("" — agent that re-checks each COMPLETED item read-only; one extra child per completed item, empty = off) | roster-role, opt-in peers |
-| `critic-loop` | Generator proposes, critic attacks; `reject`/`revise` triggers another draft, and only explicit `approve` succeeds. Exhaustion fails closed with the last reviewed draft + unresolved critique (never an unreviewed tail revision). | `generator` (roster[0]), `critic` (roster[1]), `rounds` (positive integer, 3) | roster-role, `outputContract` |
+| `critic-loop` | Generator proposes, critic attacks; `reject`/`revise` triggers another draft, and only explicit `approve` succeeds. Exhaustion fails closed with the last reviewed draft + unresolved critique (never an unreviewed tail revision). | `generator` (roster[0]), `critic` (roster[1]), `rounds` (positive integer, 3), `defects` (false; [text review](#defect-driven-review)) | roster-role, `outputContract` |
 | `magi` | Parallel INDEPENDENT votes from distinct-persona cores → majority/unanimity, tally + minority report; one anonymised reflection round by default. A core whose reflection leg fails (other than a stop) keeps its round-1 vote; the footer says so, and a reflection skipped for budget is named (`token budget`/`child budget`). | `aggregate` ("majority"), `reflect` (true) | vote reducer |
 | `council-rounds` | Multi-round `magi`, best-of-X: the whole roster re-deliberates carrying the debate forward until a supermajority, else best-by-confidence on the last round (a round with a refused voter ends the convening with no fallback). | `rounds` (3), `bestOf` (majority), `aggregate` ("majority") | vote reducer |
 | `debate` | 2+ members work the same task in parallel and exchange positions LIVE via `contact_peer`, then a majority vote settles it. | `bestOf` (majority), `aggregate` ("majority") | **peers always**, vote reducer |
@@ -161,7 +161,7 @@ can leave more room for optional model recovery. It pays for a batch where a wro
 expensive and hard to eyeball after the fact (security-sensitive edits, long-tail correctness);
 it costs more than it is worth for a low-risk sweep a supervisor can spot-check itself.
 A verifier's stance is read via the SAME
-`outputContract: "default"` machinery `critic-loop` uses for its critic (`structured.stance`):
+`outputContract: "default"` machinery the ordinary `critic-loop` uses for its critic (`structured.stance`):
 `"approve"` passes, anything else — an explicit reject/revise, a missing stance, or a verifier leg
 that itself failed to run — flips that item's `structured.items` ledger entry to `status: "failed"`
 (`failureKind: "verification"` for an actual negative verdict; the verifier's own `failureKind` when
@@ -191,6 +191,60 @@ caller that omits `signal:` still gets an engine-level abort through its legs), 
 only READ at your boundaries — a stop that lands mid-round is invisible to it until the boundary after
 next, while it is already visible in the legs that just came back. Legs settle, they do not throw:
 check them too (`every`/`some` on `failureKind === "abort"` at the boundary you just crossed).
+
+### Defect-driven review
+
+For a **text draft** with specific, checkable issues, enable tracking on the existing
+`critic-loop`. The usual loop is unchanged when `defects` is absent or false.
+
+```json
+{
+  "strategy": "critic-loop",
+  "roster": "repair",
+  "params": { "defects": true, "rounds": 3 },
+  "question": "Report the sum of 19 and 23 in euros. Check both the amount and the currency."
+}
+```
+
+The critic uses the bundled `defect-review` contract, not the writer's assertions.
+An example first review and a later check of the revised draft `42 EUR`:
+
+```json
+{"result":"Correct the total.","stance":"revise","defects":[{"id":"D1","issue":"Wrong sum","state":"open","evidence":"The draft says 41; 19 + 23 = 42."}]}
+```
+
+```json
+{"result":"The total now matches.","stance":"approve","defects":[{"id":"D1","issue":"Wrong sum","state":"fixed","evidence":"42 EUR"}]}
+```
+
+- There are at most eight distinct issues (`D1`–`D8`) per run and 1–8 rounds
+  (default 3). The usual child and token limits still apply. The mode adds no
+  worker or extra model call per round.
+- Every review must cover **all** known IDs, including earlier fixes. New issues
+  start open. Keep the issue text stable (up to 200 characters); IDs and issue
+  descriptions must be unique within a check. Open issues require a reason.
+  A fix requires an exact, nonblank quotation from the current draft as shown
+  to the critic (line endings normalized, terminal controls stripped, without
+  the quote prefix). Use plain text for issues and evidence (512 characters per
+  evidence field). The structured report is bounded to 12,000 characters across
+  keys and strings. These checks apply even with a custom contract override.
+- The writer gets the objective, previous draft and open issues. The next critic
+  gets the full checklist to catch regressions. Only `approve` with no open issues
+  and a nonempty draft succeeds. An initially clean draft uses `defects: []`.
+  `revise` and `reject` require at least one open issue.
+- Omitting a known ID, fabricating a fix on an identical draft or contradicting
+  the stance makes the review `unverified`. An invalid check commits no changes.
+  Repeated open issues alone **do not** stop a repair. At exhaustion the supervisor
+  receives the last open issues and the draft, without a new unreviewed revision.
+  If the recheck failed, those issues are labelled as previous observations, not
+  findings about the unverified revision.
+
+A valid check records the open IDs. Persona derives additions, fixes, regressions
+and unchanged sets by comparing those checks. For example, `[D1] → [D2] → [D1]`
+means D1 was fixed and then reopened, not that two rounds of editing improved
+the result. The history describes the critic's judgments. Checking that a quote
+exists cannot prove its meaning, run tests or verify a filesystem change.
+Use worktree verification for command evidence. The operator decides acceptance.
 
 ## Bias-guard invariants (do NOT "fix" these)
 
