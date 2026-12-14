@@ -11,8 +11,10 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   the check, and flag changed exports in saved result summaries. Withhold cancelled exports,
   reject checks that replace the entire input patch and prevent project-only shell grants.
 - Add a development-only [Persona Evals pilot](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md)
-  with offline scorer controls and an opt-in comparison against plain Pi.
-
+  with offline scorer controls, an opt-in comparison against plain Pi and a two-source
+  recovery experiment (`npm run evals -- --recovery`).
+- Make the critic loop own its review status. Distinguish approval from exhaustion, cancellation
+  and an incomplete review, and keep the ruling visible alongside its status.
 - Check tool output schemas before resuming a worker. Adding, removing or changing a schema
   stops the resume before inference and preserves the saved conversation. Reordering keys is safe.
 - Pin the Pi catalog banner and video to the package version. Check the packed resources and

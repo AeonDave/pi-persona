@@ -57,18 +57,23 @@ Those tests do not establish that orchestration beats plain Pi on task outcomes.
 - First slice: pin the Git base and compare input and exported patch SHA-256 values in the existing
   verification report. Surface changes even in a short result listing. This compares snapshots,
   not coverage, ignored files or environment. No automatic reuse follows from matching hashes.
-- Next: separate lifecycle from acceptance. Preserve which check, inputs and reviewer informed a
+- Implemented in `critic-loop`: [structured review outcomes](docs/STRATEGIES.md) distinguish
+  approval, exhaustion, cancellation and an unverified result. This is not operator acceptance.
+- Next: preserve which check, inputs and reviewer informed a
   decision. Distinguish accepted, needs revision, blocked, exhausted, unverified and stale only
   where the producer can establish the distinction. Never infer approval from text markers.
-- Pilot defect-level feedback in one bounded repair task. Carry the last artifact and specific
+- [Offline repair controls](docs/EVALS.md) now track open, added and fixed findings on one task.
+  Next, test reopening a finding and recognizing stalled repairs before the cap. Carry specific
   open, new, fixed or reopened findings. Stop or ask for help if the same defect returns without
   new evidence. Keep explicit approval and cancellation semantics. No mandatory LLM judge.
 
 **P2 — Demonstrate selective recovery (B, F, G), conditional on P1 and measurements.**
 
-1. Start with two independent branches over frozen local sources, then synthesis and review.
-   Preview invalidation without executing it. Change B: retain A, redo B and its dependents.
-   Compare with full restart and prefix replay. Record actual calls avoided; label cost estimates.
+1. [Two-source pilot](docs/EVALS.md) implemented offline. When the first source changed, selective
+   recovery kept the other analysis and ran three steps versus four for restart and prefix replay.
+   This is a deterministic call trace, not evidence of live savings or a persistent resume.
+   Next gate: invalidate missing or mismatched evidence on a real interrupted investigation and
+   measure actual costs before adding runtime persistence.
 2. Only then consider inspectable saved workflows and bounded, session-owned checkpoints for
    explicit dependencies. Revalidate grants, contract, inputs, configuration and freshness.
    Unknown means recompute or ask, not trust. Do not replay arbitrary JavaScript or shell effects.

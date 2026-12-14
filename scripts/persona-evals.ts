@@ -15,7 +15,7 @@ const PERSONA_PROMPT = "Prefer primary evidence. Check revisions before making a
 const OFFLINE = { provider: "persona-eval-fixture", id: "local" };
 const TIMEOUT_MS = 60_000;
 const MAX_TOKENS = 256;
-const USAGE = "node --import tsx scripts/persona-evals.ts [--model provider/id [--auth-file <absolute path>]]";
+const USAGE = "node --import tsx scripts/persona-evals.ts [--recovery | --model provider/id [--auth-file <absolute path>]]";
 type Selection = { provider: string; id: string; authPath?: string };
 type Arm = typeof ARMS[number];
 interface Trial extends Outcome {
@@ -203,8 +203,11 @@ export function exitCode(report: Awaited<ReturnType<typeof evaluate>>): number {
 if (import.meta.main) {
 	try {
 		const args = process.argv.slice(2);
-		if (args.length === 1 && args[0] === "--help") console.log(`${USAGE}\nDefault: local SDK smoke. --model opts into billable provider inference.\nPi may refresh an explicit auth file in place.`);
-		else {
+		if (args.length === 1 && args[0] === "--help") console.log(`${USAGE}\nDefault: local SDK smoke. --recovery runs the offline two-source experiment. --model opts into billable provider inference.\nPi may refresh an explicit auth file in place.`);
+		else if (args.length === 1 && args[0] === "--recovery") {
+			const { recoveryEval } = await import("./lib/recovery-eval.ts");
+			console.log(JSON.stringify(await recoveryEval(), null, 2));
+		} else {
 			const report = await evaluate(parseModel(args));
 			console.log(JSON.stringify(report, null, 2));
 			process.exitCode = exitCode(report);

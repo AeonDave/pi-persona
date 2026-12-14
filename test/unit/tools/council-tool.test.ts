@@ -316,6 +316,14 @@ test("persona defaults still resolve exactly as before when the call omits strat
 	assert.deepEqual(borrowed.calls[0]?.orch, { mode: "strategy", strategy: "judge", roster: "magi", params: { judge: "reviewer" } });
 });
 
+test("a critic-loop approval keeps the actual ruling as the compact body fallback", async () => {
+	const h = councilHarness({ result: ruling("Use the local index", { structured: { status: "approved" } }) });
+	const r = await h.headless({ question: "Which index?", strategy: "critic-loop", roster: "repair" });
+	assert.equal(r.details.status, "approved");
+	assert.equal(r.details.headline, "", "do not replace the first line with the status");
+	assert.equal(r.details.body, "Use the local index");
+});
+
 test("a headless council is the SAME run joined in the call: the fenced ruling inline, no follow-up", async () => {
 	const h = councilHarness({ result: ruling("THE RULING", { structured: { headline: "2-1 to ship", tally: { ship: 2, hold: 1 } } }) });
 	const result = await h.headless({ question: "ship or hold?", strategy: "magi", roster: "magi" });

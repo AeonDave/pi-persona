@@ -345,6 +345,7 @@ for (const stance of ["reject", "revise"] as const) test(`critic-loop stops at m
 	assert.equal(genCalls, 2, "the last rejection is returned without producing an unreviewed revision");
 	assert.equal(r.ok, false, "exhausting every review round without approval is not a verified success");
 	assert.equal(r.structured?.criticOk, false);
+	assert.equal(r.structured?.status, "exhausted");
 	assert.match(r.error ?? "", stance === "revise" ? /revision requested/i : /draft rejected/i);
 	assert.match(r.error ?? "", /round 2 of 2/i);
 	assert.equal(r.failureKind, "agent");
@@ -377,6 +378,7 @@ test("critic-loop treats revise as non-approval and requires a later explicit ap
 	assert.equal(genCalls, 2, "revise triggers one revision before the next review");
 	assert.equal(r.ok, true);
 	assert.equal(r.structured?.criticOk, true);
+	assert.equal(r.structured?.status, "approved");
 });
 
 test("critic-loop preserves the original objective while fencing generator and critic output", async () => {
@@ -418,13 +420,14 @@ test("critic-loop rejects a successful critique that omits its required stance",
 				return { agent: "skeptic", output: "looks plausible", structured: { result: "reviewed" }, usage: usage(), ok: true };
 			}
 			genCalls++;
-			return { agent: spec.agent, output: `gen#${genCalls}`, structured: { criticOk: true, rounds: 99 }, usage: usage(), ok: true };
+			return { agent: spec.agent, output: `gen#${genCalls}`, structured: { status: "approved", criticOk: true, rounds: 99 }, usage: usage(), ok: true };
 		},
 	};
 	const sdk = makeSDK({ engine, roster: { team: () => ["writer"] }, limits: LIMITS });
 	const r = await criticLoop.run({ task: "T", roster: "team", params: { critic: "skeptic", rounds: 3 } }, sdk);
 	assert.equal(r.ok, false, "only an explicit approve can close the verification loop");
 	assert.equal(r.structured?.criticOk, false);
+	assert.equal(r.structured?.status, "unverified");
 	assert.equal(r.structured?.rounds, 1, "generator-authored fields cannot override strategy-owned review metadata");
 	assert.equal(r.failureKind, "contract");
 	assert.match(r.error ?? "", /explicit stance/i);
@@ -498,6 +501,7 @@ test("critic-loop treats a FAILED critique as non-approval, not as silent approv
 	const r = await criticLoop.run({ task: "T", roster: "team", params: { critic: "skeptic", rounds: 3 } }, sdk);
 	assert.equal(r.ok, false, "unreviewed work must not be reported as having survived the loop");
 	assert.equal(r.structured?.criticOk, false);
+	assert.equal(r.structured?.status, "unverified");
 	assert.match(r.error ?? "", /provider 500/, "the critic's cause is surfaced");
 	assert.equal(genCalls, 1, "no revision against a critique that never happened");
 });
@@ -2050,6 +2054,7 @@ test("critic-loop cannot turn an approve that settles with an abort into success
 	assert.equal(r.ok, false);
 	assert.equal(r.failureKind, "abort");
 	assert.equal(r.structured?.criticOk, false);
+	assert.equal(r.structured?.status, "cancelled");
 	assert.equal(r.output, "reviewed draft");
 });
 
@@ -2555,6 +2560,7 @@ test("limit: critic-loop keeps the reviewed draft and its critique and stops ask
 	assert.equal(r.ok, false);
 	assert.equal(r.failureKind, "limit");
 	assert.equal(r.structured?.rounds, 1);
+	assert.equal(r.structured?.status, "exhausted");
 	assert.match(r.output, /draft one[\s\S]*UNRESOLVED CRITIQUE[\s\S]*too vague/);
 });
 

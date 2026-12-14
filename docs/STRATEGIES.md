@@ -138,6 +138,13 @@ request. Tasks and result grants are excluded from this display identity.
 
 `fanout`, `pipeline`, `pair` read no params and omit the schema.
 
+For `critic-loop`, `structured.status` describes the review independently of the run lifecycle.
+Only an explicit successful critic approval yields `approved`. A final negative verdict at the
+round cap or a refused budget admission yields `exhausted`; a stop yields `cancelled`. A broken
+review protocol or other failed leg yields `unverified`. The original error and failure kind
+remain available. Neither a draft's status field nor text claiming approval decides the outcome.
+Approval means the critic accepted the draft, not that an external command verified it.
+
 `map`'s `verify` is the one mechanism here with a measured multi-agent gain in the literature: a
 single read-only review pass per completed unit of work, not swarm autonomy for its own sake. It
 runs one extra child per COMPLETED item (a failed item has nothing to re-check), through the same

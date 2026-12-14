@@ -1,8 +1,39 @@
-# Persona Evals: P0/D pilot
+# Persona Evals
 
 This checkout-only pilot compares **plain Pi** with **Persona direct** on one small, versioned offline-source investigation. It does not evaluate delegation, tools, memory, web research, or deployment.
 
-## Run it
+## Two-source recovery experiment
+
+```sh
+npm run evals -- --recovery
+```
+
+This separate offline experiment (`locker-recovery-v1`) uses the real strategy SDK and
+`critic-loop` with deterministic workers. It makes no provider requests. It simulates a pause
+in memory after reading two frozen records, then changes the first record from R1 to R2.
+The preview compares source contents without running workers. The blue source is unchanged.
+
+| Method | Steps after the change | Expected cost in fixture steps |
+|---|---|---:|
+| Restart | red, blue, synthesis, review | 4 |
+| Prefix (reuse only until first changed input) | red, blue, synthesis, review | 4 |
+| Selective | red, synthesis, review | 3 |
+
+The report lists calls, not token or time estimates. One avoided source read is **not** a
+25% saving in provider costs. This ordering deliberately tests where prefix reuse loses;
+if the second input alone changes, the first is reusable under either policy.
+
+A hand-written answer key checks both claims and citations. A wrong answer, redundant read,
+missing review or unexpected call order fails the experiment. Two additional controls feed
+the same stale draft to the reviewer: the first writer uses the feedback and earns approval
+on review two; the other ignores it and exhausts its two rounds with the critique intact.
+`rounds` records open, newly added and fixed defect IDs. The expected refusal in `stuck`
+is a passing control, not a successful draft.
+
+This is not a persisted graph, a new capability of `flow`, or a model-quality comparison.
+There is no arbitrary script replay or reuse of historical approvals.
+
+## Run the paired model pilot
 
 From the repository root with its locked development dependencies and Node ≥ 22.19:
 

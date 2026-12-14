@@ -36,7 +36,7 @@ function cancelled(rounds: number, output: string, usages: AgentResult["usage"][
 	return {
 		agent: "critic-loop",
 		output,
-		structured: { rounds, criticOk: false, cancelled: true },
+		structured: { rounds, criticOk: false, cancelled: true, status: "cancelled" },
 		usage: sumUsage(usages),
 		ok: false,
 		error: "the run was aborted",
@@ -161,9 +161,7 @@ export const criticLoop: Strategy = {
 			usage: sumUsage(all.map((r) => r.usage)),
 			ok: work.ok && approved && !criticFailure && !revisionFailure && !protocolError,
 		};
-		// Strategy-owned review state comes last: generator-authored structured fields are data and
-		// cannot overwrite whether the antagonist actually approved or how many reviews ran.
-		result.structured = { ...(work.structured ?? {}), rounds, criticOk: approved };
+		let status = approved ? "approved" : "unverified";
 		if (criticFailure) {
 			result.error = `the critic failed: ${criticFailure.error ?? "no critique produced"}`;
 			if (criticFailure.failureKind) result.failureKind = criticFailure.failureKind;
@@ -177,10 +175,14 @@ export const criticLoop: Strategy = {
 			result.error = protocolError;
 			result.failureKind = "contract";
 		} else if (!approved) {
+			status = "exhausted";
 			const verdict = lastCritique?.structured?.stance === "revise" ? "revision requested" : "draft rejected";
 			result.error = `${verdict} at round ${rounds} of ${maxRounds}; see the unresolved critique`;
 			result.failureKind = "agent";
 		}
+		if (result.failureKind === "limit") status = "exhausted";
+		// Strategy-owned review state takes precedence over fields in the draft.
+		result.structured = { ...(work.structured ?? {}), rounds, criticOk: approved, status };
 		return result;
 	},
 };

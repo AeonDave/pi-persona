@@ -192,7 +192,8 @@ ${strategyCatalog()}`,
 					count?: number;
 					items?: unknown;
 				};
-				const headline = s.headline ?? (typeof s.count === "number" ? `${s.count} member results` : s.status ?? "");
+				// Status is metadata, not the ruling. Let the renderer use the first body line.
+				const headline = s.headline ?? (typeof s.count === "number" ? `${s.count} member results` : "");
 				const details = {
 					launch,
 					ok: result.ok,
