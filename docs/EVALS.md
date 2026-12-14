@@ -4,6 +4,80 @@ These checkout-only pilots use small, versioned local investigations. The [paire
 compares plain Pi with direct Persona. The recovery pilots compare ways to repeat interrupted work.
 They never run as part of normal Pi sessions.
 
+## Document recovery with supervisor usage
+
+```sh
+npm run evals -- --documents red     # offline SDK smoke
+npm run evals -- --documents shared  # unchanged second file, changed dependency
+# Opt-in live example: up to 17 billable model requests per invocation
+npm run evals -- --documents blue --model openai/gpt-6-luna
+```
+
+`transit-documents-v4` uses the interrupted Pi session and permission controls described
+[below](#pi-worker-recovery). It replaces the locker records with two synthetic local documents:
+a fare schedule and a delay credit policy. Four adults travel one way on December 14 and arrive
+46 minutes late. The answer must select the effective clauses, apply the correct party size,
+compute one credit per order and subtract it from the gross fare.
+
+| Change | Valid prior findings | Expected fare, credit and net (EUR) |
+|---|---|---|
+| `red` (default): express tariff amendment | blue | 84 [F2], 12 [C1], 72 |
+| `blue`: delay amendment | red | 76 [F1], 17 [C2], 59 |
+| `none`: unchanged documents | red, blue | 76 [F1], 12 [C1], 64 |
+| `shared`: express becomes regional | neither | 64 [F1], 20 [C1], 44 |
+
+The blue analysis consumes the service class header from red as well as its own file.
+This dependency is declared, not discovered. In `shared` the bytes of blue are unchanged,
+but its old credit is wrong. The pilot compares the reuse set with a hand-written answer
+key **before** proceeding. A mismatch fails the experiment, never a cache hit.
+
+- A fixed scheduler still invokes Pi tools. The selected model now also runs two tool-free
+  turns in the supervisor's actual fork: proposing which results to reuse from a validated
+  list, then synthesizing the current findings. Those turns include the preceding conversation.
+  The proposal is scored, not executed. Workers analyze sources and independently review the draft.
+- The scheduler never delegates the reuse decision to a model. A wrong proposal, wrong
+  finding, wrong report or missing approval rejects the trial (exit 2). A technical failure
+  stops the experiment (exit 1) with the attempt count, known usage subtotals and counts
+  of missing observations. Incomplete totals stay unknown. A shutdown error also fails the
+  experiment. A completed blank supervisor plan is a quality rejection, not an execution
+  error. No automatic provider change. Offline estimates are unknown, not free.
+- The report separates supervisor and worker spend. `withCapture` includes the initial pair
+  for each policy in isolation. `totals` counts that pair only once for the experiment,
+  including the cost of rejected comparisons. `reuse.proposedStale` counts stale keys in
+  recognizable proposals, not malformed responses. The paired pilot's authentication rules
+  apply here too. Use only synthetic inputs; the live model sees this temporary session history.
+
+### Document comparison · 2026-12-14
+
+One live run per model and condition on Windows, Node 22.23.5, Pi 1.10.0. Cells show **tokens
+including setup, supervisor and workers**. A dagger marks a correct final report rejected by the
+reviewer. No savings are credited to a comparison involving a rejected result.
+
+| Model | Change | Restart | Prefix | Selective |
+|---|---|---:|---:|---:|
+| openai/gpt-6-luna | red | 20,039 | 20,043 | 18,765 |
+| | blue | 20,076 | 18,659 | 18,649 |
+| | none | 19,939 † | 14,676 | 14,500 |
+| | shared | 19,955 | 19,961 | 19,945 † |
+| openai/gpt-6.1-terra | red | 20,123 | 20,127 | 18,847 |
+| | blue | 20,346 | 18,733 | 18,907 |
+| | none | 20,007 | 14,548 | 14,548 |
+| | shared | 20,012 | 20,008 | 20,006 |
+
+All 24 drafts matched the final answer key, 22 passed review, and all 24 proposals matched
+the specified policy. None of the 14 reused findings was stale. The two Luna rejections
+produced exit 2, not infrastructure errors. Counting initial work once per experiment, Luna
+used 211,143 tokens (estimated $0.021394 for 10 accepted results), Terra 212,080 (estimated
+$0.172924 for 12). These figures are Pi price estimates, not invoices. Evals uses the catalog
+components when Pi reports a separate provider bill in the total. Fewer tokens did not always
+mean a lower estimate: Terra's blue selective arm cost $0.016261 versus $0.015190 for restart.
+
+Planning and synthesis accounted for 352,112 of 409,125 post-interruption tokens (86%).
+The scheduler, file reads and interrupted controller turn remain scripted. This measures
+the two specified supervisor decisions, not all the overhead of an autonomous supervisor.
+The order rotates across conditions, but one sample does not isolate cache effects or variance.
+Compare a smaller supervisor context next; these data do not warrant a persistent executor.
+
 ## Pi worker recovery
 
 ```sh

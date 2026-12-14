@@ -15,7 +15,9 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   recovery experiment (`npm run evals -- --recovery`). The experiment checks a temporary
   cross-process handoff, reopened defects and the cost of stopping a repair too early.
   `npm run evals -- --workers` compares recovery policies in fresh Pi forks after a controlled
-  interruption. Worker inference is offline unless explicitly requested with `--model`.
+  interruption. `--documents` measures supervisor planning, synthesis, worker usage and
+  stale reuse on two related documents. Evals keeps partial usage on failure and separates
+  catalog estimates from provider bills. Inference stays offline unless requested with `--model`.
 - Make the critic loop own its review status. Distinguish approval from exhaustion, cancellation
   and an incomplete review, and keep the ruling visible alongside its status.
 - Check tool output schemas before resuming a worker. Adding, removing or changing a schema

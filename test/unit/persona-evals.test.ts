@@ -41,6 +41,9 @@ test("zero-filled or unpriced usage is not evidence of zero cost", () => {
 		cost: { input: 0.125, output: 0.25, cacheRead: 0, cacheWrite: 0, total: 0.375 },
 	};
 	assert.equal(usageCost(usage), 0.375);
+	const billed = { ...usage, cost: { ...usage.cost, total: 0.9, totalFromProvider: true } };
+	assert.equal(usageCost(billed), 0.375, "a provider bill must not replace the catalog estimate");
+	assert.equal(usageCost({ ...billed, cacheRead: 10 }), null);
 	assert.equal(usageCost(undefined), null);
 	assert.equal(usageCost({ ...usage, cacheRead: 10 }), null);
 	assert.equal(usageCost({ ...usage, cost: { ...usage.cost, total: 0 } }), null);

@@ -51,11 +51,14 @@ export function scorerControls() {
 /** Pi estimates USD from catalog prices, not invoices. A zero-filled bucket with tokens is
  * ambiguous (free or unpriced); do not infer a price. Failed attempts can also lack usage. */
 export function usageCost(usage: Usage | undefined): number | null {
-	if (!usage || !(usage.totalTokens > 0) || !Number.isFinite(usage.cost.total) || usage.cost.total <= 0) return null;
+	if (!usage || !(usage.totalTokens > 0)) return null;
+	const { cost } = usage;
 	for (const bucket of ["input", "output", "cacheRead", "cacheWrite"] as const) {
-		if (usage[bucket] > 0 && !(Number.isFinite(usage.cost[bucket]) && usage.cost[bucket] > 0)) return null;
+		if (usage[bucket] > 0 && !(Number.isFinite(cost[bucket]) && cost[bucket] > 0)) return null;
 	}
-	return usage.cost.total;
+	// Pi can replace total with a provider bill. The individual prices remain catalog estimates.
+	const estimate = cost.totalFromProvider ? cost.input + cost.output + cost.cacheRead + cost.cacheWrite : cost.total;
+	return Number.isFinite(estimate) && estimate > 0 ? estimate : null;
 }
 
 export interface Outcome {
