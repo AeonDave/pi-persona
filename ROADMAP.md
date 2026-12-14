@@ -73,8 +73,13 @@ Those tests do not establish that orchestration beats plain Pi on task outcomes.
    recovery kept the other analysis and ran three steps versus four for restart and prefix replay.
    The pilot now crosses a process boundary with temporary files. It checks stale, missing,
    duplicate and damaged evidence and models revoked access. It does not resume a Pi session.
-   Next gate: compare real worker outcomes and costs with restart and prefix replay under
-   changed permissions and interrupted sessions before adding runtime persistence.
+   [Worker pilot](docs/EVALS.md#pi-worker-recovery): a separate SDK trial aborted a supervisor
+   turn and forked its saved session. Revoking Pi read or delegation access in separate forks
+   prevented worker dispatch. Across three live source conditions all nine reports were correct.
+   Selective beat prefix only when the first record changed. Including setup, worker token use
+   then dropped from 4,203 to 3,509. The supervisor was scripted.
+   Next gate: vary workloads and models, include supervisor costs and measure false reuse
+   before considering runtime persistence.
 2. Only then consider inspectable saved workflows and bounded, session-owned checkpoints for
    explicit dependencies. Revalidate grants, contract, inputs, configuration and freshness.
    Unknown means recompute or ask, not trust. Do not replay arbitrary JavaScript or shell effects.

@@ -25,8 +25,7 @@ function identity(key: Key, source: string, claim: string) {
 	return sha(JSON.stringify([suite, key, source, claim]));
 }
 
-export function snapshot(key: Key, source: string) {
-	const claim = readClaim(key, source);
+export function snapshot(key: Key, source: string, claim = readClaim(key, source)) {
 	return { key, claim, digest: identity(key, source, claim) };
 }
 
@@ -47,6 +46,13 @@ export function preview(entries: readonly ReturnType<typeof snapshot>[], current
 	const stale: string[] = keys.filter(key => saved[key] === undefined);
 	if (stale.length) stale.push("synthesis", "review");
 	return { saved, reusable, stale };
+}
+
+/** On these two ordered sources, a prefix ends at the first missing finding. */
+export function reusableClaims(policy: "restart" | "prefix" | "selective", saved: Partial<Record<Key, string>>) {
+	if (policy === "restart") return {};
+	if (policy === "prefix" && saved.red === undefined) return {};
+	return saved;
 }
 
 async function restore(expected: string | undefined, grants: string[]) {

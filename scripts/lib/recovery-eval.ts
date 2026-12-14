@@ -5,7 +5,7 @@ import { fenceUntrusted } from "../../src/core/fence.ts";
 import { emptyUsage } from "../../src/engine/stream.ts";
 import { makeSDK } from "../../src/orchestration/sdk.ts";
 import { criticLoop } from "../../src/orchestration/strategies/critic-loop.ts";
-import { interruptedSources, keys, readClaim, suite } from "./recovery-sources.ts";
+import { interruptedSources, keys, readClaim, reusableClaims, suite } from "./recovery-sources.ts";
 
 const original = { red: "R1: 7", blue: "B1: 4" };
 
@@ -77,11 +77,9 @@ export async function recoveryEval() {
 	const { saved, reusable, stale, current, writerPid, readerPid, exitCode } = await interruptedSources(original, "R2: 9");
 	const run = (policy: "restart" | "prefix" | "selective") => {
 		const calls: string[] = [];
-		let prefixValid = true;
+		const prior = reusableClaims(policy, saved);
 		const claims = keys.map(key => {
-			const claim = saved[key];
-			if (claim === undefined) prefixValid = false;
-			else if (policy === "selective" || (policy === "prefix" && prefixValid)) return claim;
+			if (prior[key] !== undefined) return prior[key];
 			calls.push(key);
 			return readClaim(key, current[key]);
 		});

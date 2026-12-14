@@ -1,22 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { parseArgs } from "node:util";
 import { contentText, fauxAssistantMessage, fauxProvider, getSystemMessageText, type AssistantMessage } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, VERSION } from "@earendil-works/pi-coding-agent";
-import { MIN_PI_VERSION } from "../src/core/pi-compat.ts";
+import { MAX_TOKENS, PERSONA, settings as evalSettings, TIMEOUT_MS, withEvalWorkspace, type Selection } from "./lib/eval-workspace.ts";
 import persona from "../src/extension.ts";
 import { CASES, SUITE, score, scorerControls, summarize, task, usageCost, type EvalCase, type Outcome } from "./lib/persona-evals.ts";
 
 const ARMS = ["plain", "persona-direct"] as const;
-const PERSONA = "eval-investigator";
 const PERSONA_PROMPT = "Prefer primary evidence. Check revisions before making a claim, and state when the provided evidence is insufficient.";
 const OFFLINE = { provider: "persona-eval-fixture", id: "local" };
-const TIMEOUT_MS = 60_000;
-const MAX_TOKENS = 256;
-const USAGE = "node --import tsx scripts/persona-evals.ts [--recovery | --model provider/id [--auth-file <absolute path>]]";
-type Selection = { provider: string; id: string; authPath?: string };
+const USAGE = "node --import tsx scripts/persona-evals.ts [--recovery | [--workers [red|blue|none]] [--model provider/id [--auth-file <absolute path>]]]";
+
 type Arm = typeof ARMS[number];
 interface Trial extends Outcome {
 	caseId: EvalCase["id"];
@@ -57,10 +53,7 @@ async function runTrial(cwd: string, agentDir: string, trial: Trial, fixture: Ev
 		await mkdir(agents, { recursive: true });
 		await writeFile(join(agents, PERSONA + ".md"), `---\nname: ${PERSONA}\npersona: true\ndelegation:\n  preferDirect: true\n---\n${PERSONA_PROMPT}\n`);
 	}
-	const settings = SettingsManager.inMemory({
-		cacheWarming: "off", compaction: { enabled: false },
-		retry: { enabled: false, provider: { maxRetries: 0, timeoutMs: TIMEOUT_MS } },
-	});
+	const settings = SettingsManager.inMemory(evalSettings);
 	const resourceLoader = new DefaultResourceLoader({
 		cwd, agentDir, settingsManager: settings, noExtensions: true, noSkills: true,
 		noContextFiles: true, noPromptTemplates: true, noThemes: true,
@@ -145,26 +138,11 @@ async function runTrial(cwd: string, agentDir: string, trial: Trial, fixture: Ev
 	}
 }
 
-/** Sequential CLI pilot: Pi and Persona select their profile using process-global environment. */
 export async function evaluate(model?: Selection) {
-	assert.equal(VERSION, MIN_PI_VERSION, "Pilot requires the supported Pi SDK");
-	if (model?.authPath !== undefined) {
-		assert.ok(isAbsolute(model.authPath), "--auth-file requires an absolute path");
-		assert.ok((await stat(model.authPath)).isFile(), "--auth-file expected a file");
-	}
-	const root = await mkdtemp(join(tmpdir(), "pi-persona-eval-"));
-	const isolated = /^PI_(?:PERSONA_.*|AGENT_DIR|CODING_AGENT_DIR|OFFLINE)$/i;
-	const previous = Object.entries(process.env).filter(([key]) => isolated.test(key));
-	for (const [key] of previous) delete process.env[key];
 	const live = model !== undefined;
 	const selection = model ?? OFFLINE;
 	const trials: Trial[] = [];
-	try {
-		process.env.PI_OFFLINE = "1"; // Suppress Pi package/catalog refresh, not the explicitly selected stream.
-		process.env.PI_PERSONA_DEFAULT = PERSONA;
-		process.env.PI_PERSONA_PERSIST = "off";
-		const cwd = join(root, "workspace");
-		await mkdir(cwd);
+	await withEvalWorkspace(model, async (root, cwd) => {
 		for (const fixture of CASES) {
 			for (const arm of ARMS) {
 				const trial: Trial = { caseId: fixture.id, arm, expected: fixture.expected, requests: 0,
@@ -181,11 +159,7 @@ export async function evaluate(model?: Selection) {
 				trials.push(trial);
 			}
 		}
-	} finally {
-		for (const key of Object.keys(process.env)) if (isolated.test(key)) delete process.env[key];
-		for (const [key, value] of previous) process.env[key] = value;
-		await rm(root, { recursive: true, force: true });
-	}
+	});
 	return {
 		suite: SUITE, mode: live ? "live" : "offline-smoke", model: `${selection.provider}/${selection.id}`,
 		host: { pi: VERSION, node: process.version, platform: process.platform },
@@ -203,10 +177,17 @@ export function exitCode(report: Awaited<ReturnType<typeof evaluate>>): number {
 if (import.meta.main) {
 	try {
 		const args = process.argv.slice(2);
-		if (args.length === 1 && args[0] === "--help") console.log(`${USAGE}\nDefault: local SDK smoke. --recovery runs the offline two-source experiment. --model opts into billable provider inference.\nPi may refresh an explicit auth file in place.`);
+		if (args.length === 1 && args[0] === "--help") console.log(`${USAGE}\nDefault: local SDK smoke. --recovery: offline two-source experiment. --workers: Pi worker sessions. --model opts into billable provider inference.\nPi may refresh an explicit auth file in place.`);
 		else if (args.length === 1 && args[0] === "--recovery") {
 			const { recoveryEval } = await import("./lib/recovery-eval.ts");
 			console.log(JSON.stringify(await recoveryEval(), null, 2));
+		} else if (args[0] === "--workers") {
+			const { workerRecoveryEval } = await import("./lib/worker-recovery-eval.ts");
+			const change = args[1] && !args[1].startsWith("-") ? args[1] : undefined;
+			assert.ok(change === undefined || change === "red" || change === "blue" || change === "none", USAGE);
+			const report = await workerRecoveryEval(parseModel(args.slice(change ? 2 : 1)), change);
+			console.log(JSON.stringify(report, null, 2));
+			process.exitCode = report.exitCode;
 		} else {
 			const report = await evaluate(parseModel(args));
 			console.log(JSON.stringify(report, null, 2));

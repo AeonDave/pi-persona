@@ -1,6 +1,61 @@
 # Persona Evals
 
-This checkout-only pilot compares **plain Pi** with **Persona direct** on one small, versioned offline-source investigation. It does not evaluate delegation, tools, memory, web research, or deployment.
+These checkout-only pilots use small, versioned local investigations. The [paired pilot](#run-the-paired-model-pilot)
+compares plain Pi with direct Persona. The recovery pilots compare ways to repeat interrupted work.
+They never run as part of normal Pi sessions.
+
+## Pi worker recovery
+
+```sh
+npm run evals -- --workers          # first record changed (red)
+npm run evals -- --workers blue     # second record changed
+npm run evals -- --workers none     # same sources
+# Optional: up to 13 billable worker requests per invocation. Use a provider environment credential
+# or append --auth-file with an absolute path to a trusted Pi auth.json.
+npm run evals -- --workers --model openai/gpt-6.1-terra
+```
+
+`locker-workers-v3` runs the real Persona extension in Pi SDK sessions in a disposable profile.
+A scripted local supervisor uses Pi's `read` and `delegate`. Workers have no tools. The default
+uses local scripted replies to check the wiring. Only an explicit `--model provider/id` selects
+real worker inference. The same credential and model restrictions as the paired pilot apply.
+
+1. Two workers independently analyze the red and blue records. A fixture-only native session entry
+   binds the two checked answers to their source contents, key, suite and worker model.
+2. The pilot aborts the next supervisor turn, checks the aborted response, shuts down the session
+   and applies the chosen change. Each comparison uses a fresh Pi fork of the same saved history.
+3. Two control forks exclude `read` and `delegate` respectively. Each must reject the excluded
+   tool at the host boundary and make zero worker requests.
+   This tests admission to the new work, not erasure of information already stored in history.
+4. The three other forks reread both sources. Restart repeats both analyses; prefix keeps
+   findings only until the first change; selective keeps each unchanged finding. Every arm
+   runs a fresh synthesis and reviewer. Acceptance requires exact current
+   findings, an exact final report **and** reviewer approval. Never reuse an earlier approval.
+
+The report separates the two shared setup requests (`capture`) from post-interruption worker usage.
+Each arm's `withCapture` includes the shared setup once; do not sum it across arms.
+`vsRestart` and `vsPrefix` subtract selective usage from the corresponding baseline, only when
+both answers were accepted. Negative values mean a regression. Unknown usage or prices stay
+`null`. The supervisor is scripted, so this is not total interactive session cost. A failed
+dispatch stops the run (exit 1); a completed comparison with a rejected answer exits 2.
+
+### Worker comparison · 2026-12-14
+
+One trial per condition on Windows, Pi 1.10.0, Node 22.23.5, `openai/gpt-6.1-terra`.
+The starting policy rotated across conditions. All nine reports passed the fixed answer key
+and model review. Cells show **requests / worker tokens / estimated USD after interruption**.
+
+| Changed input | Restart | Prefix | Selective |
+|---|---:|---:|---:|
+| Red (first) | 4 / 2,815 / 0.003003 | 4 / 2,815 / 0.003003 | 3 / 2,121 / 0.002265 |
+| Blue (second) | 4 / 2,815 / 0.003003 | 3 / 2,121 / 0.002265 | 3 / 2,121 / 0.002265 |
+| Neither | 4 / 2,811 / 0.002999 | 2 / 1,425 / 0.001525 | 2 / 1,425 / 0.001525 |
+
+Counting setup too, changing red cost 4,203 worker tokens for restart and 3,509 for selective:
+16.5% fewer rather than 24.7% fewer after interruption. Selective beat prefix only when the
+first record changed. These tiny controlled trials do not predict general savings. The harness
+stays alive. The checkpoint and reuse decision belong to the pilot, not Persona's runtime.
+This is neither crash recovery nor automatic persistence of `flow`.
 
 ## Two-source recovery experiment
 

@@ -14,6 +14,8 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   with offline scorer controls, an opt-in comparison against plain Pi and a two-source
   recovery experiment (`npm run evals -- --recovery`). The experiment checks a temporary
   cross-process handoff, reopened defects and the cost of stopping a repair too early.
+  `npm run evals -- --workers` compares recovery policies in fresh Pi forks after a controlled
+  interruption. Worker inference is offline unless explicitly requested with `--model`.
 - Make the critic loop own its review status. Distinguish approval from exhaustion, cancellation
   and an incomplete review, and keep the ruling visible alongside its status.
 - Check tool output schemas before resuming a worker. Adding, removing or changing a schema
