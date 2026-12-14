@@ -344,6 +344,63 @@ the two specified supervisor decisions, not all the overhead of an autonomous su
 The order rotates across conditions, but one sample does not isolate cache effects or variance.
 See the [matched context pilot](#context-before-supervision) for the next experiment.
 
+### Interrupted Pi sessions: decision
+
+**Keep selective recovery experimental.** It avoided one analysis without skipping
+review. With setup and supervision included, the token benefit was modest and the
+estimated cost did not consistently fall. This closes the recovery comparison, not
+a rollout of saved workflows or automatic context filtering.
+
+On 2026-12-14 we ran the [two changes isolated offline](#evidence-invalidation)
+in real Pi 1.10.0 session forks. Each model and condition had its own capture,
+controlled interruption and three policy forks, in restart, prefix, selective order.
+The fare originally was 76 [F1], credit 12 [C1], net 64. Only the fare record changed:
+
+- **Citation:** F1 became F2 at the same rate. The old total remained right, but
+  the report had to cite F2.
+- **Claim:** F1 stayed F1 but the rate rose from 19 to 21 per adult. The report
+  had to show 84 [F1], credit 12 [C1], net 72.
+
+All 12 plans and reports matched the independent keys; nine passed review.
+The four selective forks reused only the unchanged credit. Restart and prefix
+recomputed both findings. In eight separate permission controls, revoking either
+read or delegation stopped the task with zero model dispatches.
+
+| Model | Change | Restart | Prefix | Selective | CLI exit |
+|---|---|---:|---:|---:|---:|
+| openai/gpt-6-luna | Citation | 19,933 † | 19,941 | 18,495 † | 2 |
+| | Claim | 19,956 † | 19,948 | 18,505 | 2 |
+| openai/gpt-6.1-terra | Citation | 20,002 | 20,172 | 18,731 | 0 |
+| | Claim | 20,009 | 20,183 | 18,725 | 0 |
+
+Cells include the initial two analyses for each policy in isolation. † means a
+correct report rejected by the reviewer. Counting **only pairs accepted on both
+sides**, selective used 37,456 vs 40,011 tokens for restart (6.4% fewer, two
+Terra pairs), and 55,961 vs 60,303 for prefix (7.2% fewer, three pairs).
+These denominators differ. Terra's claim run used fewer tokens but cost more
+at catalog prices: $0.018997 selective vs $0.014975 restart. Pi reported 5,632
+cached input tokens for restart and none for selective.
+
+Counting each capture only once and retaining rejections, the four live runs used
+64 SDK calls, 220,488 tokens and an estimated $0.10843284, not an invoice.
+Planning and synthesis consumed 182,620 of 213,432 post-stop tokens (85.6%).
+The scheduler and interruption were scripted. One sample per condition, fixed
+policy order, variable cache hits and explicit dependencies limit the comparison.
+
+**Reuse control.** In separate offline runs we replaced the stored credit with
+17 [C1] and a matching digest. We observed 17 in the actual selective synthesis
+request and 12 in both other requests. The scripted answer and approval were
+still correct-looking. The scorer rejected the wrong input as `invalid-finding`
+in both variants and withheld savings. Matching hashes do not establish truth.
+
+[Fixture edits, controls and per-call measurements](reviews/2026-12-14-pi-invalidation.json)
+are recorded separately from the original pilot. To replay, start each variant
+from a clean copy of `f299dc27` with its locked dependencies. Apply its literal
+old/new string pairs once each to the named file (UTF-8, LF), compare SHA-256
+with the recorded value and run `npm run evals -- --documents red`. Add an
+explicit `--model` for billable inference. The ordinary checkout still runs v4.
+The two negative controls used test instrumentation, not a live input option.
+
 ## Pi worker recovery
 
 ```sh

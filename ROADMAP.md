@@ -36,6 +36,15 @@ Those tests do not establish that orchestration beats plain Pi on task outcomes.
 | F · Context | Pi owns compaction. Persona restores a bounded supervisor snapshot. Mind selects scoped references and handoffs. | After a correction and a short “continue”, does the final artifact follow the current constraint? |
 | G · Operator view | F9, Intercom, Exocom and the optional Flow telemetry dashboard. | Can the operator see why a result needs attention without reading the whole transcript? |
 
+### Recovery decision · 2026-12-14
+
+**Close the pilot; do not enable automatic recovery.** In [interrupted Pi sessions](docs/EVALS.md#interrupted-pi-sessions-decision),
+all 12 final reports were correct and nine passed review. At equal accepted quality,
+selective reuse saved 6.4% of tokens vs restart in two pairs and 7.2% vs prefix in
+three. The supervisor accounted for 85.6% of post-stop tokens. One run used fewer tokens
+but cost more at catalog prices. The bounded experiment supports checking claims and
+citations separately, not adding persistent replay or treating a reviewer vote as proof.
+
 ### Delivery order and decision gates
 
 **P0 — Fix the false green and establish a baseline (A, D).** Current development slice:
@@ -102,10 +111,9 @@ Those tests do not establish that orchestration beats plain Pi on task outcomes.
    [Frozen reviewer check](docs/EVALS.md#frozen-reviewer-check): on four new cases,
    Terra scored 48/48 and Luna 46/48. Luna approved the right color with the wrong
    citation and the wrong color with the right citation. Keep review advisory.
-   Next gate: repeat the separate citation and conclusion changes in an interrupted
-   Pi session, measuring work saved at equal quality with the supervisor included.
-   No automatic filtering or persistence on this evidence.
-2. Only then consider inspectable saved workflows and bounded, session-owned checkpoints for
+   The [session comparison](docs/EVALS.md#interrupted-pi-sessions-decision) closes this
+   experiment. No automatic filtering or persistence on this evidence.
+2. **Outside this pilot:** inspectable saved workflows and bounded, session-owned checkpoints for
    explicit dependencies. Revalidate grants, contract, inputs, configuration and freshness.
    Unknown means recompute or ask, not trust. Do not replay arbitrary JavaScript or shell effects.
    Respect user stop. Reconcile uncertain external actions read-only before any authorized retry.
