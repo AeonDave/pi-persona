@@ -460,32 +460,37 @@ function acquireLedgerLock(path: string, io?: LedgerFileIO): () => void {
 	mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 	const lock = `${path}.lock`;
 	for (let attempt = 1; attempt <= LEDGER_LIMITS.lockAttempts; attempt++) {
+		let fd: number;
 		try {
-			const fd = openSync(lock, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollowFlag(), 0o600);
-			const payload = `${process.pid} ${randomUUID()}\n`;
-			try {
-				writeSync(fd, payload, null, "utf8");
-				fsyncSync(fd);
-				const held = fstatSync(fd);
-				assertSafeStat(lock, held);
-				return () => { try { closeSync(fd); } finally { releaseLockFile(lock, payload, held); } };
-			} catch (error) {
-				closeSync(fd); try { unlinkSync(lock); } catch { /* best-effort cleanup */ } throw error;
-			}
+			fd = (io?.openLock ?? openSync)(lock, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollowFlag(), 0o600);
 		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-			let steal = false;
-			try {
-				if (lockIsStale(lock)) {
-					io?.afterLockInspect?.();
-					steal = reclaimStaleLock(lock);
+			if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+				try {
+					if (lockIsStale(lock)) {
+						io?.afterLockInspect?.();
+						if (reclaimStaleLock(lock)) continue;
+					}
+				} catch (lockError) {
+					if ((lockError as NodeJS.ErrnoException).code === "ENOENT") continue;
+					throw lockError;
 				}
-			} catch (lockError) {
-				if ((lockError as NodeJS.ErrnoException).code === "ENOENT") continue;
-				throw lockError;
+			} else if (!sharingViolation(error) || attempt === LEDGER_LIMITS.lockAttempts) {
+				throw error;
 			}
-			if (steal) continue;
+			// Windows can deny creation while the previous owner unlinks the sidecar.
+			// Retry only the exclusive open; a sharing error never authorizes reclamation.
 			if (attempt < LEDGER_LIMITS.lockAttempts) sleepSync(backoffMs(attempt));
+			continue;
+		}
+		try {
+			const payload = `${process.pid} ${randomUUID()}\n`;
+			writeSync(fd, payload, null, "utf8");
+			fsyncSync(fd);
+			const held = fstatSync(fd);
+			assertSafeStat(lock, held);
+			return () => { try { closeSync(fd); } finally { releaseLockFile(lock, payload, held); } };
+		} catch (error) {
+			closeSync(fd); try { unlinkSync(lock); } catch { /* best-effort cleanup */ } throw error;
 		}
 	}
 	throw new Error(`ledger lock unavailable: ${lock}`);
@@ -640,11 +645,12 @@ export interface LedgerCommitOptions {
 	platform?: NodeJS.Platform;
 	/** Test/operations override; defaults to half the maximum journal size. */
 	compactAtBytes?: number;
-	/** Fault-injection seam for short-write and Windows replacement regression tests. */
+	/** Fault-injection seam for lock acquisition, short writes and Windows replacement. */
 	io?: LedgerFileIO;
 }
 
 export interface LedgerFileIO {
+	openLock?: (path: string, flags: number, mode: number) => number;
 	write?: LedgerWriter;
 	rename?: (from: string, to: string) => void;
 	/** Runs after a stale lock was inspected and judged reclaimable, immediately before reclaiming it. */

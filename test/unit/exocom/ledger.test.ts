@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
+import { constants, existsSync, linkSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, unlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { runQualificationProcess } from "../../../scripts/lib/package-qualification-process.ts";
 import { tryFileClaim } from "../../../src/io/file-claim.ts";
 
 import type { ExocomSemanticFrame } from "../../../src/exocom/envelope.ts";
@@ -486,39 +487,30 @@ test("compaction replays active claims and retained answer receipts without reta
 	}
 });
 
-function spawnClaimChild(ledger: string, barrier: string, event: ExocomSemanticFrame): Promise<{ code: number | null; output: string }> {
-	const moduleUrl = pathToFileURL(resolve("src/exocom/ledger.ts")).href;
-	const source = [
-		`import { existsSync } from "node:fs";`,
-		`import { commitLedgerEvent } from ${JSON.stringify(moduleUrl)};`,
-		`while (!existsSync(${JSON.stringify(barrier)})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2);`,
-		`process.stdout.write(JSON.stringify(commitLedgerEvent(${JSON.stringify(ledger)}, ${JSON.stringify(event)})));`,
-	].join("\n");
-	return new Promise((resolveChild, reject) => {
-		const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "--eval", source], { stdio: ["ignore", "pipe", "pipe"] });
-		let output = "";
-		let error = "";
-		child.stdout.on("data", (chunk: Buffer) => { output += chunk.toString("utf8"); });
-		child.stderr.on("data", (chunk: Buffer) => { error += chunk.toString("utf8"); });
-		child.once("error", reject);
-		child.once("close", (code) => resolveChild({ code, output: error ? `${output}\n${error}` : output }));
-	});
+async function raceClaims(ledger: string, left: ExocomSemanticFrame, right: ExocomSemanticFrame, refusal?: RegExp) {
+	const fixture = fileURLToPath(new URL("../../fixtures/ledger-contender.mjs", import.meta.url));
+	const results = await Promise.all([left, right].map(event => runQualificationProcess(process.execPath,
+		["--import", import.meta.resolve("tsx"), fixture, ledger, JSON.stringify(event)], { timeoutMs: 8_000 })));
+	const details = JSON.stringify(results);
+	assert.deepEqual(results.map(result => result.code), [0, 0], details);
+	const outcomes = results.map(result => JSON.parse(result.stdout) as ReturnType<typeof commitLedgerEvent>);
+	assert.equal(outcomes.filter(outcome => outcome.ok).length, refusal ? 1 : 2, details);
+	for (const outcome of outcomes) {
+		if (outcome.ok) continue;
+		assert.ok(refusal && !("transactionFailed" in outcome), details);
+		assert.match(outcome.error, refusal, details);
+	}
+	assert.equal(existsSync(`${ledger}.contended`), true, "one writer must see the other's lock");
+	assert.equal(existsSync(`${ledger}.lock`), false, "both writers must release the lock");
 }
 
 test("two independent processes racing overlapping claims produce exactly one success", { timeout: 10_000 }, async () => {
 	const dir = mkdtempSync(join(tmpdir(), "pi-persona-ledger-race-"));
 	const ledger = join(dir, "ledger.jsonl");
-	const barrier = join(dir, "go");
 	try {
 		const left = claim({ from_session: "proc-left", write_set: ["src/shared.ts"], msg_id: "proc-left-claim" });
 		const right = claim({ from_session: "proc-right", write_set: ["src/shared.ts"], msg_id: "proc-right-claim" });
-		const both = Promise.all([spawnClaimChild(ledger, barrier, left), spawnClaimChild(ledger, barrier, right)]);
-		await new Promise((resolveWait) => setTimeout(resolveWait, 100));
-		writeFileSync(barrier, "go", { flag: "wx" });
-		const results = await both;
-		assert.deepEqual(results.map((result) => result.code), [0, 0], results.map((result) => result.output).join("\n"));
-		const outcomes = results.map((result) => JSON.parse(result.output) as { ok: boolean });
-		assert.equal(outcomes.filter((outcome) => outcome.ok).length, 1);
+		await raceClaims(ledger, left, right, /claim overlaps open claim/);
 		assert.equal(loadLedger(ledger).claims.length, 1);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
@@ -528,17 +520,11 @@ test("two independent processes racing overlapping claims produce exactly one su
 test("two independent peers racing voluntary task pickup reserve exactly one task and claim", { timeout: 10_000 }, async () => {
 	const dir = mkdtempSync(join(tmpdir(), "pi-persona-task-race-"));
 	const ledger = join(dir, "ledger.jsonl");
-	const barrier = join(dir, "go");
 	try {
 		const created: ExocomSemanticFrame = { kind: "task_create", work_key: "inventory", description: "Inspect inventory", write_set: ["src/inventory.ts"], from_session: "creator", from_name: "orion", msg_id: "created", ts };
 		assert.equal(commitLedgerEvent(ledger, created).ok, true);
 		const pickup = (session: string): ExocomSemanticFrame => ({ kind: "task_take", work_key: "inventory", task_id: "created", from_session: session, from_name: "peer", msg_id: `take-${session}`, ts });
-		const both = Promise.all([spawnClaimChild(ledger, barrier, pickup("left")), spawnClaimChild(ledger, barrier, pickup("right"))]);
-		writeFileSync(barrier, "go", { flag: "wx" });
-		const results = await both;
-		assert.deepEqual(results.map((result) => result.code), [0, 0], results.map((result) => result.output).join("\n"));
-		const outcomes = results.map((result) => JSON.parse(result.output) as { ok: boolean });
-		assert.equal(outcomes.filter((outcome) => outcome.ok).length, 1);
+		await raceClaims(ledger, pickup("left"), pickup("right"), /task is taken; pickup refused/);
 		const state = loadLedger(ledger);
 		assert.equal(state.claims.length, 1);
 		assert.equal(state.collaboration?.tasks[0]?.taken?.from_session, state.claims[0]?.from_session);
@@ -667,6 +653,60 @@ function unusedPid(): number {
 	throw new Error("could not find an unused pid");
 }
 
+test("a sharing violation during exclusive ledger lock creation retries before any transaction work", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "pi-persona-ledger-opening-"));
+	const ledger = join(dir, "ledger.jsonl");
+	const wait = t.mock.method(Atomics, "wait", () => "timed-out" as const);
+	try {
+		const errors = ["EPERM", "EACCES", "EBUSY"];
+		let attempts = 0, transactions = 0;
+		const result = commitLedgerEvent(ledger, claim(), {
+			prune: () => { transactions++; return undefined; },
+			io: { openLock: (path, flags, mode) => {
+				attempts++;
+				assert.equal(path, `${ledger}.lock`);
+				assert.ok(flags & constants.O_EXCL);
+				assert.ok(flags & constants.O_CREAT);
+				const code = errors.shift();
+				if (code) throw Object.assign(new Error(code), { code });
+				return openSync(path, flags, mode);
+			} },
+		});
+		assert.equal(result.ok, true, result.ok ? undefined : result.error);
+		assert.equal(attempts, 4);
+		assert.equal(wait.mock.callCount(), 3);
+		assert.equal(transactions, 1);
+		assert.deepEqual(loadLedger(ledger).claims.map(c => c.msg_id), ["msg-claim-a"]);
+		assert.equal(existsSync(`${ledger}.lock`), false);
+	} finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("persistent lock-open errors preserve the foreign sidecar and the journal and keep the original cause", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "pi-persona-ledger-denied-"));
+	const ledger = join(dir, "ledger.jsonl");
+	const lock = `${ledger}.lock`;
+	const wait = t.mock.method(Atomics, "wait", () => "timed-out" as const);
+	try {
+		assert.equal(commitLedgerEvent(ledger, claim()).ok, true);
+		const before = readFileSync(ledger);
+		const owner = `${unusedPid()} foreign-token\n`;
+		writeFileSync(lock, owner, { flag: "wx" });
+		for (const [code, limit] of [["EPERM", LEDGER_LIMITS.lockAttempts], ["ENOSPC", 1]] as const) {
+			let attempts = 0;
+			wait.mock.resetCalls();
+			const result = commitLedgerEvent(ledger, release(), { io: { openLock: () => {
+				attempts++;
+				throw Object.assign(new Error(code), { code });
+			} } });
+			assert.deepEqual(result, { ok: false, transactionFailed: true, error: `ledger transaction failed: ${code}` });
+			assert.equal(attempts, limit);
+			assert.equal(wait.mock.callCount(), limit - 1);
+			assert.equal(readFileSync(lock, "utf8"), owner);
+			assert.deepEqual(readFileSync(ledger), before);
+		}
+	} finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("commit does not steal a live owner's lock even when the sidecar mtime is ancient", { timeout: 15_000 }, async () => {
 	const dir = mkdtempSync(join(tmpdir(), "pi-persona-ledger-live-lock-"));
 	const ledger = join(dir, "ledger.jsonl");
@@ -778,18 +818,11 @@ test("a live reclaim gate defers recovery and a dead reclaimer's marker cannot h
 test("two independent processes racing disjoint claims both succeed under the lock", { timeout: 10_000 }, async () => {
 	const dir = mkdtempSync(join(tmpdir(), "pi-persona-ledger-disjoint-"));
 	const ledger = join(dir, "ledger.jsonl");
-	const barrier = join(dir, "go");
 	try {
 		const left = claim({ from_session: "proc-left", write_set: ["src/left.ts"], msg_id: "proc-left-claim" });
 		const right = claim({ from_session: "proc-right", write_set: ["src/right.ts"], msg_id: "proc-right-claim" });
-		const both = Promise.all([spawnClaimChild(ledger, barrier, left), spawnClaimChild(ledger, barrier, right)]);
-		await new Promise((resolveWait) => setTimeout(resolveWait, 100));
-		writeFileSync(barrier, "go", { flag: "wx" });
-		const results = await both;
-		assert.deepEqual(results.map((result) => result.code), [0, 0], results.map((result) => result.output).join("\n"));
-		const outcomes = results.map((result) => JSON.parse(result.output) as { ok: boolean });
-		assert.equal(outcomes.filter((outcome) => outcome.ok).length, 2, "a lock that NACKs the waiter instead of serializing would fail two live Pi sessions");
-		assert.equal(loadLedger(ledger).claims.length, 2);
+		await raceClaims(ledger, left, right);
+		assert.deepEqual(loadLedger(ledger).claims.map(c => c.from_session).sort(), ["proc-left", "proc-right"]);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

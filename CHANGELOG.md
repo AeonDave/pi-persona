@@ -6,6 +6,9 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- Retry exclusive Exocom ledger lock creation when Windows briefly denies access during
+  handoff. Disjoint claims no longer fail on the first sharing violation. Persistent errors
+  still fail within the existing lock retry budget.
 - Require actual worktree changes for requested verification. Text-only proposals cannot pass
   a check on an unchanged checkout. Report the Git base and patch hashes before and after
   the check, and flag changed exports in saved result summaries. Withhold cancelled exports,
