@@ -41,8 +41,8 @@ introduced a behavior. An `Unreleased` entry is not yet part of a published rele
 - [`Current-host cleanup and final requalification`](https://github.com/AeonDave/pi-persona/blob/main/docs/reviews/2026-10-25-current-host-cleanup.md)
   records the 2026-10-25 snapshot and links the preceding implementation review for its distinct
   behavioral and live-run evidence. Historical reports do not qualify subsequent source changes.
-- [Persona Evals](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md) compares direct
-  task outcomes in a development checkout. The offline run does not measure model quality.
+- [Persona Evals](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md) compares task
+  outcomes, recovery and supervisor context in a development checkout. The offline run does not measure model quality.
 - After Pi compacts, Persona restores worker status and pending question IDs for the supervisor.
   The [roadmap](https://github.com/AeonDave/pi-persona/blob/main/ROADMAP.md) tracks the
   [evaluation of custom summaries](https://github.com/AeonDave/pi-persona/blob/main/docs/plans/2026-10-20-compaction-evaluation-proposal.md).

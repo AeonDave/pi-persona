@@ -4,6 +4,76 @@ These checkout-only pilots use small, versioned local investigations. The [paire
 compares plain Pi with direct Persona. The recovery pilots compare ways to repeat interrupted work.
 They never run as part of normal Pi sessions.
 
+## Context before supervision
+
+```sh
+npm run evals -- --context red     # offline Pi SDK wiring check
+npm run evals -- --context shared  # both findings depend on the class header
+# Optional: 12–14 billable requests per completed comparison, not per arm.
+npm run evals -- --context blue --model openai/gpt-6.1-terra
+```
+
+`transit-context-v5` uses the [same four document changes](#document-recovery-with-supervisor-usage)
+(`red`, `blue`, `none`, `shared`) and fixes the recovery policy to selective. The user first
+requests route NC-12, then corrects it to NC-47 **before** the interruption. The current synthesis
+request carries the two findings, but not the value of the corrected routing instruction.
+
+A preliminary, unpaired trial exposed a confounder: a worker reported a per-person price instead
+of the party fare. The reviewer approved the wrong total and the oracle rejected it. That trial
+is not part of the paired comparison. Now, one refresh updates only invalidated analyses.
+Every arm forks the same saved history, rechecks both source files and receives the same findings.
+The planning proposal is scored, not executed. The three arms differ in supervisor context:
+
+- **Full** uses the complete Pi conversation.
+- **Native** runs one manual, sequential `session.compact()` before planning on the disposable
+  fork. The forced 32-token recent-history target and closed checkpoint turn exercise summarization
+  even on this small fixture. This is not Pi's default threshold. The summary uses the pinned
+  model, capped at 2,048 output tokens; ordinary calls keep the 256-token limit.
+- **Handoff** uses Pi's request-local `context` hook for planning and synthesis only. The two
+  messages are the unique user correction identified by the fixture's order label and the current
+  task (validated reuse eligibility or cited findings). Pi supplies its system context. There is
+  no extra inference or transcript rewrite. Missing or ambiguous corrections fail the experiment.
+
+The runner checks the actual model input for the expected history or summary, active code and
+tool results. It checks the original monetary answer and citations plus the fourth line
+`route=NC-47`. A guessed code without its presence at synthesis cannot earn acceptance.
+The reviewer gets the current rule independently. Each result includes model tokens, cache reads,
+elapsed milliseconds and catalog estimates when available. `withCapture` charges capture and
+refresh to each arm; `totals` charges them once. The native summary is a separate metered call.
+Tool dispatch, acknowledgements and interruption remain scripted. Exit 2 keeps quality rejections
+visible; technical failures exit 1. `--model` and `--auth-file` work as in the paired pilot below.
+
+### Matched context pilot · 2026-12-14
+
+One run per change per model on Windows, Node 22.23.5, Pi 1.10.0. All rows include the same
+setup within a pair, any summary, both supervisor decisions and review. Figures include rejected
+trials to show consumption, **not** to claim a saving on unequal outcomes.
+
+| Context | Luna tokens | Terra tokens | Total tokens | Correct reports | Accepted |
+|---|---:|---:|---:|---:|---:|
+| Full | 73,540 | 73,815 | 147,355 | 8/8 | 5/8 |
+| Native | 67,155 | 65,435 | 132,590 | 8/8 | 6/8 |
+| Handoff | 23,186 | 23,305 | 46,491 | 8/8 | 5/8 |
+
+Models: `openai/gpt-6-luna` and `openai/gpt-6.1-terra`. All 24 proposals and final reports
+matched the answer key. Luna returned eight false rejections; Terra approved all twelve.
+Every summary preserved both the old and new codes. Each handoff retained only the new one.
+The eight summaries consumed 34,549 tokens and took 95.8 seconds in aggregate. The 104 actual
+requests used 283,906 tokens, counting shared work just once. On the five comparisons where
+both full and handoff passed, handoff used 68.4% fewer tokens. On the four where both full
+and native passed, native used 11.4% fewer. These are different subsets, not a head-to-head
+estimate. No result here establishes general performance on unstructured conversations.
+
+**Decision:** prefer a bounded handoff for a well-defined decision with explicit inputs.
+The fixture knows which user update matters. Arbitrary conversations do not provide that
+guarantee. Do not filter them by this label or compact by default before every review.
+This experiment does not enable [idle compaction](plans/2026-10-20-compaction-evaluation-proposal.md).
+
+Research leads: [Anthropic's context engineering guide](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents)
+warns about losing details; [The Complexity Trap](https://arxiv.org/abs/2508.21433v3) compares
+observation masking with learned summaries on coding tasks. [Context Bookmarking](https://arxiv.org/abs/2612.12493)
+explores recoverable omission. These motivate comparisons, not predictions for Pi.
+
 ## Document recovery with supervisor usage
 
 ```sh
@@ -76,7 +146,7 @@ Planning and synthesis accounted for 352,112 of 409,125 post-interruption tokens
 The scheduler, file reads and interrupted controller turn remain scripted. This measures
 the two specified supervisor decisions, not all the overhead of an autonomous supervisor.
 The order rotates across conditions, but one sample does not isolate cache effects or variance.
-Compare a smaller supervisor context next; these data do not warrant a persistent executor.
+See the [matched context pilot](#context-before-supervision) for the next experiment.
 
 ## Pi worker recovery
 

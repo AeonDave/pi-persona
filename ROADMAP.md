@@ -81,9 +81,13 @@ Those tests do not establish that orchestration beats plain Pi on task outcomes.
    [Document pilot](docs/EVALS.md#document-recovery-with-supervisor-usage): two models,
    four changes including a shared dependency, 24 correct drafts, 22 accepted, no stale
    reuse in 14 reused findings. Planning and synthesis used 86% of post-stop tokens.
-   Next gate: compare full history with a compact evidence handoff on the same workloads,
-   retaining citations, exceptions and denial controls. Do not trade accuracy for lower cost
-   or add persistence on this small sample.
+   [Context pilot](docs/EVALS.md#context-before-supervision): on matched inputs, a bounded
+   evidence handoff and a manual Pi summary both retained a corrected user rule. The handoff
+   used fewer tokens without a summary call. All 24 reports were correct; eight were rejected
+   by the reviewer. Keep this experiment out of normal sessions.
+   Next gate: test incomplete handoffs, independent source access, multiple user constraints
+   and reviewer calibration on held-out tasks. Do not automate context removal or add
+   persistence on this small sample.
 2. Only then consider inspectable saved workflows and bounded, session-owned checkpoints for
    explicit dependencies. Revalidate grants, contract, inputs, configuration and freshness.
    Unknown means recompute or ask, not trust. Do not replay arbitrary JavaScript or shell effects.

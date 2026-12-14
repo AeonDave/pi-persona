@@ -8,22 +8,32 @@ import persona from "../../src/extension.ts";
 import { fenceUntrusted } from "../../src/core/fence.ts";
 import { MAX_TOKENS, settings, TIMEOUT_MS, type Selection } from "./eval-workspace.ts";
 import { usageCost } from "./persona-evals.ts";
+import { boundary, compactOnce, correction, handoffExtension, obsolete, observeContext, type ContextArm } from "./recovery-context.ts";
 import type { Change, Policy } from "./recovery-documents.ts";
 
-export type Phase = "capture" | "deny-read" | "deny-delegate" | Policy;
-type Step = "red" | "blue" | "plan" | "synthesis" | "review";
-export type Call = { step: Step; role: "worker" | "supervisor"; tokens: number | null; estimatedUsd: number | null };
-export type Workspace = { change: Change; documents: boolean; cwd: string; agentDir: string; model: Selection | undefined; ref: string };
+export type Phase = "capture" | "refresh" | "deny-read" | "deny-delegate" | Policy;
+type Step = "compact" | "red" | "blue" | "plan" | "synthesis" | "review";
+export interface Call {
+	step: Step;
+	role: "worker" | "supervisor";
+	tokens: number | null;
+	estimatedUsd: number | null;
+	elapsedMs?: number;
+	cacheRead?: number | null;
+	context?: ReturnType<typeof observeContext>;
+}
+export type Workspace = { context?: ContextArm; change: Change; documents: boolean; cwd: string; agentDir: string; model: Selection | undefined; ref: string };
 export const offline = { provider: "locker-worker", id: "offline" };
 
 export type Inference = (name: Step, task: string, canned: string) => Promise<string>;
 type Work<T> = (sources: Record<"red" | "blue", string>, infer: Inference, interrupt: () => Promise<void>) => Promise<T>;
 
 export async function runPhase<T>(workspace: Workspace, manager: SessionManager, phase: Phase, calls: Call[], work: Work<T>) {
-	const { cwd, agentDir, model, ref } = workspace;
+	const { cwd, agentDir, model, ref, context: arm } = workspace;
 	const denied = phase === "deny-read" ? "read" : phase === "deny-delegate" ? "delegate" : undefined;
 	const pin = model ?? offline;
-	const maxCalls = denied ? 0 : phase === "capture" ? 2 : workspace.documents ? 5 : phase === "selective" ? 3 : 4;
+	const trialLimit = arm ? 3 + Number(arm === "native") : workspace.documents ? 5 : phase === "selective" ? 3 : 4;
+	const maxCalls = denied ? 0 : phase === "capture" || phase === "refresh" ? 2 : trialLimit;
 	const runtime = await ModelRuntime.create({ authPath: model?.authPath ?? join(agentDir, "auth.json"),
 		modelsPath: null, modelsStorePath: join(agentDir, "models.json"), refreshOnCreate: false, allowModelNetwork: false });
 	try {
@@ -47,6 +57,9 @@ export async function runPhase<T>(workspace: Workspace, manager: SessionManager,
 			if (active.call.role === "worker") {
 				assert.ok(context.messages.every(msg => msg.role !== "system" || !msg.toolsAdded?.length), "worker received tools");
 			} else assert.deepEqual(session.getActiveToolNames(), []);
+			if (arm && active.call.role === "supervisor" && active.call.step !== "compact") {
+				active.call.context = observeContext(arm, context.messages, active.task);
+			}
 			const task = active.task;
 			assert.ok(context.messages.some(msg => msg.role === "user" && contentText(msg.content).includes(task)), "missing task at model boundary");
 			assert.ok(context.messages.every(msg => msg.role !== "system" || !/<project_instructions |<available_skills>/.test(getSystemMessageText(msg))),
@@ -54,13 +67,17 @@ export async function runPhase<T>(workspace: Workspace, manager: SessionManager,
 			calls.push(active.call);
 			const timeout = AbortSignal.timeout(TIMEOUT_MS);
 			const events = stream(m, context, { ...opts, cacheRetention: "none", deferred: false,
-				maxTokens: Math.min(MAX_TOKENS, m.maxTokens), signal: opts?.signal ? AbortSignal.any([opts.signal, timeout]) : timeout });
+				maxTokens: Math.min(active.call.step === "compact" ? 2048 : MAX_TOKENS, m.maxTokens), signal: opts?.signal ? AbortSignal.any([opts.signal, timeout]) : timeout });
 			active.response = events.result();
 			return events;
 		};
 		const pinModel = selected;
-		const settingsManager = SettingsManager.inMemory(settings);
-		const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager, extensionFactories: [persona],
+		const settingsManager = SettingsManager.inMemory(arm
+			? { ...settings, compaction: { enabled: false, keepRecentTokens: 32 } } : settings);
+		const extensions = [persona];
+		if (arm === "handoff") extensions.push(handoffExtension(() =>
+			active?.call.role === "supervisor" ? active.task : undefined));
+		const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager, extensionFactories: extensions,
 			noExtensions: true, noContextFiles: true, noSkills: true, noThemes: true, noPromptTemplates: true });
 		await loader.reload();
 		assert.deepEqual(loader.getExtensions().errors, []);
@@ -91,21 +108,34 @@ export async function runPhase<T>(workspace: Workspace, manager: SessionManager,
 				assert.equal(calls.length, 0);
 				return "denied" as const;
 			}
+			async function note(text: string) {
+				main.setResponses([fauxAssistantMessage("Noted.")]);
+				await session.prompt(text, { expandPromptTemplates: false });
+				assert.deepEqual(errors, []);
+			}
+			if (arm && phase === "capture") {
+				await note(obsolete);
+				await note(correction);
+			}
 			const sources = { red: await invoke("read", { path: "red" }), blue: await invoke("read", { path: "blue" }) };
 			async function infer(name: Step, task: string, canned: string) {
-				const supervisor = workspace.documents && (name === "plan" || name === "synthesis");
-				const call: Call = { step: name, role: supervisor ? "supervisor" : "worker", tokens: null, estimatedUsd: null };
+				const supervisor = name === "compact" || (workspace.documents && (name === "plan" || name === "synthesis"));
+				const start = performance.now();
+				const call: Call = { step: name, role: supervisor ? "supervisor" : "worker", tokens: null, estimatedUsd: null, cacheRead: null };
 				const attempt: Attempt = { call, task };
 				active = attempt;
 				if (!model) local.setResponses([fauxAssistantMessage(canned)]);
 				try {
 					let report: string | undefined;
 					if (supervisor) {
-						// Keep the full native history, but expose no tools to a paid turn.
+						// Grant no tools to a paid turn; only the scripted dispatcher uses them.
 						session.setActiveToolsByName([]);
 						await session.setModel(pinModel);
 						session.setThinkingLevel("off");
-						await session.prompt(task, { expandPromptTemplates: false });
+						if (name === "compact") {
+							const tokens = await compactOnce(session, manager);
+							assert.equal(tokens, (await attempt.response)?.usage.totalTokens, "unaccounted compaction usage");
+						} else await session.prompt(task, { expandPromptTemplates: false });
 						assert.deepEqual(errors, []);
 						await session.setModel(main.models[0]!);
 						session.setActiveToolsByName(["read", "delegate"]);
@@ -121,7 +151,9 @@ export async function runPhase<T>(workspace: Workspace, manager: SessionManager,
 				} finally {
 					active = undefined;
 					const msg = await attempt.response?.catch(() => undefined);
+					call.elapsedMs = Math.round(performance.now() - start);
 					if (model && msg) {
+						call.cacheRead = msg.usage.cacheRead;
 						call.tokens = msg.usage.totalTokens || null;
 						call.estimatedUsd = usageCost(msg.usage);
 					}
@@ -140,6 +172,11 @@ export async function runPhase<T>(workspace: Workspace, manager: SessionManager,
 				await abort;
 				const last = session.messages.at(-1);
 				assert.ok(interrupted && last?.role === "assistant" && last.stopReason === "aborted", "Pi did not record an interrupted turn");
+			}
+			if (arm && phase !== "capture" && phase !== "refresh") {
+				// One closed suffix avoids dividing a user turn into two summary calls.
+				await note(boundary);
+				if (arm === "native") await infer("compact", correction, "The active instruction is: " + correction);
 			}
 			return work(sources, infer, interrupt);
 		}

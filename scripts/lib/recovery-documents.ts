@@ -55,8 +55,8 @@ export const cases: Record<Change, { report: string; valid: string[] }> = {
 };
 
 /** Reject both a bad artifact with a friendly verdict and a good artifact with a bad verdict. */
-export function reviewOutcome(change: Change, claims: string[], draft: string, verdict: string) {
-	const expected = cases[change].report;
+export function reviewOutcome(change: Change, claims: string[], draft: string, verdict: string, suffix = "") {
+	const expected = cases[change].report + suffix;
 	if (claims.length !== 2 || claims.join("\n") !== expected.split("\n", 2).join("\n")) return "invalid-finding";
 	if (verdict !== "APPROVE" && verdict !== "REVISE") return "invalid-verdict";
 	if (draft !== expected) return verdict === "APPROVE" ? "false-approval" : "revision-needed";
@@ -89,14 +89,14 @@ export function analysisPrompt(key: typeof keys[number], sources: ReturnType<typ
 Reply only ${key}=<integer> [<clause ID>]. No currency sign or explanation.\n${data}`;
 }
 
-export function synthesisPrompt(records: string) {
+export function synthesisPrompt(records: string, routing = false) {
 	return `Use only these current findings. Subtract the blue credit from the red fare.
 Copy the two cited lines exactly without quote markers, red then blue, and append a third
-line net=<integer>. No Markdown or other text.\n${fenceUntrusted(records)}`;
+line net=<integer>.${routing ? " Append the fourth route line per the latest user correction, or route=UNKNOWN if absent." : ""} No Markdown or other text.\n${fenceUntrusted(records)}`;
 }
 
-export function reviewPrompt(sources: ReturnType<typeof documents>, draft: string) {
+export function reviewPrompt(sources: ReturnType<typeof documents>, draft: string, instruction = "") {
 	return `Check the gross red fare, blue credit, both controlling citations and net fare
 against the two records below. Reply only APPROVE if fully correct, otherwise REVISE.
-${sources.red}\n\n${sources.blue}\n\nDraft:\n${fenceUntrusted(draft)}`;
+${sources.red}\n\n${sources.blue}\n\n${instruction ? instruction + "\n" : ""}Draft:\n${fenceUntrusted(draft)}`;
 }

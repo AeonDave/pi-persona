@@ -11,7 +11,7 @@ import { CASES, SUITE, score, scorerControls, summarize, task, usageCost, type E
 const ARMS = ["plain", "persona-direct"] as const;
 const PERSONA_PROMPT = "Prefer primary evidence. Check revisions before making a claim, and state when the provided evidence is insufficient.";
 const OFFLINE = { provider: "persona-eval-fixture", id: "local" };
-const USAGE = "node --import tsx scripts/persona-evals.ts [--recovery | [--workers [red|blue|none] | --documents [red|blue|none|shared]] [--model provider/id [--auth-file <absolute path>]]]";
+const USAGE = "node --import tsx scripts/persona-evals.ts [--recovery | [--workers [red|blue|none] | (--documents|--context) [red|blue|none|shared]] [--model provider/id [--auth-file <absolute path>]]]";
 
 type Arm = typeof ARMS[number];
 interface Trial extends Outcome {
@@ -177,16 +177,17 @@ export function exitCode(report: Awaited<ReturnType<typeof evaluate>>): number {
 if (import.meta.main) {
 	try {
 		const args = process.argv.slice(2);
-		if (args.length === 1 && args[0] === "--help") console.log(`${USAGE}\nDefault: local SDK smoke. --recovery: offline two-source experiment. --workers: Pi worker sessions. --documents: metered planning and synthesis. --model opts into billable provider inference.\nPi may refresh an explicit auth file in place.`);
+		if (args.length === 1 && args[0] === "--help") console.log(`${USAGE}\nDefault: local SDK smoke. --recovery: offline two-source experiment. --workers: Pi worker sessions. --documents: metered planning and synthesis. --context: compare full history, native summary and handoff. --model opts into billable provider inference.\nPi may refresh an explicit auth file in place.`);
 		else if (args.length === 1 && args[0] === "--recovery") {
 			const { recoveryEval } = await import("./lib/recovery-eval.ts");
 			console.log(JSON.stringify(await recoveryEval(), null, 2));
-		} else if (args[0] === "--workers" || args[0] === "--documents") {
-			const { workerRecoveryEval, documentRecoveryEval } = await import("./lib/worker-recovery-eval.ts");
+		} else if (args[0] === "--workers" || args[0] === "--documents" || args[0] === "--context") {
+			const { workerRecoveryEval, documentRecoveryEval, contextRecoveryEval } = await import("./lib/worker-recovery-eval.ts");
 			const change = args[1] && !args[1].startsWith("-") ? args[1] : undefined;
 			assert.ok(change === undefined || change === "red" || change === "blue" || change === "none" || change === "shared", USAGE);
 			const model = parseModel(args.slice(change ? 2 : 1));
-			const report = args[0] === "--documents" ? await documentRecoveryEval(model, change)
+			const report = args[0] === "--context" ? await contextRecoveryEval(model, change)
+				: args[0] === "--documents" ? await documentRecoveryEval(model, change)
 				: change === "shared" ? assert.fail(USAGE) : await workerRecoveryEval(model, change);
 			console.log(JSON.stringify(report, null, 2));
 			process.exitCode = report.exitCode;

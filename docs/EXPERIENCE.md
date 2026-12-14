@@ -65,6 +65,20 @@ database permissions. The persona adds no connectors. For example:
 > Europe/Rome weeks, source snapshot as of 2026-10-25. Read only; state sampling and uncertainty,
 > cross-check with an independent query, and report missing access.
 
+## Give a reviewer the evidence it needs
+
+For a narrow check, give a fresh reviewer the exact decision, current constraints, artifact
+revision and evidence locations. Include any exception that supersedes earlier instructions.
+Keep the original sources available for independent checking. For example:
+
+> Verify the fare and credit for order 147 from the two current files. Apply the corrected
+> routing instruction. Check the party size and effective dates, cite both clauses, and
+> report any missing evidence rather than assuming an earlier approval still applies.
+
+A short brief is not permission to discard unresolved questions or conflicting sources.
+If you cannot identify all the relevant constraints, keep the broader context. Pi's manual
+`/compact` is for continuing a long conversation, not a prerequisite for each review.
+
 ## Follow the work without constant polling
 
 Your persona describes a role; your session has its own personal handle. Pi chooses it on the first
