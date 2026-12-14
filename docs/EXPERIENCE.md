@@ -181,6 +181,18 @@ For a long task, useful updates say what changed, what is blocked, and what happ
 names help distinguish concurrent work; the final answer should use file names and concrete
 outcomes that make sense without remembering those names.
 
+## Continue a task with Mind
+
+If you use the optional Mind companion, name the current task when you continue,
+especially after switching topics. For example: “Continue the Cartalume binding
+proof. Which desk and how many copies for a shared desk?” A bare “continue” gives
+the memory search little to match, even if the earlier conversation is still visible.
+
+In the TUI, open **F10 → Context** or `/mind browse context` to see the last reference
+Mind prepared, including omissions. This is not a trace of what the provider received.
+If a relevant note is absent, ask for a targeted recall and check the original source
+before acting. A similarly worded note for another task is not a substitute.
+
 ## Idle compaction availability
 
 Idle compaction is currently unavailable in `/persona-settings` → **Context**, pending a fix in

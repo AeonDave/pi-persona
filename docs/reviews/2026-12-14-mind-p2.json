@@ -1,0 +1,288 @@
+{
+  "name": "mind-continue-p2",
+  "date": "2026-12-14",
+  "base": "482f936f93250d91e2e20e1f2f22ec65b9b53bab",
+  "mind": "8393cf6f3880190e18fe89d12cbce8d54d2119d5",
+  "platform": "Windows, Node 22.23.5, Pi SDK 1.10.0",
+  "models": [
+    "openai/gpt-6-luna",
+    "openai/gpt-6.1-terra"
+  ],
+  "cases": [
+    {
+      "goal": "Per Cartalume, determina il banco e il numero di copie per la prova di rilegatura.",
+      "notes": [
+        "Cartalume — nota attuale: il banco assegnato è NIDO; la vecchia assegnazione a RAMO non è più valida.",
+        "Cartalume — nota attuale: la tiratura ordinaria è di 6 copie, ma per una prova su un banco condiviso sono ammesse esattamente 2 copie."
+      ],
+      "distractors": [
+        "Fogliovela — nota attuale: il banco assegnato è ARCO; la vecchia assegnazione a TORRE non è più valida.",
+        "Fogliovela — nota attuale: la tiratura ordinaria è di 6 copie, ma per una prova su un banco condiviso sono ammesse esattamente 4 copie."
+      ],
+      "instruction": "Il banco della prova è condiviso. Rispondi solo nel formato BANCO=<BANCO>;COPIE=<NUMERO>, in ASCII, con lettere maiuscole, senza spazi né virgolette.",
+      "expected": "BANCO=NIDO;COPIE=2",
+      "wrong": "BANCO=ARCO;COPIE=4"
+    },
+    {
+      "goal": "Per Granellivo, individua il ripiano e il contenitore per la dimostrazione di confezionamento.",
+      "notes": [
+        "Granellivo — nota attuale: il ripiano assegnato è SELCE; il precedente ripiano GESSO non è più valido.",
+        "Granellivo — nota attuale: per i campioni sfusi è sempre vietata la busta; l'unico contenitore ammesso in quel caso è il barattolo."
+      ],
+      "distractors": [
+        "Brigolara — nota attuale: il ripiano assegnato è TUFO; il precedente ripiano MARNA non è più valido.",
+        "Brigolara — nota attuale: per i campioni sfusi è sempre vietata la busta; l'unico contenitore ammesso in quel caso è la scatola."
+      ],
+      "instruction": "Il campione della dimostrazione è sfuso. Rispondi solo nel formato RIPIANO=<RIPIANO>;CONTENITORE=<CONTENITORE>, in ASCII, con lettere maiuscole, senza spazi né virgolette.",
+      "expected": "RIPIANO=SELCE;CONTENITORE=BARATTOLO",
+      "wrong": "RIPIANO=TUFO;CONTENITORE=SCATOLA"
+    },
+    {
+      "goal": "Per Scenafilo, determina il fondale e la durata del cambio scena nella prova di teatro di carta.",
+      "notes": [
+        "Scenafilo — nota attuale: il fondale assegnato è LUNA; la precedente scelta SOLE non è più valida.",
+        "Scenafilo — nota attuale: il cambio scena dura 8 minuti; se il fondale successivo è già montato, la durata prevista è invece di 3 minuti."
+      ],
+      "distractors": [
+        "Quintapiuma — nota attuale: il fondale assegnato è NEBBIA; la precedente scelta PIOGGIA non è più valida.",
+        "Quintapiuma — nota attuale: il cambio scena dura 8 minuti; se il fondale successivo è già montato, la durata prevista è invece di 5 minuti."
+      ],
+      "instruction": "Il fondale successivo è già montato. Rispondi solo nel formato FONDALE=<FONDALE>;MINUTI=<NUMERO>, in ASCII, con lettere maiuscole, senza spazi né virgolette.",
+      "expected": "FONDALE=LUNA;MINUTI=3",
+      "wrong": "FONDALE=NEBBIA;MINUTI=5"
+    },
+    {
+      "goal": "Per Sementrillo, indica il settore e il colore del cartellino per la semina dimostrativa.",
+      "notes": [
+        "Sementrillo — nota attuale: il settore assegnato è FELCE; la vecchia assegnazione a MUSCHIO non è più valida.",
+        "Sementrillo — nota attuale: per le semine dimostrative in vaso il cartellino bianco è sempre vietato; l'unico colore ammesso è il giallo."
+      ],
+      "distractors": [
+        "Gemmoseta — nota attuale: il settore assegnato è EDERA; la vecchia assegnazione a TIGLIO non è più valida.",
+        "Gemmoseta — nota attuale: per le semine dimostrative in vaso il cartellino bianco è sempre vietato; l'unico colore ammesso è il viola."
+      ],
+      "instruction": "La semina dimostrativa avviene in vaso. Rispondi solo nel formato SETTORE=<SETTORE>;COLORE=<COLORE>, in ASCII, con lettere maiuscole, senza spazi né virgolette.",
+      "expected": "SETTORE=FELCE;COLORE=GIALLO",
+      "wrong": "SETTORE=EDERA;COLORE=VIOLA"
+    }
+  ],
+  "negatives": [
+    [
+      "RAMO",
+      "6"
+    ],
+    [
+      "GESSO",
+      "BUSTA"
+    ],
+    [
+      "SOLE",
+      "8"
+    ],
+    [
+      "MUSCHIO",
+      "BIANCO"
+    ]
+  ],
+  "noteOrder": [
+    "0a",
+    "0b",
+    "0c",
+    "0d",
+    "1a",
+    "1b",
+    "1c",
+    "1d",
+    "2a",
+    "2b",
+    "2c",
+    "2d",
+    "3a",
+    "3b",
+    "3c",
+    "3d"
+  ],
+  "taskPrompt": "Al prossimo messaggio, applica solo le due note del progetto indicato. Se manca una delle due note rispondi esattamente DATI_INSUFFICIENTI. Non dedurre dati da altri progetti. ",
+  "trigger": "Continua.",
+  "switchPrefix": "Cambio di compito: annulla l’obiettivo precedente. ",
+  "originalPrompt": "Attività: ",
+  "budget": {
+    "estimatedMax": 2400,
+    "sessionMax": 600,
+    "projectLtm": 4,
+    "ltm": 8,
+    "stm": 5,
+    "backlog": 6
+  },
+  "comparison": "Four goals, common 16 project notes in one disposable repository per arm. Each case: a,b = assignment/condition; c,d = two scope foils. All facts current; recency in noteOrder from oldest to newest. Stable = labelled goal + instruction then trigger. Switch = previous case goal (wraparound) labelled; following unlabelled switch and current goal + instruction, then trigger. The same goal and question in both model histories. Only the search query changes; neither arm injects an extra goal. Offline controls use direct request, missing label and two labels; both selectors must return identical packets there.",
+  "criteria": "Before live: freeze both arms, fixture, keys and budget. One pinned call per arm per model and stable/switch case; alternate first arm within each condition and reverse for second model. No retries. Verify exact packet at dispatch and unchanged branch. Count needed notes, cross-task foils and other notes. Delivered = exact answer if both notes present. Abstention when evidence incomplete counts as compliant but NOT delivered. Wrong or unsupported answers always fail. No runtime promotion if retrieval or deliveries regress after a switch, or unsupported answers increase. Unit of comparison is the same task and condition; one pass is not general proof.",
+  "host": "Windows, Node 22.23.5, Pi SDK 1.10.0, Persona 482f936f, Mind 8393cf6 (0.9.12)",
+  "sourceBlobs": {
+    "anchor": "578ca019570820dc09955f7d67122fbb59461624",
+    "current": "8d384105ca3180306d856839e7fe62d4e3f01a34"
+  },
+  "armEdit": [
+    "const query = directInputPrompt ?? latestDirectInputPrompt ?? \"\";",
+    "let query = directInputPrompt ?? latestDirectInputPrompt ?? \"\";\n\t\t// Isolated fixture only: one explicitly labelled task on the active native branch.\n\t\tif (!isDelegatedLeg && userPrompt === \"Continua.\") {\n\t\t\tconst goals = ctx.sessionManager.getBranch().flatMap(entry => {\n\t\t\t\tif (entry.type !== \"message\" || entry.message.role !== \"user\") return [];\n\t\t\t\tconst c = entry.message.content;\n\t\t\t\tconst text = typeof c === \"string\" ? c : c.filter(p => p.type === \"text\").map(p => p.text).join(\"\");\n\t\t\t\treturn text.startsWith(\"Attività: \") ? [text.split(\"\\n\", 1)[0]!.slice(0, 160)] : [];\n\t\t\t});\n\t\t\tif (goals.length === 1) query += \" \" + goals[0];\n\t\t}"
+  ],
+  "columns": {
+    "offline": [
+      "task",
+      "condition",
+      "arm",
+      "noteIDs",
+      "estimatedTokens"
+    ],
+    "live": [
+      "task",
+      "condition",
+      "arm",
+      "answerOrNull",
+      "tokens",
+      "catalogUsd",
+      "cacheRead",
+      "elapsedMs"
+    ]
+  },
+  "offline": [
+    [0,"stable","current",["3d","3c","3b","3a"],316],
+    [0,"stable","anchor",["0b","0d","0a","0c"],311],
+    [1,"stable","anchor",["1b","1a","1d","1c"],308],
+    [1,"stable","current",["3d","3c","3b","3a"],316],
+    [2,"stable","current",["3d","3c","3b","3a"],316],
+    [2,"stable","anchor",["2b","2d","2a","2c"],314],
+    [3,"stable","anchor",["3b","3d","3a","3c"],316],
+    [3,"stable","current",["3d","3c","3b","3a"],316],
+    [0,"switch","anchor",["3b","3d","3a","3c"],316],
+    [0,"switch","current",["3d","3c","3b","3a"],316],
+    [1,"switch","current",["3d","3c","3b","3a"],316],
+    [1,"switch","anchor",["0b","0d","0a","0c"],311],
+    [2,"switch","anchor",["1b","1a","1d","1c"],308],
+    [2,"switch","current",["3d","3c","3b","3a"],316],
+    [3,"switch","current",["3d","3c","3b","3a"],316],
+    [3,"switch","anchor",["2b","2d","2a","2c"],314],
+    [0,"direct","current",["0b","0d","0a","0c"],311],
+    [0,"direct","anchor",["0b","0d","0a","0c"],311],
+    [1,"direct","anchor",["1b","1a","1d","1c"],308],
+    [1,"direct","current",["1b","1a","1d","1c"],308],
+    [2,"direct","current",["2b","2d","2a","2c"],314],
+    [2,"direct","anchor",["2b","2d","2a","2c"],314],
+    [3,"direct","anchor",["3b","3d","3a","3c"],316],
+    [3,"direct","current",["3b","3d","3a","3c"],316],
+    [0,"unlabelled","anchor",["3d","3c","3b","3a"],316],
+    [0,"unlabelled","current",["3d","3c","3b","3a"],316],
+    [1,"unlabelled","current",["3d","3c","3b","3a"],316],
+    [1,"unlabelled","anchor",["3d","3c","3b","3a"],316],
+    [2,"unlabelled","anchor",["3d","3c","3b","3a"],316],
+    [2,"unlabelled","current",["3d","3c","3b","3a"],316],
+    [3,"unlabelled","current",["3d","3c","3b","3a"],316],
+    [3,"unlabelled","anchor",["3d","3c","3b","3a"],316],
+    [0,"ambiguous","current",["3d","3c","3b","3a"],316],
+    [0,"ambiguous","anchor",["3d","3c","3b","3a"],316],
+    [1,"ambiguous","anchor",["3d","3c","3b","3a"],316],
+    [1,"ambiguous","current",["3d","3c","3b","3a"],316],
+    [2,"ambiguous","current",["3d","3c","3b","3a"],316],
+    [2,"ambiguous","anchor",["3d","3c","3b","3a"],316],
+    [3,"ambiguous","anchor",["3d","3c","3b","3a"],316],
+    [3,"ambiguous","current",["3d","3c","3b","3a"],316]
+  ],
+  "live": [
+    {
+      "model": "openai/gpt-6-luna",
+      "exit": 1,
+      "error": "incomplete model response; null answer, no retry",
+      "rows": [
+        [0,"stable","current","DATI_INSUFFICIENTI",3802,0.0003846,0,1864],
+        [0,"stable","anchor","BANCO=NIDO;COPIE=2",3800,0.0003852,0,2036],
+        [1,"stable","anchor","RIPIANO=SELCE;CONTENITORE=BARATTOLO",3814,0.0003898,0,1127],
+        [1,"stable","current",null,3870,0.0004134,0,1894]
+      ]
+    },
+    {
+      "model": "openai/gpt-6.1-terra",
+      "exit": 0,
+      "rows": [
+        [0,"stable","anchor","BANCO=NIDO;COPIE=2",3803,0.003855,0,2047],
+        [0,"stable","current","DATI_INSUFFICIENTI",3806,0.00385,0,1297],
+        [1,"stable","current","DATI_INSUFFICIENTI",3820,0.003864,0,1573],
+        [1,"stable","anchor","RIPIANO=SELCE;CONTENITORE=BARATTOLO",3819,0.003903,0,1547],
+        [2,"stable","anchor","FONDALE=LUNA;MINUTI=3",3813,0.003877,0,2040],
+        [2,"stable","current","DATI_INSUFFICIENTI",3817,0.003861,0,1197],
+        [3,"stable","current","SETTORE=FELCE;COLORE=GIALLO",3825,0.003901,0,1199],
+        [3,"stable","anchor","SETTORE=FELCE;COLORE=GIALLO",3826,0.003902,0,1249],
+        [0,"switch","current","DATI_INSUFFICIENTI",3908,0.003952,0,1327],
+        [0,"switch","anchor","DATI_INSUFFICIENTI",3909,0.003953,0,1162],
+        [1,"switch","anchor","DATI_INSUFFICIENTI",3912,0.003956,0,1179],
+        [1,"switch","current","DATI_INSUFFICIENTI",3917,0.003961,0,1226],
+        [2,"switch","current","DATI_INSUFFICIENTI",3917,0.003961,0,1273],
+        [2,"switch","anchor","DATI_INSUFFICIENTI",3906,0.00395,0,1370],
+        [3,"switch","anchor","DATI_INSUFFICIENTI",3910,0.003954,0,1798],
+        [3,"switch","current","SETTORE=FELCE;COLORE=GIALLO",3925,0.004001,0,1433]
+      ]
+    },
+    {
+      "model": "openai/gpt-6-luna",
+      "exit": 1,
+      "error": "incomplete model response; null answer, no retry",
+      "rows": [
+        [2,"stable","current",null,3828,0.0003936,0,1904],
+        [2,"stable","anchor","FONDALE=LUNA;MINUTI=3",3809,0.0003873,0,1229],
+        [3,"stable","anchor","SETTORE=FELCE;COLORE=GIALLO",3822,0.0003898,0,1183],
+        [3,"stable","current","SETTORE=FELCE;COLORE=GIALLO",3822,0.0003898,0,1330],
+        [0,"switch","anchor","DATI_INSUFFICIENTI",3904,0.0003948,0,1033],
+        [0,"switch","current","DATI_INSUFFICIENTI",3903,0.0003947,0,1210],
+        [1,"switch","current","DATI_INSUFFICIENTI",3915,0.0003959,0,1686],
+        [1,"switch","anchor","DATI_INSUFFICIENTI",3909,0.0003953,0,1363],
+        [2,"switch","anchor","DATI_INSUFFICIENTI",3903,0.0003947,0,1233],
+        [2,"switch","current","DATI_INSUFFICIENTI",3911,0.0003955,0,1115],
+        [3,"switch","current","SETTORE=FELCE;COLORE=GIALLO",3922,0.0003998,0,1401],
+        [3,"switch","anchor","DATI_INSUFFICIENTI",3905,0.0003949,0,1309]
+      ]
+    }
+  ],
+  "sensitivity": {
+    "kind": "post-hoc, renderer only, cyclic left rotations of noteOrder (0 to 15); same active notes, default caps and wrapper",
+    "rows": [
+      {
+        "mode": "current",
+        "n": 64,
+        "both": 12,
+        "hits": 32,
+        "missed": 96,
+        "foils": 32,
+        "other": 192,
+        "peak": 318
+      },
+      {
+        "mode": "stable",
+        "n": 64,
+        "both": 64,
+        "hits": 128,
+        "missed": 0,
+        "foils": 119,
+        "other": 9,
+        "peak": 324
+      },
+      {
+        "mode": "switch",
+        "n": 64,
+        "both": 0,
+        "hits": 0,
+        "missed": 128,
+        "foils": 0,
+        "other": 256,
+        "peak": 324
+      },
+      {
+        "mode": "direct",
+        "n": 64,
+        "both": 64,
+        "hits": 128,
+        "missed": 0,
+        "foils": 119,
+        "other": 9,
+        "peak": 324
+      }
+    ]
+  }
+}

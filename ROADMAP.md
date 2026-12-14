@@ -40,7 +40,7 @@ Passing tests do not establish that orchestration beats plain Pi on task outcome
 | C · Self-correcting orchestration | [`critic-loop`](docs/STRATEGIES.md) revises a draft against criticism. Its outcome and optional per-round defect history survive session reopen. | Keep retries bounded. Only explicit critic approval succeeds; the operator decides acceptance. |
 | D · Persona Evals | [Offline controls and opt-in live comparisons](docs/EVALS.md) are available in the checkout. | Add a case for a concrete failure, not another benchmark by default. |
 | E · Method choice | Direct work, delegate, council and flow remain operator-supervised. | No automatic method, model or provider changes. |
-| F · Context | Pi owns compaction. The bounded handoff was a fixture, not a general chat filter. | Keep Mind retrieval comparisons separate. Idle compaction remains blocked. |
+| F · Context | [Mind continuation comparison](docs/EVALS.md#mind-and-a-short-continuation) complete. An earlier goal can go stale. | Prefer an explicit current task. No automatic task carryover. Idle compaction remains blocked. |
 | G · Operator view | Intercom shows review and execution status separately in retained results. F9 and optional Flow expose work in progress. | No new dashboard or second archive. |
 
 ### Recovery decision · 2026-12-14
@@ -99,7 +99,7 @@ tool, archive, model call or wake.
 - This is for text corrections. An exact quotation supports inspection, not proof of
   correctness. It does not replace a command check or operator acceptance.
 
-**P2 — Recovery pilot closed; other items are candidates (B, F, G).**
+**P2 — Recovery and Mind comparisons closed; operator view remains a candidate (B, F, G).**
 
 - [Offline invalidation](docs/EVALS.md#evidence-invalidation) separated stale citations
   from changed claims. The [worker](docs/EVALS.md#pi-worker-recovery) and
@@ -116,9 +116,12 @@ tool, archive, model call or wake.
   and freshness. Unknown means recompute or ask. Respect stop; do not replay arbitrary
   JavaScript or shell effects. Reconcile uncertain external actions read-only before
   any authorized retry. A local journal cannot guarantee exactly-once publication.
-- Mind: compare retrieval with a compact active-task reference at equal budget. Score
-  missed constraints, wrong recalls and compliance after negation and corrections.
-  No transcript store, vector database or second compactor without evidence.
+- [Mind continuation](docs/EVALS.md#mind-and-a-short-continuation): at the same budget,
+  adding an earlier labelled goal to the search recovered both required notes in 4/4
+  stable tasks but 0/4 after a switch. Unmodified Mind got 1/4 in each, and 4/4 when
+  the request repeated the current goal. Do not infer the active task from an old
+  label. [Operator guidance](docs/EXPERIENCE.md#continue-a-task-with-mind) uses the existing
+  Context view. No automatic carryover, transcript store, vector database or second compactor.
 - Persona owns execution facts; Mind owns knowledge. Use existing F9 and Flow surfaces
   for verified dependencies, stale work and decisions. Flow projects only
   [privacy-preserving telemetry](docs/TELEMETRY.md), never raw prompts, paths,
