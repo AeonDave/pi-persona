@@ -90,8 +90,10 @@ Those tests do not establish that orchestration beats plain Pi on task outcomes.
    original blocked work. Model-authored citations and a prompt revision produced false
    approvals. Binding the source revision in code instead gave eight correct decisions on
    the two refined cases. The short packet used 62.6% fewer tokens including review.
-   Next gate: freeze the design and repeat on unseen cases with unknown or conflicting
-   constraints. No automatic context filtering, persistence or promotion based on this pilot.
+   [Frozen check](docs/EVALS.md#frozen-handoff-check): eight correct decisions on
+   two new cases, only five accepted. One reviewer approved three incorrect alternatives,
+   including two with full history. Next gate: isolate reviewer reliability on independently
+   labelled, conflicting cases. No automatic filtering or persistence on this evidence.
 2. Only then consider inspectable saved workflows and bounded, session-owned checkpoints for
    explicit dependencies. Revalidate grants, contract, inputs, configuration and freshness.
    Unknown means recompute or ask, not trust. Do not replay arbitrary JavaScript or shell effects.

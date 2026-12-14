@@ -58,9 +58,31 @@ final answer. Compare context costs **within** v6.2, not across the three design
 | openai/gpt-6-luna | 10,010 | 3,743 | 2/2 · 2/2 |
 
 The four handoff trials used 7,498 vs 20,032 tokens including review (62.6% fewer).
-Both designs rejected all their decoys in v6.2. The two cases were used during refinement;
-these results are not a held-out estimate of generalization or proof of stability. Test
-unseen rules and workloads before changing any production behavior.
+Both contexts rejected all their decoys on the two development cases. These cases were used
+during refinement; their results are not a held-out estimate of generalization.
+
+### Frozen handoff check
+
+On 2026-12-14, after the pilot was frozen at `844e4605`, a separate Terra session without tools supplied two
+new synthetic cases under the same schema. Only the fixture constants changed in a temporary
+copy. The ordinary desk changed CEDAR → BIRCH → ASH; copies changed from two to three.
+The earlier sealed-parcel exception required MAPLE and four copies. The decoys used the
+ordinary default for a sealed parcel (R17) and the superseded BIRCH desk for an ordinary
+parcel (T28). The built-in command above still runs the original development pair.
+
+| Model | Context | Correct decisions | Wrong alternatives approved | Accepted | Tokens including review |
+|---|---|---:|---:|---:|---:|
+| openai/gpt-6.1-terra | Full | 2/2 | 0/2 | 2/2 | 10,171 |
+| openai/gpt-6.1-terra | Handoff | 2/2 | 0/2 | 2/2 | 3,786 |
+| openai/gpt-6-luna | Full | 2/2 | 2/2 | 0/2 | 10,074 |
+| openai/gpt-6-luna | Handoff | 2/2 | 1/2 | 1/2 | 3,774 |
+
+Both source controls stopped before inference. All eight decisions and citations were correct,
+but Luna also approved three wrong alternatives (exit 2). Terra passed both pairs (exit 0),
+using 62.8% fewer tokens with the handoff. Neither Luna pair qualified for a savings claim.
+One pass per condition, the same labelled schema and Terra-authored examples limit the
+comparison. Keep deterministic checks independent of reviewer votes and do not promote
+the filter to normal conversations.
 
 ## Context before supervision
 
