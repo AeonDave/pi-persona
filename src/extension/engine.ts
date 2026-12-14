@@ -15,7 +15,7 @@ import type { PersonaController, PersonaHost } from "../persona/controller.ts";
 import { type EngineAdapterBroker, type EngineAdapterDeps, makeEngine } from "../engine/adapter.ts";
 import { captureStatus, diffStatus, findGitRoot, renderChangeReport } from "../engine/change-report.ts";
 import { withModelFallback } from "../engine/fallback.ts";
-import { captureWorktreeArtifact, defaultGitExec, describeWorktreeRecovery, type GitExec, withWorktree, worktreePreflight, WorktreeRetainedError } from "../engine/worktree.ts";
+import { captureWorktreeArtifact, defaultGitExec, describeWorktreeRecovery, type GitExec, type WorktreeArtifact, withWorktree, worktreePreflight, WorktreeRetainedError } from "../engine/worktree.ts";
 import { verifyConversationWorktree } from "../engine/conversation-worktree.ts";
 import { formatWorktreeRecovery, WORKTREE_CAPTURE_WARNING } from "../core/worktree-recovery.ts";
 import { type InProcessDeps, makeInProcessEngine } from "../engine/inproc.ts";
@@ -307,32 +307,37 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 							if (!preflight.ok) return beforeStart(isolatedWorktreeFailure(spec, preflight.error));
 						}
 						const runWorktree = async (dir: string, baseCommit: string) => {
-								const workerDefaults = verification ? SettingsManager.create(dir, userAgentDir()).getDefaultTools() : undefined;
+								// The parent's settings reader cannot observe a child's project_trust hook.
+								// Neither trust outcome may broaden inherited shell access for verification.
+								const workerDefaults = verification ? [false, true].map((projectTrusted) =>
+									SettingsManager.create(dir, userAgentDir(), { projectTrusted }).getDefaultTools()) : [];
 								const workerAllowed = (): boolean => {
 									const agent = resolveAgent(spec.agent);
-									return verificationAllowsBash(spec.tools ?? agent?.tools, workerDefaults, agent?.excludeTools);
+									return workerDefaults.every((defaults) => verificationAllowsBash(spec.tools ?? agent?.tools, defaults, agent?.excludeTools));
 								};
 								if (verification && !workerAllowed()) return { cleanup: "remove" as const, value: beforeStart(isolatedWorktreeFailure(spec, "verification requires bash in the worker's effective host defaults")) };
 								const target = verification ? await captureVerificationTarget(dir) : undefined;
 								let result = await childEngineAt(dir).run({ ...spec, isolation: "none" }, perProgress, perSignal, perSteer);
 								const workerOk = result.ok;
-								// Only worker prose may supply a fallback patch; verification output is never an artifact.
-								const hasOutputArtifact = hasUnifiedDiff(result.output);
-								let verificationCanExport = true;
+								// Text-only proposals are never verified worktree artifacts.
+								const hasOutputArtifact = !verification && hasUnifiedDiff(result.output);
+								let artifact: WorktreeArtifact | undefined;
 								if (verification && target) {
 									const verificationSignal = combineSignals(signal, perSignal);
 									const shellPath = d().verificationShellPath?.();
 									const verified = await applyWorktreeVerification(verification, { path: dir, baseCommit, root }, target, result, { allowed: () => canVerify() && workerAllowed(), ...(verificationSignal ? { signal: verificationSignal } : {}), ...(shellPath ? { shellPath } : {}) });
 									result = verified.result;
-									verificationCanExport = verified.canExport;
+									artifact = verified.artifact;
 								}
 								const workerMayStillBeWriting = result.sessionQuiescent === false || (spec.session !== undefined && result.sessionQuiescent !== true);
-								if (workerMayStillBeWriting || !verificationCanExport) {
-									const worktreeRecovery = await describeWorktreeRecovery(dir, baseCommit, "The isolated worker or verification process may still be writing, or its directory identity changed; retained without capturing an artifact");
+								if (workerMayStillBeWriting || (verification && !artifact)) {
+									const worktreeRecovery = await describeWorktreeRecovery(dir, baseCommit, result.failureKind === "abort"
+										? "Cancelled; retained without export"
+										: "The isolated worker or verification process may still be writing, or its directory identity changed; retained without capturing an artifact");
 									const notice = formatWorktreeRecovery(worktreeRecovery);
 									return { cleanup: "retain" as const, value: { ...result, ...(result.ok ? { ok: false, failureKind: "agent" as const, error: notice } : {}), sessionSaved: false, worktreeRecovery, output: `${notice}\n\n${result.output}`.trimEnd() } };
 								}
-								const artifact = await captureWorktreeArtifact(dir, baseCommit, defaultGitExec).catch((error: unknown) => ({
+								artifact ??= await captureWorktreeArtifact(dir, baseCommit, defaultGitExec).catch((error: unknown) => ({
 									ok: false as const,
 									error: error instanceof Error ? error.message : String(error),
 								}));

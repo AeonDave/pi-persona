@@ -38,7 +38,11 @@ test("bounded runtime verification evidence is detached and retained independent
 test("malformed runtime verification reports are rejected rather than truncated or inferred", () => {
 	const h = fixture();
 	const report = verification();
+	const binding = { baseCommit: "a".repeat(40), inputPatchSha256: "b".repeat(64), exportPatchSha256: "c".repeat(64) };
 	const bad = [
+		{ ...report, baseCommit: binding.baseCommit }, { ...report, ...binding, inputPatchSha256: "bad" },
+		{ ...report, ...binding, baseCommit: "deadbeef" }, { ...report, ...binding, exportPatchSha256: "" },
+		{ ...report, ...binding, status: "skipped", exitCode: undefined, output: "", durationMs: 0 },
 		{ ...report, extra: "untrusted" }, { ...report, status: "claimed-passed" },
 		{ ...report, status: "passed", exitCode: 1 }, { ...report, exitCode: undefined },
 		{ ...report, command: "" }, { ...report, command: "x".repeat(8193) },

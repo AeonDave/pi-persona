@@ -452,9 +452,24 @@ Add a foreground shell command to a single delegate or each relevant `tasks[]` e
 Include the active persona's required `brief` and any parallel ownership declarations as usual.
 Verification is also available on `sdk.agent` run specs. It requires worktree isolation, callable
 supervisor `bash`, and effective worker `bash` permission; empty grants and exclusions win.
+For inherited tools, both the global and project-merged defaults must allow Bash: the supervisor
+cannot predict a headless child's trust decision. A project file alone cannot grant the check.
 The runtime checks permissions again before executing, after the worker has completed successfully and stopped writing,
-before capturing its diff. The command always uses that exact registered worktree and Pi's
-configured shell; there is no caller-supplied `cwd`. Commands must stay in the foreground.
+and again after capturing the input diff. The command always uses that exact registered worktree
+and Pi's configured shell; there is no caller-supplied `cwd`. Commands must stay in the foreground.
+
+With verification requested, an empty or unreadable input patch skips the command and fails the
+run. The worker must edit the worktree. A proposed diff in its reply remains readable but is never
+applied or substituted for an export. Without verification the text-only fallback still works.
+A command that exits zero but prevents export or leaves no complete input file patch intact
+also fails the run. This conservative rule can reject a formatter that rewrites every changed
+file. Make those edits in the worker and keep the check read-only where possible.
+
+For a completed check with both patches available, the report records the starting commit and
+SHA-256 of each Git diff (UTF-8). If the command adds files or changes only part of the patch set,
+the command can still pass, but **recheck the export**. Listings and result pages flag the
+difference. Equal patches describe only two snapshots, not ignored files, transient writes, test
+coverage or the environment. No check is automatically reused.
 
 The run records command, cwd, status, exit code when observed, duration and up to 16,000 output
 characters as runtime evidence, separately from the worker's claims. The launch card exposes

@@ -5,9 +5,111 @@ Items marked **🔒** are committed; **🔍** need design/research; **💡** are
 
 ---
 
+## Evidence-driven, self-correcting orchestration
+
+**Direction · 2026-12-14 · Pi 1.10.** Keep Pi simple to use. The goal is local, interactive,
+transparent supervision across providers. **Do not turn this project into a collection of features.**
+Require a reproducible failure or a measurable improvement before adding runtime machinery.
+Prefer removing a step, reusing an existing record or improving one decision to adding a tool.
+
+> Start a multi-agent investigation. Interrupt it, resume it, then change one source.
+> Persona shows which conclusions went stale, which checks need repeating, what is still
+> valid and how much work was saved. The final result comes with current evidence.
+
+This is the acceptance scenario, **not a capability we ship today**. The demonstration is
+about doing less work safely, not launching fifty agents. A run finishing, a command exiting
+zero and an operator accepting a deliverable are three different facts.
+
+### What we have and what is missing
+
+The [December review baseline](https://github.com/AeonDave/pi-persona/actions/runs/49014445384)
+is commit `3007ccd9`, one change beyond 1.21.2. The runtime tests passed on Windows and Ubuntu.
+Those tests do not establish that orchestration beats plain Pi on task outcomes.
+
+| Track | In place | Next decision |
+|---|---|---|
+| A · Verification evidence | Isolated Git changes, runtime command observations, session-owned result references. A text-only patch could pass a check on the unchanged checkout. | Which exact artifact was present at the check? What invalidates that evidence? |
+| B · Incremental work | Strategies, programmable `flow`, saved successful delegates, retained worktrees and report retrieval. | Continuing a worker is not resuming a workflow. Can a changed input invalidate only its dependents? |
+| C · Repair loops | Bounded `critic-loop`, explicit approval, last reviewed draft and unresolved critique, retry guards. | Did a revision close defects or just consume another round? |
+| D · Persona Evals | Unit, integration and live smoke tests, plus a paired [compaction pilot](docs/plans/2026-10-20-compaction-evaluation-proposal.md). | Which method delivers correct results at the lowest total cost, including failed attempts? |
+| E · Method choice | Direct work, delegate, council and flow, with model and provider pins. | When does an extra worker actually help? |
+| F · Context | Pi owns compaction. Persona restores a bounded supervisor snapshot. Mind selects scoped references and handoffs. | After a correction and a short “continue”, does the final artifact follow the current constraint? |
+| G · Operator view | F9, Intercom, Exocom and the optional Flow telemetry dashboard. | Can the operator see why a result needs attention without reading the whole transcript? |
+
+### Delivery order and decision gates
+
+**P0 — Fix the false green and establish a baseline (A, D).** Current development slice:
+
+- [Worktree verification](docs/REFERENCE.md#verifying-isolated-changes) needs an actual patch
+  before and after the check. Preserve a proposed patch without applying it. Neither prose nor
+  files created solely by the check can replace the missing edit. Keep unverified proposals usable.
+- [Persona Evals](docs/EVALS.md) starts with one versioned investigation: original evidence,
+  a superseding source and insufficient evidence. Compare plain Pi with direct Persona using
+  the same model, task and limits. Offline controls test the scorer and wiring, not model quality.
+  Live trials require explicit opt-in and can incur charges. The [first run](docs/EVALS.md)
+  tied on quality (3/3 each); Persona used more tokens. Publish losses as well as wins.
+- Grow the corpus from failures: bug fixes with held-out tests, review with known false positives,
+  contradictory sources, incorrect approvals, compaction, interrupted branches, conflicting writes
+  and a simulated external action whose reply was lost. Keep held-out cases separate from tuning.
+
+**P1 — Tie evidence to an artifact before reusing anything (A, C).**
+
+- First slice: pin the Git base and compare input and exported patch SHA-256 values in the existing
+  verification report. Surface changes even in a short result listing. This compares snapshots,
+  not coverage, ignored files or environment. No automatic reuse follows from matching hashes.
+- Next: separate lifecycle from acceptance. Preserve which check, inputs and reviewer informed a
+  decision. Distinguish accepted, needs revision, blocked, exhausted, unverified and stale only
+  where the producer can establish the distinction. Never infer approval from text markers.
+- Pilot defect-level feedback in one bounded repair task. Carry the last artifact and specific
+  open, new, fixed or reopened findings. Stop or ask for help if the same defect returns without
+  new evidence. Keep explicit approval and cancellation semantics. No mandatory LLM judge.
+
+**P2 — Demonstrate selective recovery (B, F, G), conditional on P1 and measurements.**
+
+1. Start with two independent branches over frozen local sources, then synthesis and review.
+   Preview invalidation without executing it. Change B: retain A, redo B and its dependents.
+   Compare with full restart and prefix replay. Record actual calls avoided; label cost estimates.
+2. Only then consider inspectable saved workflows and bounded, session-owned checkpoints for
+   explicit dependencies. Revalidate grants, contract, inputs, configuration and freshness.
+   Unknown means recompute or ask, not trust. Do not replay arbitrary JavaScript or shell effects.
+   Respect user stop. Reconcile uncertain external actions read-only before any authorized retry.
+   A local journal cannot guarantee exactly-once publication.
+3. Compare Mind's current retrieval with a compact active-task reference at equal budget. Score
+   missed constraints, wrong recalls and compliance in the output, including negation and corrections.
+   Do not add a transcript store, vector database or second compactor without evidence.
+4. Show stale conclusions, dependencies, verification status, required decisions and saved work
+   through existing F9 and Flow surfaces. Persona owns execution facts, Mind owns knowledge,
+   Flow projects [privacy-preserving telemetry](docs/TELEMETRY.md). No raw prompts, paths,
+   commands or worker output in telemetry. No new daemon or dashboard as source of truth.
+
+**P3 — Choose less work (D, E).** Compare direct, read-only delegation, independent review,
+council, Mind and workflow variants on paired tasks. Vary one factor at a time. Report false
+accepts and false rejections with denominators, errors, repeatability, p50/p95 latency, human
+interventions, tokens, cache use, duplicated work and total cost per correct accepted result.
+Unknown cost is not free; no accepted results means the ratio is undefined. Test cache sharing
+only across compatible contexts. Start with observations, then suggestions if held-out results
+justify them. Never silently change provider, billing, model pins or permissions.
+
+### Design references, not performance promises
+
+- [Harness, loops and graphs](https://x.com/thedelost/status/2130631025994629299) and
+  [Agent Layers](https://www.agentlayers.site/) frame the problem. Keep execution and permissions
+  outside the prompt, and measure [outcomes, not just transcripts](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents).
+- Compare [Claude Code workflows](https://code.claude.com/docs/en/workflows) and
+  [Signalridge's journal](https://github.com/signalridge/pi-extensions/blob/210b865194ee7a902cbbe4f9db474c399009a571/packages/pi-workflows/src/journal.ts#L1-L22)
+  with [LangGraph checkpoint recovery](https://docs.langchain.com/oss/python/langgraph/checkpointers).
+  Recovering an interrupted run is different from invalidating stale claims after a source changes.
+  [Execution lineage](https://arxiv.org/abs/2605.06365) and [Assay](https://arxiv.org/abs/2609.36170)
+  are precedents, not a reason to import a graph framework.
+- [Read-only delegation](https://arxiv.org/abs/2612.02273), [parallel construction](https://arxiv.org/abs/2611.33893)
+  and [independent review](https://arxiv.org/abs/2610.34577) report different cost/quality tradeoffs.
+  Test them here before changing the defaults. Prefer existing strategies and supervisor controls.
+
+---
+
 ## Current supervised-worker scope
 
-The current development pass adds structured F9 conversations, direct `/agents send` routing,
+The supervised-worker baseline includes structured F9 conversations, direct `/agents send` routing,
 clearer active delegation guidance, recursive output contracts and optional command verification
 before worktree export. These extend the existing engine, communication and result-storage seams.
 
@@ -22,7 +124,7 @@ The following are excluded from this scope, not queued candidates:
 
 ---
 
-## Priority 0 — Essential supervised-work package
+## Historical priority 0 — Essential supervised-work package
 
 **Status: implemented and locally verified (2026-10-25).** This package was the first
 implementation priority, ahead of companion integrations. Release state is tracked in the changelog
@@ -72,7 +174,10 @@ Files: `stream.ts`, `async.ts`, `inproc.ts`, `child.ts`, `adapter.ts`, `sdk.ts`,
 
 ---
 
-## 1.18.0 — Permission integration & companion ecosystem
+## Earlier integration plans — permission integration & companion ecosystem
+
+These are proposals from the 1.18 planning cycle, not a list of shipped features or part of P0–P3.
+Operator-selected policy stays independent of persona identity; the examples below are design notes.
 
 ### 🔒 1. `pi-persona-policy` adapter — `@gotgenes/pi-permission-system` integration
 
@@ -235,7 +340,7 @@ No code changes planned until the audit completes.
 
 ---
 
-## Beyond 1.18 — candidates
+## Earlier candidates and host qualification gates
 
 | Item | Description | Priority |
 |------|-------------|----------|

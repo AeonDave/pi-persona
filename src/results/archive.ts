@@ -39,6 +39,7 @@ function summary(record: TerminalResultRecord, storage: ResultStorage): ResultSu
 	return { ...metadata, storage, ...(verification ? { verification: {
 		status: verification.status, ...(verification.exitCode === undefined ? {} : { exitCode: verification.exitCode }),
 		durationMs: verification.durationMs, outputTruncated: verification.outputTruncated,
+		...(verification.inputPatchSha256 ? { patchChanged: verification.inputPatchSha256 !== verification.exportPatchSha256 } : {}),
 	} } : {}) };
 }
 

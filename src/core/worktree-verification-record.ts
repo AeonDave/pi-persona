@@ -2,7 +2,7 @@
 import { posix, win32 } from "node:path";
 import { parseVerification, VERIFICATION_MAX_OUTPUT_CHARS, type WorktreeVerificationResult } from "./worktree-verification.ts";
 
-const KEYS = ["command", "cwd", "status", "exitCode", "output", "outputTruncated", "durationMs", "reason"];
+const KEYS = ["command", "cwd", "status", "exitCode", "output", "outputTruncated", "durationMs", "reason", "baseCommit", "inputPatchSha256", "exportPatchSha256"];
 const STATUSES: readonly WorktreeVerificationResult["status"][] = ["passed", "failed", "timeout", "aborted", "error", "skipped"];
 
 /** This validates runtime metadata; it never infers a result from command output or prose. */
@@ -31,7 +31,17 @@ export function parseWorktreeVerificationResult(raw: unknown): WorktreeVerificat
 		// that historical exit code while rejecting a success claim without exit zero.
 		if (value.status !== "passed" && value.status !== "failed" && value.status !== "error" && value.exitCode !== undefined) return undefined;
 		if (value.status === "skipped" && (value.output !== "" || value.outputTruncated || value.durationMs !== 0)) return undefined;
+		const { baseCommit, inputPatchSha256, exportPatchSha256 } = value;
+		let patch;
+		if (baseCommit !== undefined || inputPatchSha256 !== undefined || exportPatchSha256 !== undefined) {
+			if ((value.status !== "passed" && value.status !== "failed" && value.status !== "error")
+				|| typeof baseCommit !== "string" || !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(baseCommit)
+				|| typeof inputPatchSha256 !== "string" || !/^[0-9a-f]{64}$/.test(inputPatchSha256)
+				|| typeof exportPatchSha256 !== "string" || !/^[0-9a-f]{64}$/.test(exportPatchSha256)) return undefined;
+			patch = { baseCommit, inputPatchSha256, exportPatchSha256 };
+		}
 		return {
+			...patch,
 			command: spec.value.command, cwd: value.cwd, status: value.status as WorktreeVerificationResult["status"],
 			...(value.exitCode === undefined ? {} : { exitCode: value.exitCode as number }),
 			output: value.output, outputTruncated: value.outputTruncated, durationMs: value.durationMs,

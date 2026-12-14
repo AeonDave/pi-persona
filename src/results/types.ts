@@ -66,7 +66,7 @@ export interface TerminalResultRecord extends Omit<TerminalResultInput, "created
 }
 
 /** Small observations only; command text/output remain in the record and paged body. */
-export type VerificationSummary = Pick<WorktreeVerificationResult, "status" | "exitCode" | "durationMs" | "outputTruncated">;
+export type VerificationSummary = Pick<WorktreeVerificationResult, "status" | "exitCode" | "durationMs" | "outputTruncated"> & { patchChanged?: boolean };
 
 export interface ResultSummary extends Omit<TerminalResultRecord, "body" | "payloadHash" | "verification"> {
 	verification?: VerificationSummary;

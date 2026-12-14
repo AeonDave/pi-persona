@@ -239,7 +239,10 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   a bounded foreground shell command in the exact isolated checkout before artifact export.
   `core/worktree-verification.ts` owns the spec; `engine/worktree-verification.ts` reuses the
   monitor process lifecycle and Pi shell resolution. Supervisor and effective worker bash grants
-  must permit it before launch and before execution. Snapshot the validated command/deadline;
+  must permit it before launch and before execution. Inherited Bash must be available with and
+  without project trust. Require an actual input patch and at least one intact file patch at export.
+  Keep both patch hashes with the Git base; a changed export needs a fresh check. Never substitute
+  a worker's text diff under verification. Snapshot the validated command/deadline;
   worker prose cannot supply runtime evidence. Preserve `AgentResult.verification` in terminal
   metadata independently of body truncation. Nonzero checks retain exported work; uncertain
   termination/directory state retains without export; so does a command that exits while a background

@@ -6,6 +6,13 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- Require actual worktree changes for requested verification. Text-only proposals cannot pass
+  a check on an unchanged checkout. Report the Git base and patch hashes before and after
+  the check, and flag changed exports in saved result summaries. Withhold cancelled exports,
+  reject checks that replace the entire input patch and prevent project-only shell grants.
+- Add a development-only [Persona Evals pilot](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md)
+  with offline scorer controls and an opt-in comparison against plain Pi.
+
 - Check tool output schemas before resuming a worker. Adding, removing or changing a schema
   stops the resume before inference and preserves the saved conversation. Reordering keys is safe.
 - Pin the Pi catalog banner and video to the package version. Check the packed resources and

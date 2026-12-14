@@ -64,6 +64,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --import ./test/setup/hermetic-env.ts --test \"test/**/*.test.ts\"",
     "test:unit": "node --import tsx --import ./test/setup/hermetic-env.ts --test \"test/unit/**/*.test.ts\"",
+    "evals": "node --import tsx scripts/persona-evals.ts",
     "drive": "node --import tsx scripts/drive.ts",
     "smoke:exocom": "node --import tsx scripts/exocom-smoke.mjs",
     "smoke:wake": "node --import tsx scripts/wake-smoke.mjs"

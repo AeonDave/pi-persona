@@ -371,7 +371,7 @@ model and failure classification. Failures before worker execution still clean u
 The path is checked without following replacement symlinks; a directory already removed or
 replaced by the worker is reported as unavailable, never promised recoverable. Both outcomes
 prevent automatic provider/main-model retry over an unexported attempt.
-If Git cannot capture the diff but the worker returned a unified patch, that patch is retained with
+Without verification, if Git cannot capture the diff but the worker returned a unified patch, that patch is retained with
 a warning that it was worker-provided and not verified against the worktree state; this does not
 authorize deleting the unexported work. `compete` reports recovery locations even for candidates
 that do not win, outside the blind ballot. There is no automatic merge, retry or recovery cleanup.
@@ -382,8 +382,16 @@ validated command/deadline before any asynchronous work. `engine/worktree-verifi
 the existing monitor process adapter and Pi shell configuration, with no separate scheduler or
 archive. It pins the registered worktree directory identity before worker execution, checks it
 again before/after the command, and rechecks supervisor and effective worker `bash` grants before
-starting. Worker default tools are captured before its edits. No command runs on a failed or
-non-quiescent worker. The command's own exit is the observed boundary: output already buffered is read
+starting. Before the worker edits anything, snapshot both possible trust outcomes for inherited
+defaults. Neither alone can grant verification. Explicit worker tool lists still take precedence. No command runs on a failed or
+non-quiescent worker, or without a nonempty Git patch from the pinned base. Only the captured
+post-command patch can satisfy a verified run, never a diff in worker prose. Use the same export
+for the report and the delivered patch. Cancellation withholds both snapshots from export.
+At least one complete Git file patch from the input must survive; generated files cannot
+replace the entire worker change. This is a minimum condition, not approval of a changed export.
+The base commit and both SHA-256 patch digests travel
+together in terminal metadata when available. A changed patch needs a fresh check; the command's
+exit is not an approval of its own mutations. The command's own exit is the observed boundary: output already buffered is read
 for at most 250 ms, then the pipes are released. A command that exits while a background process still
 holds its output is an error (not quiescent, exit code kept): the worktree is retained without export.
 

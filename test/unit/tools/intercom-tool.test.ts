@@ -105,12 +105,15 @@ test("twenty archived command reports keep listing and two-character reads bound
 	const h = intercomDeps();
 	const archive = new TerminalResultArchive({ entries: () => [], persistent: false, append: () => assert.fail("memory owner") });
 	for (let i = 0; i < 20; i++) assert.equal(archive.save({ originKey: `verified-${i}`, agent: "worker", status: "done", provenance: "result-output", body: "body",
-		verification: { command: "npm test", cwd: "/isolated/worktree", status: "passed", exitCode: 0, durationMs: 1, output: "UNTRUSTED-OUTPUT".repeat(1000), outputTruncated: false },
+		verification: { command: "npm test", cwd: "/isolated/worktree", status: "passed", exitCode: 0, durationMs: 1,
+			baseCommit: "a".repeat(40), inputPatchSha256: "b".repeat(64), exportPatchSha256: "c".repeat(64), output: "UNTRUSTED-OUTPUT".repeat(1000), outputTruncated: false },
 	}).ok, true);
 	h.deps.archive = () => archive;
 	const { tool } = registeredTool(h.deps);
 	const listed = await tool.execute("list", { action: "results", limit: 20 }, undefined, undefined, {});
 	assert.equal(listed.details.results.length, 20);
+	assert.match(listed.content[0].text, /patch changed during verification; recheck the export/i);
+	assert.doesNotMatch(JSON.stringify(listed.details), /inputPatchSha256|exportPatchSha256/);
 	assert.ok(JSON.stringify(listed.details).length < 15_000);
 	assert.doesNotMatch(JSON.stringify(listed), /UNTRUSTED-OUTPUT|npm test|isolated\/worktree/);
 	const page = await tool.execute("read", { action: "result", ref: listed.details.results[0].ref, limit: 2 }, undefined, undefined, {});

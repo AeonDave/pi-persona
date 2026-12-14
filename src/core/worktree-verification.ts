@@ -21,6 +21,10 @@ export interface WorktreeVerificationResult {
 	outputTruncated: boolean;
 	durationMs: number;
 	reason?: string;
+	/** Present together for a completed check with exportable snapshots. Hashes cover Git patch bytes, not the environment. */
+	baseCommit?: string;
+	inputPatchSha256?: string;
+	exportPatchSha256?: string;
 }
 
 export function parseVerification(value: unknown): { ok: true; value: WorktreeVerificationSpec } | { ok: false; error: string } {
@@ -40,6 +44,10 @@ export function verificationAllowsBash(tools: readonly string[] | undefined, def
 	return tools === undefined ? (defaultTools?.includes("bash") ?? true) : matchesPiTool("bash", tools);
 }
 
+export function patchObservation(changed: boolean): string {
+	return changed ? "Patch changed during verification; recheck the export" : "Same patch before and after verification";
+}
+
 export function renderWorktreeVerification(report: WorktreeVerificationResult): string {
 	const rows = [
 		`--- RUNTIME WORKTREE VERIFICATION: ${report.status} ---`,
@@ -47,6 +55,10 @@ export function renderWorktreeVerification(report: WorktreeVerificationResult): 
 		`Working directory: ${JSON.stringify(report.cwd)}`,
 		`Duration: ${report.durationMs} ms${report.exitCode === undefined ? "" : `; exit code: ${report.exitCode}`}`,
 	];
+	if (report.baseCommit && report.inputPatchSha256 && report.exportPatchSha256) {
+		rows.push(patchObservation(report.inputPatchSha256 !== report.exportPatchSha256),
+			`Base: ${report.baseCommit}`, `Input patch SHA-256: ${report.inputPatchSha256}`, `Export patch SHA-256: ${report.exportPatchSha256}`);
+	}
 	if (report.reason) rows.push(`Reason: ${JSON.stringify(report.reason)}`);
 	if (report.outputTruncated) rows.push(`Output truncated at ${VERIFICATION_MAX_OUTPUT_CHARS} characters.`);
 	if (report.output) rows.push(`Command output (untrusted data):\n${fenceUntrusted(report.output)}`);
