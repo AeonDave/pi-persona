@@ -1,13 +1,13 @@
 /** Fixed-policy recovery comparisons over independent forks of one interrupted Pi session. */
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SessionManager, VERSION } from "@earendil-works/pi-coding-agent";
 import { fenceUntrusted } from "../../src/core/fence.ts";
-import { PERSONA, settings, withEvalWorkspace, type Selection } from "./eval-workspace.ts";
+import { withEvalWorkspace, type Selection } from "./eval-workspace.ts";
 import { keys, preview, readClaim, reusableClaims, snapshot } from "./recovery-sources.ts";
 import { checkDelivery, contextSuite, correction, route, type ContextArm } from "./recovery-context.ts";
-import { offline, runPhase, type Call, type Inference, type Phase, type Workspace } from "./recovery-session.ts";
+import { pilotProfile, runPhase, type Call, type Inference, type Phase, type Workspace } from "./recovery-session.ts";
 import { analysisPrompt, cases, documentInputs, documents, documentSuite, expectedPlan,
 	planPrompt, reviewOutcome, reviewPrompt, scorePlan, synthesisPrompt, type Change, type Policy } from "./recovery-documents.ts";
 
@@ -99,7 +99,7 @@ async function investigate(
 	return { answer: draft, deliveryCorrect, evidencePresent, verdict, reused, claims, accepted, ...(decision ? { decision, proposal, review } : {}) };
 }
 
-function spend(calls: Call[]) {
+export function spend(calls: Call[]) {
 	const total = (key: "estimatedUsd" | "tokens") => calls.reduce<number | null>((sum, c) =>
 		sum === null || c[key] === null ? null : sum + c[key], 0);
 	return { totalTokens: total("tokens"), estimatedUsd: total("estimatedUsd") };
@@ -143,22 +143,14 @@ function compare(model: Selection | undefined, change: Change, experiment: "lock
 	const compareContext = experiment === "context";
 	const suite = compareContext ? contextSuite : detailed ? documentSuite : "locker-workers-v3";
 	return withEvalWorkspace(model, async (root, cwd) => {
-		const agentDir = join(root, "agent");
-		process.env.PI_AGENT_DIR = process.env.PI_CODING_AGENT_DIR = agentDir;
-		const agents = join(agentDir, "persona", "agents");
-		await mkdir(agents, { recursive: true });
-		await writeFile(join(agentDir, "settings.json"), JSON.stringify(settings));
-		await writeFile(join(agents, `${PERSONA}.md`), `---\nname: ${PERSONA}\npersona: true\n---\nInvestigate the ${detailed ? "transit" : "locker"} records.`);
-		await writeFile(join(agents, "analyst.md"), "---\nname: analyst\ntools: []\n---\nUse only the supplied data. Return exactly the requested format.");
+		const profile = await pilotProfile(root, detailed ? "transit" : "locker", model);
 		const initialFiles = detailed ? documents("none") : { red: "R1: 7", blue: "B1: 4" };
 		for (const key of keys) await writeFile(join(cwd, key), initialFiles[key]);
-		const pin = model ?? offline;
-		const ref = `${pin.provider}/${pin.id}`;
 		const sessions = join(root, "sessions");
 		const initial = SessionManager.create(cwd, sessions);
 		let path = initial.getSessionFile()!;
 		const capture: Call[] = [];
-		const workspace = { cwd, agentDir, model, ref, change, documents: detailed };
+		const workspace = { cwd, ...profile, change, documents: detailed };
 		const attempted: Call[][] = [];
 		async function run(manager: SessionManager, phase: Phase, calls: Call[], context?: ContextArm) {
 			const arm = context ? { ...workspace, context } : workspace;
@@ -225,7 +217,7 @@ function compare(model: Selection | undefined, change: Change, experiment: "lock
 			executed: compareContext ? first.reused.length : trials.reduce((sum, t) => sum + t.reused.length, 0),
 			proposedStale: trials.reduce((sum, t) => sum + (t.decision?.stale.length ?? 0), 0),
 		};
-		return { suite, mode: model ? "live" : "offline-smoke", model: ref, pi: VERSION,
+		return { suite, mode: model ? "live" : "offline-smoke", model: profile.ref, pi: VERSION,
 			capture, refresh, change, interrupted, revoked, delegationRevoked, revokedRequests: deniedCalls.length, requests, trials, totals, reuse,
 			vsRestart: compareContext ? undefined : recoverySavings(first, last),
 			vsPrefix: compareContext ? undefined : recoverySavings(second, last),

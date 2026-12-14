@@ -85,9 +85,13 @@ Those tests do not establish that orchestration beats plain Pi on task outcomes.
    evidence handoff and a manual Pi summary both retained a corrected user rule. The handoff
    used fewer tokens without a summary call. All 24 reports were correct; eight were rejected
    by the reviewer. Keep this experiment out of normal sessions.
-   Next gate: test incomplete handoffs, independent source access, multiple user constraints
-   and reviewer calibration on held-out tasks. Do not automate context removal or add
-   persistence on this small sample.
+   [Handoff stress test](docs/EVALS.md#handoff-stress-test): later defaults must not erase
+   a sealed-item exception. A missing record triggered one host read; a missing or denied
+   original blocked work. Model-authored citations and a prompt revision produced false
+   approvals. Binding the source revision in code instead gave eight correct decisions on
+   the two refined cases. The short packet used 62.6% fewer tokens including review.
+   Next gate: freeze the design and repeat on unseen cases with unknown or conflicting
+   constraints. No automatic context filtering, persistence or promotion based on this pilot.
 2. Only then consider inspectable saved workflows and bounded, session-owned checkpoints for
    explicit dependencies. Revalidate grants, contract, inputs, configuration and freshness.
    Unknown means recompute or ask, not trust. Do not replay arbitrary JavaScript or shell effects.

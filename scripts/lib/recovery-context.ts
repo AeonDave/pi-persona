@@ -26,7 +26,7 @@ export function selectHandoff(messages: ContextEvent["messages"]) {
 
 /** Scope the projection to the two metered supervisor prompts. Pi restores its
  * system sections and active tool declarations; no transcript entry is edited. */
-export function handoffExtension(task: () => string | undefined): ExtensionFactory {
+export function handoffExtension(task: () => string | undefined, select = selectHandoff): ExtensionFactory {
 	return pi => {
 		pi.on("context", event => {
 			const prompt = task();
@@ -35,7 +35,7 @@ export function handoffExtension(task: () => string | undefined): ExtensionFacto
 			const index = event.messages.findLastIndex(m => m.role === "user");
 			const request = event.messages[index];
 			if (request?.role !== "user" || contentText(request.content) !== prompt) return;
-			return { messages: selectHandoff(event.messages.slice(0, index + 1)) };
+			return { messages: select(event.messages.slice(0, index + 1)) };
 		});
 	};
 }

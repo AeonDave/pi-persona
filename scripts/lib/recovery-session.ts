@@ -1,12 +1,13 @@
 /** One isolated Pi fork. Tool dispatch is scripted. Only the pinned inference
  * turns (delegates and, for documents, the supervisor) are metered. */
 import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { contentText, fauxAssistantMessage, fauxProvider, fauxToolCall, getSystemMessageText, type AssistantMessage } from "@earendil-works/pi-ai";
+import { contentText, fauxAssistantMessage, fauxProvider, fauxToolCall, getSystemMessageText, type AssistantMessage, type Context } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, type SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import persona from "../../src/extension.ts";
 import { fenceUntrusted } from "../../src/core/fence.ts";
-import { MAX_TOKENS, settings, TIMEOUT_MS, type Selection } from "./eval-workspace.ts";
+import { MAX_TOKENS, PERSONA, settings, TIMEOUT_MS, type Selection } from "./eval-workspace.ts";
 import { usageCost } from "./persona-evals.ts";
 import { boundary, compactOnce, correction, handoffExtension, obsolete, observeContext, type ContextArm } from "./recovery-context.ts";
 import type { Change, Policy } from "./recovery-documents.ts";
@@ -23,17 +24,63 @@ export interface Call {
 	context?: ReturnType<typeof observeContext>;
 }
 export type Workspace = { context?: ContextArm; change: Change; documents: boolean; cwd: string; agentDir: string; model: Selection | undefined; ref: string };
-export const offline = { provider: "locker-worker", id: "offline" };
+const offline = { provider: "locker-worker", id: "offline" };
 
 export type Inference = (name: Step, task: string, canned: string) => Promise<string>;
 type Work<T> = (sources: Record<"red" | "blue", string>, infer: Inference, interrupt: () => Promise<void>) => Promise<T>;
 
-export async function runPhase<T>(workspace: Workspace, manager: SessionManager, phase: Phase, calls: Call[], work: Work<T>) {
-	const { cwd, agentDir, model, ref, context: arm } = workspace;
-	const denied = phase === "deny-read" ? "read" : phase === "deny-delegate" ? "delegate" : undefined;
+export async function pilotProfile(root: string, subject: string, model?: Selection) {
+	const agentDir = join(root, "agent");
+	process.env.PI_AGENT_DIR = process.env.PI_CODING_AGENT_DIR = agentDir;
+	const agents = join(agentDir, "persona", "agents");
+	await mkdir(agents, { recursive: true });
+	await writeFile(join(agentDir, "settings.json"), JSON.stringify(settings));
+	await writeFile(join(agents, `${PERSONA}.md`), `---\nname: ${PERSONA}\npersona: true\n---\nInvestigate the ${subject} records.`);
+	await writeFile(join(agents, "analyst.md"), "---\nname: analyst\ntools: []\n---\nUse only the supplied data. Return exactly the requested format.");
 	const pin = model ?? offline;
+	return { agentDir, model, ref: `${pin.provider}/${pin.id}` };
+}
+
+interface Actions {
+	note(text: string): Promise<void>;
+	read(path: string): Promise<string | undefined>;
+	infer: Inference;
+	interrupt(): Promise<void>;
+}
+
+interface PilotSession extends Omit<Workspace, "change"> {
+	phase: string;
+	maxCalls: number;
+	denied?: "read" | "delegate" | undefined;
+	deniedPath?: string;
+	project?: Parameters<typeof handoffExtension>[1];
+	inspect?: (context: Context, task: string) => void;
+}
+
+export async function runPhase<T>(workspace: Workspace, manager: SessionManager, phase: Phase, calls: Call[], work: Work<T>) {
+	const { context: arm } = workspace;
+	const denied = phase === "deny-read" ? "read" : phase === "deny-delegate" ? "delegate" : undefined;
 	const trialLimit = arm ? 3 + Number(arm === "native") : workspace.documents ? 5 : phase === "selective" ? 3 : 4;
 	const maxCalls = denied ? 0 : phase === "capture" || phase === "refresh" ? 2 : trialLimit;
+	return runSession({ ...workspace, phase, maxCalls, denied }, manager, calls, async ({ note, read, infer, interrupt }) => {
+		if (arm && phase === "capture") {
+			await note(obsolete);
+			await note(correction);
+		}
+		const red = await read("red"), blue = await read("blue");
+		assert.ok(red && blue, "incomplete source pair");
+		if (arm && phase !== "capture" && phase !== "refresh") {
+			// One closed suffix avoids dividing a user turn into two summary calls.
+			await note(boundary);
+			if (arm === "native") await infer("compact", correction, "The active instruction is: " + correction);
+		}
+		return work({ red, blue }, infer, interrupt);
+	});
+}
+
+export async function runSession<T>(workspace: PilotSession, manager: SessionManager, calls: Call[], work: (actions: Actions) => Promise<T>) {
+	const { cwd, agentDir, model, ref, context: arm, denied, phase, maxCalls } = workspace;
+	const pin = model ?? offline;
 	const runtime = await ModelRuntime.create({ authPath: model?.authPath ?? join(agentDir, "auth.json"),
 		modelsPath: null, modelsStorePath: join(agentDir, "models.json"), refreshOnCreate: false, allowModelNetwork: false });
 	try {
@@ -61,6 +108,7 @@ export async function runPhase<T>(workspace: Workspace, manager: SessionManager,
 				active.call.context = observeContext(arm, context.messages, active.task);
 			}
 			const task = active.task;
+			if (active.call.role === "supervisor") workspace.inspect?.(context, task);
 			assert.ok(context.messages.some(msg => msg.role === "user" && contentText(msg.content).includes(task)), "missing task at model boundary");
 			assert.ok(context.messages.every(msg => msg.role !== "system" || !/<project_instructions |<available_skills>/.test(getSystemMessageText(msg))),
 				"unexpected ambient resources in the prompt");
@@ -75,8 +123,8 @@ export async function runPhase<T>(workspace: Workspace, manager: SessionManager,
 		const settingsManager = SettingsManager.inMemory(arm
 			? { ...settings, compaction: { enabled: false, keepRecentTokens: 32 } } : settings);
 		const extensions = [persona];
-		if (arm === "handoff") extensions.push(handoffExtension(() =>
-			active?.call.role === "supervisor" ? active.task : undefined));
+		if (arm === "handoff" || workspace.project) extensions.push(handoffExtension(() =>
+			active?.call.role === "supervisor" ? active.task : undefined, workspace.project));
 		const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager, extensionFactories: extensions,
 			noExtensions: true, noContextFiles: true, noSkills: true, noThemes: true, noPromptTemplates: true });
 		await loader.reload();
@@ -98,13 +146,13 @@ export async function runPhase<T>(workspace: Workspace, manager: SessionManager,
 				assert.ok(result?.role === "toolResult", `missing ${tool} result`);
 				assert.deepEqual(errors, []);
 				const text = contentText(result.content);
+				if (tool === "read" && !denied && result.isError && text.includes("ENOENT")) return undefined;
 				assert.equal(result.isError, tool === denied, `${tool} returned an unexpected status in ${phase}`);
 				return text.trim();
 			}
-			if (phase === "deny-read" || phase === "deny-delegate") {
-				assert.ok(denied);
-				const refusal = await invoke(denied, denied === "read" ? { path: "blue" } : { agent: "analyst", task: "Do not run.", tools: [], model: ref });
-				assert.ok(refusal.includes(`Tool ${denied} not found`), "expected a host tool denial");
+			if (denied) {
+				const refusal = await invoke(denied, denied === "read" ? { path: workspace.deniedPath ?? "blue" } : { agent: "analyst", task: "Do not run.", tools: [], model: ref });
+				assert.ok(refusal?.includes(`Tool ${denied} not found`), "expected a host tool denial");
 				assert.equal(calls.length, 0);
 				return "denied" as const;
 			}
@@ -113,11 +161,6 @@ export async function runPhase<T>(workspace: Workspace, manager: SessionManager,
 				await session.prompt(text, { expandPromptTemplates: false });
 				assert.deepEqual(errors, []);
 			}
-			if (arm && phase === "capture") {
-				await note(obsolete);
-				await note(correction);
-			}
-			const sources = { red: await invoke("read", { path: "red" }), blue: await invoke("read", { path: "blue" }) };
 			async function infer(name: Step, task: string, canned: string) {
 				const supervisor = name === "compact" || (workspace.documents && (name === "plan" || name === "synthesis"));
 				const start = performance.now();
@@ -141,6 +184,7 @@ export async function runPhase<T>(workspace: Workspace, manager: SessionManager,
 						session.setActiveToolsByName(["read", "delegate"]);
 					} else {
 						report = await invoke("delegate", { agent: "analyst", model: ref, tools: [], thinking: "off", task });
+						assert.ok(report, "missing delegate report");
 					}
 					const msg = await attempt.response;
 					assert.ok(msg && msg.stopReason === "stop" && msg.provider === pin.provider && msg.model === pin.id, "incomplete model response");
@@ -173,12 +217,7 @@ export async function runPhase<T>(workspace: Workspace, manager: SessionManager,
 				const last = session.messages.at(-1);
 				assert.ok(interrupted && last?.role === "assistant" && last.stopReason === "aborted", "Pi did not record an interrupted turn");
 			}
-			if (arm && phase !== "capture" && phase !== "refresh") {
-				// One closed suffix avoids dividing a user turn into two summary calls.
-				await note(boundary);
-				if (arm === "native") await infer("compact", correction, "The active instruction is: " + correction);
-			}
-			return work(sources, infer, interrupt);
+			return work({ note, read: path => invoke("read", { path }), infer, interrupt });
 		}
 		let result;
 		try { result = await execute(); }

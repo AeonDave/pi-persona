@@ -18,7 +18,8 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   interruption. `--documents` measures supervisor planning, synthesis, worker usage and
   stale reuse on two related documents. Evals keeps partial usage on failure and separates
   catalog estimates from provider bills. `--context` compares full history, a manual Pi summary
-  and a request-local evidence handoff. Inference stays offline unless requested with `--model`.
+  and a request-local evidence handoff. `--handoff` tests corrections, exceptions, source
+  retrieval and reviewer mistakes. Inference stays offline unless requested with `--model`.
 - Make the critic loop own its review status. Distinguish approval from exhaustion, cancellation
   and an incomplete review, and keep the ruling visible alongside its status.
 - Check tool output schemas before resuming a worker. Adding, removing or changing a schema

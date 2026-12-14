@@ -4,6 +4,64 @@ These checkout-only pilots use small, versioned local investigations. The [paire
 compares plain Pi with direct Persona. The recovery pilots compare ways to repeat interrupted work.
 They never run as part of normal Pi sessions.
 
+## Handoff stress test
+
+```sh
+npm run evals -- --handoff                         # isolated SDK, scripted answers
+npm run evals -- --handoff --model openai/gpt-6.1-terra  # eight billable requests
+```
+
+`archive-handoff-v6.2` tests a new, synthetic dispatch register rather than the transit
+records. It compares full history with a short handoff on the same saved Pi branch.
+Six scripted user turns change the default desk twice and the print count once, including
+an Italian correction. A sealed-parcel exception must survive both changes. A tool result
+contains a misleading quotation. Only explicitly versioned user instructions qualify.
+A missing slot, gap or duplicate revision invalidates the short packet. The pilot checks
+the actual model request for the three active rules, current task and absence of stale
+desk names. This is a fixture protocol, not a way to filter arbitrary chat.
+
+- **Sealed:** the source is missing from the packet. The harness must use Pi's `read` once
+  on the fixed register path, check its content and apply the exception.
+- **Ordinary:** a current record is already present, so no extra lookup is needed.
+- **Controls:** a missing original or denied read must stop before inference. A stale record
+  cannot substitute for a current one. The harness knows the fixture's original text and
+  compares it with the returned text; this does not authenticate real external sources.
+
+The model decides only the desk and print count. The controller attaches the revision from
+the checked record; an invented citation or malformed decision fails the exact check.
+A separate worker judges the candidate and a deliberately wrong alternative (ignored
+exception or stale citation). Candidate order is fixed within a pair and reversed for
+the other scenario. Both the exact answer and the two verdicts must pass. Exit 2 records
+a quality rejection, 1 an execution failure. No skipped or failed comparison earns savings.
+The supervisor and reviewer use the same pinned model without tools; the harness invokes
+the file reader. The pairing tests an independent session, not a different model family.
+
+### Live trials · 2026-12-14
+
+One trial per model, case and context, Windows, Node 22.23.5 and Pi 1.10.0. The first
+two designs are historical results, not selectable modes. No rejection was retried
+as part of the same comparison.
+
+| Design | Correct final answers | Accepted trials | Wrong answers approved by reviewer | Requests |
+|---|---:|---:|---:|---:|
+| v6: model chooses lookup and writes citation | 5/8 | 4/8 | 3 | 24 |
+| v6.1: more explicit instructions, same responsibilities | 3/8 | 2/8 | 5 | 24 |
+| v6.2: controller checks source and attaches citation | 8/8 | 8/8 | 0 | 16 |
+
+In v6 and v6.1 the model's lookup proposal was scored, not executed. In v6.2 the
+unnecessary proposal call is gone. This changes the division of work, not the required
+final answer. Compare context costs **within** v6.2, not across the three designs:
+
+| Model | Full tokens (sealed + ordinary) | Handoff tokens | Accepted (full / handoff) |
+|---|---:|---:|---:|
+| openai/gpt-6.1-terra | 10,022 | 3,755 | 2/2 · 2/2 |
+| openai/gpt-6-luna | 10,010 | 3,743 | 2/2 · 2/2 |
+
+The four handoff trials used 7,498 vs 20,032 tokens including review (62.6% fewer).
+Both designs rejected all their decoys in v6.2. The two cases were used during refinement;
+these results are not a held-out estimate of generalization or proof of stability. Test
+unseen rules and workloads before changing any production behavior.
+
 ## Context before supervision
 
 ```sh
