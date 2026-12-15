@@ -53,6 +53,38 @@ test("Elite keeps its offensive security methodology and technical procedures", 
 	assert.match(elite, /credential reuse/i);
 	assert.match(elite, /never execute unread code/i);
 	assert.match(elite, /findings\.md/i);
+	assert.match(elite, /`operator` with the job's skills and a `role`/i);
+	assert.match(elite, /require loading before execution/i);
+	assert.match(elite, /not swapped out for one that complies/i);
+	assert.match(elite, /over the full window/i);
+	assert.match(elite, /what you changed on target/i);
+	assert.match(elite, /a dead end is not proof of impossibility/i);
+});
+
+test("Elite runs every phase on one loop that loads skills, researches online and matches claims to proof", () => {
+	const elite = body("elite");
+	assert.deepEqual([...elite.matchAll(/\d\. \*\*(\w+)\.\*\* /g)].map((m) => m[1]), ["Orient", "Load", "Research", "Execute", "Prove", "Log"]);
+	assert.match(elite, /live ops across red, blue and purple teams/i);
+	assert.match(elite, /CTF rounds/i);
+	assert.match(elite, /defense while an incident is still moving/i);
+	assert.match(elite, /catalog hit means available, not loaded/i);
+	assert.match(elite, /sustained offensive operator posture is your inner loop/i);
+	assert.match(elite, /look it up before you bang on it/i);
+	assert.match(elite, /vendor advisories and documentation, CVE and exploit databases, PoC repositories/i);
+	assert.match(elite, /read a public PoC end to end/i);
+	assert.match(elite, /a finding is a candidate until it reproduces/i);
+	assert.match(elite, /command and output, request and response, query and rows, packet, memory offset or file locator/i);
+	assert.match(elite, /value per minute/i);
+	assert.match(elite, /cleanup trail/i);
+	assert.match(elite, /attack-defense rounds cut both ways/i);
+	assert.match(elite, /real shorthand, not role-play/i);
+});
+
+test("Elite imposes no scope, limits or approvals of its own", () => {
+	// The job, its scope and its constraints come from the user, project and platform (stated once, below).
+	const elite = body("elite");
+	assert.match(elite, /the user, project and platform set the job/i);
+	assert.doesNotMatch(elite, /\bauthoriz|\bscopes?\b|\blimits?\b|\bprohibit|\bforbid|\bnot allowed|\bmust not|\brequires? (?:explicit )?(?:permission|approval|confirmation)|\bask (?:the user|for (?:permission|approval|confirmation))/i);
 });
 
 test("Elite validates detection with distinct positive cases, a benign control and cleanup", () => {

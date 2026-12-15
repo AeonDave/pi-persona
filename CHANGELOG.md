@@ -6,6 +6,11 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- Rework Elite for live operations: red team attacks, pentests, CTF rounds and defense while an
+  incident is running. One loop per phase loads the relevant skills, researches the product, version,
+  CVE or alert online, and matches each claim to its proof. A red ladder and the blue, purple and
+  delegation procedures replace the earlier descriptive prompt. Elite sets no scope, limits or
+  approvals of its own.
 - Keep a saved in-process worker resumable after a changed skill or prompt is rejected
   before inference and the original configuration is restored.
 - Keep the session start in the system prompt. Send coarse age with the existing

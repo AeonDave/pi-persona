@@ -360,6 +360,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 1058, sha256: "78d7c9e7e6d961b0005d216968196dea28b8ef09a8ccd52b0f7a4de97754a800" },
 	],
 	"personas/elite.md": [
+		// v1.21.2 pristine seed (LF and CRLF).
+		{ size: 11259, sha256: "cb760440f16bccd0683b32e45ebd0d7ed0f5d5d8b1924f0d978e5b2fb7b445f2", requiredAdditions: ELITE_REQUIRED_ADDITIONS },
+		{ size: 11427, sha256: "2c812bff2147c0f0ae582c1975b9643b101c5e053ad14ac946d154a5a8adc19d", requiredAdditions: ELITE_REQUIRED_ADDITIONS },
 		// v1.21.1 pristine seed (LF and CRLF).
 		{ size: 11478, sha256: "e7978944d34be62a74df01403a119b5b026db122984b9d5fd09fa593d4e4f855", requiredAdditions: ELITE_REQUIRED_ADDITIONS },
 		{ size: 11640, sha256: "ac5b33f6efd787f7e1b4987acf3e394b05aaeebb4c51d293d3b677f114075fca", requiredAdditions: ELITE_REQUIRED_ADDITIONS },

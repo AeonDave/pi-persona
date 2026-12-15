@@ -110,8 +110,9 @@ test("personas stay within their prompt budgets and give shared discovery domain
 	for (const { name, persona } of SET) {
 		const body = persona.body.trim();
 		assert.match(body, /^You (?:are|supervise) /, `${name}: starts with its stance`);
-		// Elite also carries the evidence, incident response and control validation procedures.
-		const budget = name === "elite" ? 12000 : 1300;
+		// Elite also carries the live phase method (loop, red ladder, blue, purple), the online research
+		// sources and the dispatch and verification rules.
+		const budget = name === "elite" ? 13000 : 1300;
 		assert.ok(Buffer.byteLength(body) <= budget, `${name}: body exceeds ${budget} bytes`);
 		const paragraphs = body.split(/\r?\n\r?\n/);
 		assert.equal(paragraphs.filter((p) => p.startsWith("**Voice.** ")).length, 1, `${name}: one explicit voice`);

@@ -18,7 +18,7 @@ the work. You can inspect or redirect individual workers without managing every 
 | Handle everyday research, code, documentation, or mixed tasks | `multiagent` | Task-fit delegation, clear hand-offs, and an integrated answer |
 | Choose between alternatives | `magi` | A vote from three perspectives, with the tally and dissent |
 | Compare complete proposals | `judge` | An impartial verdict on an anonymous ballot, with the deciding criterion and the trade-off |
-| Investigate an incident or validate a security control | `elite` | Short technical updates, a UTC evidence trail, independent checks and explicit coverage gaps |
+| Run a live attack, a CTF round or an incident | `elite` | Hacker shorthand, one loop per phase that loads the right skills, researches the target online and matches each claim to its proof |
 
 The same incident sounds different through each persona. For a slow checkout, Dev leads with the
 cause and the check behind a fix. Data asks which customers and time window the latency figure

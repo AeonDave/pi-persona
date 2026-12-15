@@ -138,8 +138,8 @@ Choose `minimal` for general work with one line of chat by default. Use
 a source-backed answer. Use `multiagent` to coordinate different workstreams and `swarm` to apply
 one operation across independent items. Choose `magi` for a three-perspective vote with dissent or
 `judge` for a blind comparison of complete proposals. Choose `data` for quantitative evidence,
-`reverser` for artifact analysis or `elite` for security assessments, incident response and
-detection validation.
+`reverser` for artifact analysis or `elite` for live red team attacks, CTF rounds, pentests and
+incident response.
 [Full persona guide](docs/EXPERIENCE.md#choose-a-starting-persona)
 
 Personas can recommend tools for their work. Dev uses `find` to locate files and `code_outline`
