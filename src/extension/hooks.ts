@@ -18,6 +18,7 @@ import { appendSupervisorPrompt, applySupervisorPrompt } from "../core/superviso
 import { buildSupervisorPrompt, type DelegationPromptSections } from "./supervisor-prompt.ts";
 import { MANDATORY_HANDOFF_CUSTOM_TYPE, mandatoryHandoff, type MandatoryOutcome } from "./mandatory-handoff.ts";
 import { readClockSnapshot } from "./clock.ts";
+import { buildSessionAnchor } from "../core/time.ts";
 import { type AsyncRun, type AsyncRunTracker, type IdleCoalescingNotifier, type PeekWatcher } from "../engine/async.ts";
 import { settleLegGuard } from "../engine/inproc.ts";
 import { drainEngineRuns } from "./engine.ts";
@@ -480,20 +481,21 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		h.telemetry?.publish("instance.updated", { ...exocom.currentTelemetryInstance(ctx), status: "active" });
 		const now = Date.now();
 		const active = pi.getActiveTools();
+		const anchor = buildSessionAnchor(ctx.sessionManager.getHeader(), now);
 		const prompt = buildSupervisorPrompt({
 			persona: h.controller.activePersona,
 			toolAllowed: (name) => toolAllowed(name, active),
 			hasDelegateTarget: () => hasDelegateTarget(active),
 			delegationSections: (ctx) => h.delegationSections(ctx, active),
 			exocom,
-		}, ctx, now);
+		}, ctx, anchor?.section);
 		// Pi's chained prompt options preserve sections added by later extensions, including codemode and
 		// MCP. Unchanged sections add no transcript patch. Append to an earlier extension's forced prompt
 		// as text because Pi treats it as opaque.
 		const options = event.systemPromptOptions;
 		const forced = options.forceSystemPrompt !== undefined;
 		if (!forced) applySupervisorPrompt(options, prompt);
-		const clock = readClockSnapshot(now);
+		const clock = readClockSnapshot(now, anchor?.age);
 		return {
 			...(forced ? { systemPrompt: appendSupervisorPrompt(event.systemPrompt, prompt) } : {}),
 			...(clock ? { message: { customType: "pi-persona-clock", content: clock, display: false } } : {}),

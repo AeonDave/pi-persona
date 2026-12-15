@@ -3,7 +3,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Text } from "@earendil-works/pi-tui";
 import { renderWakeToolCall, wakeCallBody } from "../ui/wake-tool-call.ts";
 import { Type } from "typebox";
-import { armWakeAdvice, failureDetails } from "../extension/shared.ts";
+import { armWakeAdvice, failureDetails, WAKE_DELIVERY } from "../extension/shared.ts";
 import { formatRemaining, type TimerArmRequest, type TimerScheduler } from "../core/timer.ts";
 import { formatDuration, parseInstant } from "../core/time.ts";
 import { compactInlineText } from "../ui/presentation.ts";
@@ -35,14 +35,10 @@ export function registerTimerTool(pi: ExtensionAPI, d: TimerToolDeps): void {
 		name: "timer",
 		label: "Timer",
 		description: [
-			"Wake yourself at a wall-clock moment the world decides (an external deadline, a service window,",
-			"a reminder at a fixed time). `arm` with { message, delaySeconds } or { message, atIso }; continue",
-			"independent work, then end your turn when nothing else remains; when it fires, a follow-up",
-			"carrying your message arrives once you are idle. `cancel` by id, `list` the armed ones.",
-			"Never use it to wait for a sub-agent or monitor (they wake you on their own) or to poll: if something can report the event, use `monitor`.",
-			"Up to 32 alarms may be armed at once. The session must remain open;",
-			"alarms are in-memory and cleared on shutdown or reload. `now` returns a fresh UTC time plus",
-			"the local timezone and numeric offset.",
+			"Wall-clock alarms only: arm message with delaySeconds OR zoned atIso. Wake when idle.",
+			WAKE_DELIVERY,
+			"Never use it to wait for a sub-agent or monitor or to poll: if something can report the event, use `monitor`.",
+			"list armed alarms, cancel by id, now for UTC/local zone and offset. Max 32. The session must remain open; shutdown/reload clears alarms.",
 		].join(" "),
 		parameters: TimerToolParams,
 		async execute(_id, params, signal, _onUpdate, ctx) {

@@ -325,6 +325,7 @@ test("unknownContractError: names the installed contracts and tells the caller t
 	assert.match(err ?? "", /Installed contracts: default, finding/);
 	assert.match(err ?? "", /nothing was spawned/i);
 	assert.match(err ?? "", /requiredArtifacts/);
+	assert.match(err, /omit.*persona.*default.*free-form/i);
 });
 
 test("unknownContractError: caps the installed list at 16", () => {

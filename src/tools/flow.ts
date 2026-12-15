@@ -33,6 +33,7 @@ export const FLOW_MAX_CALLS = 256;
 export interface FlowToolDeps {
 	get lastCtx(): ExtensionContext | undefined;
 	set lastCtx(value: ExtensionContext | undefined);
+	readonly hasAgents: boolean;
 	/** Launch/join: a flow is one tracked run (see background-run.ts). */
 	runs: BackgroundRuns;
 	agentTree: Pick<AgentTree, "update">;
@@ -114,38 +115,52 @@ async function runFlow(pi: ExtensionAPI, ctx: ExtensionToolContext, d: FlowToolD
 	}
 }
 
+const FLOW_EXAMPLE = [
+	"Example (find, fix, recheck):",
+	"for (let round=1; round<=args.rounds; round++) {",
+	"  const {finder,fixer,brief,target}=args;",
+	"  const r=await tools.delegate({agent:finder,brief,task:`List the defects left in ${target} as a JSON array of {file, issue}; [] when clean.`});",
+	"  if (!r.ok || !Array.isArray(r.data)) return {failed:r.output};",
+	"  if (!r.data.length) return {clean:true,round};",
+	"  const f=await tools.delegate({concurrency:1,tasks:r.data.map(d=>({agent:fixer,brief,task:`Fix ${d.file}: ${d.issue}`}))});",
+	"  if (!f.ok) return {failed:f.output};",
+	"}",
+	"return {clean:false};",
+].join("\n");
+
+function flowDescription(limits: RunLimits, delegate: boolean, council: boolean): string {
+	const tokens = limits.budgetTokens > 0 ? `, ${limits.budgetTokens.toLocaleString("en-US")} tokens` : "";
+	const workers = [
+		delegate && "one result per tools.delegate task",
+		council && "one per tools.council ruling",
+	].filter(Boolean).join(", ");
+	return [
+		"One background workflow for dependent branches or loops, or by request.",
+		delegate && "Use delegate for one worker or a plain batch.",
+		council && "Prefer a matching council strategy (map for discovered items, critic-loop for draft revisions).",
+		`Async JS body; no files, network, timers or imports; max ${FLOW_MAX_CALLS} tool calls.`,
+		"await tools.<name>(input) returns {ok,output,data} (data for JSON); check ok: false on failure or denial.",
+		workers && `Worker calls wait for answers (results: ${workers}). All delegation rules including required briefs apply. Shared budget: ${limits.maxChildren} runs${tokens}; return partial work on refusal.`,
+		"Use args, log(text), Promise.all and return. Interactive: run id now, one completion; end turn, never poll. Headless: inline.",
+		delegate && FLOW_EXAMPLE,
+	].filter(Boolean).join("\n");
+}
+
 export function registerFlowTool(pi: ExtensionAPI, d: FlowToolDeps): void {
-	const tokens = d.RUN_LIMITS.budgetTokens > 0 ? `, ${d.RUN_LIMITS.budgetTokens.toLocaleString("en-US")} tokens` : "";
+	const full = flowDescription(d.RUN_LIMITS, true, true);
 	pi.registerTool({
 		name: "flow",
 		label: "Flow",
 		// Never callable from a script: a flow does not start a flow.
 		exposure: "model-only",
-		description: [
-			"Run a multi-step procedure as ONE background script. Use it only where it gives a real advantage:",
-			"later steps branch or loop on earlier results in a shape no `council` strategy names (items found,",
-			"then each verified, is `map`; one draft revised under critique is `critic-loop`), or the user asks",
-			"for a flow. It does not replace `delegate`: one worker or one plain parallel batch stays a `delegate` call.",
-			`\`script\` is the body of an async JavaScript function in a sandbox (no files, network, timers or imports; at most ${FLOW_MAX_CALLS} tool calls):`,
-			"- `await tools.<name>(args)` calls any tool you can call, with your usual arguments. It resolves to",
-			"  `{ ok, output, data }` and never throws: a refused or failed call is `ok: false`, so check it.",
-			"  `data` is the parsed value when `output` is JSON.",
-			"- `tools.delegate` and `tools.council` wait for their workers and resolve with the worker's own answer;",
-			"  `results` has one entry per `delegate` task, one for a whole `council`. Every delegation rule still applies, a required `brief` included.",
-			`  A flow's runs share one budget (${d.RUN_LIMITS.maxChildren} runs${tokens}); past it a launch is \`ok: false\`, so return what you have.`,
-			"- `log(text)` shows progress; `args` is this call's `args`. Use `Promise.all` for parallel calls and",
-			"  `return` the result.",
-			"Interactive sessions get a run id at once and ONE completion when the script ends, so end your turn and",
-			"never poll it; headless sessions block and return inline. Example (find, fix, repeat until clean):",
-			"for (let round = 1; round <= args.rounds; round++) {",
-			"  const found = await tools.delegate({ agent: args.finder, brief: args.brief, task: `List the defects left in ${args.target} as a JSON array of {file, issue}; [] when clean.` });",
-			"  if (!found.ok) return { failed: found.output };",
-			"  if (found.data.length === 0) return { clean: true, round };",
-			"  const fixed = await tools.delegate({ tasks: found.data.map((d) => ({ agent: args.fixer, brief: args.brief, task: `Fix ${d.file}: ${d.issue}` })) });",
-			"  if (!fixed.ok) return { failed: fixed.output };",
-			"}",
-			"return { clean: false };",
-		].join("\n"),
+		description: full,
+		prepareLoadout: ({ callable }) => {
+			// Teach only worker calls the script can make. Never change tool grants.
+			const delegate = d.hasAgents && callable.some(tool => tool.name === "delegate");
+			const council = d.hasAgents && callable.some(tool => tool.name === "council");
+			if (delegate && council) return undefined;
+			return { descriptions: { flow: flowDescription(d.RUN_LIMITS, delegate, council) } };
+		},
 		parameters: Type.Object({
 			script: Type.String({ description: "The body of an async JavaScript function" }),
 			args: Type.Optional(Type.Unknown({ description: "Any JSON value; the script reads it as `args`" })),

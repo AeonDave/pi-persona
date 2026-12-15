@@ -56,10 +56,9 @@ test("peerSentLabel refuses to present a future, absurd or unreadable peer times
 	}
 });
 
-// Item 3's whole reason for existing: this reading rides in the SYSTEM PROMPT, so it must be
-// byte-identical across the turns of a working session and step only rarely.
+// Elapsed time is a pacing hint, not a precise measurement.
 test("sessionElapsedLabel is byte-identical inside a bucket and changes across the boundary", () => {
-	assert.equal(sessionElapsedLabel(3 * HOUR + 1_000), sessionElapsedLabel(3 * HOUR + 59 * MIN), "an hour of turns must not rewrite the prefix");
+	assert.equal(sessionElapsedLabel(3 * HOUR + 1_000), sessionElapsedLabel(3 * HOUR + 59 * MIN), "pacing stays coarse within the hour");
 	assert.notEqual(sessionElapsedLabel(3 * HOUR + 59 * MIN), sessionElapsedLabel(4 * HOUR), "but the bucket boundary must read differently");
 	assert.equal(sessionElapsedLabel(0), sessionElapsedLabel(14 * MIN), "the whole first quarter-hour is one bucket");
 	assert.notEqual(sessionElapsedLabel(14 * MIN), sessionElapsedLabel(15 * MIN));
@@ -77,46 +76,36 @@ test("sessionElapsedLabel reads coarsely: quarter hours inside the first hour, w
 	assert.equal(sessionElapsedLabel(Number.NaN), "<15m", "and a corrupt elapsed never renders as 'NaNd NaNh'");
 });
 
-test("sessionElapsedLabel flips a bounded number of times a day — the prompt-cache budget", () => {
-	// One sample per minute across a full day: the count of DISTINCT consecutive labels is exactly
-	// the number of times a whole day of turns can invalidate the provider's cached prefix.
+test("sessionElapsedLabel changes 27 times a day without changing the system anchor", () => {
+	const timestamp = "2026-08-20T09:14:37.812Z";
+	const start = Date.parse(timestamp);
+	const initial = buildSessionAnchor({ timestamp }, start);
+	assert.ok(initial);
 	let flips = 0;
 	let prev = sessionElapsedLabel(0);
 	for (let minute = 1; minute <= 24 * 60; minute++) {
 		const label = sessionElapsedLabel(minute * MIN);
+		const anchor = buildSessionAnchor({ timestamp }, start + minute * MIN);
+		assert.equal(anchor?.section, initial.section);
+		assert.equal(anchor?.age, label);
 		if (label !== prev) flips += 1;
 		prev = label;
 	}
 	assert.equal(flips, 27, "3 quarter-hour steps + 23 hourly + the step into day form; a minute-granular label would flip 1440 times");
 });
 
-test("buildSessionAnchor emits the constant absolute start plus the coarse elapsed, on one line", () => {
-	const started = "2026-08-20T09:14:37.812Z";
-	const now = Date.parse(started) + 3 * HOUR + 40 * MIN;
-	const anchor = buildSessionAnchor({ timestamp: started }, now);
+test("session start survives compaction; elapsed time travels with the fresh clock only", () => {
+	const timestamp = "2026-08-20T09:14:37.812Z";
+	const now = Date.parse(timestamp) + 3 * HOUR + 40 * MIN;
+	const anchor = buildSessionAnchor({ timestamp }, now);
 	assert.ok(anchor);
-	assert.ok(!anchor.includes("\n"), "the anchor is one line");
-	assert.match(anchor, /2026-08-20T09:14Z/, "the absolute start is what actually survives a restart");
-	assert.match(anchor, /\b3h\b/, "and the elapsed reading is the coarse one");
-	assert.doesNotMatch(anchor, /37|812/, "second/millisecond precision would buy nothing and could only churn");
-	// The second sentence IS the feature: without it the model reads a bare number and has no reason
-	// to believe it spans compaction/restarts, nor any warning that it is a bucket, not a measurement.
-	assert.match(anchor, /That is the whole life of THIS session, and it survives compaction and restarts;/, "the anchor must say what it counts");
-	assert.match(anchor, /deliberately coarse, so pace yourself by it rather than measure with it\./, "and that it is a pacing reading, not a measurement");
-});
-
-test("buildSessionAnchor is byte-identical for two clocks in the same bucket", () => {
-	const started = "2026-08-20T09:14:37.812Z";
-	const base = Date.parse(started);
-	assert.equal(
-		buildSessionAnchor({ timestamp: started }, base + 3 * HOUR + 1_000),
-		buildSessionAnchor({ timestamp: started }, base + 3 * HOUR + 59 * MIN),
-		"every turn of that hour must re-send the same bytes",
-	);
-	assert.notEqual(
-		buildSessionAnchor({ timestamp: started }, base + 3 * HOUR + 59 * MIN),
-		buildSessionAnchor({ timestamp: started }, base + 4 * HOUR),
-	);
+	assert.doesNotMatch(anchor.section, /\n|37|812|3h/, "no fine time or changing elapsed value in the prefix");
+	assert.match(anchor.section, /2026-08-20T09:14Z/);
+	assert.match(anchor.section, /compaction and restarts/);
+	assert.match(anchor.section, /coarse.*pacing/i);
+	assert.equal(anchor.age, "3h");
+	const clock = buildClockSnapshot(now, { timeZone: "Europe/Rome", offsetMinutes: 120 }, anchor.age);
+	assert.equal(clock, "Current clock: UTC 2026-08-20T12:54:37Z; local 2026-08-20T14:54:37+02:00 (Europe/Rome; age 3h).");
 });
 
 test("buildSessionAnchor yields NO anchor when the header is missing or unparseable", () => {
@@ -140,7 +129,7 @@ test("buildSessionAnchor yields NO anchor for a start that parses but cannot be 
 	assert.equal(buildSessionAnchor({ timestamp: "0001-01-01T00:00:00Z" }, now), undefined);
 	assert.equal(buildSessionAnchor({ timestamp: "2027-08-20T12:00:00Z" }, now), undefined, "and a start in the future is the same corruption with the sign flipped");
 	// The bound is a ceiling on absurdity, not on long work: a genuinely old session still reads.
-	assert.match(String(buildSessionAnchor({ timestamp: "2026-08-17T12:00:00Z" }, now)), /3d 0h/, "three days is a long session, not a corrupt header");
+	assert.equal(buildSessionAnchor({ timestamp: "2026-08-17T12:00:00Z" }, now)?.age, "3d 0h", "three days is a long session, not a corrupt header");
 	// Ordinary cross-machine skew is not a future start — it must not silently cost the anchor.
 	assert.ok(buildSessionAnchor({ timestamp: "2026-08-20T12:00:30Z" }, now), "30s of skew is skew, not a header from the future");
 });

@@ -18,6 +18,10 @@ function harness(allowed = true, shell: ShellConfig = { shell: "bash", args: ["-
 	return { tool, specs, stopped, shellPaths, run: (params: any, signal?: AbortSignal, hasUI = true) => tool.execute("id", params, signal, undefined, { cwd: "workspace", hasUI }) };
 }
 
+test("script describes the headless wake deadline before launch", () => {
+	assert.match(harness().tool.description, /Interactive:.*end turn.*Headless:.*before.*turn ends/i);
+});
+
 test("script launches literal argv or inline shell source without blocking", async () => {
 	const h = harness();
 	assert.equal((await h.run({ action: "run", command: "python", args: ["-c", "print('ok')"], label: "python" })).details.ok, true);

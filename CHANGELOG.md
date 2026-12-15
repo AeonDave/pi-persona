@@ -6,6 +6,16 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- Keep the session start in the system prompt. Send coarse age with the existing
+  clock message so time passing alone no longer patches the prompt.
+- Shorten the supervisor brief and tool descriptions. With no agents installed, omit the
+  delegate and council declarations until seed or reload. Keep Flow and Intercom available
+  under their existing grants, without a separate activation call.
+- Serialize the fixes in the Flow example so multiple findings can concern the same file.
+- Do not repeat the hidden naming request after a failed naming call in the same tool loop.
+- Stop in-process workers during prompt preflight or context preparation. Prevent queued
+  steering from triggering another model request after cancellation. Wait for the prompt to
+  settle before reporting a saved transcript quiescent, within the existing shutdown deadline.
 - Reject empty drafts before calling a critic, preserving the previous review on an empty
   revision. Under fresh verification, refuse a new delegate writer while a verifier is active.
 - Withhold worktree exports if the checkout loses its identity or Git registration during

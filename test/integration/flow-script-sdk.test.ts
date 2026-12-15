@@ -143,7 +143,8 @@ async function withHarness(mode: "rpc" | "headless", run: (h: Harness) => Promis
 			const area = /List defects in (\w+)/.exec(task)?.[1];
 			if (area) return fauxAssistantMessage(`Found one.\n\`\`\`json\n[{"file":"${area}.ts","issue":"leak"}]\n\`\`\``);
 			if (task.includes("Try to refute")) return fauxAssistantMessage(JSON.stringify({ real: task.includes("core.ts") }));
-			if (task.includes("List the defects left in")) return fauxAssistantMessage(sweeps++ === 0 ? '[{"file":"core.ts","issue":"leak"}]' : "[]");
+			if (task.includes("List the defects left in")) return fauxAssistantMessage(sweeps++ === 0
+				? '[{"file":"core.ts","issue":"leak"},{"file":"core.ts","issue":"stale state"}]' : "[]");
 			return fauxAssistantMessage("plain answer");
 		}));
 
@@ -477,7 +478,7 @@ test("a tasks call gives a script one result per worker, also when there is only
 	});
 });
 
-test("the example in the tool's own description runs as written, also where every delegation needs a brief", { timeout: 90_000 }, async () => {
+test("the Flow example serializes fixes to the same file under brief and ownership requirements", { timeout: 90_000 }, async () => {
 	await withHarness("headless", async (h) => {
 		const brief = { objective: "No defects left in core.", scopeRoe: "This workspace only.", position: "Fresh checkout.", constraints: ["No network."], requiredArtifacts: ["The defect list."], stopConditions: ["The list is empty."] };
 		const args = { target: "core", finder: "scout", fixer: "scout", rounds: 3, brief };
@@ -490,9 +491,10 @@ test("the example in the tool's own description runs as written, also where ever
 		h.reply({ flow: example, args }, "Done.");
 		await h.session.prompt("Run the documented example.");
 		// A refused delegation must never read as "nothing found".
-		assert.deepEqual(h.workerTasks.map((task) => /List the defects|Fix core\.ts: leak/.exec(task)?.[0]), ["List the defects", "Fix core.ts: leak", "List the defects"]);
+		assert.deepEqual(h.workerTasks.map(task => /List the defects|Fix core\.ts: (?:leak|stale state)/.exec(task)?.[0]),
+			["List the defects", "Fix core.ts: leak", "Fix core.ts: stale state", "List the defects"]);
 		assert.deepEqual(reported(lastText(h.requests.at(-1)!)), { clean: true, round: 2 });
-	}, { persona: "delegation:\n  requireBrief: true\n" });
+	}, { persona: "delegation:\n  requireBrief: true\n  requireDisjointWrites: true\n" });
 });
 
 test("a script past its flow's run budget gets the refusal as a value and returns what it already has", { timeout: 90_000 }, async () => {

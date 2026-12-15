@@ -2448,6 +2448,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		set lastCtx(value) { lastCtx = value; },
 		controller,
 		get personas() { return personas; },
+		get hasAgents() { return agents.length > 0; },
 		launchSnapshot: councilLaunchSnapshot,
 		runStrategyVisible,
 		runs: backgroundRuns,
@@ -2455,6 +2456,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	});
 
 	registerFlowTool(pi, {
+		get hasAgents() { return agents.length > 0; },
 		get lastCtx() { return lastCtx; },
 		set lastCtx(value) { lastCtx = value; },
 		runs: backgroundRuns,

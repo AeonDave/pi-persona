@@ -253,6 +253,27 @@ test("only the emitted Exocom custom type selects the inbound-peer naming bootst
 	}
 });
 
+for (const toolName of ["agent_name", "exocom_name"]) {
+	test(`a failed ${toolName} does not restart the naming bootstrap on tool continuations`, () => {
+		const peer = toolName === "exocom_name";
+		const m = makePi([toolName]);
+		const identity = installIdentity(m.pi, makeHost({ exocomActive: () => peer }));
+		const ctx = makeContext();
+		identity.start(ctx);
+		const context = m.hook("context")!;
+		const task = { role: "user", content: "Check the file" };
+		const failed = { role: "toolResult", toolName, isError: true, content: "request denied" };
+		const unrelated = { ...failed, toolName: "read", content: `failed ${toolName}` };
+		const prompt = (messages: unknown[]) => context({ type: "context", messages }, ctx).messages;
+		assert.equal(prompt([task, unrelated]).at(-1).customType, IDENTITY_CONTEXT_CUSTOM_TYPE);
+		assert.deepEqual(prompt([task, failed]), [task, failed]);
+		assert.deepEqual(prompt([task, failed, unrelated]), [task, failed, unrelated]);
+		assert.equal(identity.chosen, false);
+		const next = peer ? { role: "custom", customType: "exocom_received" } : task;
+		assert.equal(prompt([task, failed, next]).at(-1).customType, IDENTITY_CONTEXT_CUSTOM_TYPE);
+	});
+}
+
 test("context hook stops injecting identity after a handle is chosen", () => {
 	const m = makePi(["agent_name"]);
 	const identity = installIdentity(m.pi, makeHost());

@@ -24,7 +24,7 @@ import { admitFlowRuns, flowOf, flowRunResult, type FlowResultDetails, type Flow
 import { expandDetailHint, failureDetails, isInline, sanitizeLabel } from "../extension/shared.ts";
 import {
 	DelegationLedger, type DelegateParams as DelegateCall, type PlannedLeg, keyInputOf, nameFor,
-	shortModel, shouldRecordDelegationOutcome, specOf, unknownAgentError, unknownContractError,
+	shortModel, shouldRecordDelegationOutcome, specOf, unknownAgentError, unknownContractError, OUTPUT_CONTRACT_HINT,
 	validateDelegationBrief, coerceDelegateParams, prepareDelegateArguments,
 } from "./delegate.ts";
 import { Semaphore } from "../orchestration/parallel.ts";
@@ -316,7 +316,7 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 		timeoutMs: IdleWindowSchema,
 		writeSet: Type.Optional(told(WriteSetSchema, "Repository-relative files/directories this worker alone may modify. Where the persona requires disjoint writes, every parallel writer needs one, also a writer started while earlier ones still run; overlaps are rejected. A worker with a shell, script/monitor, MCP or unknown tools counts as a writer whatever its task says: grant readers read-only `tools` and `mcp: false`, or use `concurrency: 1`. For temp-only shell work, omit it and run without other writers.")),
 		verification: Type.Optional(told(VerificationSchema, "Foreground shell check on actual worktree edits, not a patch in the reply (default deadline 120000 ms). Needs isolation worktree, and bash for supervisor and worker. A failed check fails the run and keeps recovery files; no retry. Never start background services.")),
-		outputContract: Type.Optional(Type.String({ description: "Name of an installed output contract (built-in: default). Omit for free-form output and describe the report in requiredArtifacts." })),
+		outputContract: Type.Optional(Type.String({ description: "Installed output contract (built-in: default). " + OUTPUT_CONTRACT_HINT })),
 		tasks: Type.Optional(Type.Array(DelegateTaskItem, {
 			description: `Independent workers for one batch (at most ${d.RUN_LIMITS.maxChildren}; split larger ones). Each entry carries its own agent, task and any required brief, and inherits nothing from the top level. Its other fields are the top-level fields of the same names, applied to that worker only.`,
 		})),
@@ -516,10 +516,12 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 	pi.registerTool({
 		name: "delegate",
 		label: "Delegate",
+		// Project only our own declaration. Keep the active set and nested call gates intact.
+		prepareLoadout: () => d.agents.length ? undefined : { hiddenDeclarations: ["delegate"] },
 		description: [
 			"Hand bounded, independent work to supervised sub-agents; you keep the objective, the decisions and the review. Keep quick or tightly coupled work local.",
-			"Pass `agent` and `task` for one worker, or `tasks` for parallel workers. A call missing a field the active persona requires is rejected before any worker starts, and the error names it.",
-			"Interactive sessions run it in the background: run ids come back at once and each result wakes you (a `tasks` call once, when its last worker settles). Work on, then end your turn; never sleep, poll or arm a `timer` to wait for a worker. Headless `pi -p` blocks and returns the results inline.",
+			"One agent + task or a tasks[] batch. Missing required fields are named and reject the call before launch.",
+			"Interactive: IDs now; one wake per run or completed batch. Work on, then end your turn; never sleep, poll or arm a `timer` to wait for a worker. Headless: inline.",
 		].join(" "),
 		parameters: DelegateParams,
 		// Pi validates after preparation, including its native primitive/null coercion.

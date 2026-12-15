@@ -1,7 +1,10 @@
 # Roadmap
 
 Tracked milestones and integration plans for `@aeondave/pi-persona`.
-Items marked **🔒** are committed; **🔍** need design/research; **💡** are candidates.
+**Next priority: [reliability and operator control](#reliability-and-operator-control-a-c-g)**.
+The [Adaptive Harness decision](#lower-the-cost-of-a-correct-result) is closed for development,
+not a release approval. [P0–P3](#delivery-order-and-decision-gates)
+record the previous cycle. The older integration proposals below are not the current backlog.
 
 ---
 
@@ -41,6 +44,81 @@ on task outcomes.
 | E · Method choice | Second-review pilot closed. Direct work, `delegate`, `council` and `flow` remain operator-supervised. | No default recheck or automatic method, model or provider changes. |
 | F · Context | [Mind continuation comparison](docs/EVALS.md#mind-and-a-short-continuation) complete. An earlier goal can go stale. | Prefer an explicit current task. No automatic task carryover. Idle compaction remains blocked. |
 | G · Operator view | Intercom preserves the review separately from execution. F9 and the optional `pi-persona-flow` viewer show terminal review summaries. | No new dashboard or second archive. |
+
+### Lower the cost of a correct result
+
+**Adaptive Harness · decision closed 2026-12-15 · unreleased.** Keep first-call access
+to authorized tools. The [first screen](docs/EVALS.md#adaptive-harness-screen) reduced
+fixed context, but fewer tokens did not reliably lower cost. Do not ship the extra loader.
+
+- Keep concise, stable schemas and project guidance from active grants, the roster
+  and callable tools, not guessed intent. Omit worker declarations only for an empty
+  catalog. Keep Intercom history, non-worker Flow calls and first-call access after
+  seed or reload. No new flag, shell, provider switch or automatic activation.
+- Keep the original session start in the system prompt. Put age in the existing
+  clock message. The [boundary comparison](docs/EVALS.md#clock-and-worker-definitions)
+  found lower second-call costs on both routes, not a general coding-session saving.
+- Retain the named workers. Use per-call roles for specialties. The single-worker
+  profile lost six of seven default teams; text roles do not preserve grants, model
+  assignments or verifier identity. The instrumented Ember handoff passed on both
+  arms without explaining the earlier rejection.
+
+The criteria below apply to future claims of general superiority, not a request for
+another benchmark cycle. [Tool definitions](docs/REFERENCE.md#fixed-context-cost)
+still outweigh the supervisor prompt. Do not count removing capabilities as savings.
+
+#### What counts as a win (D, E)
+
+Extend [Persona Evals](docs/EVALS.md) for this decision, not as a new benchmark product.
+The [tool-free pilot](docs/EVALS.md#first-paired-run--2026-12-14) cannot measure tool selection.
+
+- **Two comparisons.** Use current `dev` versus each candidate to isolate overhead. Separately
+  compare plain Pi, direct Persona, targeted read-only delegation and independent review to find
+  where orchestration earns its cost. Hold model, provider, effort, budget, inputs and grants
+  constant within each pair. Count actual delegations, not just available tools.
+- **Real work.** Pair short edits with multi-turn bug fixes graded by hidden tests, cross-module
+  refactors checked at downstream callers, and reviews with known defects and clean controls.
+  Include conflicting writes, a changed source, a simulated lost acknowledgement and a task
+  switch with Mind. Check the delivered state, required process and owner constraints independently.
+- **Decision rule.** Freeze cases, acceptance criteria and tolerances before testing on unseen
+  work. Repeat in balanced order with cold and warm caches on compatible contexts only.
+  Report uncertainty and regressions by model and workload. Require a reproducible drop in
+  **total cost of all attempts / correct accepted results** at equivalent quality per workload.
+  Report false accepts and rejections with denominators, missed or malformed calls, retries,
+  duplicate work, human interventions, p50/p95 latency, tokens and cache use. Label estimates;
+  unknown cost is not zero and no accepted results means the ratio is undefined.
+- **Stop conditions.** A lost capability, missed explicit request, new false green or weaker
+  safeguard blocks adoption. Fewer characters or an inconclusive quality comparison is not a win.
+  Keep experiments offline by default; live comparisons need explicit model and spend approval.
+
+#### Reliability and operator control (A, C, G)
+
+- **Separate completion from acceptance.** Resolve the changed-export case before promotion:
+  show **command passed · export needs recheck** in the structured result, compact view and
+  reopened report when the patch changed despite a passing check. Test a generated file and a rewrite of
+  one of two worker edits. Neither may look like a verified export. Keep the patch for inspection;
+  never rerun a command automatically. A worker finishing is not a critic approving or a human
+  accepting. Never infer a verdict from worker prose.
+- **Make retention predictable.** Distinguish [report storage and worker continuation](docs/REFERENCE.md#data-retention-and-cleanup).
+  Warn when either quota is already exhausted before launch and report what actually persisted
+  at settlement. Test each limit independently and after reopen. Do not promise a slot, evict
+  saved work, raise limits blindly or introduce another archive.
+- **Qualify the candidate.** Check the same revision on Windows and Ubuntu, including cancellation
+  during verification. Exercise the isolated worktree path with an explicitly authorized live drive.
+  These checks and operator review need not wait for the cost experiments.
+
+#### Next innovation: evidence freshness without replay (A, B, C)
+
+Start with an operator checking a Git export against its existing receipt. Compare the base and
+patch hashes; distinguish **same snapshot**, **changed** and **unknown**. A missing receipt or
+incomparable checkout cannot turn green. Matching bytes say nothing about coverage or environment.
+Only then consider [explicit source dependencies](docs/EVALS.md#evidence-invalidation): change a
+citation without changing the claim, then the claim without changing its ID. Show which conclusions
+and checks are affected and why. Leave unrelated work alone only when independence is established.
+
+Choose the missing evidence, not another vote by default: a hidden test for a patch, the primary
+source for a claim, a read-only status check for an uncertain external action. Compare against
+repeating the same review. No automatic replay, second critic, routing change or approval.
 
 ### Delivery order and decision gates
 
@@ -104,23 +182,9 @@ observation; a worker's prose or structured response cannot. The outcomes are li
 suggestion: [decision and figures](docs/EVALS.md#should-we-pay-for-a-second-review).
 This was one decision, not a universal comparison of orchestration strategies.
 
-**Harness weight — recommendation, 2026-12-15.** A local comparison prompted by
-[Freehand](https://arxiv.org/abs/2612.02442) showed a fixed context cost. It did not show
-a loss of capability, and its short tasks could not have shown one. Most of the weight is
-tool definitions, which a persona's `tools` deny list already removes:
-[measured levers](docs/REFERENCE.md#fixed-context-cost). Recommended: no lean mode, flag or
-general-purpose shell tool, and a multi-step comparison before bundling a lean persona.
-Never trade permission, ownership, verification or failure reporting for tokens.
-
-**Future comparisons need a concrete failure or decision.** Compare direct work, delegation,
-review, council, Mind and workflow variants only for a named decision. Keep held-out
-cases separate from tuning. Useful controls include conflicting writes, a bug fix with
-unseen tests and an external action whose reply was lost. Report false accepts and
-rejections with denominators, repeatability, p50/p95 latency, human interventions,
-tokens, cache use, duplicated work and total cost per correct accepted result.
-Unknown cost is not free; no accepted results means the ratio is undefined. Test cache
-sharing only across compatible contexts. Start with observations, then suggestions if
-held-out results justify them. Never silently change provider, billing, model pins or permissions.
+**Harness weight — pilot closed, 2026-12-15.** The local [Freehand](https://arxiv.org/html/2612.02442v2)
+comparison exposed fixed overhead. The short tasks never exercised delegation and could not
+establish a capability or latency advantage. The [adaptive harness screen](docs/EVALS.md#adaptive-harness-screen) tests real tool use instead.
 
 ### Design references, not performance promises
 
@@ -133,6 +197,14 @@ held-out results justify them. Never silently change provider, billing, model pi
   Recovering an interrupted run is different from invalidating stale claims after a source changes.
   [Execution lineage](https://arxiv.org/abs/2605.06365) and [Assay](https://arxiv.org/abs/2609.36170)
   are precedents, not a reason to import a graph framework.
+- [HarnessTax](https://arxiv.org/abs/2612.05657) and [Specialize by Subtraction](https://arxiv.org/abs/2612.08852)
+  motivate measuring unused tool definitions. [Cache accounting and run order](https://arxiv.org/abs/2612.15434)
+  can change the cost comparison. [Pi Subagents](https://pi.dev/packages/pi-subagents) documents
+  conditional tool activation; compare the tradeoff, not just the first prompt size.
+- [GoodCodeBench](https://arxiv.org/abs/2612.07307) separates passing tests from maintainability;
+  [SWE-Team-Bench](https://arxiv.org/abs/2611.38759) separates task success from workflow and
+  owner constraints. [Verifier verdicts](https://arxiv.org/abs/2612.19424) motivate testing how
+  evidence is presented, not treating an explicit verdict as stronger evidence.
 - [Read-only delegation](https://arxiv.org/abs/2612.02273), [parallel construction](https://arxiv.org/abs/2611.33893)
   and [independent review](https://arxiv.org/abs/2610.34577) report different cost/quality tradeoffs.
   Test them here before changing the defaults. Prefer existing strategies and supervisor controls.

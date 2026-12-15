@@ -741,6 +741,8 @@ persona changes. Once chosen, it is not re-injected into every provider request;
 session entry remain authoritative. A session joined to Exocom is named with `exocom_name`: `agent_name` is not
 offered there and refuses a call. Its call-time capability check also rejects empty, unsafe, generic, or reserved persona/agent names.
 
+If a naming call fails, the context hook does not repeat the reminder during that tool loop.
+The next user or peer request can prompt naming again. No failure counts as a chosen name.
 Naming needs one tool action, not a recurring prose confirmation. A stable system-level runtime rule
 distinguishes skill-prefetch bookkeeping from new user requests; it neither hides updates nor rewrites
 conversation history. Routine async status cards are off by default; a positive progress check-in
@@ -840,7 +842,7 @@ A persona's body joins Pi's system prompt as the `persona` section, after Pi's p
 skills and working directory. With `systemPromptMode: replace` the body instead opens the prompt,
 the way a `SYSTEM.md` does: Pi's default preamble, tool list, rules and docs give way, and the
 project context, skills, working directory and every other section stay. A blank body changes
-nothing. pi-persona's own guidance, session clock, delegation brief and Exocom peers follow as
+nothing. pi-persona's own guidance, session start, delegation brief and Exocom peers follow as
 `persona_*` sections, and Pi's builtin sections (such as `codemode` and `mcp_servers`) are never
 removed. See [the supervisor prompt](ARCHITECTURE.md#the-supervisor-prompt--pi-sections-never-a-replacement).
 
@@ -1247,26 +1249,47 @@ unsafe-sink risks, secrets/token mishandling, and missing input validation. Cite
 
 #### Fixed context cost
 
-Persona's supervisor prompt sections and tool definitions are sent with every request. Most of
-the weight is tool definitions, not prose. Existing frontmatter already controls it, so no mode
-or flag is needed. Characters of the first request, measured offline on Pi 1.10.0 with the `dev`
-persona and stock agents on 2026-12-15; a real install varies with its model catalog, agents and skills:
+An **installed agent** here means a worker definition Pi Persona has loaded, such as
+`scout` or `reviewer`. It is not a running worker, an installed model or an active persona.
+Check the `agents` row in `/doctor`. The catalog reads `<agentDir>/persona/agents/`
+(normally `~/.pi/agent/persona/agents/`), trusted project definitions in `.pi/agents/`
+and any extra discovery directories. Markdown files with `persona: true` define
+supervisor personas, not workers.
+
+The supervisor sees a short roster, not every worker's system prompt. The selected
+worker gets its own instructions. For an occasional specialty, add a `role` to an
+appropriate agent rather than installing another definition. A role is extra guidance:
+it cannot turn `operator` into Dev's configured `verifier`, grant tools or transfer a
+saved conversation. Keep named definitions for recurring contracts and team members.
+
+Only an empty worker catalog triggers this optimization: Persona omits its `delegate`
+and `council` declarations. Having zero running jobs or no permitted targets for one
+persona is different. Use `/persona seed` to copy missing defaults, or add your own
+definitions and run `/persona reload`. No loader call is needed on the next prompt.
+Intercom can still read reports and Flow can still call permitted tools. This changes
+presentation, not authorization.
+
+First-request characters measured offline on Pi 1.10.0, Windows, on 2026-12-15. These are
+SDK prompt text and serialized tool declarations, not tokens or charges. The Dev rows use
+stock agents. The catalog, skills, platform and provider's cache behavior matter.
 
 | Configuration | System prompt | Tool definitions | Tools |
 |---|---:|---:|---:|
 | Pi without the extension | 2,398 | 2,969 | 4 |
-| `dev` (default) | 14,537 | 31,808 | 19 |
-| `delegation.preferDirect: true` | 13,624 | 31,808 | 19 |
-| `tools: { deny: [delegate] }` | 6,485 | 24,038 | 18 |
-| `tools: { deny: [delegate, council, flow, intercom] }` | 6,485 | 14,968 | 15 |
-| ...plus `timer, monitor, script` | 5,947 | 8,587 | 12 |
+| Persona, no workers and no active persona | 4,795 | 17,434 | 17 |
+| `dev` (default) | 12,861 | 29,539 | 19 |
+| `delegation.preferDirect: true` | 12,009 | 29,539 | 19 |
+| `tools: { deny: [delegate] }` | 6,384 | 21,320 | 18 |
+| `tools: { deny: [delegate, council, flow, intercom] }` | 6,384 | 14,100 | 15 |
+| ...plus `timer, monitor, script` | 5,846 | 8,587 | 12 |
 
 - A denied tool is neither offered nor callable, so a deny list removes its schema and, for `delegate`, the delegation brief.
 - Denying `intercom` also disables Exocom participation and worker messaging.
 - `PI_PERSONA_NUDGE=off` removes runtime reminders but no fixed text.
 - Exocom, when enabled, adds about 10,900 characters of tool definitions.
 
-Permission, ownership, verification and failure reporting are unaffected by these choices.
+A deny list removes capabilities. It is not a way to measure savings at equal capability.
+The runtime's ownership, verification and failure-reporting rules still apply.
 
 ### Flows
 
@@ -1281,10 +1304,11 @@ judgement, or when you ask for one.
 for (let round = 1; round <= args.rounds; round++) {
   const found = await tools.delegate({ agent: "scout", brief: args.brief,
     task: `List the defects left in ${args.target} as a JSON array of {file, issue}; [] when clean.` });
-  if (!found.ok) return { failed: found.output };
+  if (!found.ok || !Array.isArray(found.data)) return { failed: found.output };
   if (found.data.length === 0) return { clean: true, round };
   log(`round ${round}: ${found.data.length} to fix`);
-  const fixed = await tools.delegate({ tasks: found.data.map((d) => (
+  // Multiple findings can concern the same file. Do not start overlapping writers.
+  const fixed = await tools.delegate({ concurrency: 1, tasks: found.data.map((d) => (
     { agent: "operator", brief: args.brief, task: `Fix ${d.file}: ${d.issue}` })) });
   if (!fixed.ok) return { failed: fixed.output };
 }

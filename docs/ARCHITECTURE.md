@@ -312,6 +312,17 @@ leg is killed. The hard wall-clock cap is the one ceiling that still applies unc
 including to a coaching child blocked on a reply — so a supervisor that never answers still has a
 backstop.
 
+Stop and deadline handlers request `AgentSession.abort()` immediately. Aborting only the
+underlying agent leaves Pi's outer prompt loop free to start another request for queued steering.
+Pi can also report idle during prompt preflight (input hooks and credential checks). The worker
+checks its lifetime signal before request preparation and around Pi's context transform,
+even if a late start acquired a new SDK signal. A cancelled transform must not reach stream
+setup, which can start cache warming before provider auth. Leave Pi's stream function and
+shared model runtime intact. The cancellation gate does not wait for idle. For saved workers,
+the bounded shutdown handshake joins the abort and the outstanding prompt before
+`session_shutdown`. A rejected abort or a prompt still pending at the deadline cannot prove
+the transcript quiescent.
+
 In-process deadlines and caller cancellation are armed **before session construction**; the bus
 consult that re-arms idle/startup only matters after construction, since no ask can be pending before
 a session exists. Cancellation settles the run and releases its bus handle; a session returned late is
@@ -658,11 +669,20 @@ Pi owns the model identity and updates it when the session switches models.
 |---|---|---|
 | `persona` | an `append` persona's body | the persona changes |
 | `persona_runtime` | runtime-context rule, evidence rule, skill orientation, session-wake guidance | persona or grants change |
-| `persona_clock` | the session anchor ([time awareness](#time-awareness--one-rule-three-granularities)) | its coarse bucket steps |
+| `persona_clock` | the session anchor ([time awareness](#time-awareness--one-rule-three-granularities)) | the session start or its validity changes |
 | `persona_delegation` | allowed workers, teams whose full roster is available, and delegation guidance | roster, persona or grants change |
 | `persona_exocom` | the Exocom peer brief (peers in name order) | peers or Exocom grants change |
 | `persona_exocom_pending` | the pending ask, or a ledger failure | an ask opens or settles |
 | `persona_model_candidates` | bounded shortlist for the active provider and base model | candidates or model-discovery access change |
+
+The standing and discovery-only briefs share one model policy, with catalog advice only
+when the `models` tool is callable. Pi's `prepareLoadout` hooks on Persona's own `delegate` and `council` omit
+their declarations only while the installed agent catalog is empty. This is a projection,
+not a call gate: it never changes the active set, nested tool access or the stored transcript.
+On the next request after seed or reload, Pi projects the current catalog. Flow describes
+worker calls only when agents are installed and the corresponding tool is callable. It
+remains model-only. Do not toggle declarations based on guessed intent or recent tool use:
+a change can invalidate a provider's cached prefix.
 
 A shortlist update patches only `persona_model_candidates`, keeping the roster and hand-off guidance
 out of the delta. Models that require a single leading system message still receive the full current prompt.
@@ -697,7 +717,9 @@ answered normally. Skill availability alone is not evidence that instructions we
 
 The rule contains no interpolated handle or changing counters, creates no conversation message and
 does not redact assistant history. The pre-name identity bootstrap remains actionable and disappears
-once naming succeeds. An old session may contain repetitive prose; updating the extension does not
+once naming succeeds. A failed naming tool result also suspends the request-time reminder
+until the next user or incoming Exocom request. The failure remains visible and the identity
+stays provisional. An old session may contain repetitive prose; updating the extension does not
 rewrite it. Reload extension code with Pi's `/reload` (when delegated work has settled), not merely
 `/persona reload`, which only reloads persona data.
 
@@ -742,12 +764,12 @@ decides how precise each may be is a **prompt-cache** rule, not a taste one:
   tracker-backed path — the done/failed/stopped report, `intercom result`, and each
   settled line of a peek digest; a running line ends its turns/tokens parenthesis with
   `· running for <duration>` (not shown while queued).
-- **The system prompt is not.** It is re-composed every run, and every change to a section is a
-  transcript patch: a model without mid-conversation system messages re-reads the whole prompt and
-  loses the provider's cache of it, so a minute-granular value there would cost that every minute. The **session anchor** therefore reads on a deliberately coarse ladder —
-  one bucket for the first quarter hour, then quarter hours, then whole hours, then days — which
-  steps 27 times in a full day where a minute-granular label would step 1440. `pi-persona-mind`
-  makes the same trade one scale coarser for the same reason.
+- **Keep the start in the system prompt, the age in the message.** Each run uses one
+  reading to validate the header and compute both. The existing hidden clock message
+  gives UTC, local time with offset and zone, and coarse age (quarter hours, then whole
+  hours and days). `timer now` still gives a fresh timestamp. Age alone used to generate
+  up to 27 section patches during day one. It now generates none. This matters when Pi
+  folds a patch back into a single leading prompt. It does not force provider cache reuse.
 
 The anchor answers *"how long have I been on this problem"* rather than *"what turn is this"*
 because it reads pi's `SessionHeader.timestamp` — the first entry of the append-only session file.
@@ -759,7 +781,7 @@ Both readings state an elapsed time as fact, so both refuse the inputs that woul
 A timestamp is accepted only when it names exactly one moment — `Date.parse` reads a zone-less
 date-time as the *receiver's* local time, so two peers would print two different ages for the same
 frame — and only when it is plausible: a peer age outside a 30-day window, or a session start in
-the future or older than a year, is corruption rather than a long wait, and degrades to an honest
+the future beyond the skew allowance or older than a year, is corruption rather than a long wait, and degrades to an honest
 label or to no anchor at all. A peer's timestamp stays a peer's claim; bounding the window narrows
 what it can assert, it does not authenticate it.
 

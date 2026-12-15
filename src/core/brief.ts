@@ -91,22 +91,19 @@ const MAX_LISTED = 16;
 const MAX_TOOL_NAMES = 6;
 const MODEL_CANDIDATE_LINE_MAX = 700;
 const MODEL_CANDIDATE_PREFIX = "Cached current-provider candidates (catalog snapshot; account support may vary): ";
-const MODEL_SELECTION_GUIDANCE =
-	"Omitting `model` preserves the configured choice: a saved per-persona role/agent assignment, then the agent's frontmatter model, then the engine default; it does not necessarily select your current supervisor model. To intentionally override a configured choice with that supervisor model, pass its exact provider/id as `model` only when explicitly authorized. Never silently switch providers or billing routes.";
-const MODEL_FIT_GUIDANCE =
-	" Fit model capability and supported thinking effort independently to each task: use economical effort for bounded/simple work and higher effort for greater complexity; price is not quality. When delegation is useful on aggregator/gateway routes such as OpenRouter, absent an explicit/saved choice, default to a small, task-justified number of workers on the exact supervisor provider/model; vary per-leg thinking effort when supported. An aggregator is a route, not one model family: do not scan its entire catalog or treat its models as one family. Consider an alternative only as a targeted task-fit choice or at the user's choice, preserving the route; never silently change providers or billing.";
-/** The one model-sizing rule. No model names: cost tiers are relative API-cost bands among recent
- *  same-provider catalog candidates, and only numeric price metadata supports them. */
+/** The catalog is optional. Selection, billing and effort rules never are. */
+const MODEL_SELECTION =
+	"Omitting `model` keeps the saved per-persona role/agent assignment, then agent frontmatter, then engine default—not necessarily the supervisor model. Override with the supervisor's exact provider/id only when explicitly authorized. " +
+	"Prefer the current provider; another route requires explicit user consent. Never guess stale IDs. Never silently switch providers or billing routes.";
+const MODEL_FIT =
+	"Fit model capability and supported thinking effort independently to each task: economical effort for simple work, higher for complex. Price is not quality or effort. " +
+	"An aggregator like OpenRouter is a route, not one model family. Don't scan its entire catalog. When delegating without an explicit or saved choice there, use a small, task-justified team on the exact supervisor provider/model; vary effort per leg if supported. Alternatives only for specific task fit or user choice, keeping the route.";
 const MODEL_SIZING =
-	"Models: reuse supplied cached current-provider candidates across turns and tasks until the base model changes. Use `models` for targeted lookup or explicit refresh; do not scan again just because the brief reappears. After a base model/provider change, reassess worker choices using refreshed candidates if supplied (★ = your session provider). Low/medium/high rank relative advertised API cost among recent candidates from the same provider only when numeric prices exist; missing or zero is unknown. An insufficient comparison set is also unknown. Prefer candidates near your current model's name and numbered generation before comparing cost; an older model is not preferred merely because it is cheaper. Choose the least expensive candidate capable of the bounded task; spend more only when task fit warrants it. Cost tier does not imply capability or reasoning effort. Catalog visibility is not account support. " +
-	MODEL_SELECTION_GUIDANCE +
-	" Prefer the current provider by default; use another configured provider/model for a leg only if the user explicitly requests or authorizes it. Never guess stale ids or silently switch provider/billing." +
-	MODEL_FIT_GUIDANCE;
+	"Models: reuse cached current-provider candidates across turns and tasks; reassess on model/provider change with refreshed candidates if supplied (★ current provider). Use `models` for targeted lookup or explicit refresh, not on repeated briefs. " +
+	"Low/medium/high compare advertised API prices among recent same-provider candidates. Missing, zero or insufficient pricing data means unknown. Catalog visibility is not account access. " +
+	"Prefer nearby names and numbered generations before cost; never favor an older model just for price. Pick the least expensive capable model; pay more only for task fit.";
 const MODEL_SIZING_WITHOUT_DISCOVERY =
-	"Model sizing: Prefer known candidates near your current model's name and numbered generation. Choose the least expensive candidate you already know can do the task. Without catalog pricing, treat cost tier as unknown. " +
-	MODEL_SELECTION_GUIDANCE +
-	" Prefer the current provider by default; use another configured provider/model for a leg only if the user explicitly requests or authorizes it. Do not guess stale ids or silently switch provider/billing." +
-	MODEL_FIT_GUIDANCE;
+	"Model sizing: prefer known candidates near your model's name and numbered generation. Pick the least expensive known fit for the task. Without catalog pricing, cost is unknown.";
 /** Decision class -> council strategy (a test checks every name is a registered strategy). */
 const DECISION_CLASSES = "contested fork → magi; rival complete answers → judge; rival implementations → compete; N items → map; draft + critique → critic-loop";
 
@@ -163,10 +160,7 @@ export function buildDelegationBrief(input: BriefInput): string | undefined {
 				"renamed/removed agents in /doctor)."
 			);
 		}
-		// A delegating persona is active but the registry is empty (fresh install): the
-		// delegate/council tools are advertised, so every call would fail "unknown agent".
-		// Say WHY and name the fix, instead of letting the first delegation attempts teach
-		// the model that delegation is broken here.
+		// The catalog is empty: Pi can omit the worker declarations, but keep the remedy.
 		return (
 			`[pi-persona] No sub-agents are installed yet, so ${council ? "`delegate`/`council`" : "`delegate`"} cannot run. ` +
 			"Suggest the user run `/persona seed` once (it installs the bundled agents: operator, " +
@@ -190,8 +184,8 @@ export function buildDelegationBrief(input: BriefInput): string | undefined {
 			`Teams (rosters for council/strategies): ${teamNames.map((t) => `${t}[${memberSummary(input.teams[t] ?? [])}]`).join(" · ")}`,
 		);
 	}
-	lines.push("Presentation: Pi already renders tool calls and their output. Do not narrate upcoming commands or stream a worklog; surface only decisions, blockers, and the final synthesis." +
-		(input.background ? " If only background results remain, end your turn without an interim summary; give the conclusion after the wake." : ""));
+	lines.push("Pi already renders tool calls. Do not narrate commands or stream a worklog; report decisions, blockers and synthesis." +
+		(input.background ? " If only background work remains, end your turn without an interim summary." : ""));
 	// Problem class -> method: one standing line; the council tool's description carries the per-strategy detail.
 	const flowRule = input.flow === false ? "" : ` Write a \`flow\` only when later steps branch or loop on earlier results${council ? " in a shape none of these covers" : ""}.`;
 	const methods = `${council ? ` Convene \`council\` by problem class (${DECISION_CLASSES}).` : ""}${flowRule}`;
@@ -202,49 +196,38 @@ export function buildDelegationBrief(input: BriefInput): string | undefined {
 		? `they run in the background; results arrive as a follow-up only after your turn ends (a fan-out's once, when its last leg settles) — do independent work meanwhile; ${END_TURN_NOTE}`
 		: "the call returns when they finish";
 	const modelSizing = input.canListModels === false ? MODEL_SIZING_WITHOUT_DISCOVERY : MODEL_SIZING;
-	const softModelSizing = input.canListModels === false
-		? " For worker models: Prefer known candidates near your current model's name and numbered generation. Choose the least expensive candidate you already know can do the task. Without catalog pricing, treat cost tier as unknown. " +
-			MODEL_SELECTION_GUIDANCE +
-			" Prefer the current provider by default; use another configured provider/model for a leg only if the user explicitly requests or authorizes it. Do not guess stale ids or silently switch provider/billing." +
-			MODEL_FIT_GUIDANCE
-		: " For worker models, reuse supplied cached current-provider candidates across turns and tasks until the base model changes. Use `models` for targeted lookup or explicit refresh; do not scan again just because the brief reappears. After a base model/provider change, reassess from refreshed candidates if supplied. Low/medium/high are relative advertised API-cost bands among recent candidates from the same provider only when numeric prices exist; missing or zero is unknown. An insufficient comparison set is also unknown. Prefer candidates near your current model's name and numbered generation before comparing cost; an older model is not preferred merely because it is cheaper. Choose the least expensive candidate capable of the bounded task; spend more only when task fit warrants it. Cost tier does not imply capability or reasoning effort. Catalog visibility is not account support. " +
-			MODEL_SELECTION_GUIDANCE +
-			" Prefer the current provider by default; use another configured provider/model for a leg only if the user explicitly requests or authorizes it. Never guess stale ids or silently switch provider/billing." +
-			MODEL_FIT_GUIDANCE;
-	const callFields = [`agent: "${example}"`, `task: "<self-contained bounded task + success signal>"`];
-	if (input.requireBrief) {
-		callFields.push(
-			'brief: { objective: "<verifiable objective + success signal>", scopeRoe: "<in-scope targets + hard boundaries>", position: "<minimum starting state>", constraints: ["<tool/noise/destructive limits>"], requiredArtifacts: ["<exact reproducible evidence>"], stopConditions: ["<when to stop and report>"] }',
-		);
-	}
-	if (input.outputContract?.trim()) callFields.push(`outputContract: ${JSON.stringify(input.outputContract.trim())}`);
-	const discipline: string[] = [];
-	if (input.requireBrief) discipline.push("Required briefs also apply to read-only scouts. Put the six fields shown above in every tasks[].brief; task prose does not replace the structured brief.");
-	if (input.requireDisjointWrites) discipline.push("Parallel writers must declare non-empty, disjoint `writeSet` values; overlapping ownership is rejected before any child starts. A writer started while an earlier one still runs is parallel too: its writeSet must be disjoint from the running writers', and nothing writes beside a running writer that declared none. With MCP off, only recognized read-only tools (read/grep/find/ls/code_outline) or no tools exempt a worker. Task labels and promises do not change the tool grant: session-default tools, shell, MCP, unknown or overridden tools may write. Do not invent a writeSet or restrict required tools just to pass this gate; bound actual ownership or serialize with concurrency: 1. For temp-only shell work, omit writeSet and launch when no other writer is running.");
-	if (input.requireFreshVerification) discipline.push("After a material mutation, start a fresh verifier sequentially against the resulting state; a verifier launched before or during the mutation cannot approve completion.");
-	const handoffShape = `Hand-off shape: delegate({ ${callFields.join(", ")} }).${discipline.length > 0 ? ` ${discipline.join(" ")}` : ""}`;
-	if (input.standing) {
+	if (!input.standing) {
+		lines.push(`Reach for \`delegate\` for independent or heavy parts (${delivery}) — e.g. delegate({ agent: "${example}", task: "<self-contained brief>" }).`);
+	} else {
+		const callFields = [`agent: "${example}"`, 'task: "<bounded task + success signal>"'];
+		if (input.requireBrief) {
+			callFields.push('brief: { objective: "<verifiable objective + success signal>", scopeRoe: "<targets + boundaries>", position: "<starting state>", constraints: ["<limits>"], requiredArtifacts: ["<reproducible proof>"], stopConditions: ["<when to stop>"] }');
+		}
+		if (input.outputContract?.trim()) callFields.push(`outputContract: ${JSON.stringify(input.outputContract.trim())}`);
 		// Current policy belongs beside the call shapes, before model-choice guidance. Tool schemas
 		// stay stable across persona changes; this is the live, per-turn policy projection.
 		const briefFields = input.requireBrief ? " + a complete brief" : " + an optional brief";
-		const ownershipDecision = input.requireDisjointWrites
-			? " Ownership decision: for multiple workers with session-default, shell, MCP or unknown tool grants and no known disjoint writable paths, set concurrency: 1 even for read-only investigations. Preserve the tools the task requires."
+		const ownership = input.requireDisjointWrites
+			? " Ownership decision: multiple session-default, shell, MCP or unknown grants without disjoint paths → concurrency: 1, even for read-only tasks. Preserve tools the task requires."
 			: "";
 		lines.push("Active delegation call policy: Single: agent + task" + briefFields +
-			". Batch: tasks[], every entry carries its own agent + task" + briefFields +
-			"; top-level single-mode fields are not shared. Resume: resume + task + an optional brief override; only resume, task and brief are accepted, configuration stays pinned. Use the latest successful saved run id; a live, failed or cancelled worker cannot be resumed." + ownershipDecision);
-		lines.push(handoffShape);
-		lines.push("When delegating engineering, research or review work, set that worker's `skills` field only to confirmed installed names relevant to its assignment. Omit the field when none apply.");
-		if (input.preferDirect) {
-			lines.push(`Work directly by default. Use the persona's criteria to decide when a bounded hand-off is worthwhile. If you launch workers, ${delivery}. Name each leg yourself. ${inventedLegNameHint()} ${modelSizing}`);
-			return lines.join("\n");
-		}
+			". Batch: tasks[], every entry needs its own agent + task" + briefFields +
+			"; top-level fields are not shared. Resume: only resume (latest successful saved run id), task and optional brief; configuration stays pinned. Never resume live, failed or cancelled runs." + ownership);
+		lines.push(`Hand-off shape: delegate({ ${callFields.join(", ")} }).`);
+		if (input.requireBrief) lines.push("Even read-only scouts need all six fields. Supply every tasks[].brief; task prose cannot replace it.");
+		if (input.requireDisjointWrites) lines.push(
+			"Parallel writers, including active ones, need nonempty disjoint `writeSet` paths before launch. A writer without one runs alone. " +
+			"Task labels do not change the tool grant: session-default, shell, MCP, unknown or overridden tools may write. Only recognized read-only tools (read/grep/find/ls/code_outline) or [] with mcp:false are exempt. " +
+			"Do not invent a writeSet or restrict tools to pass. For temp-only shell work omit writeSet and run with no other writer.",
+		);
+		if (input.requireFreshVerification) lines.push("After a material mutation, start a fresh verifier sequentially. Earlier or concurrent checks cannot approve the result.");
+		lines.push("For engineering, research or review, set that worker's `skills` field only to relevant confirmed installed names. Omit if none.");
+		lines.push(input.preferDirect
+			? `Work directly by default. Follow the persona's hand-off criteria. If you launch workers, ${delivery}.`
+			: `You are the supervisor: you own the objective, plan, major choices and final synthesis. Workers execute well-bounded work and return evidence; they do not own major choices. Default to an early hand-off for bounded, multi-step or parallel work. Fan independent legs out in one \`delegate\` call (${delivery}).${methods} ${inline}`);
+		lines.push(`Name each leg yourself. ${inventedLegNameHint()}`);
 	}
-	lines.push(
-		input.standing
-			? `You are the supervisor: you own the objective, plan, major choices and final synthesis. Workers execute well-bounded work — reads, writes, code, checks, independent sweeps — and return evidence; they do not own major choices. Default to an early hand-off for bounded, multi-step or parallel work; keep the task in view while workers execute. Fan independent legs out in one \`delegate\` call (${delivery}).${methods} ${inline} Name each leg yourself. ${inventedLegNameHint()} ${modelSizing}`
-			: `Reach for \`delegate\` when a task has independent or heavy parts (${delivery}) — e.g. delegate({ agent: "${example}", task: "<self-contained brief>" }).${softModelSizing}`,
-	);
+	lines.push(`${modelSizing} ${MODEL_SELECTION} ${MODEL_FIT}`);
 	return lines.join("\n");
 }
 

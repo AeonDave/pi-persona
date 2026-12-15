@@ -5,7 +5,7 @@ import { Type } from "typebox";
 import { renderWakeToolCall, wakeCallBody } from "../ui/wake-tool-call.ts";
 import type { MonitorArchive } from "../monitor/archive.ts";
 import type { ScriptSession } from "../script/session.ts";
-import { armWakeAdvice, failureDetails } from "../extension/shared.ts";
+import { armWakeAdvice, failureDetails, WAKE_DELIVERY } from "../extension/shared.ts";
 import { compactInlineText } from "../ui/presentation.ts";
 import { renderProcessStartResult } from "../ui/process-start-result.ts";
 import { renderProcessLog } from "../monitor/log.ts";
@@ -25,7 +25,12 @@ export interface ScriptToolDeps {
 export function registerScriptTool(pi: ExtensionAPI, d: ScriptToolDeps): void {
 	pi.registerTool({
 		name: "script", label: "Script",
-		description: "Run a script or job in the background, with bounded stdout/stderr and a completion that wakes you. run takes command (an executable) plus literal args, or code (inline shell source, run by Pi's shell): command=node args=['build.mjs']; code='npm test'. Needs script AND bash permission. Returns at once: work on, then end your turn, and never poll or sleep to wait. Default deadline ten minutes; at most eight running scripts, twenty-four hours. list shows active jobs; stop cancels one process tree and its queued wake; result reads the session's retained logs without consuming a wake (also after reload/resume), full=true the whole capture. Scripts stop on session shutdown/reload; a headless `pi -p` run exits after its turn. For an event-producing watch use monitor, for an alarm timer.",
+		description: [
+			"Exit-only job: run executable + literal args OR inline Pi shell code. Needs bash and script. Bounded stdout/stderr and one completion wake.",
+			WAKE_DELIVERY,
+			"Never poll or sleep to wait. Default 10 min; max 24h, 8 concurrent. list active; stop cancels tree and wake.",
+			"result reads session logs without consuming a wake, full=true for whole capture, also after reload/resume. Jobs end at shutdown/reload. Events: monitor. Alarms: timer.",
+		].join(" "),
 		parameters: Type.Object({
 			action: Type.Union([Type.Literal("run"), Type.Literal("list"), Type.Literal("stop"), Type.Literal("result")]),
 			command: Type.Optional(Type.String({ minLength: 1, maxLength: 4096, description: "run: executable name/path; mutually exclusive with code." })),

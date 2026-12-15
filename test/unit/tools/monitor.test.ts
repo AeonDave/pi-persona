@@ -161,6 +161,7 @@ test("monitor description is a wake source, not a wait", () => {
 	const description = String(harness().tool.description);
 	assert.match(description, /a fixed time is `timer`; sub-agents and Exocom wake you on their own/);
 	assert.match(description, /never poll result to wait/);
+	assert.match(description, /Interactive:.*end turn.*Headless:.*before.*turn ends/i);
 });
 
 function renderHarness() {

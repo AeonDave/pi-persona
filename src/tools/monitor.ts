@@ -3,7 +3,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type } from "typebox";
 import { renderWakeToolCall, wakeCallBody } from "../ui/wake-tool-call.ts";
 import type { MonitorManager } from "../core/monitor.ts";
-import { armWakeAdvice, failureDetails } from "../extension/shared.ts";
+import { armWakeAdvice, failureDetails, WAKE_DELIVERY } from "../extension/shared.ts";
 import { compactInlineText } from "../ui/presentation.ts";
 import { renderProcessStartResult } from "../ui/process-start-result.ts";
 import type { MonitorArchive } from "../monitor/archive.ts";
@@ -21,7 +21,13 @@ export function registerMonitorTool(pi: ExtensionAPI, d: MonitorToolDeps): void 
 	pi.registerTool({
 		name: "monitor",
 		label: "Monitor",
-		description: "Watch a file, log or system event with a background program. arm starts command (an executable, no implicit shell) with args in the workspace and wakes you on each nonempty stdout line, so write an adapter that prints only relevant changes. A job's completion is `script`, a fixed time is `timer`; sub-agents and Exocom wake you on their own. Returns at once: work on, then end your turn, and never poll result to wait. Needs monitor AND bash permission. Default one event and a ten-minute deadline; at most eight monitors, twenty events each, twenty-four hours. list shows active watches; result without id lists the session's retained logs (every branch), with id reads a bounded log and outcome (also after reload/resume), full=true the whole retained capture, without consuming a queued wake. cancel stops the process tree and its queued wakes. Watches stop on session shutdown/reload; a headless `pi -p` run exits after its turn.",
+		description: [
+			"Watch events: arm an executable with literal args in the workspace (no shell). Emit only relevant nonempty stdout lines; each wakes you.",
+			"Job completion is `script`, a fixed time is `timer`; sub-agents and Exocom wake you on their own.",
+			WAKE_DELIVERY,
+			"Needs monitor and bash; never poll result to wait. Default one event/10 min; max 8 watches, 20 events each, 24h.",
+			"list active; cancel tree and wakes. result without id lists the session's retained logs (every branch); id reads a log and outcome, full=true for whole capture, even after reload, without consuming wakes. Stops at shutdown/reload.",
+		].join(" "),
 		parameters: Type.Object({
 			action: Type.Union([Type.Literal("arm"), Type.Literal("list"), Type.Literal("cancel"), Type.Literal("result")]),
 			command: Type.Optional(Type.String({ minLength: 1, maxLength: 4096, description: "arm: executable, e.g. node, python or powershell.exe. Use args for script paths and arguments. Required." })),

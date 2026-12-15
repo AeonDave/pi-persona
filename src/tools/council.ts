@@ -29,6 +29,7 @@ export interface CouncilToolDeps {
 	set lastCtx(value: ExtensionContext | undefined);
 	controller: PersonaController;
 	personas: Persona[];
+	readonly hasAgents: boolean;
 	launchSnapshot(ctx: ExtensionContext, orch: OrchestrationGrammar): OrchestrationLaunchSnapshot;
 	runStrategyVisible(
 		ctx: ExtensionContext,
@@ -90,17 +91,15 @@ export function registerCouncilTool(pi: ExtensionAPI, d: CouncilToolDeps): void 
 	pi.registerTool({
 		name: "council",
 		label: "Council",
+		prepareLoadout: () => d.hasAgents ? undefined : { hiddenDeclarations: ["council"] },
 		// The method catalog is generated from the strategy registry (`when`/`roster`/`required`), never hand-written.
 		description: `${[
-			"Convene a council of specialists to deliberate a decision or run a coordinated method over a task;",
-			"the result keeps the vote tally and the dissent when there is one.",
+			"Coordinate specialists; results include votes and dissent where applicable.",
 			"Use the method the user asks for, even on a small task; otherwise convene when a method adds value.",
 			"Items you already know are one `delegate` tasks[] call; `map` is for items that must first be found.",
-			"Act on the result and reconvene when a new decision arises.",
-			"Interactive sessions run it in the background: a run id at once and ONE follow-up with the ruling,",
-			"so end your turn and never poll; headless sessions return the ruling inline.",
-			"`question` alone runs the active persona's council.",
-			"Pick the strategy by problem class (`*` = required param):",
+			"Evaluate the ruling; act only as authorized by the user. Reconvene for new decisions. Interactive background: id now, ONE follow-up with the ruling.",
+			"End turn, never poll; headless sessions return the ruling inline.",
+			"`question` alone runs the active persona's council. Strategies (`*` = required):",
 		].join(" ")}
 ${strategyCatalog()}`,
 		parameters: CouncilParams,

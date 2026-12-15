@@ -10,7 +10,7 @@ const AGENTS = [
 	{ name: "scout", description: "Read-only explorer — locates the relevant facts and reports them tight." },
 	{ name: "reviewer" },
 ];
-const MODEL_SELECTION_GUIDANCE = "Omitting `model` preserves the configured choice: a saved per-persona role/agent assignment, then the agent's frontmatter model, then the engine default; it does not necessarily select your current supervisor model. To intentionally override a configured choice with that supervisor model, pass its exact provider/id as `model` only when explicitly authorized. Never silently switch providers or billing routes.";
+const MODEL_SELECTION_GUIDANCE = "Omitting `model` keeps the saved per-persona role/agent assignment, then agent frontmatter, then engine default—not necessarily the supervisor model. Override with the supervisor's exact provider/id only when explicitly authorized. Prefer the current provider; another route requires explicit user consent. Never guess stale IDs. Never silently switch providers or billing routes.";
 
 test("no agents + no persona → no brief (vanilla pi stays untouched)", () => {
 	assert.equal(
@@ -122,27 +122,42 @@ test("a direct-first persona keeps the hand-off contract without the early deleg
 	assert.doesNotMatch(buildDelegationBrief({ ...base, agents: [] }) ?? "", /hand work off as a reflex/);
 });
 
-test("the standing brief gives ONE task-tier model-sizing sentence after the hand-off shape, with no model names", () => {
+test("the standing brief gives model-sizing guidance after the hand-off shape, with no model names", () => {
 	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: true, background: true }) ?? "";
-	const sentence = `Models: reuse supplied cached current-provider candidates across turns and tasks until the base model changes. Use \`models\` for targeted lookup or explicit refresh; do not scan again just because the brief reappears. After a base model/provider change, reassess worker choices using refreshed candidates if supplied (★ = your session provider). Low/medium/high rank relative advertised API cost among recent candidates from the same provider only when numeric prices exist; missing or zero is unknown. An insufficient comparison set is also unknown. Prefer candidates near your current model's name and numbered generation before comparing cost; an older model is not preferred merely because it is cheaper. Choose the least expensive candidate capable of the bounded task; spend more only when task fit warrants it. Cost tier does not imply capability or reasoning effort. Catalog visibility is not account support. ${MODEL_SELECTION_GUIDANCE} Prefer the current provider by default; use another configured provider/model for a leg only if the user explicitly requests or authorizes it. Never guess stale ids or silently switch provider/billing.`;
-	assert.ok(brief.includes(sentence), "the sizing rule is carried verbatim");
-	assert.equal(brief.split(sentence).length - 1, 1, "stated exactly once");
-	assert.ok(brief.indexOf(sentence) > brief.indexOf("Hand-off shape:"), "active policy and call shape precede optional model-sizing advice");
-	assert.ok(brief.indexOf(sentence) > brief.indexOf("Name each leg yourself."), "…and follows the naming rule");
+	const index = brief.indexOf("Models:");
+	assert.ok(index > brief.indexOf("Hand-off shape:"), "active policy and call shape precede optional model-sizing advice");
+	assert.ok(index > brief.indexOf("Name each leg yourself."), "…and follows the naming rule");
+	assert.ok(brief.includes(MODEL_SELECTION_GUIDANCE));
+	assert.match(brief, /★ current provider/);
+	assert.match(brief, /Price is not quality/);
 	assert.doesNotMatch(brief, /\b(claude|gpt|glm|haiku|sonnet|opus|gemini|codex|z\.ai)\b/i, "no model or vendor name in the prompt");
 	assert.doesNotMatch(brief, /lightest|cheapest|fast, current-generation/i, "the model rule uses task tiers instead of reflex speed/price cues");
-	assert.match(brief, /relative advertised API cost among recent candidates from the same provider only when numeric prices exist; missing or zero is unknown/i);
-	assert.match(brief, /Choose the least expensive candidate capable of the bounded task; spend more only when task fit warrants it/i);
+	assert.match(brief, /advertised API prices among recent same-provider candidates.*Missing, zero or insufficient pricing data means unknown/i);
+	assert.match(brief, /Pick the least expensive capable model; pay more only for task fit/i);
 	assert.doesNotMatch(brief, /medium for ordinary implementation|higher cost only when breadth/i, "cost tier is not a capability label");
 	assert.doesNotMatch(brief, /throughput|capability tier|reasoning setting/i);
 });
 
+test("one bounded model policy serves both standing and soft discovery", () => {
+	for (const canListModels of [true, false]) {
+		const policy = (standing: boolean) => {
+			const text = buildDelegationBrief({ agents: AGENTS, teams: {}, standing, background: true, canListModels })!;
+			const line = text.split("\n").filter(part => part.startsWith(canListModels ? "Models:" : "Model sizing:"));
+			assert.equal(line.length, 1, "one separately addressable policy line");
+			assert.ok(line[0]!.length < 1500, "avoid restating the routing policy in each variant");
+			assert.equal(line[0]!.split("Never silently switch providers or billing routes").length, 2);
+			return line[0];
+		};
+		assert.equal(policy(true), policy(false));
+	}
+});
+
 test("the standing brief says when to reuse model candidates and when to refresh", () => {
 	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: true, background: true }) ?? "";
-	assert.match(brief, /After a base model\/provider change, reassess worker choices using refreshed candidates if supplied/);
-	assert.match(brief, /reuse supplied cached current-provider candidates across turns and tasks until the base model changes/);
-	assert.match(brief, /Use `models` for targeted lookup or explicit refresh; do not scan again just because the brief reappears/);
-	assert.match(brief, /use another configured provider\/model for a leg only if the user explicitly requests or authorizes it/i);
+	assert.match(brief, /reassess on model\/provider change with refreshed candidates if supplied/);
+	assert.match(brief, /reuse cached current-provider candidates across turns and tasks; reassess on model\/provider change/);
+	assert.match(brief, /Use `models` for targeted lookup or explicit refresh, not on repeated briefs/);
+	assert.match(brief, /Prefer the current provider; another route requires explicit user consent/i);
 });
 
 test("the live model candidates render as one bounded line", () => {
@@ -155,12 +170,12 @@ test("the live model candidates render as one bounded line", () => {
 	assert.equal(renderModelCandidates(" \n "), undefined);
 });
 
-test("the soft (no persona) line carries the sizing rule in short form", () => {
+test("the soft brief keeps the same model selection rules without a standing mandate", () => {
 	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: false, background: true }) ?? "";
-	assert.match(brief, /Low\/medium\/high are relative advertised API-cost bands among recent candidates from the same provider only when numeric prices exist/i);
-	assert.match(brief, /Choose the least expensive candidate capable of the bounded task; spend more only when task fit warrants it/i);
+	assert.match(brief, /Low\/medium\/high compare advertised API prices among recent same-provider candidates/i);
+	assert.match(brief, /Pick the least expensive capable model; pay more only for task fit/i);
 	assert.doesNotMatch(brief, /medium for ordinary implementation|higher cost only when breadth/i, "cost tier is not a capability label");
-	assert.match(brief, /Catalog visibility is not account support/i);
+	assert.match(brief, /Catalog visibility is not account access/i);
 	assert.ok(brief.includes(MODEL_SELECTION_GUIDANCE));
 	assert.doesNotMatch(brief, /omit `model` and inherit your current working supervisor model/);
 	assert.doesNotMatch(brief, /lightest|cheapest|fast, current-generation/i, "the model rule uses task tiers instead of reflex speed/price cues");
@@ -169,14 +184,14 @@ test("the soft (no persona) line carries the sizing rule in short form", () => {
 test("model sizing prioritizes neighbors before cost without treating naming or price as account support", () => {
 	for (const standing of [true, false]) {
 		const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing, background: true }) ?? "";
-		assert.match(brief, /Prefer candidates near your current model's name and numbered generation before comparing cost/);
-		assert.match(brief, /an older model is not preferred merely because it is cheaper/);
-		assert.match(brief, /An insufficient comparison set is also unknown/);
+		assert.match(brief, /Prefer nearby names and numbered generations before cost/);
+		assert.match(brief, /never favor an older model just for price/);
+		assert.match(brief, /Missing, zero or insufficient pricing data means unknown/);
 		assert.ok(brief.includes(MODEL_SELECTION_GUIDANCE));
 		assert.doesNotMatch(brief, /omit `model` and inherit your current working supervisor model/i);
-		assert.match(brief, /do not scan again just because the brief reappears/);
+		assert.match(brief, /not on repeated briefs/);
 		const withoutDiscovery = buildDelegationBrief({ agents: AGENTS, teams: {}, standing, background: true, canListModels: false }) ?? "";
-		assert.match(withoutDiscovery, /Prefer known candidates near your current model's name and numbered generation/);
+		assert.match(withoutDiscovery, /prefer known candidates near your model's name and numbered generation/);
 	}
 });
 
@@ -185,14 +200,14 @@ test("model fit guidance is shared across discovery availability and stays task-
 		for (const canListModels of [true, false]) {
 			const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing, background: true, canListModels }) ?? "";
 			assert.match(brief, /model capability and supported thinking effort independently.*task/i);
-			assert.match(brief, /effort.*bounded\/simple work.*higher effort for greater complexity/i);
+			assert.match(brief, /economical effort for simple work, higher for complex/i);
 			assert.match(brief, /price.*not.*quality/i);
 			assert.match(brief, /aggregator|gateway/i);
-			assert.match(brief, /when delegation is useful.*small, task-justified number of workers/i);
+			assert.match(brief, /When delegating without an explicit or saved choice.*small, task-justified team/i);
 			assert.match(brief, /exact supervisor provider\/model/i);
-			assert.match(brief, /do not scan.*entire catalog/i);
-			assert.match(brief, /aggregator.*not one model family.*treat its models as one family/i);
-			assert.match(brief, /alternative only as a targeted task-fit choice or at the user's choice/i);
+			assert.match(brief, /Don't scan its entire catalog/i);
+			assert.match(brief, /aggregator.*route, not one model family/i);
+			assert.match(brief, /alternatives only for specific task fit or user choice, keeping the route/i);
 			assert.match(brief, /saved per-persona role\/agent assignment/);
 			assert.match(brief, /only when explicitly authorized/);
 			assert.match(brief, /Never silently switch providers or billing routes/);
@@ -223,11 +238,11 @@ test("when the models tool is unavailable, preserve task-sized model guidance wi
 	for (const standing of [true, false]) {
 		const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing, background: true, canListModels: false }) ?? "";
 		assert.doesNotMatch(brief, /`models`/, "must not direct the supervisor to call an unavailable tool");
-		assert.match(brief, /choose the least expensive candidate you already know can do the task/i);
-		assert.match(brief, /Without catalog pricing, treat cost tier as unknown/i);
+		assert.match(brief, /pick the least expensive known fit for the task/i);
+		assert.match(brief, /Without catalog pricing, cost is unknown/i);
 		assert.ok(brief.includes(MODEL_SELECTION_GUIDANCE));
 		assert.doesNotMatch(brief, /omit `model` and inherit your current working supervisor model/i);
-		assert.match(brief, /do not guess stale ids or silently switch provider\/billing/i);
+		assert.match(brief, /never guess stale ids.*never silently switch providers or billing routes/i);
 	}
 });
 

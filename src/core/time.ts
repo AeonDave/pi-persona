@@ -7,17 +7,10 @@
  * peer reply that took twenty minutes reads exactly like an instant one. This module renders the
  * durations that fix that. Pure (every clock is an argument), so none of it needs a real one.
  *
- * The rule, which is why the tail and session-anchor renderings have different granularities:
- *
- *   - Text APPENDED to the conversation TAIL (a tool result, a delivered message) is written once
- *     and never re-sent as the provider's cached prefix, so precision there is free —
- *     {@link formatDuration} and {@link peerSentLabel} may say "2m 5s".
- *   - Text in the SYSTEM PROMPT is part of the cached prefix: each change to its section is a
- *     transcript patch, and a model without mid-conversation system messages then re-reads the
- *     whole prompt uncached. The session anchor therefore uses a deliberately coarse ladder ({@link sessionElapsedLabel}) that steps a couple
- *     of dozen times a DAY. The fresh current clock is delivered separately in the per-run tail, so
- *     it can carry seconds without invalidating the cached system prefix. The companion
- *     pi-persona-mind module makes the same trade for its stable age reading.
+ * A stable system section carries the session start across compaction. Put changing
+ * durations in the conversation tail instead: the existing clock message carries the
+ * session age, while tools and peer deliveries carry their own elapsed readings.
+ * This preserves earlier prompt text, not a guarantee of provider cache hits.
  *
  * Both readings state an elapsed time as fact, so both refuse the inputs that would turn that
  * statement into a lie — see {@link parseInstant} and the plausibility bound each one applies.
@@ -102,18 +95,7 @@ export function peerSentLabel(ts: unknown, now: number): string {
 	return `sent ${formatDuration(age)} ago`;
 }
 
-/**
- * The session anchor's elapsed reading — COARSE on purpose, because every step changes its prompt
- * section, which is part of the cached system prefix.
- *
- * The ladder: one bucket for the first quarter hour, then quarter hours to the first hour, then
- * whole hours, then days-plus-hours. Worst case for a DAY of continuous work is 27 changes (3
- * quarter-hour steps + 23 hourly ones + the step into day form), i.e. 27 prefix invalidations where a
- * minute-granular label would force 1440 — 15 of them in the first 12 hours, and 24/day from day two
- * on. Each of those 27 buys real signal, since "how long have I been on this"
- * is a pacing question and nobody paces on minutes after the first hour. Inside any one bucket the
- * rendered anchor is byte-identical, so an hour of turns re-sends the same bytes.
- */
+/** A coarse pacing hint, not a stopwatch: quarter hours, then whole hours and days. */
 export function sessionElapsedLabel(elapsedMs: number): string {
 	if (!Number.isFinite(elapsedMs)) return "<15m";
 	// A clock that moved backwards (an NTP correction, a session file written by a machine running
@@ -148,7 +130,7 @@ function pad2(value: number): string {
  * deterministic and stays independent of the host timezone. Callers that want the operator's
  * local zone should resolve it at the runtime boundary and pass both fields.
  */
-export function buildClockSnapshot(now: number, local?: ClockSnapshotLocal): string | undefined {
+export function buildClockSnapshot(now: number, local?: ClockSnapshotLocal, sessionAge?: string): string | undefined {
 	if (!Number.isFinite(now)) return undefined;
 	const date = new Date(now);
 	if (!Number.isFinite(date.getTime())) return undefined;
@@ -164,27 +146,14 @@ export function buildClockSnapshot(now: number, local?: ClockSnapshotLocal): str
 	const zone = local?.timeZone ?? "UTC";
 	const localIso = `${localDate.getUTCFullYear()}-${pad2(localDate.getUTCMonth() + 1)}-${pad2(localDate.getUTCDate())}` +
 		`T${pad2(localDate.getUTCHours())}:${pad2(localDate.getUTCMinutes())}:${pad2(localDate.getUTCSeconds())}${offset}`;
-	return `Current clock: UTC ${utc}; local ${localIso} (${zone}; UTC${offset}).`;
+	// localIso already includes the numeric offset. Reuse its duplicate's space for age.
+	const detail = sessionAge ? `age ${sessionAge}` : `UTC${offset}`;
+	return `Current clock: UTC ${utc}; local ${localIso} (${zone}; ${detail}).`;
 }
 
-/**
- * The one-line session time anchor for the cached system prompt, or undefined when there is no
- * believable start to report.
- *
- * WHY the system prompt: prompt sections are carried across compaction rather than summarized,
- * so an anchor placed there cannot be compacted away — the same fact placed in the conversation
- * tail would be. WHY the header's timestamp: it is the first entry of the append-only session file,
- * so after `/resume` it is still the ORIGINAL start. That is what makes this answer "how long have
- * I been on this problem" across restarts and not merely across turns. (Branching mints a NEW
- * session file with a fresh header, so the reading restarts there — correctly, since that is a new
- * session; the line claims the life of THIS session, not of the one it was cut from.)
- *
- * The absolute start is a constant for the life of the session, so it costs the prompt cache
- * nothing and it is the half that actually survives; the elapsed reading is bucketed
- * ({@link sessionElapsedLabel}) so it flips rarely. Use {@link buildClockSnapshot} for the fresh
- * second-precision reading in a per-run tail.
- */
-export function buildSessionAnchor(header: SessionAnchorHeader | null | undefined, now: number): string | undefined {
+/** Compute both views from one validated header. Only the immutable start belongs in
+ * the system prefix. A resume keeps the original header; a fork has its own. */
+export function buildSessionAnchor(header: SessionAnchorHeader | null | undefined, now: number): { section: string; age: string } | undefined {
 	const started = parseInstant(header?.timestamp);
 	if (!Number.isFinite(started) || !Number.isFinite(now)) return undefined;
 	// Parseable is not believable. An epoch-zero or year-0001 header parses cleanly and would put
@@ -193,11 +162,9 @@ export function buildSessionAnchor(header: SessionAnchorHeader | null | undefine
 	// an anchor, by the same rule that governs the unparseable case above.
 	const elapsed = now - started;
 	if (elapsed < -CLOCK_SKEW_TOLERANCE_MS || elapsed > MAX_PLAUSIBLE_SESSION_AGE_MS) return undefined;
-	// Minute precision, UTC: unambiguous wherever the session is resumed, and constant — seconds
-	// would add churn to the one part of this line that is supposed to never change.
 	const absolute = `${new Date(started).toISOString().slice(0, 16)}Z`;
-	return (
-		`[pi-persona] Session clock — this session started ${absolute} and you have been on it ${sessionElapsedLabel(elapsed)}. ` +
-		"That is the whole life of THIS session, and it survives compaction and restarts; the reading is deliberately coarse, so pace yourself by it rather than measure with it."
-	);
+	return {
+		section: `[pi-persona] Session clock — this session started ${absolute}. Its start survives compaction and restarts. Age on the current clock is coarse, for pacing only.`,
+		age: sessionElapsedLabel(elapsed),
+	};
 }

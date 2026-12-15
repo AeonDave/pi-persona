@@ -172,11 +172,11 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 		name: "intercom",
 		label: "intercom",
 		description: [
-			"Steer, stop and inspect your background sub-agents. A finished run or batch wakes you by itself, so never `peek` healthy workers.",
-			"`peek` shows status. `result { to }` pages a settled run's report; `result { ref }` reads a saved report, also after a reload, and collects nothing. `results` lists saved reports across this session's branches. Run ids belong to this runtime: never guess an old run by id.",
-			"`conversations` lists this branch's saved worker conversations and whether `delegate { resume }` can continue them. `forget { to }` discards one with its retained worktree, unapplied changes included (archived reports remain); never forget work you still need.",
-			"`steer` sends one run a soft course-correction: it lands after the worker's running tools return (a child-process worker gets it as a follow-up), so it does not interrupt them. `stop` cancels a run.",
-			"A worker's question wakes you with its ask id, and `reply` answers it. `message` reads one message whole, delivered or still pending. `send` leaves a running worker a note (its handle is in `list`).",
+			"A finished run or batch wakes you by itself; never `peek` healthy workers. `send` leaves a running worker a note (its handle is in `list`). `stop` cancels a run.",
+			"steer waits for running tools and does not interrupt them; a child-process worker gets it as a follow-up.",
+			"Questions wake you; reply by askId. message reads a retained or pending message in full.",
+			"`result { to }` pages a settled run's report; never guess IDs from previous runtimes. results lists saved reports across branches. result { ref } reads without collecting, even after reload.",
+			"conversations lists saved workers and resume availability on this branch. forget { to } deletes transcript and retained worktree including unapplied edits, not reports; never discard needed work.",
 		].join(" "),
 		parameters: IntercomToolParams,
 		async execute(callId, params, _signal, _onUpdate, ctx) {

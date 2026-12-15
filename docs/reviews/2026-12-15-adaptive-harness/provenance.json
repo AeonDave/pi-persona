@@ -1,0 +1,356 @@
+{
+  "format": "persona-adaptive-harness/1",
+  "date": "2026-12-15",
+  "environment": {
+    "host": "Pi 1.10.0",
+    "os": "Windows",
+    "node": "22.23.5",
+    "npm": "12.2.3",
+    "tsx": "4.23.15",
+    "quickjs-wasi": "3.6.2",
+    "personaPackage": "1.21.2 + local changes",
+    "sdkEffort": "low",
+    "workerEngine": "inproc",
+    "mindOfflineOnly": "8393cf6f3880190e18fe89d12cbce8d54d2119d5"
+  },
+  "routes": {
+    "terra": {
+      "pin": "openai/gpt-6.1-terra",
+      "api": "openai-responses",
+      "rates": {
+        "input": 1,
+        "output": 5,
+        "cacheRead": 0.05,
+        "cacheWrite": 1.25,
+        "tiers": [
+          {
+            "inputTokensAbove": 272000,
+            "input": 2,
+            "output": 7.5,
+            "cacheRead": 0.1,
+            "cacheWrite": 2.5
+          }
+        ]
+      },
+      "compat": {
+        "supportsAdditionalTools": true,
+        "supportsToolSearch": true,
+        "supportsMidConvoSystemMessages": true,
+        "supportsMidConvoEffort": true
+      },
+      "effort": "low"
+    },
+    "ember": {
+      "pin": "openrouter/meta/muse-ember",
+      "api": "openai-completions",
+      "rates": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.004,
+        "cacheWrite": 0.125
+      },
+      "compat": {},
+      "effort": "low"
+    },
+    "opus": {
+      "pin": "claude-pro-max-native/claude-opus-5-5",
+      "api": "anthropic-messages",
+      "rates": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 5
+      },
+      "compat": {},
+      "effort": "low"
+    }
+  },
+  "labLogPrefixes": {
+    "bootstrap": "compact/test1",
+    "named": "compact/test2",
+    "engineering": "step3/trial",
+    "followup": "step3/follow"
+  },
+  "versions": {
+    "engineering": {
+      "base": "61d5dcf12f308a00a3000c47155b8b4f75fd0b4b",
+      "main": "3007ccd9bb76fd7dd65766fc0ba79961e7308d86",
+      "claudePlugin": "7f1b94d482540b674efbabbffc92424784de688d",
+      "manifestSHA256": "276d38892cce0b1ce2113da1d6d9a468b4bf42965b650a0494dadc88e384fe36",
+      "gitBlobs": {
+        "src/core/brief.ts": {
+          "candidate": "289b5a6937ef042d660e2c03bd1061508a5c3e03",
+          "control": "ac5eabf3b02bcb449a4710725aa809a0bd755d12"
+        },
+        "src/engine/inproc.ts": {
+          "candidate": "2e8fe45e461369f4e9bcef5afedc9cffd40f75a9",
+          "control": "2e8fe45e461369f4e9bcef5afedc9cffd40f75a9"
+        },
+        "src/extension.ts": {
+          "candidate": "65468fd46ced2464abee16df319c94654d0589b2",
+          "control": "843ad1b51f5d216d19c7f50a9949f5d6b366ca7e"
+        },
+        "src/extension/identity.ts": {
+          "candidate": "eceb25b903c2c6bad20a5b63b4e235f34cfc4ba2",
+          "control": "eceb25b903c2c6bad20a5b63b4e235f34cfc4ba2"
+        },
+        "src/tools/council.ts": {
+          "candidate": "5aa45af23c2ec3ff3b5a4e5947248ee739a2c684",
+          "control": "aef955f9162666daa3a9f18c79736dfa62725bcc"
+        },
+        "src/tools/delegate-tool.ts": {
+          "candidate": "ad4369c6f8739092396dd34ef2e787ae26ca0882",
+          "control": "ea9670a9815064e3d9eff4771e08e408fe8770d0"
+        },
+        "src/tools/flow.ts": {
+          "candidate": "e124815b5acc93c080406eaa54e5cf587d4e986f",
+          "control": "4b4dcf5b79b3f23c3937f84f842b2bcd41a8f4c6"
+        },
+        "src/tools/intercom-tool.ts": {
+          "candidate": "0cfab1588286bebf10e0a1217e4468f9cdfa3ae4",
+          "control": "215726926823c47ef0b696310ff55cd6191f6581"
+        },
+        "src/tools/monitor.ts": {
+          "candidate": "4cc6b01d47057b7e15a99af0edea8ff738aa1c23",
+          "control": "07796790f266ff290efb3a8e82cbe55cfb560c1a"
+        },
+        "src/tools/script.ts": {
+          "candidate": "164e69862df9738b18239ff6edd66e9ec9f96554",
+          "control": "11e22a48395567e3d266ebb56ec440ca44295c59"
+        },
+        "src/tools/timer.ts": {
+          "candidate": "9cf8343aa94f43c2296c340a45701a45b711cb1e",
+          "control": "9ea115dc70fc2dd7e50a8f1eb72c89c056fb8272"
+        }
+      }
+    },
+    "followup": {
+      "base": "61d5dcf12f308a00a3000c47155b8b4f75fd0b4b",
+      "main": "3007ccd9bb76fd7dd65766fc0ba79961e7308d86",
+      "claudePlugin": "7f1b94d482540b674efbabbffc92424784de688d",
+      "manifestSHA256": "61d8abb75cad90d4d8137ca5fd2cc412e0a8c8e5ee8ebe4a5eb413bf53b6903f",
+      "gitBlobs": {
+        "src/core/brief.ts": {
+          "candidate": "289b5a6937ef042d660e2c03bd1061508a5c3e03",
+          "control": "ac5eabf3b02bcb449a4710725aa809a0bd755d12"
+        },
+        "src/engine/inproc.ts": {
+          "candidate": "2e8fe45e461369f4e9bcef5afedc9cffd40f75a9",
+          "control": "2e8fe45e461369f4e9bcef5afedc9cffd40f75a9"
+        },
+        "src/extension.ts": {
+          "candidate": "65468fd46ced2464abee16df319c94654d0589b2",
+          "control": "843ad1b51f5d216d19c7f50a9949f5d6b366ca7e"
+        },
+        "src/extension/identity.ts": {
+          "candidate": "eceb25b903c2c6bad20a5b63b4e235f34cfc4ba2",
+          "control": "eceb25b903c2c6bad20a5b63b4e235f34cfc4ba2"
+        },
+        "src/extension/shared.ts": {
+          "candidate": "a68321417a320f93fcb6b3cb7b0368c1e29bb5b0",
+          "control": "323fbd31c1f63b242f887ac5b38a235e6f61913d"
+        },
+        "src/tools/council.ts": {
+          "candidate": "1795b4ae47f60f324092dc3586f2c57e8a56dd9e",
+          "control": "aef955f9162666daa3a9f18c79736dfa62725bcc"
+        },
+        "src/tools/delegate-tool.ts": {
+          "candidate": "4ce0203641a950cc90ccfc3ea2a05066ff05d404",
+          "control": "ea9670a9815064e3d9eff4771e08e408fe8770d0"
+        },
+        "src/tools/delegate.ts": {
+          "candidate": "3873604082f2e8c96137117a43ea785396910d7e",
+          "control": "86ed6bf18addf000cd226d7805c96922b081d615"
+        },
+        "src/tools/flow.ts": {
+          "candidate": "62b1c3498c2fd5cd09dd1dfc9c285f6cb486ede6",
+          "control": "4b4dcf5b79b3f23c3937f84f842b2bcd41a8f4c6"
+        },
+        "src/tools/intercom-tool.ts": {
+          "candidate": "0cfab1588286bebf10e0a1217e4468f9cdfa3ae4",
+          "control": "215726926823c47ef0b696310ff55cd6191f6581"
+        },
+        "src/tools/monitor.ts": {
+          "candidate": "8a449b138036d139c22985744b57c9f773694a95",
+          "control": "07796790f266ff290efb3a8e82cbe55cfb560c1a"
+        },
+        "src/tools/script.ts": {
+          "candidate": "0908206fc85b2e8750ff675ba57e38c1518fbafc",
+          "control": "11e22a48395567e3d266ebb56ec440ca44295c59"
+        },
+        "src/tools/timer.ts": {
+          "candidate": "1034bf6c6d1e727dd4897839956ad5107d81d3ed",
+          "control": "9ea115dc70fc2dd7e50a8f1eb72c89c056fb8272"
+        }
+      }
+    },
+    "final": {
+      "base": "61d5dcf12f308a00a3000c47155b8b4f75fd0b4b",
+      "main": "3007ccd9bb76fd7dd65766fc0ba79961e7308d86",
+      "claudePlugin": "7f1b94d482540b674efbabbffc92424784de688d",
+      "manifestSHA256": "6a80099a25174a9b518a30bf3411630497cc4d915759e46b725ff01072aace61",
+      "gitBlobs": {
+        "src/core/brief.ts": {
+          "candidate": "289b5a6937ef042d660e2c03bd1061508a5c3e03",
+          "control": "ac5eabf3b02bcb449a4710725aa809a0bd755d12"
+        },
+        "src/engine/inproc.ts": {
+          "candidate": "2e8fe45e461369f4e9bcef5afedc9cffd40f75a9",
+          "control": "2e8fe45e461369f4e9bcef5afedc9cffd40f75a9"
+        },
+        "src/extension.ts": {
+          "candidate": "65468fd46ced2464abee16df319c94654d0589b2",
+          "control": "843ad1b51f5d216d19c7f50a9949f5d6b366ca7e"
+        },
+        "src/extension/identity.ts": {
+          "candidate": "eceb25b903c2c6bad20a5b63b4e235f34cfc4ba2",
+          "control": "eceb25b903c2c6bad20a5b63b4e235f34cfc4ba2"
+        },
+        "src/extension/shared.ts": {
+          "candidate": "a68321417a320f93fcb6b3cb7b0368c1e29bb5b0",
+          "control": "323fbd31c1f63b242f887ac5b38a235e6f61913d"
+        },
+        "src/tools/council.ts": {
+          "candidate": "1795b4ae47f60f324092dc3586f2c57e8a56dd9e",
+          "control": "aef955f9162666daa3a9f18c79736dfa62725bcc"
+        },
+        "src/tools/delegate-tool.ts": {
+          "candidate": "4ce0203641a950cc90ccfc3ea2a05066ff05d404",
+          "control": "ea9670a9815064e3d9eff4771e08e408fe8770d0"
+        },
+        "src/tools/delegate.ts": {
+          "candidate": "3873604082f2e8c96137117a43ea785396910d7e",
+          "control": "86ed6bf18addf000cd226d7805c96922b081d615"
+        },
+        "src/tools/flow.ts": {
+          "candidate": "62b1c3498c2fd5cd09dd1dfc9c285f6cb486ede6",
+          "control": "4b4dcf5b79b3f23c3937f84f842b2bcd41a8f4c6"
+        },
+        "src/tools/intercom-tool.ts": {
+          "candidate": "53069093231b0d0c51f346ff3bae4406bebabb19",
+          "control": "215726926823c47ef0b696310ff55cd6191f6581"
+        },
+        "src/tools/monitor.ts": {
+          "candidate": "8a449b138036d139c22985744b57c9f773694a95",
+          "control": "07796790f266ff290efb3a8e82cbe55cfb560c1a"
+        },
+        "src/tools/script.ts": {
+          "candidate": "0908206fc85b2e8750ff675ba57e38c1518fbafc",
+          "control": "11e22a48395567e3d266ebb56ec440ca44295c59"
+        },
+        "src/tools/timer.ts": {
+          "candidate": "1034bf6c6d1e727dd4897839956ad5107d81d3ed",
+          "control": "9ea115dc70fc2dd7e50a8f1eb72c89c056fb8272"
+        }
+      }
+    },
+    "bootstrap": {
+      "inputSHA256": {
+        "src/engine/inproc.ts": "5e7780ddf5583fabc7dccba5453b19d0c384c69f59b4c75792ef445ae0bd3e94",
+        "src/core/brief.ts": "1d1e69666c4bdc62fdf67be79eb6eb8c63198539241790dd6f3fbce69bb1a0cb",
+        "src/extension.ts": "5de54ee9279a3c26e95f36eb351181f03588542467adf799e2787a8de86fe628",
+        "personas/dev.md": "99fed847b75fefaccc5f65254a35b07ad073ac65e4f5edeb9d8abad0e7c84944",
+        "scripts/lib/eval-workspace.ts": "9bf8d7b85e3281a967a3ca75839fdd7faccac9794bd00f0de78bafa41a6317d3",
+        "scripts/lib/persona-evals.ts": "b66d9d431066c3f17571e7dbc5a48987eec19c7ae8f4c0464fa163e9a84f8efa",
+        "lab/isolate.mjs": "c673c58cdddc688cdf18b4e7ecfdf81a0f9f82ec8237d838715c00e451d82324",
+        "lab/meter.mts": "cbeb008dc4dca43820653674996accb2ce7643d4138d0214c4d0202aad899030",
+        "lab/compact/live-protocol.md": "d1227c918576be983d988a46beacbb926dfe0d935afbd4383624e83ccaf29333",
+        "lab/compact/variant.mts": "d12a3dff2521a3b8dbe3abdcbccb653954abb64e5a3ebcda6113bb2c2e92dc17",
+        "lab/compact/paired.mts": "b4a782af54201dc9247098a05f005080a0ab458eaa8e4ab6d2175fa815790806"
+      }
+    },
+    "named": {
+      "inputSHA256": {
+        "src/engine/inproc.ts": "5e7780ddf5583fabc7dccba5453b19d0c384c69f59b4c75792ef445ae0bd3e94",
+        "src/core/brief.ts": "1d1e69666c4bdc62fdf67be79eb6eb8c63198539241790dd6f3fbce69bb1a0cb",
+        "src/extension.ts": "5de54ee9279a3c26e95f36eb351181f03588542467adf799e2787a8de86fe628",
+        "personas/dev.md": "99fed847b75fefaccc5f65254a35b07ad073ac65e4f5edeb9d8abad0e7c84944",
+        "scripts/lib/eval-workspace.ts": "9bf8d7b85e3281a967a3ca75839fdd7faccac9794bd00f0de78bafa41a6317d3",
+        "scripts/lib/persona-evals.ts": "b66d9d431066c3f17571e7dbc5a48987eec19c7ae8f4c0464fa163e9a84f8efa",
+        "lab/isolate.mjs": "c673c58cdddc688cdf18b4e7ecfdf81a0f9f82ec8237d838715c00e451d82324",
+        "lab/meter.mts": "cbeb008dc4dca43820653674996accb2ce7643d4138d0214c4d0202aad899030",
+        "lab/compact/live-protocol.md": "d1227c918576be983d988a46beacbb926dfe0d935afbd4383624e83ccaf29333",
+        "lab/compact/variant.mts": "d12a3dff2521a3b8dbe3abdcbccb653954abb64e5a3ebcda6113bb2c2e92dc17",
+        "lab/compact/paired.mts": "b4a782af54201dc9247098a05f005080a0ab458eaa8e4ab6d2175fa815790806",
+        "lab/compact/named-plan.md": "389cc8f4efa33da56402b6f232f10ff303efd9ac33875f1f9ec346d3ba777ff7",
+        "lab/compact/named.mts": "911e9e5b0ee8324eaf6a93797b8e4e6c93d67f240eceac0b658bf190572456d4",
+        "src/core/session-identity.ts": "3e0847955f635005d29918136c58eea0730917b9d4433572ef913532d6924d27"
+      }
+    }
+  },
+  "localSourceSHA256": {
+    "abpinneda.json": "966a460feece7adfc569a7fe42ae716b757a70d4749c6fa1887542092601771c",
+    "abpinnedb.json": "6d66b4cfaa900593bf2547785e0c03601ecc677f12c1ab5e1dbf642fd1454856",
+    "adaptive-empty-red.log": "67db9b8e7799b2690e925274db403dc201cb873543a794df46d7bd93411e176e",
+    "allowlistpinned.json": "4b9a5656d983df3ed85c030167ec26a8840a178c659d4d048171e86225d23c7a",
+    "compact/confirmed-rpc.json": "13e2f88d288773e85bde9795795250544208cdfa235a7a73dedb6952b42873c3",
+    "compact/confirmed.json": "410e3b75a00c9e11ae8602e85c31054560b6bfa90e99ad003c466c35dd20c746",
+    "compact/frozen1.txt": "e2422e538a7bf4fc7d6afa1f4ea21eef21d553aa74a71c5d4a5c7f4fe0289fa0",
+    "compact/frozen2.txt": "8c87371fede434b3adb8894ff050d12a52a765e1746b48ef6e9ee7582346d1e0",
+    "compact/live-protocol.md": "d1227c918576be983d988a46beacbb926dfe0d935afbd4383624e83ccaf29333",
+    "compact/named-plan.md": "389cc8f4efa33da56402b6f232f10ff303efd9ac33875f1f9ec346d3ba777ff7",
+    "compact/named.mts": "911e9e5b0ee8324eaf6a93797b8e4e6c93d67f240eceac0b658bf190572456d4",
+    "compact/paired.mts": "b4a782af54201dc9247098a05f005080a0ab458eaa8e4ab6d2175fa815790806",
+    "compact/reconcile.py": "60080719fcd12da88c6f6c6c8f1edd6aca533018fcbc1ca5a0527f2d3082b351",
+    "compact/test1-ember.jsonl": "d30e2ba015a9656c53415985017e2d48aa0ae8ae2ed3d8d62c3737cabe241f80",
+    "compact/test1-opus.jsonl": "36e4f789c3940a2d61e6361413e6dbd5d02a9b29e6a5ff63f8c2c4e3b0cc872a",
+    "compact/test1-terra.jsonl": "5efe303da2ec870a35d81ea0d49f33cf1ce50bda84e4cc2f9c860b28938cd6c0",
+    "compact/test2-ember.jsonl": "bfd7eade142e1cec2055e3fe27502dc1d2503885987ff3d7c2002ae33c182f58",
+    "compact/test2-opus.jsonl": "6620e5a20483df78ff911f73f2eb32fbedec8cf8476860bd267cc3b7d521e4a5",
+    "compact/test2-terra.jsonl": "0bcd4fad94576a4bcd9b10982619cfd433e8de7af2ebd092888f8caf0bba8f87",
+    "compact/variant.mts": "d12a3dff2521a3b8dbe3abdcbccb653954abb64e5a3ebcda6113bb2c2e92dc17",
+    "hybrid-policy-red.log": "f2cd5b739e1ca77ebb38153869808301166f428c3b09a72a77006f21037e2497",
+    "late-hook-red.log": "7b6e21fcb94b7eace49b4cd5fdeea21cebff31e7358ccb2e73baec628ebcf844",
+    "matrix.mts": "0c934a818ae4c9d0859be8d2daf389670eb0d825e8a5429d2a4c4815050ead14",
+    "matrixpinneda.json": "636a180a1141c71b8c77393e5f9f66931d702cc735fe23b6a00022fefce4ddae",
+    "matrixpinnedb.json": "f28047a698a71ef58fb973f52ad3833f7a3a42a65de9f42b9935b1a65967f909",
+    "meter.mts": "cbeb008dc4dca43820653674996accb2ce7643d4138d0214c4d0202aad899030",
+    "name-loop-red.log": "6f023a12dce47511012685577c46a92a62000863f6e50c6dad4a86dfc9b4d009",
+    "nativepinneda.json": "49171e2c1449fc1fa1fee930e1677ce9c29a7f42723c2d189319699f5c037c6b",
+    "nativepinnedb.json": "1e00e5678a9a497c31b09c183066b6fd441584a9cd17aa8d01618454adebb3dd",
+    "preflight-red.log": "d12aa4c0d24a0636cf04dceb9215c5ca5fdfaa4bef361c0de025b2d1ab609033",
+    "protocol.md": "612d5d07dc584c15d1c365a94ee100bce3b6aed62e22a80bd326c4e652fe24ba",
+    "recovery-copy-red.log": "420e747d7e1d2e149c6e989ae2d5b8ce3805b5ed710f97d8a06e25ec337b7617",
+    "regression-red.log": "9b35d923b381585b190e251d9bb02053293363ed8c89864dfa08d182585c4e5b",
+    "review-red.log": "f62927d31ecb517475734719e737addecd62f0ca1552af0f66838d84681921ba",
+    "rpc.mts": "19ca32378ed810bf1686ec54a7aec44056e0326ef6edab8968c5c9a07a6b1cf7",
+    "rpcpinneda.json": "7c50cc9828abcd3dea3a7d54428d00ba1f815e8171a68a59822b4d32c4481d52",
+    "rpcpinnedb.json": "94419d9461eca3e28fa317ca29d8e5ab8945c27384fcd328b9500d87fb44010e",
+    "run-gate4/sha256-after.txt": "a69606bc1b067afeb521ad17c3180e0e8268cac9e9ed0701c63f4fed38cb4758",
+    "score.py": "7076e89ebbb1e2f1350454d9452c663c0c5ccdc2ed9f82cf8105080de5577406",
+    "session.mts": "20238bc1f6455ca66268352b475b425ea959d4c7d5caac37e970a2710fa121cb",
+    "step3/audit.mts": "f7f2179723665d8aa190c7120ed2a2f8a40f8041583a127272cde8d2f99c7055",
+    "step3/cases.json": "54bd556843fa4f147a63e52bd9fb099376d59438110b518dfe68fa941b31c028",
+    "step3/drive-ship-check.log": "4097b74a5e7b847615c1aaa97c09095b0275a119ef07eba437ec18b57a7d4a7e",
+    "step3/extra.log": "752e857ae3fef5a3b4a43b2b9da92343454850035a14982b449d8ab6dca336b0",
+    "step3/extra.mts": "ececa2d91d84ea984b6b262c1d9ccab9a9955e5a71cd1c72cfdd43a6ba38fb9b",
+    "step3/final-activation.json": "1532ee613dba0fb43f86f75e4b0cd6abd82784958b742ec45e4a7a297b38df6f",
+    "step3/final-compare.mts": "4f91956aad212f8a1f464397267d9d1bbb8b2c863d6bca15a837932608de96d0",
+    "step3/final-rpc.json": "eea7d78e2e873d5726dc3444f07bf1db3af120fc114173b6fb1ad7fed9ff82a0",
+    "step3/final-session.mts": "e458d7f2e22f7a5291d878f8c73df807bfc05c80167066931f3885a95f06d489",
+    "step3/follow-ember.jsonl": "20408bdb7b2afbf0632fc6403a5ac570a79a2b9d1425b8d9c3e3433086479d11",
+    "step3/follow-opus.jsonl": "491079ee1021284b9952fe2f0f13cb9e7badf9feadd0003d2949d4a7254410e5",
+    "step3/follow-terra.jsonl": "bde98d608ec7f721fa60b5c655e859fdd3e2f9d989a3f1075cc6a64df0225de0",
+    "step3/followup-inputs.txt": "37c10323847c88eb12c3b75e6c1faa215fda1a0b5e8b1d55f028810024f4d663",
+    "step3/followup.md": "a0828f9d8db50ccff65ce461d5ffb7088581143461f57faa2b6056343d52bf39",
+    "step3/followup.mts": "f1ae46ea72b8ad563b2b7bde17d7034c5578b9c4f07c8ecdace6a64a01924d7b",
+    "step3/gate4-activation.json": "9a07b0c9770cdc6aaa5a1138f37642976b775c4da6cb622ddd983bb903f53193",
+    "step3/gate4-final-compare.json": "25901d72fc1de7532a475a5bae719166e229b6419ff71d628019f70cd55548ef",
+    "step3/gate4-rpc.json": "45700bbceddf47026c2a01ee69ef57e35ce5b4a2805c2c75d757e477e86ea315",
+    "step3/integrated-compare.json": "a9f40086d96578504e5d2d062c3468a870b36c9a5ad699e5e8d8f195b55ad3d3",
+    "step3/new-inventory.json": "fb48f7843b34f82a59e637beb297f525891c40658591dbb6b486e2acd49780d5",
+    "step3/pack-last.json": "98c1df714f6a194556ac46fafad339977cc94002063eafe2227908286abf6d12",
+    "step3/paired.mts": "b7e7242dadcfd89cb004db2a0f939fb0df0094b35c9c5d3f071f710ad8cf3511",
+    "step3/plan.md": "4dfa1f1406386e501eb0a910484ddea191c6419fa5fc37b3551b481406c43a51",
+    "step3/ready-activation.json": "b366c2591282b35ffb3a9b51c3a4b6e7527a674daf99e5cf2c525a5d06e8c2c7",
+    "step3/ready-compare.json": "8df8e2261f1c2e64cb8c5aaa8f615164fc3670d9a73ca332e6b658eb56ba0682",
+    "step3/ready-rpc.json": "20abdcc58135161519d895a99675b1449fa29b6fafddb8c8933cdf965564d473",
+    "step3/trial-ember.jsonl": "724c4a69cb2482177d4199d98d8f24fbd115ca4004a14640bcd07ae76f9f6912",
+    "step3/trial-opus.jsonl": "997b15918a2b8d74701454bd94c2b3ce1867b5f424b94b69eda4c1ce55ea80f2",
+    "step3/trial-terra.jsonl": "cea24142d551bc9bd05cf30c8c0e9c5ebeb00778050d0266bfea52e78ad0bcf1",
+    "step3/variant.mts": "28883877bc11bc26a27950c808df492df9cac7b4a495f5b024ca000bd67d8713",
+    "stop-red.log": "4696c6cdc1cf545b5cb89eeab60f4ec5f9eab2453339e6d92c00fa5e8d6266d7",
+    "summary-pinneda.json": "e82465f81c7175e7857f142500c101b868ce0bcf3dadf375edf41423dcf955e7",
+    "verify.ps1": "85b81444c946a599fbeab148a909e1e6ba36507b3b805cee836942534d9a6bf4"
+  }
+}

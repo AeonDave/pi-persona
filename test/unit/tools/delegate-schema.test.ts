@@ -54,6 +54,7 @@ test("a worker field is described once: batch entries take the top-level meaning
 	for (const field of Object.keys(entry)) assert.ok(properties[field]?.description, `${field} is described at the top level`);
 	assert.ok(Object.values(entry.brief!.properties!).every((part) => part.description === undefined));
 	assert.match(properties.tasks.description!, /top-level fields of the same names, applied to that worker only/);
+	assert.match(properties.outputContract!.description!, /omit.*persona.*default.*free-form/i);
 });
 
 test("single and batch workers advertise the effective idle window and how to size a quiet tool call", () => {

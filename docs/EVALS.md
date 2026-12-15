@@ -51,6 +51,89 @@ extra context, not a reason to route all tasks one way. No workers ran in either
 
 Three cases with fixed ordering and one sample per arm are a pipeline and scoring check, not a benchmark or evidence that Persona is better. The constrained format penalizes otherwise reasonable prose; the live comparison measures this particular Persona configuration, not all personas. Order, provider variance, and provider caching can affect results. Bump the fixture ID when the source packets, question, answer contract, or ground truth change.
 
+## Adaptive harness screen
+
+[Research notebook, fixtures, trial records and offline checker](reviews/2026-12-15-adaptive-harness/README.md)
+cover the pilot, rejected variants, interrupted runs and final SDK measurements.
+
+**2026-12-15 · unreleased candidate.** Keep first-call access to working tools. The
+[compact declarations](REFERENCE.md#fixed-context-cost) reduce prompt size; don't claim
+lower spend or require an activation call. Pi's SDK can omit declarations when no agents
+are installed, then show them on the first request after seed. The offline regression
+[exercises both transitions](../test/integration/adaptive-loadout.test.ts), a Flow read,
+Intercom history and an operator-disabled tool.
+
+We compared Dev at `61d5dcf1`, compact Dev with availability-based guidance, and that
+candidate with a one-shot loader for council and three wake tools. Each arm used the same
+worker cancellation and identity fixes. The loader kept delegate and Intercom active.
+These were isolated development experiments, not additional modes of the eval CLI.
+The live screen predates final wording corrections for contract defaults, authorization
+and wake delivery, and the change to serialize overlapping fixes in the Flow example.
+
+Two synthetic problems from a separate author produced three tasks: replace a shallow
+preferences merge (12 hidden cases including input preservation), then assess four code
+review claims with either one delegate or a two-member fanout. The latter two share the
+same problem and key. Each task required reading both files. The model saw normal tool
+declarations, but only the specified reads, worker launches and experimental loader
+were admitted. Sessions started named. We rotated arm order, requested low effort and
+counted all attempts, including the tool-free workers. One attempt per cell. Worker
+requests contained both files, but we did not independently grade each worker's
+reasoning or whether the handoff carried every requirement. A separate replay of
+all nine functions checked fresh object identity and nested aliasing on an extra
+input. It found no aliases there; it did not change the original scores.
+
+| Arm | Accepted / 9 | SDK requests | Total tokens | Catalog USD / accepted result |
+|---|---:|---:|---:|---:|
+| Previous Dev | 8 | 36 | 376,782 | 0.03675 |
+| Compact + availability | 8 | 36 | 350,627 | 0.03737 |
+| Additional loader | 7 | 39 | 324,830 | 0.04995 |
+
+On the eight matched successes, compact used 326,719 vs 350,867 tokens (6.9% fewer)
+but only three estimates were lower. Initial cache reads differed: for example, on
+`openai/gpt-6.1-terra` the previous arm read 6,144 tokens on each first call, compact
+none. Neither that difference nor cost is attributable to prompt length alone.
+`claude-pro-max-native/claude-opus-5-5` passed all nine cells. `openrouter/meta/muse-ember`
+missed the same two nested deletion cases in all arms. Its loader-panel answer was right
+but council failed; it was not accepted. This does not isolate a causal loader effect.
+The loader required an extra tool action for each panel; batching meant this did not
+always require an extra model request. Prices value subscription traffic at catalog
+rates, not an invoice. This small screen does not establish quality equivalence or test
+every capability. The archived data support an offline scoring and
+accounting replay, not an exact rerun of hosted inference.
+
+**Follow-up, separate from the table.** After the Flow and wake corrections, two new
+three-turn cases required a read, a reviewer given the exact source and rule, then a
+new verdict after a rule change. Terra and Opus completed both cases in both arms.
+On Ember the fixture rejected a compact-arm delegate call before launch, even though
+the supervisor returned the correct verdict. The log did not retain the offending
+field. Previous Dev passed that case, then hit an error without usage on the next one.
+We stopped that route without retrying; one compact cell remains unrun. Both live
+screens precede restoration of the explicit Intercom handle hint.
+
+## Clock and worker definitions
+
+**Close-out · 2026-12-15 · development only.** Keep the compact declarations and
+the named worker catalog. A `role` specializes an existing worker; it is not an
+authorization or a replacement for a saved identity. The
+[second notebook](reviews/2026-12-15-clock-and-roles/README.md) includes the
+instrumented Ember repeat, the role comparison, full accounting and offline checks.
+
+- **Clock:** keep only the original session start in the system section. Across
+  ten pairs per model, crossing the 15-minute boundary no longer patched the
+  prefix. All 40 two-call sessions passed. On pairs with equal initial cache-read
+  counts, estimated **two-call** cost fell 1.28% on Sol (10 pairs) and 43.15% on
+  Sonnet (9 pairs). We set the header close to the boundary, not the provider
+  clock. These are not typical savings for a coding session.
+- **Workers:** 36 launches, none refused. On the three common cases across three
+  routes, the specialist, operator with generated role and single neutral worker
+  with generated role passed 3/9, 4/9 and 5/9 full exact-output checks. The neutral
+  profile retained only one of seven teams without reconfiguration. One case was
+  excluded across all arms because of scoring and input-domain defects. The dynamic
+  arms are viable for individual tasks, not proven equivalent replacements.
+- **Ember:** both arms completed both original cases under the instrumented guard.
+  The earlier refusal is not reproducible from its retained metadata; the new
+  results do not replace it. No general cost or quality advantage is established.
+
 ## Should we pay for a second review?
 
 **Decision: no default recheck or suggestion.** On eight new policy cases, a

@@ -44,6 +44,7 @@ test("an explicit method request takes precedence over routine council sizing", 
 	assert.doesNotMatch(description, /before any significant choice/i);
 	assert.match(description, /method the user asks for, even on a small task/i);
 	assert.match(description, /otherwise convene when a method adds value/i);
+	assert.match(description, /evaluate the ruling.*only.*authoriz/i, "even a winning diff confers no authority to apply it");
 });
 
 test("a profile's panel needs only its question; found items and known items have distinct routes", () => {

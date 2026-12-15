@@ -538,6 +538,8 @@ export function unknownAgentError(requested: string[], installed: string[]): str
 	);
 }
 
+export const OUTPUT_CONTRACT_HINT = "Omit to use the persona default, or free-form if none. Specify requiredArtifacts.";
+
 /** Pre-spawn contract validation (same all-or-nothing rule as `unknownAgentError`): a spec that
  *  names an output contract that is not installed is rejected before ANY leg spawns, with the
  *  installed names so the caller can self-correct — and never counts as a ledger strike. */
@@ -547,6 +549,6 @@ export function unknownContractError(requested: Array<string | undefined>, insta
 	if (unknown.length === 0) return undefined;
 	return (
 		`delegate: unknown output contract(s) ${quoted(unknown)} — nothing was spawned. Installed contracts: ${cappedList(installed, 16)}. ` +
-		"`outputContract` takes a contract NAME; omit it for free-form output and describe the report shape in `requiredArtifacts`."
+		"`outputContract` takes a contract NAME. " + OUTPUT_CONTRACT_HINT
 	);
 }

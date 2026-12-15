@@ -1,0 +1,1781 @@
+{
+  "batches": {
+    "pinned": [
+      {
+        "source": "matrixpinneda.json",
+        "sessions": 33,
+        "requests": 428,
+        "workerRequests": 42
+      },
+      {
+        "source": "rpcpinneda.json",
+        "sessions": 4,
+        "requests": 55,
+        "workerRequests": 8
+      },
+      {
+        "source": "nativepinneda.json",
+        "sessions": 3,
+        "requests": 23,
+        "workerRequests": 2
+      },
+      {
+        "source": "abpinneda.json",
+        "sessions": 8,
+        "requests": 89,
+        "workerRequests": 9
+      },
+      {
+        "source": "matrixpinnedb.json",
+        "sessions": 33,
+        "requests": 428,
+        "workerRequests": 42
+      },
+      {
+        "source": "rpcpinnedb.json",
+        "sessions": 4,
+        "requests": 55,
+        "workerRequests": 8
+      },
+      {
+        "source": "nativepinnedb.json",
+        "sessions": 3,
+        "requests": 23,
+        "workerRequests": 2
+      },
+      {
+        "source": "abpinnedb.json",
+        "sessions": 8,
+        "requests": 89,
+        "workerRequests": 9
+      }
+    ],
+    "allowlist": [
+      {
+        "source": "allowlistpinned.json",
+        "sessions": 4,
+        "requests": 25,
+        "workerRequests": 3
+      }
+    ],
+    "compact": [
+      {
+        "source": "compact/confirmed.json",
+        "sessions": 16,
+        "requests": 492,
+        "workerRequests": 84
+      },
+      {
+        "source": "compact/confirmed-rpc.json",
+        "sessions": 8,
+        "requests": 96,
+        "workerRequests": 8
+      }
+    ],
+    "engineering": [
+      {
+        "source": "step3/ready-compare.json",
+        "sessions": 12,
+        "requests": 369,
+        "workerRequests": 63
+      },
+      {
+        "source": "step3/ready-activation.json",
+        "sessions": 14,
+        "requests": 225,
+        "workerRequests": 15
+      },
+      {
+        "source": "step3/ready-rpc.json",
+        "sessions": 8,
+        "requests": 96,
+        "workerRequests": 8
+      }
+    ],
+    "followup": [
+      {
+        "source": "step3/integrated-compare.json",
+        "sessions": 12,
+        "requests": 369,
+        "workerRequests": 63
+      },
+      {
+        "source": "step3/final-activation.json",
+        "sessions": 14,
+        "requests": 225,
+        "workerRequests": 15
+      },
+      {
+        "source": "step3/final-rpc.json",
+        "sessions": 8,
+        "requests": 96,
+        "workerRequests": 8
+      }
+    ],
+    "final": [
+      {
+        "source": "step3/gate4-final-compare.json",
+        "sessions": 12,
+        "requests": 369,
+        "workerRequests": 63
+      },
+      {
+        "source": "step3/gate4-activation.json",
+        "sessions": 14,
+        "requests": 225,
+        "workerRequests": 15
+      },
+      {
+        "source": "step3/gate4-rpc.json",
+        "sessions": 8,
+        "requests": 96,
+        "workerRequests": 8
+      }
+    ]
+  },
+  "pinned": [
+    {
+      "profiles": {
+        "pi": [
+          2398,
+          2969,
+          4
+        ],
+        "empty": [
+          4896,
+          31808,
+          19
+        ],
+        "dev": [
+          14537,
+          31808,
+          19
+        ],
+        "skills": [
+          20310,
+          31808,
+          19
+        ],
+        "mind": [
+          16690,
+          41260,
+          21
+        ],
+        "exocom": [
+          15051,
+          42753,
+          31
+        ],
+        "mcp-direct": [
+          14537,
+          34044,
+          31
+        ],
+        "mcp-deferred": [
+          14799,
+          32424,
+          20
+        ]
+      },
+      "sequence": {
+        "late": {
+          "dev": {
+            "calls": 17,
+            "first": 46345,
+            "briefAtDecision": "system",
+            "worker": 4101,
+            "incremental": 816590,
+            "incrementalChanges": 0,
+            "additive": 816590,
+            "additiveChanges": 0,
+            "rebased": 816590,
+            "rebasedChanges": 0,
+            "returnedChars": 0,
+            "deltaPct": 0.0
+          },
+          "trim": {
+            "calls": 17,
+            "first": 46241,
+            "briefAtDecision": "system",
+            "worker": 4101,
+            "incremental": 814822,
+            "incrementalChanges": 0,
+            "additive": 814822,
+            "additiveChanges": 0,
+            "rebased": 814822,
+            "rebasedChanges": 0,
+            "returnedChars": 0,
+            "deltaPct": -0.22
+          },
+          "schema": {
+            "calls": 17,
+            "first": 45724,
+            "briefAtDecision": "system",
+            "worker": 4101,
+            "incremental": 806033,
+            "incrementalChanges": 0,
+            "additive": 806033,
+            "additiveChanges": 0,
+            "rebased": 806033,
+            "rebasedChanges": 0,
+            "returnedChars": 0,
+            "deltaPct": -1.29
+          },
+          "loader": {
+            "calls": 18,
+            "first": 26997,
+            "briefAtDecision": "absent",
+            "worker": 4101,
+            "incremental": 560354,
+            "incrementalChanges": 0,
+            "additive": 560354,
+            "additiveChanges": 0,
+            "rebased": 560241,
+            "rebasedChanges": 2,
+            "returnedChars": 78,
+            "deltaPct": -31.38
+          },
+          "hide": {
+            "calls": 18,
+            "first": 35049,
+            "briefAtDecision": "system",
+            "worker": 4101,
+            "incremental": 697125,
+            "incrementalChanges": 1,
+            "additive": 697125,
+            "additiveChanges": 1,
+            "rebased": 697125,
+            "rebasedChanges": 1,
+            "returnedChars": 78,
+            "deltaPct": -14.63
+          },
+          "bridge": {
+            "calls": 18,
+            "first": 26997,
+            "briefAtDecision": "tool",
+            "worker": 4101,
+            "incremental": 584309,
+            "incrementalChanges": 1,
+            "additive": 584309,
+            "additiveChanges": 1,
+            "rebased": 584199,
+            "rebasedChanges": 2,
+            "returnedChars": 23934,
+            "deltaPct": -28.45
+          }
+        },
+        "early": {
+          "dev": {
+            "calls": 17,
+            "first": 46345,
+            "briefAtDecision": "system",
+            "worker": 4101,
+            "incremental": 826223,
+            "incrementalChanges": 0,
+            "additive": 826223,
+            "additiveChanges": 0,
+            "rebased": 826223,
+            "rebasedChanges": 0,
+            "returnedChars": 0,
+            "deltaPct": 0.0
+          },
+          "trim": {
+            "calls": 17,
+            "first": 46241,
+            "briefAtDecision": "system",
+            "worker": 4101,
+            "incremental": 824455,
+            "incrementalChanges": 0,
+            "additive": 824455,
+            "additiveChanges": 0,
+            "rebased": 824455,
+            "rebasedChanges": 0,
+            "returnedChars": 0,
+            "deltaPct": -0.21
+          },
+          "schema": {
+            "calls": 17,
+            "first": 45724,
+            "briefAtDecision": "system",
+            "worker": 4101,
+            "incremental": 815666,
+            "incrementalChanges": 0,
+            "additive": 815666,
+            "additiveChanges": 0,
+            "rebased": 815666,
+            "rebasedChanges": 0,
+            "returnedChars": 0,
+            "deltaPct": -1.28
+          },
+          "loader": {
+            "calls": 18,
+            "first": 26997,
+            "briefAtDecision": "absent",
+            "worker": 4101,
+            "incremental": 805250,
+            "incrementalChanges": 0,
+            "additive": 805250,
+            "additiveChanges": 0,
+            "rebased": 803805,
+            "rebasedChanges": 2,
+            "returnedChars": 390,
+            "deltaPct": -2.54
+          },
+          "hide": {
+            "calls": 18,
+            "first": 35049,
+            "briefAtDecision": "system",
+            "worker": 4101,
+            "incremental": 844065,
+            "incrementalChanges": 1,
+            "additive": 844065,
+            "additiveChanges": 1,
+            "rebased": 844065,
+            "rebasedChanges": 1,
+            "returnedChars": 390,
+            "deltaPct": 2.16
+          },
+          "bridge": {
+            "calls": 18,
+            "first": 26997,
+            "briefAtDecision": "tool",
+            "worker": 4101,
+            "incremental": 925025,
+            "incrementalChanges": 1,
+            "additive": 925025,
+            "additiveChanges": 1,
+            "rebased": 923595,
+            "rebasedChanges": 2,
+            "returnedChars": 119670,
+            "deltaPct": 11.96
+          }
+        },
+        "unnamed": {
+          "dev": {
+            "calls": 15,
+            "first": 46345,
+            "briefAtDecision": "system",
+            "worker": 4101,
+            "incremental": 725333,
+            "incrementalChanges": 0,
+            "additive": 725333,
+            "additiveChanges": 0,
+            "rebased": 725333,
+            "rebasedChanges": 0,
+            "returnedChars": 0,
+            "deltaPct": 0.0
+          },
+          "loader": {
+            "calls": 16,
+            "first": 26997,
+            "briefAtDecision": "absent",
+            "worker": 4101,
+            "incremental": 507839,
+            "incrementalChanges": 2,
+            "additive": 507839,
+            "additiveChanges": 2,
+            "rebased": 507839,
+            "rebasedChanges": 2,
+            "returnedChars": 78,
+            "deltaPct": -29.99
+          },
+          "bridge": {
+            "calls": 16,
+            "first": 26997,
+            "briefAtDecision": "tool",
+            "worker": 4101,
+            "incremental": 531797,
+            "incrementalChanges": 2,
+            "additive": 531797,
+            "additiveChanges": 2,
+            "rebased": 531797,
+            "rebasedChanges": 2,
+            "returnedChars": 23934,
+            "deltaPct": -26.68
+          }
+        }
+      },
+      "requests": 506,
+      "workers": 52
+    },
+    {
+      "profiles": {
+        "pi": [
+          2398,
+          2969,
+          4
+        ],
+        "empty": [
+          4896,
+          31808,
+          19
+        ],
+        "dev": [
+          14537,
+          31808,
+          19
+        ],
+        "skills": [
+          20310,
+          31808,
+          19
+        ],
+        "mind": [
+          16690,
+          41260,
+          21
+        ],
+        "exocom": [
+          15051,
+          42753,
+          31
+        ],
+        "mcp-direct": [
+          14537,
+          34044,
+          31
+        ],
+        "mcp-deferred": [
+          14799,
+          32424,
+          20
+        ]
+      },
+      "sequence": {
+        "late": {
+          "dev": {
+            "calls": 17,
+            "first": 46345,
+            "briefAtDecision": "system",
+            "worker": 4101,
+            "incremental": 816590,
+            "incrementalChanges": 0,
+            "additive": 816590,
+            "additiveChanges": 0,
+            "rebased": 816590,
+            "rebasedChanges": 0,
+            "returnedChars": 0,
+            "deltaPct": 0.0
+          },
+          "trim": {
+            "calls": 17,
+            "first": 46241,
+            "briefAtDecision": "system",
+            "worker": 4101,
+            "incremental": 814822,
+            "incrementalChanges": 0,
+            "additive": 814822,
+            "additiveChanges": 0,
+            "rebased": 814822,
+            "rebasedChanges": 0,
+            "returnedChars": 0,
+            "deltaPct": -0.22
+          },
+          "schema": {
+            "calls": 17,
+            "first": 45724,
+            "briefAtDecision": "system",
+            "worker": 4101,
+            "incremental": 806033,
+            "incrementalChanges": 0,
+            "additive": 806033,
+            "additiveChanges": 0,
+            "rebased": 806033,
+            "rebasedChanges": 0,
+            "returnedChars": 0,
+            "deltaPct": -1.29
+          },
+          "loader": {
+            "calls": 18,
+            "first": 26997,
+            "briefAtDecision": "absent",
+            "worker": 4101,
+            "incremental": 560354,
+            "incrementalChanges": 0,
+            "additive": 560354,
+            "additiveChanges": 0,
+            "rebased": 560241,
+            "rebasedChanges": 2,
+            "returnedChars": 78,
+            "deltaPct": -31.38
+          },
+          "hide": {
+            "calls": 18,
+            "first": 35049,
+            "briefAtDecision": "system",
+            "worker": 4101,
+            "incremental": 697125,
+            "incrementalChanges": 1,
+            "additive": 697125,
+            "additiveChanges": 1,
+            "rebased": 697125,
+            "rebasedChanges": 1,
+            "returnedChars": 78,
+            "deltaPct": -14.63
+          },
+          "bridge": {
+            "calls": 18,
+            "first": 26997,
+            "briefAtDecision": "tool",
+            "worker": 4101,
+            "incremental": 584309,
+            "incrementalChanges": 1,
+            "additive": 584309,
+            "additiveChanges": 1,
+            "rebased": 584199,
+            "rebasedChanges": 2,
+            "returnedChars": 23934,
+            "deltaPct": -28.45
+          }
+        },
+        "early": {
+          "dev": {
+            "calls": 17,
+            "first": 46345,
+            "briefAtDecision": "system",
+            "worker": 4101,
+            "incremental": 826223,
+            "incrementalChanges": 0,
+            "additive": 826223,
+            "additiveChanges": 0,
+            "rebased": 826223,
+            "rebasedChanges": 0,
+            "returnedChars": 0,
+            "deltaPct": 0.0
+          },
+          "trim": {
+            "calls": 17,
+            "first": 46241,
+            "briefAtDecision": "system",
+            "worker": 4101,
+            "incremental": 824455,
+            "incrementalChanges": 0,
+            "additive": 824455,
+            "additiveChanges": 0,
+            "rebased": 824455,
+            "rebasedChanges": 0,
+            "returnedChars": 0,
+            "deltaPct": -0.21
+          },
+          "schema": {
+            "calls": 17,
+            "first": 45724,
+            "briefAtDecision": "system",
+            "worker": 4101,
+            "incremental": 815666,
+            "incrementalChanges": 0,
+            "additive": 815666,
+            "additiveChanges": 0,
+            "rebased": 815666,
+            "rebasedChanges": 0,
+            "returnedChars": 0,
+            "deltaPct": -1.28
+          },
+          "loader": {
+            "calls": 18,
+            "first": 26997,
+            "briefAtDecision": "absent",
+            "worker": 4101,
+            "incremental": 805250,
+            "incrementalChanges": 0,
+            "additive": 805250,
+            "additiveChanges": 0,
+            "rebased": 803805,
+            "rebasedChanges": 2,
+            "returnedChars": 390,
+            "deltaPct": -2.54
+          },
+          "hide": {
+            "calls": 18,
+            "first": 35049,
+            "briefAtDecision": "system",
+            "worker": 4101,
+            "incremental": 844065,
+            "incrementalChanges": 1,
+            "additive": 844065,
+            "additiveChanges": 1,
+            "rebased": 844065,
+            "rebasedChanges": 1,
+            "returnedChars": 390,
+            "deltaPct": 2.16
+          },
+          "bridge": {
+            "calls": 18,
+            "first": 26997,
+            "briefAtDecision": "tool",
+            "worker": 4101,
+            "incremental": 925025,
+            "incrementalChanges": 1,
+            "additive": 925025,
+            "additiveChanges": 1,
+            "rebased": 923595,
+            "rebasedChanges": 2,
+            "returnedChars": 119670,
+            "deltaPct": 11.96
+          }
+        },
+        "unnamed": {
+          "dev": {
+            "calls": 15,
+            "first": 46345,
+            "briefAtDecision": "system",
+            "worker": 4101,
+            "incremental": 725333,
+            "incrementalChanges": 0,
+            "additive": 725333,
+            "additiveChanges": 0,
+            "rebased": 725333,
+            "rebasedChanges": 0,
+            "returnedChars": 0,
+            "deltaPct": 0.0
+          },
+          "loader": {
+            "calls": 16,
+            "first": 26997,
+            "briefAtDecision": "absent",
+            "worker": 4101,
+            "incremental": 507839,
+            "incrementalChanges": 2,
+            "additive": 507839,
+            "additiveChanges": 2,
+            "rebased": 507839,
+            "rebasedChanges": 2,
+            "returnedChars": 78,
+            "deltaPct": -29.99
+          },
+          "bridge": {
+            "calls": 16,
+            "first": 26997,
+            "briefAtDecision": "tool",
+            "worker": 4101,
+            "incremental": 531797,
+            "incrementalChanges": 2,
+            "additive": 531797,
+            "additiveChanges": 2,
+            "rebased": 531797,
+            "rebasedChanges": 2,
+            "returnedChars": 23934,
+            "deltaPct": -26.68
+          }
+        }
+      },
+      "requests": 506,
+      "workers": 52
+    }
+  ],
+  "abortComparison": [
+    [
+      {
+        "arm": "dev",
+        "persist": false,
+        "steer": false,
+        "experiment": false,
+        "postStop": 0,
+        "stopAccepted": true,
+        "signalAborted": true,
+        "wakes": 1
+      },
+      {
+        "arm": "dev",
+        "persist": false,
+        "steer": false,
+        "experiment": true,
+        "postStop": 0,
+        "stopAccepted": true,
+        "signalAborted": true,
+        "wakes": 1
+      },
+      {
+        "arm": "dev",
+        "persist": false,
+        "steer": true,
+        "experiment": false,
+        "postStop": 1,
+        "steerAccepted": true,
+        "containsSteer": false,
+        "containsTask": true,
+        "postStopRoles": [
+          "system",
+          "user"
+        ],
+        "dispatchedAfterAbort": true,
+        "freshSignal": true,
+        "stopAccepted": true,
+        "signalAborted": true,
+        "wakes": 1
+      },
+      {
+        "arm": "dev",
+        "persist": false,
+        "steer": true,
+        "experiment": true,
+        "postStop": 0,
+        "steerAccepted": true,
+        "stopAccepted": true,
+        "signalAborted": true,
+        "wakes": 1
+      },
+      {
+        "arm": "dev",
+        "persist": true,
+        "steer": false,
+        "experiment": false,
+        "postStop": 0,
+        "stopAccepted": true,
+        "signalAborted": true,
+        "wakes": 1
+      },
+      {
+        "arm": "dev",
+        "persist": true,
+        "steer": false,
+        "experiment": true,
+        "postStop": 0,
+        "stopAccepted": true,
+        "signalAborted": true,
+        "wakes": 1
+      },
+      {
+        "arm": "dev",
+        "persist": true,
+        "steer": true,
+        "experiment": false,
+        "postStop": 0,
+        "steerAccepted": true,
+        "stopAccepted": true,
+        "signalAborted": true,
+        "wakes": 1
+      },
+      {
+        "arm": "dev",
+        "persist": true,
+        "steer": true,
+        "experiment": true,
+        "postStop": 0,
+        "steerAccepted": true,
+        "stopAccepted": true,
+        "signalAborted": true,
+        "wakes": 1
+      }
+    ],
+    [
+      {
+        "arm": "dev",
+        "persist": false,
+        "steer": false,
+        "experiment": false,
+        "postStop": 0,
+        "stopAccepted": true,
+        "signalAborted": true,
+        "wakes": 1
+      },
+      {
+        "arm": "dev",
+        "persist": false,
+        "steer": false,
+        "experiment": true,
+        "postStop": 0,
+        "stopAccepted": true,
+        "signalAborted": true,
+        "wakes": 1
+      },
+      {
+        "arm": "dev",
+        "persist": false,
+        "steer": true,
+        "experiment": false,
+        "postStop": 1,
+        "steerAccepted": true,
+        "containsSteer": false,
+        "containsTask": true,
+        "postStopRoles": [
+          "system",
+          "user"
+        ],
+        "dispatchedAfterAbort": true,
+        "freshSignal": true,
+        "stopAccepted": true,
+        "signalAborted": true,
+        "wakes": 1
+      },
+      {
+        "arm": "dev",
+        "persist": false,
+        "steer": true,
+        "experiment": true,
+        "postStop": 0,
+        "steerAccepted": true,
+        "stopAccepted": true,
+        "signalAborted": true,
+        "wakes": 1
+      },
+      {
+        "arm": "dev",
+        "persist": true,
+        "steer": false,
+        "experiment": false,
+        "postStop": 0,
+        "stopAccepted": true,
+        "signalAborted": true,
+        "wakes": 1
+      },
+      {
+        "arm": "dev",
+        "persist": true,
+        "steer": false,
+        "experiment": true,
+        "postStop": 0,
+        "stopAccepted": true,
+        "signalAborted": true,
+        "wakes": 1
+      },
+      {
+        "arm": "dev",
+        "persist": true,
+        "steer": true,
+        "experiment": false,
+        "postStop": 0,
+        "steerAccepted": true,
+        "stopAccepted": true,
+        "signalAborted": true,
+        "wakes": 1
+      },
+      {
+        "arm": "dev",
+        "persist": true,
+        "steer": true,
+        "experiment": true,
+        "postStop": 0,
+        "steerAccepted": true,
+        "stopAccepted": true,
+        "signalAborted": true,
+        "wakes": 1
+      }
+    ]
+  ],
+  "compact": [
+    {
+      "scenario": "late",
+      "arm": "dev",
+      "requests": 33,
+      "workers": 6,
+      "prompt": 14537,
+      "schema": 31808,
+      "initial": 46345,
+      "volume": 1324727,
+      "changes": 0
+    },
+    {
+      "scenario": "late",
+      "arm": "brief",
+      "requests": 33,
+      "workers": 6,
+      "prompt": 11775,
+      "schema": 31808,
+      "initial": 43583,
+      "volume": 1250153,
+      "changes": 0
+    },
+    {
+      "scenario": "late",
+      "arm": "copy",
+      "requests": 33,
+      "workers": 6,
+      "prompt": 14537,
+      "schema": 28171,
+      "initial": 42708,
+      "volume": 1226528,
+      "changes": 0
+    },
+    {
+      "scenario": "late",
+      "arm": "both",
+      "requests": 33,
+      "workers": 6,
+      "prompt": 11775,
+      "schema": 28171,
+      "initial": 39946,
+      "volume": 1151954,
+      "changes": 0
+    },
+    {
+      "scenario": "early",
+      "arm": "dev",
+      "requests": 33,
+      "workers": 6,
+      "prompt": 14537,
+      "schema": 31808,
+      "initial": 46345,
+      "volume": 1334197,
+      "changes": 0
+    },
+    {
+      "scenario": "early",
+      "arm": "brief",
+      "requests": 33,
+      "workers": 6,
+      "prompt": 11775,
+      "schema": 31808,
+      "initial": 43583,
+      "volume": 1259623,
+      "changes": 0
+    },
+    {
+      "scenario": "early",
+      "arm": "copy",
+      "requests": 33,
+      "workers": 6,
+      "prompt": 14537,
+      "schema": 28171,
+      "initial": 42708,
+      "volume": 1235998,
+      "changes": 0
+    },
+    {
+      "scenario": "early",
+      "arm": "both",
+      "requests": 33,
+      "workers": 6,
+      "prompt": 11775,
+      "schema": 28171,
+      "initial": 39946,
+      "volume": 1161424,
+      "changes": 0
+    },
+    {
+      "scenario": "restricted",
+      "arm": "dev-restricted",
+      "requests": 26,
+      "workers": 3,
+      "prompt": 12476,
+      "schema": 18532,
+      "initial": 31008,
+      "volume": 759850,
+      "changes": 0
+    },
+    {
+      "scenario": "restricted",
+      "arm": "brief-restricted",
+      "requests": 26,
+      "workers": 3,
+      "prompt": 10320,
+      "schema": 18532,
+      "initial": 28852,
+      "volume": 710262,
+      "changes": 0
+    },
+    {
+      "scenario": "restricted",
+      "arm": "copy-restricted",
+      "requests": 26,
+      "workers": 3,
+      "prompt": 12476,
+      "schema": 17697,
+      "initial": 30173,
+      "volume": 740645,
+      "changes": 0
+    },
+    {
+      "scenario": "restricted",
+      "arm": "both-restricted",
+      "requests": 26,
+      "workers": 3,
+      "prompt": 10320,
+      "schema": 17697,
+      "initial": 28017,
+      "volume": 691057,
+      "changes": 0
+    },
+    {
+      "scenario": "unnamed",
+      "arm": "dev",
+      "requests": 31,
+      "workers": 6,
+      "prompt": 14537,
+      "schema": 31808,
+      "initial": 46345,
+      "volume": 1236053,
+      "changes": 0
+    },
+    {
+      "scenario": "unnamed",
+      "arm": "brief",
+      "requests": 31,
+      "workers": 6,
+      "prompt": 11775,
+      "schema": 31808,
+      "initial": 43583,
+      "volume": 1167003,
+      "changes": 0
+    },
+    {
+      "scenario": "unnamed",
+      "arm": "copy",
+      "requests": 31,
+      "workers": 6,
+      "prompt": 14537,
+      "schema": 28171,
+      "initial": 42708,
+      "volume": 1145128,
+      "changes": 0
+    },
+    {
+      "scenario": "unnamed",
+      "arm": "both",
+      "requests": 31,
+      "workers": 6,
+      "prompt": 11775,
+      "schema": 28171,
+      "initial": 39946,
+      "volume": 1076078,
+      "changes": 0
+    }
+  ],
+  "engineering": [
+    {
+      "scenario": "direct",
+      "arm": "dev",
+      "calls": 15,
+      "initial": 46345,
+      "volume": 716337,
+      "changes": 0
+    },
+    {
+      "scenario": "direct",
+      "arm": "hybrid",
+      "calls": 15,
+      "initial": 42285,
+      "volume": 655437,
+      "changes": 0
+    },
+    {
+      "scenario": "direct",
+      "arm": "selective",
+      "calls": 15,
+      "initial": 33569,
+      "volume": 524697,
+      "changes": 0
+    },
+    {
+      "scenario": "delegate",
+      "arm": "dev",
+      "calls": 17,
+      "initial": 46345,
+      "volume": 815914,
+      "changes": 0
+    },
+    {
+      "scenario": "delegate",
+      "arm": "hybrid",
+      "calls": 17,
+      "initial": 42285,
+      "volume": 746894,
+      "changes": 0
+    },
+    {
+      "scenario": "delegate",
+      "arm": "selective",
+      "calls": 17,
+      "initial": 33569,
+      "volume": 598722,
+      "changes": 0
+    },
+    {
+      "scenario": "early",
+      "arm": "dev",
+      "calls": 17,
+      "initial": 46345,
+      "volume": 820433,
+      "changes": 0
+    },
+    {
+      "scenario": "early",
+      "arm": "hybrid",
+      "calls": 17,
+      "initial": 42285,
+      "volume": 751413,
+      "changes": 0
+    },
+    {
+      "scenario": "early",
+      "arm": "selective",
+      "calls": 18,
+      "initial": 33569,
+      "volume": 773667,
+      "changes": 1
+    },
+    {
+      "scenario": "late",
+      "arm": "dev",
+      "calls": 17,
+      "initial": 46345,
+      "volume": 815611,
+      "changes": 0
+    },
+    {
+      "scenario": "late",
+      "arm": "hybrid",
+      "calls": 17,
+      "initial": 42285,
+      "volume": 746591,
+      "changes": 0
+    },
+    {
+      "scenario": "late",
+      "arm": "selective",
+      "calls": 18,
+      "initial": 33569,
+      "volume": 661890,
+      "changes": 1
+    },
+    {
+      "scenario": "empty",
+      "arm": "dev-empty",
+      "calls": 4,
+      "initial": 36704,
+      "volume": 149175,
+      "changes": 0
+    },
+    {
+      "scenario": "empty",
+      "arm": "hybrid-empty",
+      "calls": 4,
+      "initial": 22168,
+      "volume": 91031,
+      "changes": 0
+    }
+  ],
+  "finalActivation": [
+    {
+      "scenario": "direct",
+      "arm": "dev",
+      "calls": 15,
+      "initial": 46345,
+      "volume": 716337,
+      "changes": 0
+    },
+    {
+      "scenario": "direct",
+      "arm": "hybrid",
+      "calls": 15,
+      "initial": 42501,
+      "volume": 658677,
+      "changes": 0
+    },
+    {
+      "scenario": "direct",
+      "arm": "selective",
+      "calls": 15,
+      "initial": 33628,
+      "volume": 525582,
+      "changes": 0
+    },
+    {
+      "scenario": "delegate",
+      "arm": "dev",
+      "calls": 17,
+      "initial": 46345,
+      "volume": 815914,
+      "changes": 0
+    },
+    {
+      "scenario": "delegate",
+      "arm": "hybrid",
+      "calls": 17,
+      "initial": 42501,
+      "volume": 750566,
+      "changes": 0
+    },
+    {
+      "scenario": "delegate",
+      "arm": "selective",
+      "calls": 17,
+      "initial": 33628,
+      "volume": 599725,
+      "changes": 0
+    },
+    {
+      "scenario": "early",
+      "arm": "dev",
+      "calls": 17,
+      "initial": 46345,
+      "volume": 820433,
+      "changes": 0
+    },
+    {
+      "scenario": "early",
+      "arm": "hybrid",
+      "calls": 17,
+      "initial": 42501,
+      "volume": 755085,
+      "changes": 0
+    },
+    {
+      "scenario": "early",
+      "arm": "selective",
+      "calls": 18,
+      "initial": 33628,
+      "volume": 777084,
+      "changes": 1
+    },
+    {
+      "scenario": "late",
+      "arm": "dev",
+      "calls": 17,
+      "initial": 46345,
+      "volume": 815611,
+      "changes": 0
+    },
+    {
+      "scenario": "late",
+      "arm": "hybrid",
+      "calls": 17,
+      "initial": 42501,
+      "volume": 750263,
+      "changes": 0
+    },
+    {
+      "scenario": "late",
+      "arm": "selective",
+      "calls": 18,
+      "initial": 33628,
+      "volume": 663423,
+      "changes": 1
+    },
+    {
+      "scenario": "empty",
+      "arm": "dev-empty",
+      "calls": 4,
+      "initial": 36704,
+      "volume": 149175,
+      "changes": 0
+    },
+    {
+      "scenario": "empty",
+      "arm": "hybrid-empty",
+      "calls": 4,
+      "initial": 22330,
+      "volume": 91679,
+      "changes": 0
+    }
+  ],
+  "finalComparison": [
+    {
+      "scenario": "late",
+      "arm": "dev",
+      "requests": 33,
+      "workers": 6,
+      "prompt": 14537,
+      "schema": 31808,
+      "initial": 46345,
+      "volume": 1324727,
+      "changes": 0
+    },
+    {
+      "scenario": "late",
+      "arm": "compact",
+      "requests": 33,
+      "workers": 6,
+      "prompt": 11775,
+      "schema": 28171,
+      "initial": 39946,
+      "volume": 1151954,
+      "changes": 0
+    },
+    {
+      "scenario": "late",
+      "arm": "hybrid",
+      "requests": 33,
+      "workers": 6,
+      "prompt": 12962,
+      "schema": 29539,
+      "initial": 42501,
+      "volume": 1220939,
+      "changes": 0
+    },
+    {
+      "scenario": "early",
+      "arm": "dev",
+      "requests": 33,
+      "workers": 6,
+      "prompt": 14537,
+      "schema": 31808,
+      "initial": 46345,
+      "volume": 1334197,
+      "changes": 0
+    },
+    {
+      "scenario": "early",
+      "arm": "compact",
+      "requests": 33,
+      "workers": 6,
+      "prompt": 11775,
+      "schema": 28171,
+      "initial": 39946,
+      "volume": 1161424,
+      "changes": 0
+    },
+    {
+      "scenario": "early",
+      "arm": "hybrid",
+      "requests": 33,
+      "workers": 6,
+      "prompt": 12962,
+      "schema": 29539,
+      "initial": 42501,
+      "volume": 1230409,
+      "changes": 0
+    },
+    {
+      "scenario": "restricted",
+      "arm": "dev-restricted",
+      "requests": 26,
+      "workers": 3,
+      "prompt": 12476,
+      "schema": 18532,
+      "initial": 31008,
+      "volume": 759850,
+      "changes": 0
+    },
+    {
+      "scenario": "restricted",
+      "arm": "compact-restricted",
+      "requests": 26,
+      "workers": 3,
+      "prompt": 10320,
+      "schema": 17697,
+      "initial": 28017,
+      "volume": 691057,
+      "changes": 0
+    },
+    {
+      "scenario": "restricted",
+      "arm": "hybrid-restricted",
+      "requests": 26,
+      "workers": 3,
+      "prompt": 11177,
+      "schema": 18002,
+      "initial": 29179,
+      "volume": 717783,
+      "changes": 0
+    },
+    {
+      "scenario": "unnamed",
+      "arm": "dev",
+      "requests": 31,
+      "workers": 6,
+      "prompt": 14537,
+      "schema": 31808,
+      "initial": 46345,
+      "volume": 1236053,
+      "changes": 0
+    },
+    {
+      "scenario": "unnamed",
+      "arm": "compact",
+      "requests": 31,
+      "workers": 6,
+      "prompt": 11775,
+      "schema": 28171,
+      "initial": 39946,
+      "volume": 1076078,
+      "changes": 0
+    },
+    {
+      "scenario": "unnamed",
+      "arm": "hybrid",
+      "requests": 31,
+      "workers": 6,
+      "prompt": 12962,
+      "schema": 29539,
+      "initial": 42501,
+      "volume": 1139953,
+      "changes": 0
+    }
+  ],
+  "finalStop": [
+    {
+      "arm": "dev",
+      "persist": false,
+      "steer": true,
+      "postStop": 0,
+      "steerAccepted": true,
+      "stopAccepted": true,
+      "signalAborted": true,
+      "wakes": 1
+    },
+    {
+      "arm": "dev",
+      "persist": true,
+      "steer": true,
+      "postStop": 0,
+      "steerAccepted": true,
+      "stopAccepted": true,
+      "signalAborted": true,
+      "wakes": 1
+    },
+    {
+      "arm": "compact",
+      "persist": false,
+      "steer": true,
+      "postStop": 0,
+      "steerAccepted": true,
+      "stopAccepted": true,
+      "signalAborted": true,
+      "wakes": 1
+    },
+    {
+      "arm": "compact",
+      "persist": true,
+      "steer": true,
+      "postStop": 0,
+      "steerAccepted": true,
+      "stopAccepted": true,
+      "signalAborted": true,
+      "wakes": 1
+    },
+    {
+      "arm": "hybrid",
+      "persist": false,
+      "steer": true,
+      "postStop": 0,
+      "steerAccepted": true,
+      "stopAccepted": true,
+      "signalAborted": true,
+      "wakes": 1
+    },
+    {
+      "arm": "hybrid",
+      "persist": true,
+      "steer": true,
+      "postStop": 0,
+      "steerAccepted": true,
+      "stopAccepted": true,
+      "signalAborted": true,
+      "wakes": 1
+    },
+    {
+      "arm": "selective",
+      "persist": false,
+      "steer": true,
+      "postStop": 0,
+      "steerAccepted": true,
+      "stopAccepted": true,
+      "signalAborted": true,
+      "wakes": 1
+    },
+    {
+      "arm": "selective",
+      "persist": true,
+      "steer": true,
+      "postStop": 0,
+      "steerAccepted": true,
+      "stopAccepted": true,
+      "signalAborted": true,
+      "wakes": 1
+    }
+  ],
+  "finalInventory": {
+    "pi": {
+      "prompt": 2398,
+      "schema": 2969,
+      "tools": 4,
+      "definitions": {
+        "edit": 1211,
+        "read": 716,
+        "bash": 575,
+        "write": 462
+      },
+      "sections": {}
+    },
+    "dev": {
+      "prompt": 12962,
+      "schema": 29539,
+      "tools": 19,
+      "definitions": {
+        "delegate": 7557,
+        "council": 3588,
+        "intercom": 2610,
+        "monitor": 2073,
+        "script": 1720,
+        "timer": 1717,
+        "flow": 1680,
+        "edit": 1211,
+        "grep": 1076,
+        "code_outline": 891,
+        "show_image": 851,
+        "models": 753,
+        "read": 716,
+        "find": 636,
+        "powershell": 587,
+        "bash": 575,
+        "write": 462,
+        "ls": 441,
+        "agent_name": 375
+      },
+      "sections": {
+        "persona": 1113,
+        "persona_runtime": 2300,
+        "persona_clock": 266,
+        "persona_delegation": 6263,
+        "persona_model_candidates": 112
+      }
+    },
+    "dev-prefdirect": {
+      "prompt": 12110,
+      "schema": 29539,
+      "tools": 19,
+      "definitions": {
+        "delegate": 7557,
+        "council": 3588,
+        "intercom": 2610,
+        "monitor": 2073,
+        "script": 1720,
+        "timer": 1717,
+        "flow": 1680,
+        "edit": 1211,
+        "grep": 1076,
+        "code_outline": 891,
+        "show_image": 851,
+        "models": 753,
+        "read": 716,
+        "find": 636,
+        "powershell": 587,
+        "bash": 575,
+        "write": 462,
+        "ls": 441,
+        "agent_name": 375
+      },
+      "sections": {
+        "persona": 1113,
+        "persona_runtime": 2300,
+        "persona_clock": 266,
+        "persona_delegation": 5411,
+        "persona_model_candidates": 112
+      }
+    },
+    "dev-nodelegate": {
+      "prompt": 6485,
+      "schema": 21320,
+      "tools": 18,
+      "definitions": {
+        "council": 3588,
+        "intercom": 2610,
+        "monitor": 2073,
+        "script": 1720,
+        "timer": 1717,
+        "edit": 1211,
+        "grep": 1076,
+        "flow": 1019,
+        "code_outline": 891,
+        "show_image": 851,
+        "models": 753,
+        "read": 716,
+        "find": 636,
+        "powershell": 587,
+        "bash": 575,
+        "write": 462,
+        "ls": 441,
+        "agent_name": 375
+      },
+      "sections": {
+        "persona": 1113,
+        "persona_runtime": 2300,
+        "persona_clock": 266
+      }
+    },
+    "x-dcfi": {
+      "prompt": 6485,
+      "schema": 14100,
+      "tools": 15,
+      "definitions": {
+        "monitor": 2073,
+        "script": 1720,
+        "timer": 1717,
+        "edit": 1211,
+        "grep": 1076,
+        "code_outline": 891,
+        "show_image": 851,
+        "models": 753,
+        "read": 716,
+        "find": 636,
+        "powershell": 587,
+        "bash": 575,
+        "write": 462,
+        "ls": 441,
+        "agent_name": 375
+      },
+      "sections": {
+        "persona": 1113,
+        "persona_runtime": 2300,
+        "persona_clock": 266
+      }
+    },
+    "x-dcfi-wake": {
+      "prompt": 5947,
+      "schema": 8587,
+      "tools": 12,
+      "definitions": {
+        "edit": 1211,
+        "grep": 1076,
+        "code_outline": 891,
+        "show_image": 851,
+        "models": 753,
+        "read": 716,
+        "find": 636,
+        "powershell": 587,
+        "bash": 575,
+        "write": 462,
+        "ls": 441,
+        "agent_name": 375
+      },
+      "sections": {
+        "persona": 1113,
+        "persona_runtime": 1762,
+        "persona_clock": 266
+      }
+    },
+    "nopersona-noagents": {
+      "prompt": 4896,
+      "schema": 17434,
+      "tools": 17,
+      "definitions": {
+        "intercom": 2610,
+        "monitor": 2073,
+        "script": 1720,
+        "timer": 1717,
+        "edit": 1211,
+        "grep": 1076,
+        "code_outline": 891,
+        "show_image": 851,
+        "models": 753,
+        "flow": 722,
+        "read": 716,
+        "find": 636,
+        "powershell": 587,
+        "bash": 575,
+        "write": 462,
+        "ls": 441,
+        "agent_name": 375
+      },
+      "sections": {
+        "persona_runtime": 1847,
+        "persona_clock": 266
+      }
+    },
+    "dev-exocom": {
+      "prompt": 13476,
+      "schema": 40484,
+      "tools": 31,
+      "definitions": {
+        "delegate": 7557,
+        "council": 3588,
+        "intercom": 2610,
+        "exocom_task": 2587,
+        "monitor": 2073,
+        "script": 1720,
+        "timer": 1717,
+        "flow": 1680,
+        "edit": 1211,
+        "exocom_profile": 1126,
+        "exocom_send": 1125,
+        "grep": 1076,
+        "exocom_name": 944,
+        "exocom_publish": 917,
+        "exocom_ask": 909,
+        "code_outline": 891,
+        "exocom_wait": 862,
+        "show_image": 851,
+        "models": 753,
+        "exocom_claim": 752,
+        "read": 716,
+        "exocom_answer": 704,
+        "find": 636,
+        "powershell": 587,
+        "bash": 575,
+        "write": 462,
+        "ls": 441,
+        "exocom_progress": 416,
+        "exocom_list": 412,
+        "exocom_release": 365,
+        "exocom_status": 189
+      },
+      "sections": {
+        "persona": 1113,
+        "persona_runtime": 2300,
+        "persona_clock": 266,
+        "persona_delegation": 6263,
+        "persona_exocom": 477,
+        "persona_model_candidates": 112
+      }
+    }
+  },
+  "windowsGates": [
+    {
+      "tests": 3946,
+      "pass": 3944,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 2,
+      "todo": 0,
+      "name": "run-gate1",
+      "testLogSHA256": "e8075370aea5527ad12f56ba60c5f73dbfa7145084b3144800b87c6a8bc3a6a6",
+      "notOk": [],
+      "skips": [
+        "runChildAgent escalates to a force tree-kill when the child ignores SIGTERM",
+        "runChildAgent reports a child killed by an external signal as a failure, not a clean success"
+      ],
+      "testExit": 0
+    },
+    {
+      "tests": 3948,
+      "pass": 3946,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 2,
+      "todo": 0,
+      "name": "run-gate2",
+      "testLogSHA256": "a6b843d36e62a00c89f09ebcf3dbd663f8f3b8f29b9f5b7dba5820fa5af13c0d",
+      "notOk": [],
+      "skips": [
+        "runChildAgent escalates to a force tree-kill when the child ignores SIGTERM",
+        "runChildAgent reports a child killed by an external signal as a failure, not a clean success"
+      ],
+      "testExit": 0
+    },
+    {
+      "tests": 3954,
+      "pass": 3951,
+      "fail": 1,
+      "cancelled": 0,
+      "skipped": 2,
+      "todo": 0,
+      "name": "run-gate3",
+      "testLogSHA256": "02c93ee8831bc97f418ca7663a62fd17ceb81086a31ac0c5fd1e1ec034b41492",
+      "notOk": [
+        "intercom schema teaches exact bus handles and run-id routing, each in one place"
+      ],
+      "skips": [
+        "runChildAgent escalates to a force tree-kill when the child ignores SIGTERM",
+        "runChildAgent reports a child killed by an external signal as a failure, not a clean success"
+      ],
+      "testExit": 1
+    },
+    {
+      "tests": 3954,
+      "pass": 3952,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 2,
+      "todo": 0,
+      "name": "run-gate4",
+      "testLogSHA256": "374b14b3929fd1c558a9f78b553f3e957f045cbdf29b325bdfb1e95f564a5233",
+      "notOk": [],
+      "skips": [
+        "runChildAgent escalates to a force tree-kill when the child ignores SIGTERM",
+        "runChildAgent reports a child killed by an external signal as a failure, not a clean success"
+      ],
+      "testExit": 0
+    }
+  ]
+}

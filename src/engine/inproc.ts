@@ -264,8 +264,25 @@ const createPiSession: CreateInProcSession = async (opts) => {
 		...(opts.thinkingLevel !== undefined ? { thinkingLevel: opts.thinkingLevel } : {}),
 	};
 	const { session } = await createAgentSession(sessionOptions);
-	// Once the native session exists, the engine owns its retirement, including the
-	// shutdown result used to decide whether a cancelled factory's lease can release.
+	// Pi considers the session idle during input and auth preflight. A run that
+	// starts afterwards has a fresh signal: check the worker's lifetime as well.
+	const prepare = session.agent.prepareRequest;
+	session.agent.prepareRequest = (request, signal) => {
+		opts.signal?.throwIfAborted();
+		return prepare?.(request, signal);
+	};
+	// Pi awaits extension context transforms after request preparation. Stop
+	// before stream setup (including cache warming), not just at provider auth.
+	const transform = session.agent.transformContext;
+	session.agent.transformContext = async (messages, signal) => {
+		opts.signal?.throwIfAborted();
+		const context = transform ? await transform(messages, signal) : messages;
+		opts.signal?.throwIfAborted();
+		signal?.throwIfAborted();
+		return context;
+	};
+	let prompt: Promise<void> | undefined;
+	let cancellation: Promise<void> | undefined;
 	return {
 		get thinkingLevel() {
 			const level: unknown = session.thinkingLevel;
@@ -273,7 +290,8 @@ const createPiSession: CreateInProcSession = async (opts) => {
 		},
 		subscribe: (l) => session.subscribe(l as Parameters<typeof session.subscribe>[0]),
 		prompt: async (input) => {
-			await session.prompt(input);
+			prompt = session.prompt(input);
+			await prompt;
 			const failure = selectedSkills?.getFailure();
 			if (failure !== undefined) throw new SelectedSkillsError(failure);
 			const contractFailure = sessionContract?.getFailure();
@@ -283,12 +301,22 @@ const createPiSession: CreateInProcSession = async (opts) => {
 			}
 		},
 		agent: {
-			abort: () => session.agent.abort(),
+			abort: () => {
+				// Stream abort alone lets Pi's outer loop restart for queued steering.
+				cancellation = session.abort();
+				// Observe rejection even for an in-memory leg. Keep the original promise for shutdown.
+				void cancellation.catch(() => {
+					process.stderr.write("[pi-persona] In-process worker cancellation failed; the session may still be running.\n");
+				});
+			},
 			waitForIdle: () => session.agent.waitForIdle(),
 			steer: (message) => session.agent.steer(message as Parameters<typeof session.agent.steer>[0]),
 		},
 		shutdown: async () => {
-			await session.abort();
+			await (cancellation ?? session.abort());
+			// A saved writer must finish preflight too. The run already owns any
+			// prompt error; shutdownWithin bounds this entire handshake.
+			if (prompt) await Promise.allSettled([prompt]);
 			await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
 		},
 		dispose: () => session.dispose(),

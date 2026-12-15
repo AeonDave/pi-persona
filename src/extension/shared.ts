@@ -122,6 +122,9 @@ export function isInline(ctx: { hasUI?: boolean }): boolean {
 	return ctx.hasUI !== true;
 }
 
+/** The same delivery boundary applies to alarms, watches and jobs before launch. */
+export const WAKE_DELIVERY = "Interactive: work on, then end turn. Headless: only wakes before the turn ends.";
+
 /**
  * The closing advice of a `timer`/`monitor` arm result. Headless `pi -p` exits when the turn settles,
  * so a wake lands only if it fires first: ending the turn to wait for one would drop it.

@@ -10337,10 +10337,12 @@ test("every turn carries a session time anchor: absolute start plus a coarse ela
 	const ctx = ctxWithSessionStart(base, started);
 	await m.fire("session_start", undefined, ctx);
 
-	const turn = m.startRun({ systemPrompt: "BASE" }, ctx).prompt;
+	const { prompt: turn, message } = m.startRun({ systemPrompt: "BASE" }, ctx);
 	assert.ok(turn.includes(`[pi-persona] Session clock — this session started ${started.slice(0, 16)}Z`), `no anchor in: ${turn.slice(-400)}`);
-	assert.match(turn, /you have been on it 3h\./, "hours of work must read as hours, not as an unknowable now");
-	// The reason the reading is bucketed at all: this block is the provider's cached prefix.
+	assert.doesNotMatch(turn, /3h\b/);
+	assert.equal(message?.customType, "pi-persona-clock");
+	assert.equal(message?.display, false);
+	assert.match(message?.content ?? "", /Current clock: UTC .*age 3h\)/);
 	assert.equal(m.startRun({ systemPrompt: "BASE" }, ctx).prompt, turn, "a second turn re-sends byte-identical bytes");
 	// It is unconditional — unlike both briefs, which need agents / live peers to say anything.
 	assert.equal(turn.split("[pi-persona] Session clock").length - 1, 1, "exactly one anchor per turn");

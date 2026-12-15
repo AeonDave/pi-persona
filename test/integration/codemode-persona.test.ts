@@ -436,7 +436,7 @@ test("native codemode only: the supervisor prompt keeps Pi's codemode section be
 	}
 });
 
-test("native codemode only: model and clock changes patch only their own sections", { timeout: 90_000 }, async (t) => {
+test("native codemode only: model changes patch their sections, elapsed time never rewrites the prefix", { timeout: 90_000 }, async (t) => {
 	const start = Date.parse("2026-10-22T10:00:00Z");
 	t.mock.timers.enable({ apis: ["Date"], now: start });
 	const root = await mkdtemp(join(tmpdir(), "pi-persona-codemode-replace-"));
@@ -510,10 +510,10 @@ test("native codemode only: model and clock changes patch only their own section
 		assert.deepEqual(Object.keys(catalogDelta ?? {}), ["persona_model_candidates"], "catalog changes on the same model need only one section patch");
 		assert.match(catalogDelta?.persona_model_candidates ?? "", /\/second-fast \[cost:unknown\]/);
 		assert.equal(head(catalogChange).sections?.persona_delegation, first.sections?.persona_delegation);
-		assert.equal(patches(clockStep).length, patches(catalogChange).length + 1);
-		const clockDelta = patches(clockStep).at(-1)?.sections;
-		assert.deepEqual(Object.keys(clockDelta ?? {}), ["persona_clock"]);
-		assert.match(clockDelta?.persona_clock ?? "", /been on it 15m\./);
+		assert.deepEqual(patches(clockStep), patches(catalogChange), "crossing the first age bucket adds no patch");
+		assert.deepEqual(head(clockStep), head(catalogChange), "a collapsed provider retains its full leading prompt");
+		assert.match(head(clockStep).sections?.persona_clock ?? "", /2026-10-22T10:00Z/);
+		assert.ok(clockStep.messages.some(m => m.role === "user" && /Current clock: UTC 2026-10-22T10:15:00Z.*age 15m/.test(contentText(m.content))));
 		assert.equal(head(clockStep).sections?.persona_delegation, first.sections?.persona_delegation);
 		assert.equal(patches(withoutModels).at(-1)?.sections?.persona_model_candidates, null, "revoking model discovery removes the candidate section");
 		assert.doesNotMatch(getSystemMessageText(head(withoutModels)), /<persona_model_candidates>|Use `models`/);

@@ -58,6 +58,56 @@ function assertSummaryCheckpoint(messages: RequestMessages, originalSummary: str
 	assert.ok(lines.includes(expectedRow), "the checkpoint contains the expected run");
 }
 
+test("compaction and reopen keep the original start and refresh the latest age, even without timer", async (t) => {
+	const start = Date.parse("2026-10-22T10:00:00Z");
+	t.mock.timers.enable({ apis: ["Date"], now: start });
+	const dir = tempDir("persona-clock-resume-");
+	const sessions = join(dir, "sessions");
+	const original = SessionManager.create(dir, sessions);
+	const clocks: string[] = [];
+	const anchors: string[] = [];
+	async function run(manager: SessionManager, compact: boolean) {
+		const runtime = await createOfflineRuntime(dir);
+		const main = await addFaux(runtime, "clock-main", 16_000);
+		const settings = SettingsManager.inMemory({ retry: { enabled: false }, compaction: { enabled: false, reserveTokens: 16, keepRecentTokens: 1 } });
+		const loader = await resourceLoader(dir, settings, [piPersona, summaryFixture(() => "Summary with no time information.")]);
+		const capture = ({ messages }: TranscriptContext) => {
+			anchors.push(getCurrentSystemMessage(messages)?.sections?.persona_clock ?? "");
+			const users = messages.filter(message => message.role === "user").map(message => contentText(message.content));
+			clocks.push(users.findLast(body => body.includes("Current clock: UTC")) ?? "");
+			return fauxAssistantMessage("ok");
+		};
+		main.setResponses([capture, capture]);
+		const { session } = await createAgentSession({
+			cwd: dir, agentDir: dir, model: main.models[0]!, modelRuntime: runtime, settingsManager: settings,
+			resourceLoader: loader, sessionManager: manager, tools: [],
+		});
+		try {
+			await session.bindExtensions({});
+			if (compact) {
+				await session.prompt("First prompt. ".repeat(100));
+				await session.compact();
+				assert.ok(manager.getEntries().some(entry => entry.type === "compaction"));
+				t.mock.timers.setTime(start + 900_000);
+			}
+			await session.prompt("Continue.");
+		} finally {
+			await session.abort();
+			await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+			session.dispose();
+			await runtime.settleCredentialWrites();
+		}
+	}
+	await run(original, true);
+	t.mock.timers.setTime(start + 3_600_000);
+	await run(SessionManager.open(original.getSessionFile()!, sessions), false);
+	assert.match(anchors[0] ?? "", /2026-10-22T10:00Z/);
+	assert.deepEqual(anchors, [anchors[0], anchors[0], anchors[0]]);
+	assert.match(clocks[0] ?? "", /10:00:00Z.*age <15m/);
+	assert.match(clocks[1] ?? "", /10:15:00Z.*age 15m/);
+	assert.match(clocks[2] ?? "", /11:00:00Z.*age 1h/);
+});
+
 test("native manual compaction delivers the real Persona run after each compaction", { timeout: 30_000 }, async () => {
 	const dir = tempDir("persona-continuity-sdk-");
 	const personaPrompt = "This is the test supervisor's persona.";

@@ -114,6 +114,7 @@ test("timer description states the session-open dependency and finite alarm boun
 	const { tools } = harness();
 	const description = String(tools.get("timer").description);
 	assert.match(description, /session must remain open/i);
+	assert.match(description, /Interactive:.*end turn.*Headless:.*before.*turn ends/i);
 	assert.match(description, /32/);
 	assert.match(description, /never use it to wait for a sub-agent or monitor/i);
 	assert.match(description, /or to poll: if something can report the event, use `monitor`/i);

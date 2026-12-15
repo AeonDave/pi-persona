@@ -7,7 +7,6 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { buildExocomBrief, PERSONA_SKILL_ORIENTATION, RUNTIME_CONTEXT_GUIDANCE } from "../core/brief.ts";
 import { EVIDENCE_GUIDANCE } from "../core/evidence.ts";
 import { personaPrompt, type SupervisorPrompt } from "../core/supervisor-prompt.ts";
-import { buildSessionAnchor } from "../core/time.ts";
 import type { ExocomInstall } from "../exocom/install.ts";
 import type { DisplayPeer } from "../exocom/plane.ts";
 import type { Persona } from "../persona/persona.ts";
@@ -24,8 +23,8 @@ export interface SupervisorPromptSource {
 }
 
 /** pi-persona's share of a run's system prompt. Each part changes only when its source does (persona,
- *  grants, roster, peers, the coarse session clock), so an idle rerun repeats it and Pi sends no patch. */
-export function buildSupervisorPrompt(source: SupervisorPromptSource, ctx: ExtensionContext, now: number): SupervisorPrompt {
+ *  grants, roster, peers, the session start), so an idle rerun repeats it and Pi sends no patch. */
+export function buildSupervisorPrompt(source: SupervisorPromptSource, ctx: ExtensionContext, anchor: string | undefined): SupervisorPrompt {
 	const { opening, persona } = personaPrompt(source.persona);
 	// Stable system-level interpretation of runtime metadata. Never append an acknowledgement
 	// request to the conversation: that would recreate the old identity pseudo-turn loop.
@@ -40,13 +39,7 @@ export function buildSupervisorPrompt(source: SupervisorPromptSource, ctx: Exten
 		sections: {
 			persona,
 			persona_runtime: runtime.join("\n\n"),
-			// The session time anchor (core/time.ts), unconditional: a supervisor that has worked for
-			// hours needs it whether or not agents or peers exist. A prompt section survives compaction,
-			// where the same fact in the conversation would be summarized away. Its start comes from the
-			// session HEADER, so after /resume it is still the ORIGINAL start. The elapsed reading stays
-			// coarse so the section rarely changes; the precise clock is the per-run hidden message, and
-			// `timer now` refreshes it within a long tool loop.
-			persona_clock: buildSessionAnchor(ctx.sessionManager.getHeader(), now),
+			persona_clock: anchor,
 			...(source.toolAllowed("delegate") ? source.delegationSections(ctx) : {}),
 			...exocomSections(source, ctx),
 		},
