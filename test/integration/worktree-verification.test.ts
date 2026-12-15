@@ -60,7 +60,7 @@ async function fixture() {
 	let allowed = true;
 	let workerOk = true;
 	let quiescent = true;
-	let failureKind: "provider" | "timeout" = "provider";
+	let failureKind: "provider" | "timeout" | "abort" = "provider";
 	let workerOutput = "All checks passed (worker claim).";
 	let afterWorker: (() => void | Promise<void>) | undefined;
 	const agents = [{ name: "a", model: "p/m", systemPrompt: "x", source: "test" }];
@@ -72,7 +72,7 @@ async function fixture() {
 		await afterWorker?.();
 		return { agent: "a", ok: workerOk, output: workerOutput, usage: emptyUsage(), sessionQuiescent: quiescent, ...(spec.session ? { sessionSaved: workerOk } : {}), ...(workerOk ? {} : { failureKind, modelUsed: "p/m", error: "worker failed" }) };
 	} }) }, makeBrokerDeps: () => undefined, userAgentDir: () => temp, childPiSettingsEnv: () => ({}), runLimits: { timeoutMs: 1000 } as never, bus: {} as never, supervisorHandle: "s", canVerify: () => allowed });
-	return { repo, temp, dirs, agents, engine: createBuildEngine(deps)(undefined, undefined, { providerFallback: false }), setAllowed: (v: boolean) => { allowed = v; }, setOutput: (value: string) => { workerOutput = value; }, setWorker: (ok: boolean, quiet = true, kind: "provider" | "timeout" = "provider") => { workerOk = ok; quiescent = quiet; failureKind = kind; }, afterWorker: (fn: () => void | Promise<void>) => { afterWorker = fn; }, cleanup: async () => {
+	return { repo, temp, dirs, agents, engine: createBuildEngine(deps)(undefined, undefined, { providerFallback: false }), setAllowed: (v: boolean) => { allowed = v; }, setOutput: (value: string) => { workerOutput = value; }, setWorker: (ok: boolean, quiet = true, kind: "provider" | "timeout" | "abort" = "provider") => { workerOk = ok; quiescent = quiet; failureKind = kind; }, afterWorker: (fn: () => void | Promise<void>) => { afterWorker = fn; }, cleanup: async () => {
 		for (const dir of dirs) if (existsSync(dir)) await defaultGitExec(["-C", repo, "worktree", "remove", "--force", dir]);
 		await rm(temp, { recursive: true, force: true });
 	} };
@@ -162,6 +162,36 @@ test("cancellation after the worker withholds the patch and retains the checkout
 		assert.equal(result.verification?.status, "skipped");
 		assert.equal(result.worktreeRecovery?.path, f.dirs[0]);
 		assert.doesNotMatch(result.output, /ISOLATED WORKTREE ARTIFACT/);
+		assert.match(result.worktreeRecovery!.reason, /^Cancelled; retained without export/);
+	} finally { await f.cleanup(); }
+});
+
+test("a stopped worker that is not proven quiescent keeps the may-still-be-writing warning", { timeout: 30000 }, async () => {
+	const f = await fixture();
+	try {
+		f.setWorker(false, false, "abort");
+		const result = await f.engine.run({ agent: "a", task: "edit", isolation: "worktree" });
+		assert.equal(result.failureKind, "abort");
+		assert.match(result.worktreeRecovery!.reason, /may still be writing/);
+		assert.doesNotMatch(result.worktreeRecovery!.reason, /^Cancelled/);
+	} finally { await f.cleanup(); }
+});
+
+test("cancelling verification mid-command keeps the may-still-be-writing warning", { timeout: 30000 }, async () => {
+	const f = await fixture();
+	try {
+		const stop = new AbortController();
+		const running = f.engine.run({ agent: "a", task: "edit", isolation: "worktree",
+			verification: { command: "node -e \"require('node:fs').writeFileSync('started.txt','x');setInterval(()=>{},1000)\"" } }, undefined, stop.signal);
+		// Abort only once the command is demonstrably running in the retained checkout.
+		for (let attempt = 0; attempt < 600 && !(f.dirs[0] && existsSync(join(f.dirs[0], "started.txt"))); attempt++) await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.ok(f.dirs[0] && existsSync(join(f.dirs[0], "started.txt")), "the verification command started");
+		stop.abort();
+		const result = await running;
+		assert.equal(result.failureKind, "abort");
+		assert.equal(result.verification?.status, "aborted");
+		assert.match(result.worktreeRecovery!.reason, /may still be writing/);
+		assert.doesNotMatch(result.worktreeRecovery!.reason, /^Cancelled/);
 	} finally { await f.cleanup(); }
 });
 

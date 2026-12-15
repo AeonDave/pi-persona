@@ -331,7 +331,7 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 								}
 								const workerMayStillBeWriting = result.sessionQuiescent === false || (spec.session !== undefined && result.sessionQuiescent !== true);
 								if (workerMayStillBeWriting || (verification && !artifact)) {
-									const worktreeRecovery = await describeWorktreeRecovery(dir, baseCommit, result.failureKind === "abort"
+									const worktreeRecovery = await describeWorktreeRecovery(dir, baseCommit, result.failureKind === "abort" && !workerMayStillBeWriting && result.verification?.status !== "aborted"
 										? "Cancelled; retained without export"
 										: "The isolated worker or verification process may still be writing, or its directory identity changed; retained without capturing an artifact");
 									const notice = formatWorktreeRecovery(worktreeRecovery);
@@ -364,7 +364,7 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 										const worktreeRecovery = await describeWorktreeRecovery(dir, baseCommit, reason);
 										const notice = formatWorktreeRecovery(worktreeRecovery);
 										const reported = artifact.diff.trim() ? appendWorktreeArtifact(result, artifact.diff) : result;
-										return { cleanup: "retain" as const, value: { ...reported, ...(reported.ok ? { ok: false, failureKind: "agent" as const, error: notice } : {}), sessionSaved: false, worktreeRecovery, output: `${notice}\n\n${reported.output}`.trimEnd() } };
+										return { cleanup: "retain" as const, value: { ...reported, sessionSaved: false, worktreeRecovery, output: `${notice}\n\n${reported.output}`.trimEnd() } };
 									}
 									return { cleanup: "remove" as const, value: artifact.diff.trim().length > 0 ? appendWorktreeArtifact(result, artifact.diff) : result };
 								}
