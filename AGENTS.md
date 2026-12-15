@@ -23,6 +23,7 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
 - Native search integration tests need real `rg` and `fd` binaries on `PATH`. CI prepares them with
   `node test/setup/prepare-native-tools.mjs` before offline execution; the helper uses Pi's downloader
   in an isolated directory and appends its bin path to `GITHUB_PATH` (use a temporary path file locally).
+- `npm run evals` - development checkout only; offline unless `--model <provider/id>`, which makes real model calls and spends tokens; see `docs/EVALS.md`.
 - Live end-to-end (REAL model calls, spends tokens): `npm run drive -- --persona <name> --model <provider/id> "<prompt>"`
   - `drive.ts` exits non-zero and prints `[persona] ...` when the requested persona is not installed.
   - Control ops: `LIVE_MODEL=<provider/id> node --import tsx scripts/control-test.mjs` (STEER/STOP)
@@ -486,7 +487,7 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   `.pi-persona-seeded`). Release prep: add the previous tag's digest
   to `LEGACY_SEEDED_DEFAULTS` for every changed persona/agent (the guard test in `seed.test.ts` prints the row).
   F8 and `/doctor` point to `/persona seed` when no personas are installed. Contracts/presets/teams keep a builtin layer (they aren't personas).
-- `scripts/` — `drive.ts` (headless `pi -p` log) + `drive-status.ts` (its pure exit-code/status projection), `control-test.mjs`, `live-suite.mjs` (every strategy/mode against a real model), `exocom-smoke.mjs` (real socket/pipe round-trip, chat + semantic ask; run via `npm run smoke:exocom`). `demo/` records the README GIFs: the real Pi TUI in a pseudo-terminal with scripted model replies (`record.mjs` → `render.mjs`; scenarios in `demo/scenarios/`, recorder dependencies live outside the repository — see the `record.mjs` header); `demo/svg.mjs` renders `assets/workflow.svg` to `assets/workflow.png`. `test/` — unit + integration.
+- `scripts/` — `drive.ts` (headless `pi -p` log) + `drive-status.ts` (its pure exit-code/status projection), `control-test.mjs`, `live-suite.mjs` (every strategy/mode against a real model), `exocom-smoke.mjs` (real socket/pipe round-trip, chat + semantic ask; run via `npm run smoke:exocom`). `persona-evals.ts` and `second-review.ts` run the offline evals (`npm run evals`). `demo/` records the README GIFs: the real Pi TUI in a pseudo-terminal with scripted model replies (`record.mjs` → `render.mjs`; scenarios in `demo/scenarios/`, recorder dependencies live outside the repository — see the `record.mjs` header); `demo/svg.mjs` renders `assets/workflow.svg` to `assets/workflow.png`. `test/` — unit + integration.
 
 ## Adding a new X (data-driven — usually no core change)
 

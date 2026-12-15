@@ -12,7 +12,6 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   patch capture, including after a successful command. Compare filesystem IDs at full precision.
 - Show recent critic verdicts and optional defect counts in F9. Publish the same summary on
   terminal council telemetry for read-only viewers, without report content or references.
-
 - Retry exclusive Exocom ledger lock creation when Windows briefly denies access during
   handoff. Disjoint claims no longer fail on the first sharing violation. Persistent errors
   still fail within the existing lock retry budget.
@@ -20,21 +19,12 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   a check on an unchanged checkout. Report the Git base and patch hashes before and after
   the check, and flag changed exports in saved result summaries. Withhold cancelled exports,
   reject checks that replace the entire input patch and prevent project-only shell grants.
-- Add a development-only [Persona Evals pilot](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md)
-  with offline scorer controls, an opt-in comparison against plain Pi and a two-source
-  recovery experiment (`npm run evals -- --recovery`). The experiment checks a temporary
-  cross-process handoff, reopened defects and the cost of stopping a repair too early.
-  Five trials from one checkpoint distinguish changed conclusions from stale citations
-  and report which findings were reused and how many analysis steps were avoided.
-  `npm run evals -- --workers` compares recovery policies in fresh Pi forks after a controlled
-  interruption. `--documents` measures supervisor planning, synthesis, worker usage and
-  stale reuse on two related documents. Evals keeps partial usage on failure and separates
-  catalog estimates from provider bills. `--context` compares full history, a manual Pi summary
-  and a request-local evidence handoff. `--handoff` tests corrections, exceptions, source
-  retrieval and reviewer mistakes. `--review` compares individual and paired judgments in
-  both orders, scoring verdicts and cited rules against a fixed key. Live delegate pilots
-  check Pi's available models before dispatch. Inference stays offline unless requested
-  with `--model`.
+- Add a development-only [Persona Evals instrument](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md)
+  (`npm run evals`): an offline baseline with scorer controls and an opt-in comparison against
+  plain Pi, `--recovery` for claim and citation changes from one checkpoint, and `--review` for
+  solo and paired judgments scored against a fixed key. `scripts/second-review.ts` replays the
+  second-review study offline. Inference stays offline unless requested with `--model`. The closed
+  pilots and their decisions are recorded in the guide.
 - Add opt-in defect tracking to `critic-loop` for text drafts. Revisions target open
   issues, fixes require quoted evidence and later reviews can reopen them. Intercom
   shows changes by round with links to retained draft and critic reports.

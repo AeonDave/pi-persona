@@ -91,7 +91,7 @@ export async function collect(cases: readonly ReviewCase[], model?: Selection) {
 		const pairs: Pair[] = [];
 		try {
 			for (const { item, order } of plan) {
-				await runSession({ ...profile, cwd, documents: false, phase: item.id, maxCalls: plan.length * 2 },
+				await runSession({ ...profile, cwd, phase: item.id, maxCalls: plan.length * 2 },
 					SessionManager.inMemory(cwd), calls, async ({ infer }) => {
 						async function observe(layout: keyof typeof orders): Promise<Observation> {
 							const indices = orders[layout];

@@ -3,8 +3,7 @@ import assert from "node:assert/strict";
 import { SessionManager, VERSION } from "@earendil-works/pi-coding-agent";
 import { fenceUntrusted } from "../../src/core/fence.ts";
 import { withEvalWorkspace, type Selection } from "./eval-workspace.ts";
-import { pilotProfile, runSession, type Call } from "./recovery-session.ts";
-import { failureUsage, spend } from "./worker-recovery-eval.ts";
+import { failureUsage, pilotProfile, runSession, spend, type Call } from "./recovery-session.ts";
 import { cases, type ReviewCase } from "./reviewer-cases.ts";
 
 const modes = ["plain", "cited"] as const;
@@ -90,7 +89,7 @@ export function reviewerEval(model?: Selection) {
 		const trials: Trial[] = [];
 		for (const [i, item] of cases.entries()) {
 			try {
-				await runSession({ ...profile, cwd, documents: false, phase: item.id, maxCalls: plannedRequests },
+				await runSession({ ...profile, cwd, phase: item.id, maxCalls: plannedRequests },
 					SessionManager.inMemory(cwd), calls, async ({ infer }) => {
 						// Alternate formats independently of which presentation runs first.
 						for (const mode of i % 2 ? [...modes].reverse() : modes) {

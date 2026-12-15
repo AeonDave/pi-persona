@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { contentText, createFauxCore, fauxAssistantMessage, normalizeContext } from "@earendil-works/pi-ai";
-import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { ExtensionRunner, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import { tempDir } from "../setup/temp-dir.ts";
 import { withEvalWorkspace } from "../../scripts/lib/eval-workspace.ts";
 import { pilotProfile, runSession } from "../../scripts/lib/recovery-session.ts";
@@ -75,12 +75,46 @@ test("a physical model outside the available snapshot fails before any worker di
 	assert.equal(fetch.mock.callCount(), 0);
 });
 
+test("an unknown physical model fails before a provider call instead of using the session model", async t => {
+	const fetch = t.mock.method(globalThis, "fetch", () => { throw new Error("No network"); });
+	await assert.rejects(reviewerEval({ provider: "missing-eval-provider", id: "absent" }), /physical chat model/);
+	assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("a reported extension shutdown error invalidates an otherwise successful phase", async t => {
+	const emit = ExtensionRunner.prototype.emit;
+	t.mock.method(ExtensionRunner.prototype, "emit", async function (this: ExtensionRunner, event: Parameters<typeof emit>[0]) {
+		const result = await emit.call(this, event);
+		if (event.type === "session_shutdown" && this.hasHandlers("session_shutdown")) {
+			this.emitError({ extensionPath: "fixture", event: event.type, error: "synthetic teardown error" });
+		}
+		return result;
+	});
+	await assert.rejects(reviewerEval(), /synthetic teardown error/);
+});
+
+test("a failed dispatch is charged as an attempt with unknown cost, not a cheap success", async t => {
+	const stream = ModelRuntime.prototype.streamSimple;
+	const fetch = t.mock.method(globalThis, "fetch", () => { throw new Error("offline only"); });
+	let attempts = 0;
+	t.mock.method(ModelRuntime.prototype, "streamSimple", function (this: ModelRuntime, ...args: Parameters<typeof stream>) {
+		if (args[0].provider === "locker-worker") {
+			attempts++;
+			throw new Error("synthetic transport failure");
+		}
+		return stream.apply(this, args);
+	});
+	await assert.rejects(reviewerEval(), /failed after 1 requests .*"totalTokens":null,"estimatedUsd":null/);
+	assert.equal(attempts, 1);
+	assert.equal(fetch.mock.callCount(), 0);
+});
+
 test("a zero-dispatch control can exercise a host denial without a model availability pass", async t => {
 	const model = { provider: "openai", id: "gpt-6-luna" };
 	const available = t.mock.method(ModelRuntime.prototype, "getAvailable", async () => []);
 	const outcome = await withEvalWorkspace(model, async (root, cwd) => {
 		const profile = await pilotProfile(root, "blocked", model);
-		return runSession({ ...profile, cwd, documents: false, phase: "deny", maxCalls: 0, denied: "delegate" },
+		return runSession({ ...profile, cwd, phase: "deny", maxCalls: 0, denied: "delegate" },
 			SessionManager.inMemory(cwd), [], async () => assert.fail("denied work ran"));
 	});
 	assert.equal(outcome, "denied");

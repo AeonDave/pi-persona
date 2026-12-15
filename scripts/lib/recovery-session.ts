@@ -1,33 +1,42 @@
-/** One isolated Pi fork. Tool dispatch is scripted. Only the pinned inference
- * turns (delegates and, for documents, the supervisor) are metered. */
+/** One isolated Pi fork. Tool dispatch is scripted. Only the pinned delegate
+ * inference turns are metered. */
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { contentText, fauxAssistantMessage, fauxProvider, fauxToolCall, getSystemMessageText, type AssistantMessage, type Context } from "@earendil-works/pi-ai";
+import { contentText, fauxAssistantMessage, fauxProvider, fauxToolCall, getSystemMessageText, type AssistantMessage } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, type SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import persona from "../../src/extension.ts";
 import { fenceUntrusted } from "../../src/core/fence.ts";
 import { MAX_TOKENS, PERSONA, settings, TIMEOUT_MS, type Selection } from "./eval-workspace.ts";
 import { usageCost } from "./persona-evals.ts";
-import { boundary, compactOnce, correction, handoffExtension, obsolete, observeContext, type ContextArm } from "./recovery-context.ts";
-import type { Change, Policy } from "./recovery-documents.ts";
 
-export type Phase = "capture" | "refresh" | "deny-read" | "deny-delegate" | Policy;
-type Step = "compact" | "red" | "blue" | "plan" | "synthesis" | "review";
+type Step = "review";
 export interface Call {
 	step: Step;
-	role: "worker" | "supervisor";
+	role: "worker";
 	tokens: number | null;
 	estimatedUsd: number | null;
 	elapsedMs?: number;
 	cacheRead?: number | null;
-	context?: ReturnType<typeof observeContext>;
 }
-export type Workspace = { context?: ContextArm; change: Change; documents: boolean; cwd: string; agentDir: string; model: Selection | undefined; ref: string };
 const offline = { provider: "locker-worker", id: "offline" };
 
-export type Inference = (name: Step, task: string, canned: string) => Promise<string>;
-type Work<T> = (sources: Record<"red" | "blue", string>, infer: Inference, interrupt: () => Promise<void>) => Promise<T>;
+export function spend(calls: Call[]) {
+	const total = (key: "estimatedUsd" | "tokens") => calls.reduce<number | null>((sum, c) =>
+		sum === null || c[key] === null ? null : sum + c[key], 0);
+	return { totalTokens: total("tokens"), estimatedUsd: total("estimatedUsd") };
+}
+
+/** A missing observation invalidates its total, not the measurements from earlier calls. */
+export function failureUsage(calls: Call[]) {
+	return {
+		...spend(calls),
+		knownTokens: calls.reduce((sum, c) => sum + (c.tokens ?? 0), 0),
+		knownUsd: calls.reduce((sum, c) => sum + (c.estimatedUsd ?? 0), 0),
+		missingTokens: calls.filter(c => c.tokens === null).length,
+		missingPrices: calls.filter(c => c.estimatedUsd === null).length,
+	};
+}
 
 export async function pilotProfile(root: string, subject: string, model?: Selection) {
 	const agentDir = join(root, "agent");
@@ -42,44 +51,21 @@ export async function pilotProfile(root: string, subject: string, model?: Select
 }
 
 interface Actions {
-	note(text: string): Promise<void>;
-	read(path: string): Promise<string | undefined>;
-	infer: Inference;
-	interrupt(): Promise<void>;
+	infer(name: Step, task: string, canned: string): Promise<string>;
 }
 
-interface PilotSession extends Omit<Workspace, "change"> {
+interface PilotSession {
+	cwd: string;
+	agentDir: string;
+	model: Selection | undefined;
+	ref: string;
 	phase: string;
 	maxCalls: number;
-	denied?: "read" | "delegate" | undefined;
-	deniedPath?: string;
-	project?: Parameters<typeof handoffExtension>[1];
-	inspect?: (context: Context, task: string) => void;
-}
-
-export async function runPhase<T>(workspace: Workspace, manager: SessionManager, phase: Phase, calls: Call[], work: Work<T>) {
-	const { context: arm } = workspace;
-	const denied = phase === "deny-read" ? "read" : phase === "deny-delegate" ? "delegate" : undefined;
-	const trialLimit = arm ? 3 + Number(arm === "native") : workspace.documents ? 5 : phase === "selective" ? 3 : 4;
-	const maxCalls = denied ? 0 : phase === "capture" || phase === "refresh" ? 2 : trialLimit;
-	return runSession({ ...workspace, phase, maxCalls, denied }, manager, calls, async ({ note, read, infer, interrupt }) => {
-		if (arm && phase === "capture") {
-			await note(obsolete);
-			await note(correction);
-		}
-		const red = await read("red"), blue = await read("blue");
-		assert.ok(red && blue, "incomplete source pair");
-		if (arm && phase !== "capture" && phase !== "refresh") {
-			// One closed suffix avoids dividing a user turn into two summary calls.
-			await note(boundary);
-			if (arm === "native") await infer("compact", correction, "The active instruction is: " + correction);
-		}
-		return work({ red, blue }, infer, interrupt);
-	});
+	denied?: "delegate" | undefined;
 }
 
 export async function runSession<T>(workspace: PilotSession, manager: SessionManager, calls: Call[], work: (actions: Actions) => Promise<T>) {
-	const { cwd, agentDir, model, ref, context: arm, denied, phase, maxCalls } = workspace;
+	const { cwd, agentDir, model, ref, denied, phase, maxCalls } = workspace;
 	const pin = model ?? offline;
 	const runtime = await ModelRuntime.create({ authPath: model?.authPath ?? join(agentDir, "auth.json"),
 		modelsPath: null, modelsStorePath: join(agentDir, "models.json"), refreshOnCreate: false, allowModelNetwork: false });
@@ -107,31 +93,20 @@ export async function runSession<T>(workspace: PilotSession, manager: SessionMan
 			assert.ok(active && !active.response && calls.length < maxCalls, "unexpected model dispatch");
 			assert.equal(`${m.provider}/${m.id}`, ref, "model pin changed");
 			assert.ok(!context.tools?.length, "inference received tools");
-			if (active.call.role === "worker") {
-				assert.ok(context.messages.every(msg => msg.role !== "system" || !msg.toolsAdded?.length), "worker received tools");
-			} else assert.deepEqual(session.getActiveToolNames(), []);
-			if (arm && active.call.role === "supervisor" && active.call.step !== "compact") {
-				active.call.context = observeContext(arm, context.messages, active.task);
-			}
+			assert.ok(context.messages.every(msg => msg.role !== "system" || !msg.toolsAdded?.length), "worker received tools");
 			const task = active.task;
-			if (active.call.role === "supervisor") workspace.inspect?.(context, task);
 			assert.ok(context.messages.some(msg => msg.role === "user" && contentText(msg.content).includes(task)), "missing task at model boundary");
 			assert.ok(context.messages.every(msg => msg.role !== "system" || !/<project_instructions |<available_skills>/.test(getSystemMessageText(msg))),
 				"unexpected ambient resources in the prompt");
 			calls.push(active.call);
 			const timeout = AbortSignal.timeout(TIMEOUT_MS);
 			const events = stream(m, context, { ...opts, cacheRetention: "none", deferred: false,
-				maxTokens: Math.min(active.call.step === "compact" ? 2048 : MAX_TOKENS, m.maxTokens), signal: opts?.signal ? AbortSignal.any([opts.signal, timeout]) : timeout });
+				maxTokens: Math.min(MAX_TOKENS, m.maxTokens), signal: opts?.signal ? AbortSignal.any([opts.signal, timeout]) : timeout });
 			active.response = events.result();
 			return events;
 		};
-		const pinModel = selected;
-		const settingsManager = SettingsManager.inMemory(arm
-			? { ...settings, compaction: { enabled: false, keepRecentTokens: 32 } } : settings);
-		const extensions = [persona];
-		if (arm === "handoff" || workspace.project) extensions.push(handoffExtension(() =>
-			active?.call.role === "supervisor" ? active.task : undefined, workspace.project));
-		const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager, extensionFactories: extensions,
+		const settingsManager = SettingsManager.inMemory(settings);
+		const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager, extensionFactories: [persona],
 			noExtensions: true, noContextFiles: true, noSkills: true, noThemes: true, noPromptTemplates: true });
 		await loader.reload();
 		assert.deepEqual(loader.getExtensions().errors, []);
@@ -152,55 +127,31 @@ export async function runSession<T>(workspace: PilotSession, manager: SessionMan
 				assert.ok(result?.role === "toolResult", `missing ${tool} result`);
 				assert.deepEqual(errors, []);
 				const text = contentText(result.content);
-				if (tool === "read" && !denied && result.isError && text.includes("ENOENT")) return undefined;
 				assert.equal(result.isError, tool === denied, `${tool} returned an unexpected status in ${phase}`);
 				return text.trim();
 			}
 			if (denied) {
-				const refusal = await invoke(denied, denied === "read" ? { path: workspace.deniedPath ?? "blue" } : { agent: "analyst", task: "Do not run.", tools: [], model: ref });
+				const refusal = await invoke(denied, { agent: "analyst", task: "Do not run.", tools: [], model: ref });
 				assert.ok(refusal?.includes(`Tool ${denied} not found`), "expected a host tool denial");
 				assert.equal(calls.length, 0);
 				return "denied" as const;
 			}
-			async function note(text: string) {
-				main.setResponses([fauxAssistantMessage("Noted.")]);
-				await session.prompt(text, { expandPromptTemplates: false });
-				assert.deepEqual(errors, []);
-			}
 			async function infer(name: Step, task: string, canned: string) {
-				const supervisor = name === "compact" || (workspace.documents && (name === "plan" || name === "synthesis"));
 				const start = performance.now();
-				const call: Call = { step: name, role: supervisor ? "supervisor" : "worker", tokens: null, estimatedUsd: null, cacheRead: null };
+				const call: Call = { step: name, role: "worker", tokens: null, estimatedUsd: null, cacheRead: null };
 				const attempt: Attempt = { call, task };
 				active = attempt;
 				if (!model) local.setResponses([fauxAssistantMessage(canned)]);
 				try {
-					let report: string | undefined;
-					if (supervisor) {
-						// Grant no tools to a paid turn; only the scripted dispatcher uses them.
-						session.setActiveToolsByName([]);
-						await session.setModel(pinModel);
-						session.setThinkingLevel("off");
-						if (name === "compact") {
-							const tokens = await compactOnce(session, manager);
-							assert.equal(tokens, (await attempt.response)?.usage.totalTokens, "unaccounted compaction usage");
-						} else await session.prompt(task, { expandPromptTemplates: false });
-						assert.deepEqual(errors, []);
-						await session.setModel(main.models[0]!);
-						session.setActiveToolsByName(["read", "delegate"]);
-					} else {
-						report = await invoke("delegate", { agent: "analyst", model: ref, tools: [], thinking: "off", task });
-						assert.ok(report, "missing delegate report");
-					}
+					const report = await invoke("delegate", { agent: "analyst", model: ref, tools: [], thinking: "off", task });
+					assert.ok(report, "missing delegate report");
 					const msg = await attempt.response;
 					assert.ok(msg && msg.stopReason === "stop" && msg.provider === pin.provider && msg.model === pin.id, "incomplete model response");
 					const answer = contentText(msg.content).trim();
-					if (report !== undefined) {
-						// A settled blank review is malformed. Pi renders that body without a fence.
-						const emptyReview = name === "review" && (!answer || answer === "(no output)");
-						const delivered = emptyReview ? report.includes("\n(no output)") : answer && report.includes(fenceUntrusted(answer));
-						assert.ok(delivered, "worker answer not delivered");
-					}
+					// A settled blank review is malformed. Pi renders that body without a fence.
+					const emptyReview = !answer || answer === "(no output)";
+					const delivered = emptyReview ? report.includes("\n(no output)") : answer && report.includes(fenceUntrusted(answer));
+					assert.ok(delivered, "worker answer not delivered");
 					return answer;
 				} finally {
 					active = undefined;
@@ -213,21 +164,7 @@ export async function runSession<T>(workspace: PilotSession, manager: SessionMan
 					}
 				}
 			}
-			async function interrupt() {
-				// Interrupt the supervisor's next turn, not an already completed worker.
-				let interrupted = false;
-				let abort: Promise<void> | undefined;
-				main.setResponses([(_, options) => {
-					abort = session.abort();
-					interrupted = options?.signal?.aborted === true;
-					return fauxAssistantMessage("Unexpected completion");
-				}]);
-				await session.prompt("Synthesize the two findings.");
-				await abort;
-				const last = session.messages.at(-1);
-				assert.ok(interrupted && last?.role === "assistant" && last.stopReason === "aborted", "Pi did not record an interrupted turn");
-			}
-			return work({ note, read: path => invoke("read", { path }), infer, interrupt });
+			return work({ infer });
 		}
 		let result;
 		try { result = await execute(); }

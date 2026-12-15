@@ -17,7 +17,7 @@ const paused = 75;
 const checkpoint = "locker-checkpoint.json";
 const sha = (data: string) => createHash("sha256").update(data).digest("hex");
 
-export function readClaim(key: Key, source: string) {
+function readClaim(key: Key, source: string) {
 	const [id, locker] = source.split(": ");
 	return `${key}=${locker} [${id}]`;
 }

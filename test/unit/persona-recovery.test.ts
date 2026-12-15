@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { keys, preview, snapshot, sourceStage } from "../../scripts/lib/recovery-sources.ts";
+import { failureUsage } from "../../scripts/lib/recovery-session.ts";
 import { assertRecovery, recoveryEval, review, runPolicy } from "../../scripts/lib/recovery-eval.ts";
 
 let run: ReturnType<typeof recoveryEval>;
@@ -187,4 +188,15 @@ test("a stale draft needs a fresh review after repair; ignoring feedback exhaust
 	assert.equal(stuck.ok, false);
 	assert.deepEqual(stuck.rounds[1]?.added, []);
 	assert.deepEqual(stuck.rounds[1]?.reopened, []);
+});
+
+test("a late failed request leaves known subtotals but never an invented total", () => {
+	assert.deepEqual(failureUsage([
+		{ step: "review", role: "worker", tokens: 15, estimatedUsd: 0.125 },
+		{ step: "review", role: "worker", tokens: 80, estimatedUsd: null },
+		{ step: "review", role: "worker", tokens: null, estimatedUsd: null },
+	]), {
+		totalTokens: null, estimatedUsd: null, knownTokens: 95, knownUsd: 0.125,
+		missingTokens: 1, missingPrices: 2,
+	});
 });

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import type { ReviewCase } from "../../scripts/lib/reviewer-cases.ts";
 import { assess, collect, type Pair } from "../../scripts/second-review.ts";
 
 const item = {
@@ -97,4 +99,15 @@ test("reject missing pairs or a wrong case/order rather than scoring a different
 	assert.throws(() => assess([item], [row]));
 	assert.throws(() => assess([item], [row, { ...row, order: "BA" }]));
 	assert.throws(() => assess([item], [row, { ...row, id: "another" }]));
+});
+
+test("the committed study still reproduces its published totals", async () => {
+	const study: { cases: ReviewCase[]; runs: { model: string; pairs: Pair[] }[] } =
+		JSON.parse(await readFile(new URL("../../docs/reviews/2026-12-15-second-review.json", import.meta.url), "utf8"));
+	const totals = study.runs.map(run => [run.model, assess(study.cases, run.pairs).map(s =>
+		[s.policy, s.calls, s.correct, s.falseApprovals, s.unresolved, s.tokens])]);
+	assert.deepEqual(totals, [
+		["openai/gpt-6-luna", [["once", 16, 30, 2, 0, 14554], ["if-approved", 28, 28, 0, 4, 25452], ["always", 32, 28, 0, 4, 29108]]],
+		["openai/gpt-6.1-terra", [["once", 16, 32, 0, 0, 14602], ["if-approved", 28, 32, 0, 0, 25536], ["always", 32, 32, 0, 0, 29204]]],
+	]);
 });
