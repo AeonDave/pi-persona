@@ -17,6 +17,15 @@ function object(value: unknown): Record<string, unknown> | undefined {
 	return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
+/** Pi emits [] on a normal abort. Agent.handleRunFailure emits exactly one empty
+ * text block when the abort interrupts request preparation. Neither carries output. */
+function emptyAbortContent(content: unknown): boolean {
+	if (!Array.isArray(content)) return false;
+	if (content.length === 0) return true;
+	const block = object(content[0]);
+	return content.length === 1 && block?.type === "text" && block.text === "" && Object.keys(block).length === 2;
+}
+
 function isAbortedPrompt(existing: Buffer, appended: Buffer): boolean {
 	if (existing.at(-1) !== 10 || appended.at(-1) !== 10) return false;
 	const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -42,7 +51,7 @@ function isAbortedPrompt(existing: Buffer, appended: Buffer): boolean {
 		if (message.role === "assistant") {
 			const usage = object(message.usage);
 			const cost = object(usage?.cost);
-			return message.stopReason === "aborted" && Array.isArray(message.content) && message.content.length === 0
+			return message.stopReason === "aborted" && emptyAbortContent(message.content)
 				&& USAGE_FIELDS.every((field) => usage?.[field] === 0)
 				&& ["input", "output", "cacheRead", "cacheWrite", "total"].every((field) => cost?.[field] === 0);
 		}

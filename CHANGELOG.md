@@ -6,6 +6,9 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- Keep a saved in-process worker resumable after a changed skill or prompt is rejected
+  before inference and the original configuration is restored.
+
 - Keep the session start in the system prompt. Send coarse age with the existing
   clock message so time passing alone no longer patches the prompt.
 - Shorten the supervisor brief and tool descriptions. With no agents installed, omit the

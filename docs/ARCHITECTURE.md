@@ -444,7 +444,9 @@ New worker contracts also save per-component hashes so a rejected continuation c
 changes to tool selection, tool definitions, the skill catalog, selected skill instructions or
 prompt configuration. The original aggregate hash still decides admission. If the first contract
 check rejects the continuation before inference, Pi can already have appended the new prompt and
-an empty aborted response. Once the writer has stopped, Persona uses the transcript lease to verify
+an empty aborted response. Both Pi abort paths are recognized: no content blocks, or exactly
+one plain empty text block on a pre-stream exception. Usage and cost must still be zero.
+Once the writer has stopped, Persona uses the transcript lease to verify
 the previously saved bytes and the exact abort sequence before removing that tail. The original
 successful run ID can then be used again once its configuration matches. Earlier failed attempts
 without this check and transcripts containing other changes retain their existing integrity checks.

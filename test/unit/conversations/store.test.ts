@@ -176,6 +176,46 @@ function storeFixture(prefix: string) {
 	};
 	return { dir, store, commit, orphan, advance: (ms: number) => { now += ms; }, corrupt: (value: boolean) => { corrupt = value; }, close: () => rmSync(dir, { recursive: true, force: true }) };
 }
+
+test("rejected resume trims only Pi's two empty, unbilled abort forms and never touches a changed prefix", () => {
+	const h = storeFixture("persona-conversation-rejection-");
+	try {
+		const created = h.store.create();
+		assert.ok(created.ok);
+		const { file } = created.value;
+		const prefix = '{"type":"message","id":"root"}\n';
+		writeFileSync(file, prefix);
+		assert.ok(created.value.commit({ rootRunId: "run-1", runId: "run-1", cwd: h.dir, persona: null,
+			fingerprint: "a".repeat(64), spec: { agent: "scout", task: "inspect" }, model: "provider/model" }).ok);
+		created.value.release();
+		const retry = h.store.acquire("run-1");
+		assert.ok(retry.ok);
+		const empty = { type: "text", text: "" };
+		const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+		const lease = retry.value.lease;
+		function check(content: unknown[], ok: boolean, override = {}, head = prefix) {
+			const user = { type: "message", id: "one", parentId: "root", message: { role: "user", content: [{ type: "text", text: "retry" }] } };
+			const end = { type: "message", id: "two", parentId: "one", message: { role: "assistant", content, usage, stopReason: "aborted", ...override } };
+			const bytes = head + JSON.stringify(user) + "\n" + JSON.stringify(end) + "\n";
+			writeFileSync(file, bytes);
+			assert.equal(lease.restoreRejectedResume(), ok);
+			assert.equal(fs.readFileSync(file, "utf8"), ok ? prefix : bytes);
+		}
+		check([], true);
+		check([{ ...empty, text: " " }], false);
+		check([{ ...empty, type: "thinking" }], false);
+		check([{ ...empty, signature: "retained" }], false);
+		check([empty, empty], false);
+		check([empty], false, { stopReason: "stop" });
+		check([empty], false, { usage: { ...usage, input: 1 } });
+		check([empty], false, { usage: { ...usage, cost: { ...usage.cost, total: 1 } } });
+		check([empty], false, {}, prefix.replace("message", "changed"));
+		check([empty], true);
+		lease.release();
+	} finally { h.close(); }
+});
+
 function workerDirName(dir: string): string {
 	return readdirSync(join(dir, "persona-workers"))[0]!;
 }

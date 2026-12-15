@@ -13,10 +13,16 @@ import { ConversationStore } from "../../src/conversations/store.ts";
 
 test("real Pi in-process worker reopens its conversation without replaying old events or usage", { timeout: 20_000 }, async () => {
 	const cwd = await mkdtemp(join(tmpdir(), "persona-worker-sdk-"));
-	const file = join(cwd, "worker.jsonl");
+	const entries: unknown[] = [];
+	const store = new ConversationStore({ sessionId: "owner", sessionFile: join(cwd, "parent.jsonl"), entries: () => entries,
+		append: (customType, data) => entries.push({ type: "custom", customType, data }) });
 	const requests: string[] = [];
 	let workerPrompt = "Test worker.";
 	try {
+		await writeFile(join(cwd, "parent.jsonl"), '{"type":"session","id":"owner"}\n');
+		const fresh = store.create();
+		assert.ok(fresh.ok);
+		const { file } = fresh.value;
 		const faux = fauxProvider({ provider: "worker-faux", models: [{ id: "local" }] });
 		faux.setResponses([
 			(context) => { requests.push(JSON.stringify(context.messages)); return fauxAssistantMessage("FIRST OBSERVATION"); },
@@ -38,6 +44,12 @@ test("real Pi in-process worker reopens its conversation without replaying old e
 		assert.match(requests[1]!, /FIRST OBSERVATION/);
 		assert.match(requests[1]!, /follow up/);
 		assert.equal(faux.state.callCount, 2);
+		const original = await readFile(file);
+		assert.ok(fresh.value.commit({ rootRunId: "run-1", runId: "run-1", cwd, persona: null,
+			fingerprint: "a".repeat(64), spec: { ...base, task: "follow up" }, model: base.model }).ok);
+		fresh.value.release();
+		const retry = store.acquire("run-1");
+		assert.ok(retry.ok);
 		workerPrompt = "Changed worker.";
 		const changed = await engine.run({ ...base, task: "follow up again", session: { file, resume: true } });
 		assert.equal(changed.ok, false);
@@ -46,6 +58,19 @@ test("real Pi in-process worker reopens its conversation without replaying old e
 		assert.equal(changed.sessionQuiescent, true);
 		assert.equal(changed.resumeRejectedAtStart, true);
 		assert.equal(faux.state.callCount, 2, "changed worker prompt never reaches the provider");
+		assert.ok(retry.value.lease.restoreRejectedResume(), "a pre-inference rejection must preserve the prior transcript");
+		retry.value.lease.release();
+		assert.deepEqual(await readFile(file), original);
+		workerPrompt = "Test worker.";
+		const restored = store.acquire("run-1");
+		assert.ok(restored.ok);
+		faux.setResponses([fauxAssistantMessage("RESUMED")]);
+		const resumed = await engine.run({ ...base, task: "continue", session: { file, resume: true } });
+		assert.equal(resumed.ok, true, resumed.error);
+		assert.equal(resumed.output, "RESUMED");
+		assert.equal(faux.state.callCount, 3);
+		restored.value.lease.release();
+		await runtime.settleCredentialWrites();
 	} finally { await rm(cwd, { recursive: true, force: true }); }
 });
 
