@@ -59,7 +59,7 @@ fixed context, but fewer tokens did not reliably lower cost. Do not ship the ext
   clock message. The [boundary comparison](docs/EVALS.md#clock-and-worker-definitions)
   found lower second-call costs on both routes, not a general coding-session saving.
 - Retain the named workers. Use per-call roles for specialties. The single-worker
-  profile lost six of seven default teams; text roles do not preserve grants, model
+  profile lost most default teams; text roles do not preserve grants, model
   assignments or verifier identity. The instrumented Ember handoff passed on both
   arms without explaining the earlier rejection.
 

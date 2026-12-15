@@ -519,8 +519,9 @@ function quoted(names: string[]): string {
  * (extension.ts's `resolveDelegateModels`): a wrong agent name must return a SELF-CORRECTING
  * error naming the installed agents BEFORE anything spawns, instead of the engine's late bare
  * failure. Nothing spawns ⇒ nothing is recorded, so a typo never counts toward the
- * {@link DelegationLedger} veto. Empty registry ⇒ the fresh-install guidance (opt-in seeding
- * means a new install has zero agents while the tool is already advertised).
+ * {@link DelegationLedger} veto. Empty registry ⇒ the fresh-install guidance: the declaration is
+ * hidden then, so this is reached only by a call made anyway (a flow script, `ctx.executeTool`,
+ * or a transcript that still carries the declaration).
  */
 export function unknownAgentError(requested: string[], installed: string[]): string | undefined {
 	const unknown = [...new Set(requested.filter((n) => !installed.includes(n)))];

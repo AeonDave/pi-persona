@@ -3,7 +3,8 @@
 The supervisor receives a UTC and local clock snapshot when a run starts, alongside the original
 session start and elapsed duration. The precise clock arrives as hidden model-visible context,
 preserving the cached system prefix. During a long run it can call `timer` with `{"action":"now"}`
-to refresh the clock. This is sampled wall-clock time, not a continuously updated model sense.
+to refresh the timestamp; session age arrives with each run's clock message. This is sampled
+wall-clock time, not a continuously updated model sense.
 
 Use `timer arm` for a known time. Use `monitor arm` when a program can report the event you care
 about, never one whose only job is to elapse time. Sub-agent completions and Exocom messages already

@@ -17,8 +17,8 @@ function object(value: unknown): Record<string, unknown> | undefined {
 	return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
-/** Pi emits [] on a normal abort. Agent.handleRunFailure emits exactly one empty
- * text block when the abort interrupts request preparation. Neither carries output. */
+/** A stream abort writes []. Agent.handleRunFailure writes one empty text block for an exception
+ * during request preparation, which the in-process engine's pre-stream cancellation gate raises. */
 function emptyAbortContent(content: unknown): boolean {
 	if (!Array.isArray(content)) return false;
 	if (content.length === 0) return true;

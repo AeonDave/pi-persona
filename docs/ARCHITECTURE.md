@@ -444,8 +444,9 @@ New worker contracts also save per-component hashes so a rejected continuation c
 changes to tool selection, tool definitions, the skill catalog, selected skill instructions or
 prompt configuration. The original aggregate hash still decides admission. If the first contract
 check rejects the continuation before inference, Pi can already have appended the new prompt and
-an empty aborted response. Both Pi abort paths are recognized: no content blocks, or exactly
-one plain empty text block on a pre-stream exception. Usage and cost must still be zero.
+an empty aborted response. Both forms are recognized: no content blocks (a stream abort), or
+exactly one plain empty text block (Pi's failure handler, when Persona's pre-stream cancellation
+gate throws). Usage and cost must still be zero.
 Once the writer has stopped, Persona uses the transcript lease to verify
 the previously saved bytes and the exact abort sequence before removing that tail. The original
 successful run ID can then be used again once its configuration matches. Earlier failed attempts
@@ -757,7 +758,7 @@ skills section, including catalog-shaped examples within it, and keeps granted o
 ## Time awareness — one rule, three granularities
 
 Pi's base prompt carries no date and no time, so from inside a turn five minutes of work and five
-hours look identical. `core/time.ts` renders the three durations that fix that, and the rule that
+hours look identical. `core/time.ts` renders the durations that fix that, and the rule that
 decides how precise each may be is a **prompt-cache** rule, not a taste one:
 
 - **Messages can carry precise times.** Appending a tool result or a delivered message leaves the
@@ -769,9 +770,9 @@ decides how precise each may be is a **prompt-cache** rule, not a taste one:
 - **Keep the start in the system prompt, the age in the message.** Each run uses one
   reading to validate the header and compute both. The existing hidden clock message
   gives UTC, local time with offset and zone, and coarse age (quarter hours, then whole
-  hours and days). `timer now` still gives a fresh timestamp. Age alone used to generate
-  up to 27 section patches during day one. It now generates none. This matters when Pi
-  folds a patch back into a single leading prompt. It does not force provider cache reuse.
+  hours and days). `timer now` gives a fresh timestamp without the age. The start is immutable,
+  so elapsed time never patches a prompt section. This matters when Pi folds a patch back
+  into a single leading prompt. It does not force provider cache reuse.
 
 The anchor answers *"how long have I been on this problem"* rather than *"what turn is this"*
 because it reads pi's `SessionHeader.timestamp` — the first entry of the append-only session file.

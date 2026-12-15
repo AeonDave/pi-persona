@@ -281,8 +281,9 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   prefix. Persona returns one only to append its sections to a prompt an earlier extension already
   forced. An unchanged section adds no transcript patch. Models that accept mid-conversation
   system messages can reuse the earlier prefix if the provider cache allows it. Keep each section
-  stable until its source changes. The precise clock and mandated ruling arrive as messages, and a
-  deferred request's replay carries its own ruling. See [the supervisor prompt](docs/ARCHITECTURE.md#the-supervisor-prompt--pi-sections-never-a-replacement).
+  stable until its source changes. The precise clock and mandated ruling arrive as messages; the
+  session start is the only clock fact in a section, the coarse age rides the clock message, and a
+  ticking value never enters a section. A deferred request's replay carries its own ruling. See [the supervisor prompt](docs/ARCHITECTURE.md#the-supervisor-prompt--pi-sections-never-a-replacement).
 - **Sub-agent output is untrusted** — wrap it with `fenceUntrusted` (in `extension.ts`) before it
   reaches the supervisor as a follow-up or tool result (prompt-injection defense).
 - **Delegation nudges** (`core/nudge.ts`, on by default): a `tool_result` hook watches the supervisor's
@@ -313,6 +314,8 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   Its standing counterpart is the **delegation brief** (`core/brief.ts`): `before_agent_start` writes
   a live, capability-filtered roster (agents and teams, with descriptions) + a hand-off default (with one decision-class → method line and one clause on when a `flow` earns its place, checked against the
   registry) into the `persona_delegation` prompt section every run — discovery that survives context burn.
+  With an empty agent catalog, `prepareLoadout` omits the `delegate`/`council` declarations and
+  `flow`'s worker lines per run; this is presentation, not a gate.
 - **Sibling peer comm**: a strategy can opt a run into direct sibling messaging
   (`AgentRunSpec.peers` — the `debate` strategy does). The child gets a `contact_peer` tool
   (`bus/peers.ts`): `list`/`send`, ONE-WAY only (blocking stays supervisor-only, so peers can

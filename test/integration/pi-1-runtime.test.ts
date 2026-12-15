@@ -126,24 +126,34 @@ test("stop during context transformation does not enter the SDK stream or arm ca
 	assert.equal(stream.mock.callCount(), 0, "a cancelled context reached the stream adapter");
 });
 
-test("a rejected session abort cannot prove a saved worker quiescent", { timeout: 15_000 }, async (t) => {
-	const { engine, faux, cwd } = await offlineEngine(t);
-	const stop = new AbortController();
-	const original = AgentSession.prototype.abort;
-	const abort = t.mock.method(AgentSession.prototype, "abort", async function (this: AgentSession) {
-		await original.call(this);
-		throw new Error("synthetic abort failure");
-	}, { times: 1 });
-	const stderr = t.mock.method(process.stderr, "write", () => true);
-	faux.setResponses([() => {
-		stop.abort();
-		return fauxAssistantMessage("interrupted");
-	}]);
-	const session = { file: join(cwd, "worker.jsonl"), resume: false };
-	const result = await engine.run({ agent: "worker", task: "Start a saved turn.", session }, undefined, stop.signal);
-	assert.equal(result.failureKind, "abort");
-	assert.equal(result.sessionSaved, false);
-	assert.equal(result.sessionQuiescent, false);
-	assert.equal(abort.mock.callCount(), 1);
-	assert.ok(stderr.mock.calls.some((call) => String(call.arguments[0]).includes("worker cancellation failed")));
-});
+for (const debug of [false, true]) {
+	test(`a rejected session abort cannot prove a saved worker quiescent (debug ${debug ? "on" : "off"})`, { timeout: 15_000 }, async (t) => {
+		const previous = process.env.PI_PERSONA_DEBUG;
+		t.after(() => {
+			if (previous === undefined) delete process.env.PI_PERSONA_DEBUG;
+			else process.env.PI_PERSONA_DEBUG = previous;
+		});
+		if (debug) process.env.PI_PERSONA_DEBUG = "1";
+		else delete process.env.PI_PERSONA_DEBUG;
+		const { engine, faux, cwd } = await offlineEngine(t);
+		const stop = new AbortController();
+		const original = AgentSession.prototype.abort;
+		const abort = t.mock.method(AgentSession.prototype, "abort", async function (this: AgentSession) {
+			await original.call(this);
+			throw new Error("synthetic abort failure");
+		}, { times: 1 });
+		const stderr = t.mock.method(process.stderr, "write", () => true);
+		faux.setResponses([() => {
+			stop.abort();
+			return fauxAssistantMessage("interrupted");
+		}]);
+		const session = { file: join(cwd, "worker.jsonl"), resume: false };
+		const result = await engine.run({ agent: "worker", task: "Start a saved turn.", session }, undefined, stop.signal);
+		assert.equal(result.failureKind, "abort");
+		assert.equal(result.sessionSaved, false);
+		assert.equal(result.sessionQuiescent, false);
+		assert.equal(abort.mock.callCount(), 1);
+		const written = stderr.mock.calls.some((call) => String(call.arguments[0]).includes("worker cancellation failed"));
+		assert.equal(written, debug, "the cancellation diagnostic must be written only under PI_PERSONA_DEBUG");
+	});
+}
