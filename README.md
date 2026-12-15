@@ -80,9 +80,9 @@ Git source first, for example `pi remove git:github.com/AeonDave/pi-persona` for
 |---|---|
 | Parallel workers | Assign each worker a role, tools, skills, model and reasoning effort. In the TUI, a parallel batch reports once when all workers finish and Pi is idle. Headless `pi -p` returns the reports inline. [Delegation](docs/REFERENCE.md#multi-agent-quick-start) |
 | Worker chat and controls | Press **F9** to inspect tool calls, search a conversation, steer a live worker or stop it. After a reload, open **recent workers** to read an eligible saved conversation. [Worker controls](docs/REFERENCE.md#reading-and-messaging-workers) |
-| Personas and councils | Switch personas, gather independent reviews or run a MAGI vote. [Strategies](docs/STRATEGIES.md) |
+| Personas and councils | Switch personas, gather independent reviews, run a MAGI vote or put a draft through rounds of critic review. F9 lists the recent verdicts. [Strategies](docs/STRATEGIES.md) |
 | Flows | For work whose steps depend on each other, the model writes a short script: find problems in parallel, verify each one, fix what survives. It runs in the background and reports once. [Flows](docs/REFERENCE.md#flows) |
-| Reviewable edits | Isolate changes in a Git worktree and run a verification command there. A nonzero exit fails the run and preserves the worktree for inspection. [Verification and recovery](docs/REFERENCE.md#verifying-isolated-changes) |
+| Reviewable edits | Isolate changes in a Git worktree and run a verification command there. Only the worker's real edits count: a diff in its reply cannot pass, and the report records the Git base and patch hashes. A nonzero exit fails the run and preserves the worktree for inspection. [Verification and recovery](docs/REFERENCE.md#verifying-isolated-changes) |
 | Directory-specific instructions | In a trusted workspace with project guidance loaded, Pi requires the model to read applicable nested `AGENTS.md` files before native edits or writes. The same check applies to supervised workers and codemode. [Scope and setup](docs/REFERENCE.md#nested-project-instructions) |
 | Reports and follow-ups | Retrieve a retained report after reload or continue a saved worker’s conversation. After compaction the supervisor gets worker status and pending question IDs. [Report retention](docs/REFERENCE.md#data-retention-and-cleanup) · [Worker continuation](docs/REFERENCE.md#continuing-a-worker-conversation) |
 | Session collaboration | Exchange questions, tasks and evidence between independent Pi sessions and coordinate who edits which files. [Exocom guide](docs/COLLABORATION.md) |
@@ -119,8 +119,8 @@ The recordings use the real Pi interface and scripted model replies.
 | `/peek` | Show a compact progress summary. |
 | `/persona-settings` or `/doctor` | Change preferences and model assignments, or diagnose configuration. |
 
-Steering reaches in-process workers during a run. When the broker is enabled, child-process
-workers receive it as a queued follow-up. [Worker controls](docs/REFERENCE.md#reading-and-messaging-workers)
+Steering reaches in-process workers during a run. Child-process workers receive it as a queued
+follow-up. [Worker controls](docs/REFERENCE.md#reading-and-messaging-workers)
 
 ## Personas
 
@@ -145,6 +145,13 @@ detection validation.
 Personas can recommend tools for their work. Dev uses `find` to locate files and `code_outline`
 to jump to declarations. MAGI and Judge recommend `council` for their panels. Use `/doctor` to
 see which are active and what to add to a profile such as `["+codemode"]`. [Preferences by persona](docs/REFERENCE.md#persona-tool-preferences)
+
+pi-persona adds a fixed block of text to every request, most of it tool descriptions. A persona
+can drop a tool it does not need with `tools: { deny: [...] }`, which removes the capability too.
+The instructions the extension adds change only when their inputs do, such as your persona,
+permissions or workers, and never because time passed. That keeps a provider's cache of the
+earlier text reusable; whether it is reused is up to the provider.
+[Sizes in characters](docs/REFERENCE.md#fixed-context-cost)
 
 A worker can receive a selected skill by its exact installed name.
 [Skills in worker runs](docs/REFERENCE.md#multi-agent-quick-start)
@@ -195,6 +202,8 @@ F10 inspector. Restart Pi or use `/reload` after installation. [pi-persona-mind]
 
 From a checkout, run `npm ci`, `npm run typecheck` and `npm test`. The native search integration
 tests require `rg` and `fd` on PATH. Pi loads the TypeScript extension directly.
+`npm run evals` runs the Persona Evals offline. Adding `--model <provider/id>` makes real model
+calls and spends tokens. [Persona Evals](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md)
 
 Before a release, inspect `npm pack --dry-run` and run the live `smoke:wake` check with a
 provider-qualified `LIVE_MODEL`. It spends model tokens and checks that a three-worker batch
