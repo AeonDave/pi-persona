@@ -226,15 +226,19 @@ An example first review and a later check of the revised draft `42 EUR`:
 - Every review must cover **all** known IDs, including earlier fixes. New issues
   start open. Keep the issue text stable (up to 200 characters); IDs and issue
   descriptions must be unique within a check. Open issues require a reason.
-  A fix requires an exact, nonblank quotation from the current draft as shown
+  A fix requires a nonblank quotation that occurs in the current draft as shown
   to the critic (line endings normalized, terminal controls stripped, without
-  the quote prefix). Use plain text for issues and evidence (512 characters per
+  the quote prefix). The quote lets the operator inspect the claim; it does not
+  prove the fix. Use plain text for issues and evidence (512 characters per
   evidence field). The structured report is bounded to 12,000 characters across
   keys and strings. These checks apply even with a custom contract override.
 - The writer gets the objective, previous draft and open issues. The next critic
   gets the full checklist to catch regressions. Only `approve` with no open issues
   and a nonempty draft succeeds. An initially clean draft uses `defects: []`.
   `revise` and `reject` require at least one open issue.
+- In defect mode the result's `structured` holds only `status`, `rounds` and `criticOk`
+  (a stop adds `cancelled`); the generator's own structured fields are not carried.
+  The ordinary critic-loop keeps them.
 - Omitting a known ID, fabricating a fix on an identical draft or contradicting
   the stance makes the review `unverified`. An invalid check commits no changes.
   Repeated open issues alone **do not** stop a repair. At exhaustion the supervisor

@@ -28,66 +28,39 @@ and **G** shows the operator how the loop ended. **B** concerns reuse after inte
 ### What we have and what is missing
 
 The [December baseline](https://github.com/AeonDave/pi-persona/actions/runs/49014445384)
-is `3007ccd9`, one change beyond 1.21.2. The table describes the **development branch**,
-not the published package. [Branch CI](https://github.com/AeonDave/pi-persona/actions/runs/49386251134)
-passed on Windows and Ubuntu at `21ad4371`. That run predates the Exocom lock fix in `87273004`.
-Passing tests do not establish that orchestration beats plain Pi on task outcomes.
+is `3007ccd9`, one change beyond 1.21.2. The table describes **unreleased work** after 1.21.2,
+not the published package. Passing tests do not establish that orchestration beats plain Pi
+on task outcomes.
 
-| Track | Status on this branch | Decision |
+| Track | Unreleased status | Decision |
 |---|---|---|
 | A · Verification evidence | Worktree checks record the Git base and input/export patch hashes. Text-only proposals cannot pass verification. | Keep command success separate from artifact validity. |
 | B · Incremental work | Interrupted-session comparison complete. A saved delegate is not a saved workflow. | No automatic recovery or replay. |
 | C · Self-correcting orchestration | [`critic-loop`](docs/STRATEGIES.md) revises a draft against criticism. Its outcome and optional per-round defect history survive session reopen. | Keep retries bounded. Only explicit critic approval succeeds; the operator decides acceptance. |
-| D · Persona Evals | [Offline controls and opt-in live comparisons](docs/EVALS.md) are available in the checkout. | Add a case for a concrete failure, not another benchmark by default. |
+| D · Persona Evals | [Offline baseline, recovery, reviewer and second-review instruments](docs/EVALS.md) in the checkout; closed pilots are recorded there. | Add a case for a concrete failure, not another benchmark by default. |
 | E · Method choice | Second-review pilot closed. Direct work, `delegate`, `council` and `flow` remain operator-supervised. | No default recheck or automatic method, model or provider changes. |
 | F · Context | [Mind continuation comparison](docs/EVALS.md#mind-and-a-short-continuation) complete. An earlier goal can go stale. | Prefer an explicit current task. No automatic task carryover. Idle compaction remains blocked. |
 | G · Operator view | Intercom preserves the review separately from execution. F9 and the optional `pi-persona-flow` viewer show terminal review summaries. | No new dashboard or second archive. |
 
-### Recovery decision · 2026-12-14
-
-**Close the pilot; do not enable automatic recovery.** In [interrupted Pi sessions](docs/EVALS.md#interrupted-pi-sessions-decision),
-all 12 final reports were correct and nine passed review. At equal accepted quality,
-selective reuse saved 6.4% of tokens vs restart in two pairs and 7.2% vs prefix in
-three. The supervisor accounted for 85.6% of post-stop tokens. One run used fewer tokens
-but cost more at catalog prices. The bounded experiment supports checking claims and
-citations separately, not adding persistent replay or treating a reviewer vote as proof.
-
 ### Delivery order and decision gates
 
-**P0 — Complete on the development branch (A, D).**
+**P0 — Complete, unreleased (A, D).**
 
 - [Worktree verification](docs/REFERENCE.md#verifying-isolated-changes) requires an actual
   patch before and after the check. A complete worker edit must survive. If the exported
   patch differs, recheck it. An unchanged hash does not establish coverage, ignored-file
   state or environment identity. No verification is automatically reused.
-- The [paired baseline](docs/EVALS.md#first-paired-run--2026-12-14) tied at 3/3 correct
-  for plain Pi and direct Persona; Persona used more tokens. The [evaluation guide](docs/EVALS.md)
-  records the controls, negative results, costs and limits. Offline trials check wiring,
-  not model quality. Live trials require explicit opt-in and can incur charges.
+- The [paired baseline](docs/EVALS.md#first-paired-run--2026-12-14) is a wiring and scoring
+  check, not a quality claim. Live trials require explicit opt-in and can incur charges.
 
-**P1 — Implemented on this branch: preserve the review outcome (A, C, G).**
+**P1 — Implemented, unreleased: preserve the review outcome (A, C, G).**
+[Intercom](docs/REFERENCE.md#supervising-running-sub-agents--the-intercom-plane) keeps
+the critic's review status and round count beside execution status, without parsing error
+messages. Only the [strategy](src/orchestration/strategies/critic-loop.ts) supplies the
+observation; a worker's prose or structured response cannot. The outcomes are listed in
+[the strategy guide](docs/STRATEGIES.md). Older records do not acquire inferred verdicts.
 
-[Intercom](docs/REFERENCE.md#supervising-running-sub-agents--the-intercom-plane) now distinguishes an exhausted loop
-from an unverified review without parsing error messages. The existing terminal
-record retains `criticReview.status` and `criticReview.rounds` alongside execution
-status. The [native-session regression](test/integration/terminal-results.test.ts)
-covers these cases, including a stop during generator teardown:
-
-| Case | Strategy outcome | Archived execution status |
-|---|---|---|
-| Explicit approval | `approved` | `done` |
-| Revision requested at the limit | `exhausted` | `failed` |
-| Missing critic stance | `unverified` | `failed` |
-| Aborted critic | `cancelled` | `stopped` |
-| Initial generator timed out before review | `unverified` (0 rounds) | `failed` |
-| Operator stopped the run during that timeout | `cancelled` (0 rounds) | `stopped` |
-
-Only the [strategy](src/orchestration/strategies/critic-loop.ts) supplies the observation.
-A worker's name, prose or structured response cannot create one. Older records do not
-acquire inferred verdicts. The observation survives body truncation without a new
-tool, archive, model call or wake.
-
-**P1.5 — Defect-driven self-correction (A, C, G), opt-in on this branch.**
+**P1.5 — Defect-driven self-correction (A, C, G), opt-in, unreleased.**
 
 - [`critic-loop` with `defects: true`](docs/STRATEGIES.md#defect-driven-review) tracks
   open, added, fixed and reopened IDs. Revisions target open issues; critics recheck
@@ -95,32 +68,30 @@ tool, archive, model call or wake.
   draft and critique when the existing archive retained them.
 - No new reviewer, automatic escalation call or hidden retry. The supervisor gets
   outstanding issues when the budget runs out. The [repair controls](docs/EVALS.md#two-source-recovery-experiment)
-  show why identical rejected drafts do not justify stopping: a third draft succeeded.
+  show why identical rejected drafts do not justify stopping.
 - This is for text corrections. An exact quotation supports inspection, not proof of
   correctness. It does not replace a command check or operator acceptance.
 
-**P2 — Recovery and Mind comparisons closed; review visibility implemented on this branch (B, F, G).**
+**P2 — Recovery and Mind comparisons closed; review visibility implemented, unreleased (B, F, G).**
 
-- [Offline invalidation](docs/EVALS.md#evidence-invalidation) separated stale citations
-  from changed claims. The [worker](docs/EVALS.md#pi-worker-recovery) and
-  [document](docs/EVALS.md#document-recovery-with-supervisor-usage) pilots tested
-  interrupted sessions, revoked grants and shared dependencies. The
-  [final comparison](docs/EVALS.md#interrupted-pi-sessions-decision) supports the
-  no-rollout decision above. Do not reopen this as a feature by default.
-- [Context comparisons](docs/EVALS.md#context-before-supervision) and the
-  [handoff stress test](docs/EVALS.md#handoff-stress-test) used explicitly labelled
-  inputs. The [frozen handoff](docs/EVALS.md#frozen-handoff-check) and
-  [reviewer checks](docs/EVALS.md#frozen-reviewer-check) exposed incorrect approvals,
-  including one with the right citation. Keep review advisory.
+- Recovery: keep selective reuse experimental, no rollout.
+  [Decision](docs/EVALS.md#interrupted-pi-sessions-decision), with
+  [invalidation](docs/EVALS.md#evidence-invalidation),
+  [worker](docs/EVALS.md#pi-worker-recovery) and
+  [document](docs/EVALS.md#document-recovery-with-supervisor-usage) pilots. Do not reopen
+  this as a feature by default.
+- Context: prefer a bounded handoff only for a well-defined decision.
+  [Decision](docs/EVALS.md#context-before-supervision), with the
+  [handoff stress test](docs/EVALS.md#handoff-stress-test),
+  [frozen handoff](docs/EVALS.md#frozen-handoff-check) and
+  [reviewer](docs/EVALS.md#frozen-reviewer-check) checks. Keep review advisory.
 - Any future checkpoint design must revalidate grants, contract, inputs, configuration
   and freshness. Unknown means recompute or ask. Respect stop; do not replay arbitrary
   JavaScript or shell effects. Reconcile uncertain external actions read-only before
   any authorized retry. A local journal cannot guarantee exactly-once publication.
-- [Mind continuation](docs/EVALS.md#mind-and-a-short-continuation): at the same budget,
-  adding an earlier labelled goal to the search recovered both required notes in 4/4
-  stable tasks but 0/4 after a switch. Unmodified Mind got 1/4 in each, and 4/4 when
-  the request repeated the current goal. Do not infer the active task from an old
-  label. [Operator guidance](docs/EXPERIENCE.md#continue-a-task-with-mind) uses the existing
+- Mind: do not infer the active task from an old label.
+  [Decision](docs/EVALS.md#mind-and-a-short-continuation);
+  [operator guidance](docs/EXPERIENCE.md#continue-a-task-with-mind) uses the existing
   Context view. No automatic carryover, transcript store, vector database or second compactor.
 - `pi-persona` runs the subagent workflow (`flow`) and owns the review facts.
   **F9 → Recent reviews** shows retained critic verdicts, rounds and optional defect
@@ -129,13 +100,17 @@ tool, archive, model call or wake.
   the same counts, never drafts, critique text, paths or result references. Intercom
   remains the place to inspect evidence. No new archive, daemon or automatic action.
 
-**P3 — Second-review decision closed (D, E), 2026-12-15.**
-The [paired study](docs/EVALS.md#should-we-pay-for-a-second-review) compared one
-review, a second only after an approval, and always reviewing twice in reverse order.
-On Luna, conditional rechecks put two false approvals **and two correct approvals**
-on hold. On Terra they left 32/32 judgments correct but used 74.9% more tokens than
-one review. No suggestion or routing change met the gate. This was one decision,
-not a universal comparison of orchestration strategies.
+**P3 — Second-review decision closed (D, E), 2026-12-15.** No default recheck or
+suggestion: [decision and figures](docs/EVALS.md#should-we-pay-for-a-second-review).
+This was one decision, not a universal comparison of orchestration strategies.
+
+**Harness weight — decision closed, 2026-12-15.** A local comparison prompted by
+[Freehand](https://arxiv.org/abs/2612.02442) found a fixed context cost, not a loss of
+capability: 83 of 84 short tasks were correct in every arm, and the one miss was a rate
+limit. Most of the weight is tool definitions, which a persona's `tools` deny list already
+removes. [Measured levers](docs/REFERENCE.md#fixed-context-cost). No lean mode, flag or
+general-purpose shell tool. A lean bundled persona needs a multi-step comparison first.
+Never trade permission, ownership, verification or failure reporting for tokens.
 
 **Future comparisons need a concrete failure or decision.** Compare direct work, delegation,
 review, council, Mind and workflow variants only for a named decision. Keep held-out
@@ -238,9 +213,9 @@ part of P0–P3. The old priority labels below apply only to that cycle. The exa
 persona-based grants and output modes are **not current requirements**. Any access
 profile must be selected independently of persona identity.
 
-### 🔒 1. `pi-persona-policy` adapter — `@gotgenes/pi-permission-system` integration
+### 1. `pi-persona-policy` adapter — `@gotgenes/pi-permission-system` integration
 
-**Priority: after the Priority 0 essential package.** The permission system is the natural enforcement complement to
+The permission system is the natural enforcement complement to
 pi-persona's capability/visibility layer.
 
 #### The two-layer model (already documented by the permission system)

@@ -1245,6 +1245,29 @@ You are the Hardener. Given a diff or area, find and FIX authz/access-control ga
 unsafe-sink risks, secrets/token mishandling, and missing input validation. Cite `file:line`.
 ```
 
+#### Fixed context cost
+
+Persona's supervisor prompt sections and tool definitions are sent with every request. Most of
+the weight is tool definitions, not prose. Existing frontmatter already controls it, so no mode
+or flag is needed. Characters of the first request, measured offline on Pi 1.10.0 with the `dev`
+persona and stock agents on 2026-12-15; a real install varies with its model catalog, agents and skills:
+
+| Configuration | System prompt | Tool definitions | Tools |
+|---|---:|---:|---:|
+| Pi without the extension | 2,398 | 2,969 | 4 |
+| `dev` (default) | 14,537 | 31,808 | 19 |
+| `delegation.preferDirect: true` | 13,624 | 31,808 | 19 |
+| `tools: { deny: [delegate] }` | 6,485 | 24,038 | 18 |
+| `tools: { deny: [delegate, council, flow, intercom] }` | 6,485 | 14,968 | 15 |
+| ...plus `timer, monitor, script` | 5,947 | 8,587 | 12 |
+
+- A denied tool is neither offered nor callable, so a deny list removes its schema and, for `delegate`, the delegation brief.
+- Denying `intercom` also disables Exocom participation and worker messaging.
+- `PI_PERSONA_NUDGE=off` removes runtime reminders but no fixed text.
+- Exocom, when enabled, adds about 10,900 characters of tool definitions.
+
+Permission, ownership, verification and failure reporting are unaffected by these choices.
+
 ### Flows
 
 A flow is a short JavaScript script that the model writes and `flow` runs in the background. Use
