@@ -104,12 +104,12 @@ observation; a worker's prose or structured response cannot. The outcomes are li
 suggestion: [decision and figures](docs/EVALS.md#should-we-pay-for-a-second-review).
 This was one decision, not a universal comparison of orchestration strategies.
 
-**Harness weight — decision closed, 2026-12-15.** A local comparison prompted by
-[Freehand](https://arxiv.org/abs/2612.02442) found a fixed context cost, not a loss of
-capability: 83 of 84 short tasks were correct in every arm, and the one miss was a rate
-limit. Most of the weight is tool definitions, which a persona's `tools` deny list already
-removes. [Measured levers](docs/REFERENCE.md#fixed-context-cost). No lean mode, flag or
-general-purpose shell tool. A lean bundled persona needs a multi-step comparison first.
+**Harness weight — recommendation, 2026-12-15.** A local comparison prompted by
+[Freehand](https://arxiv.org/abs/2612.02442) showed a fixed context cost. It did not show
+a loss of capability, and its short tasks could not have shown one. Most of the weight is
+tool definitions, which a persona's `tools` deny list already removes:
+[measured levers](docs/REFERENCE.md#fixed-context-cost). Recommended: no lean mode, flag or
+general-purpose shell tool, and a multi-step comparison before bundling a lean persona.
 Never trade permission, ownership, verification or failure reporting for tokens.
 
 **Future comparisons need a concrete failure or decision.** Compare direct work, delegation,
