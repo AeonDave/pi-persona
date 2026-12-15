@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "@earendil-works/pi-coding-agent";
@@ -12,6 +12,14 @@ import { captureWorktreeArtifact, defaultGitExec, MAX_WORKTREE_ARTIFACT_CHARS, w
 import { emptyUsage } from "../../src/engine/stream.ts";
 import { createTerminalResultRecord, readStoredBodyPage } from "../../src/results/record.ts";
 import { RESULT_MAX_BODY_CHARS } from "../../src/results/types.ts";
+
+test("the verification target pins the exact filesystem IDs, not rounded doubles", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "pi-persona-wt-"));
+	try {
+		const { dev, ino } = await lstat(dir, { bigint: true });
+		assert.deepEqual(await captureVerificationTarget(dir), { dev, ino });
+	} finally { await rm(dir, { recursive: true }); }
+});
 
 test("concurrent shell commands preserve the parent environment and execute their own source", async () => {
 	const previous = process.env[SHELL_COMMAND_ENV_VAR];
@@ -156,6 +164,42 @@ test("cancellation after the worker withholds the patch and retains the checkout
 		assert.doesNotMatch(result.output, /ISOLATED WORKTREE ARTIFACT/);
 	} finally { await f.cleanup(); }
 });
+
+for (const stage of ["failed worker", "successful command"] as const) {
+	test(`losing the Git link during capture after a ${stage} withholds that snapshot`, { timeout: 30000 }, async () => {
+		const f = await fixture();
+		try {
+			await withWorktree(f.repo, defaultGitExec, async (path, baseCommit) => {
+				f.dirs.push(path);
+				const link = join(path, ".git");
+				const saved = join(f.temp, "saved-link");
+				const ok = stage === "successful command";
+				await writeFile(join(path, "file.txt"), "worker edit\n");
+				let captures = 0;
+				try {
+					const { result, artifact } = await applyWorktreeVerification({ command: "echo ok" },
+						{ root: f.repo, path, baseCommit }, await captureVerificationTarget(path),
+						{ agent: "a", ok, sessionQuiescent: true, output: "", usage: emptyUsage() },
+						{ allowed: () => true, capture: async () => {
+							const patch = await captureWorktreeArtifact(path, baseCommit);
+							assert.ok(patch.ok && patch.diff.includes("+worker edit"));
+							if (++captures === (ok ? 2 : 1)) await rename(link, saved);
+							return patch;
+						} });
+					assert.equal(captures, ok ? 2 : 1);
+					assert.equal(result.ok, false, "exit zero cannot certify an unregistered checkout");
+					assert.equal(artifact, undefined, "a stale capture must not authorize delivery or cleanup");
+					assert.equal(result.verification?.status, ok ? "error" : "skipped");
+					assert.equal(result.verification?.exitCode, ok ? 0 : undefined);
+					assert.equal(result.verification?.exportPatchSha256, undefined);
+				} finally {
+					if (existsSync(saved)) await rename(saved, link);
+				}
+				return { cleanup: "remove", value: undefined };
+			});
+		} finally { await f.cleanup(); }
+	});
+}
 
 test("cancellation during export wins over a successful command", { timeout: 30000 }, async () => {
 	const f = await fixture();

@@ -1,4 +1,4 @@
-import { mock, test } from "node:test";
+import { mock, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -14,6 +14,7 @@ initTheme("dark", false);
 import { KeybindingsManager, TUI_KEYBINDINGS, visibleWidth } from "@earendil-works/pi-tui";
 import { sanitizeTerminalText } from "../../src/ui/presentation.ts";
 import { AgentTree, inFlightAgentCount } from "../../src/ui/agent-tree.ts";
+import { parseSettlementDetails } from "../../src/ui/run-labels.ts";
 import { ACTIVITY_EVENT, COMPANION_EVENT, MEMORY_OWNER_EVENT, type CompanionPresence, type CompanionMemoryOwner } from "../../src/core/companion.ts";
 import { MIND_WORKER_EVENT, type MindWorkerResponse } from "../../src/extension/mind-worker.ts";
 import { MANDATORY_HANDOFF_CUSTOM_TYPE, mandatoryHandoff } from "../../src/extension/mandatory-handoff.ts";
@@ -3550,6 +3551,22 @@ test("a custom persona can require disjoint write ownership while read-only fano
 	assert.equal(freshOrder.isError, false, "a verifier may run in a truly serial batch after every mutating leg");
 	assert.equal(spawned, 4);
 
+	const verifierWriters = await delegate.execute(
+		"custom-write-verifier-bash",
+		{
+			tasks: [
+				{ agent: "verifier", task: "test A", tools: ["bash"] },
+				{ agent: "verifier", task: "test B", tools: ["bash"] },
+			],
+		},
+		undefined,
+		undefined,
+		ctx,
+	);
+	assert.equal(verifierWriters.isError, true, "declared verifiers with bash remain potential writers for ownership");
+	assert.match(String(verifierWriters.content?.[0]?.text ?? ""), /writeSet/i);
+	assert.equal(spawned, 4, "ownership refusal occurs before either verifier starts");
+
 	const readOnly = await delegate.execute(
 		"custom-write-readonly",
 		{ tasks: [{ agent: "scout", task: "inspect A" }, { agent: "scout", task: "inspect B" }] },
@@ -3770,7 +3787,7 @@ test("read-only delegate legs do not inherit agent ownership defaults", async (t
 	});
 });
 
-test("a declared verifier cannot start in a later call while the mutation it must check is still running", async () => {
+async function freshVerificationFixture(t: TestContext, hasUI: boolean) {
 	const cwd = tempDir("pi-persona-fresh-verification-");
 	const personaPath = path.join(cwd, ".pi", "agents", "project-conductor.md");
 	fs.mkdirSync(path.dirname(personaPath), { recursive: true });
@@ -3779,82 +3796,133 @@ test("a declared verifier cannot start in a later call while the mutation it mus
 		"---\nname: project-conductor\npersona: true\ndelegation:\n  requireFreshVerification: true\n  verificationAgents: [verifier]\n---\nCustom supervisor.",
 	);
 	const releases: Array<() => void> = [];
+	const started: string[] = [];
+	let closing = false;
+	const releaseAll = () => {
+		for (const release of releases.splice(0)) release();
+	};
 	const stub: StrategyEngine = {
 		run: async (spec) => {
-			await new Promise<void>((resolve) => releases.push(resolve));
+			started.push(spec.agent);
+			await new Promise<void>((resolve) => {
+				if (closing) resolve();
+				else releases.push(resolve);
+			});
 			return { agent: spec.agent, output: "ok", usage: emptyUsage(), ok: true };
 		},
 	};
 	const m = makeMockPi();
 	piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => stub, makeEngine: () => stub } });
-	const base = makeCtx(cwd);
-	const ctx = { ...base.ctx, hasUI: true }; // interactive ⇒ delegate ALWAYS runs in the BACKGROUND
+	const ctx = makeCtx(cwd, { hasUI }).ctx;
+	t.after(async () => {
+		closing = true;
+		releaseAll();
+		try { await m.fire("session_shutdown", {}, ctx); }
+		finally { fs.rmSync(cwd, { recursive: true, force: true }); }
+	});
 	await m.fire("session_start", undefined, ctx);
 	await m.cmd("persona", "project-conductor", ctx);
 	const delegate = m.tool("delegate") as { execute: AnyFn };
+	return {
+		call: (id: string, args: { agent: string; task: string; tools?: readonly string[] }) =>
+			delegate.execute(id, args, undefined, undefined, ctx),
+		started,
+		releaseNext: () => {
+			const release = releases.shift();
+			assert.ok(release, "the expected engine run is waiting at its release barrier");
+			release();
+		},
+		async settle(...ids: string[]) {
+			releaseAll();
+			await waitUntil(() => {
+				const settled = m.sentMessages().flatMap(({ message }) =>
+					parseSettlementDetails((message as { details?: unknown }).details)?.runs ?? []);
+				return ids.every(id => settled.some(run => run.id === id && run.status === "done"));
+			}, `completion of ${ids.join(", ")}`);
+		},
+	};
+}
+
+test("a declared verifier cannot start in a later call while the mutation it must check is still running", async (t) => {
+	const fixture = await freshVerificationFixture(t, true);
+	const { call, started } = fixture;
 
 	// The remedy the in-batch rejection prescribes: the writer first, the verifier in a LATER call.
-	const mutation = await delegate.execute("fresh-cross-mutation", { agent: "operator", task: "change A" }, undefined, undefined, ctx);
+	const mutation = await call("fresh-cross-mutation", { agent: "operator", task: "change A" });
 	assert.equal(mutation.isError, false);
-	for (let i = 0; i < 50 && releases.length < 1; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+	await waitUntil(() => started.length === 1, "the cross-call mutation to start");
 
-	const early = await delegate.execute("fresh-cross-verifier", { agent: "verifier", task: "verify A" }, undefined, undefined, ctx);
+	const early = await call("fresh-cross-verifier", { agent: "verifier", task: "verify A" });
 	assert.equal(early.isError, true, "a later call is still a CONCURRENT call while the mutation runs in the background");
 	assert.match(String(early.content?.[0]?.text ?? ""), /fresh verification/i);
 	assert.match(String(early.content?.[0]?.text ?? ""), /run-1/, "the rejection names the run to wait for");
 
-	releases.shift()?.();
-	for (let i = 0; i < 50; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+	await fixture.settle(mutation.details.runId);
 
 	// A read-only leg is not a material mutation and must not hold verification hostage.
-	const scout = await delegate.execute("fresh-cross-scout", { agent: "scout", task: "inspect", tools: ["read"] }, undefined, undefined, ctx);
+	const scout = await call("fresh-cross-scout", { agent: "scout", task: "inspect", tools: ["read"] });
 	assert.equal(scout.isError, false);
-	for (let i = 0; i < 50 && releases.length < 1; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+	await waitUntil(() => started.length === 2, "the read-only scout to start");
 
-	const after = await delegate.execute("fresh-cross-verifier-2", { agent: "verifier", task: "verify A" }, undefined, undefined, ctx);
+	const after = await call("fresh-cross-verifier-2", { agent: "verifier", task: "verify A" });
 	assert.equal(after.isError, false, "once the mutation has settled the verifier runs against the resulting state");
-
-	for (let round = 0; round < 20 && releases.length > 0; round++) {
-		releases.shift()?.();
-		await new Promise<void>((resolve) => setImmediate(resolve));
-	}
-	fs.rmSync(cwd, { recursive: true, force: true });
+	await waitUntil(() => started.length === 3, "the admitted verifier to start");
 });
 
-test("a headless fresh-verification refusal does not wait for a follow-up that never comes", async () => {
-	const cwd = tempDir("pi-persona-fresh-verification-headless-");
-	const personaPath = path.join(cwd, ".pi", "agents", "project-conductor.md");
-	fs.mkdirSync(path.dirname(personaPath), { recursive: true });
-	fs.writeFileSync(
-		personaPath,
-		"---\nname: project-conductor\npersona: true\ndelegation:\n  requireFreshVerification: true\n  verificationAgents: [verifier]\n---\nCustom supervisor.",
-	);
-	const releases: Array<() => void> = [];
-	const stub: StrategyEngine = {
-		run: async (spec) => {
-			await new Promise<void>((resolve) => releases.push(resolve));
-			return { agent: spec.agent, output: "ok", usage: emptyUsage(), ok: true };
-		},
-	};
-	const m = makeMockPi();
-	piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => stub, makeEngine: () => stub } });
-	const { ctx } = makeCtx(cwd); // headless: the writer's call stays parked until it settles
-	await m.fire("session_start", undefined, ctx);
-	await m.cmd("persona", "project-conductor", ctx);
-	const delegate = m.tool("delegate") as { execute: AnyFn };
-	const writer = delegate.execute("fresh-headless-writer", { agent: "operator", task: "change A" }, undefined, undefined, ctx);
-	for (let i = 0; i < 50 && releases.length < 1; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+test("a new mutation cannot start while a declared verifier is running, even if it is read-only", async (t) => {
+	const fixture = await freshVerificationFixture(t, true);
+	const { call, started } = fixture;
 
-	const early = await delegate.execute("fresh-headless-verifier", { agent: "verifier", task: "verify A" }, undefined, undefined, ctx);
+	for (const [label, tools] of [["no tools", []], ["read-only", ["read"]]] as const) {
+		const before = started.length;
+		const verifier = await call(`fresh-live-verifier-${label}`, { agent: "verifier", task: "verify A", tools });
+		assert.equal(verifier.isError, false);
+		await waitUntil(() => started.length === before + 1, `${label} verifier to start`);
+
+		const reader = await call(`fresh-live-reader-${label}`, { agent: "scout", task: "inspect A", tools: ["read"] });
+		assert.equal(reader.isError, false, "a reader may run alongside the verifier");
+		await waitUntil(() => started.length === before + 2, "the concurrent reader to start");
+
+		const writer = await call(`fresh-live-writer-${label}`, { agent: "operator", task: "change A" });
+		assert.equal(writer.isError, true, `a fresh-verification policy must hold a new writer against an active ${label} verifier`);
+		const text = String(writer.content?.[0]?.text ?? "");
+		assert.match(text, /fresh verification/i);
+		assert.match(text, /run-\d+/, "the refusal names the running verifier");
+		assert.match(text, /end your turn|follow-up/i, "interactive guidance points to the verifier completion wake");
+		assert.deepEqual(started.slice(before), ["verifier", "scout"], "the denied mutation has no launch side effect");
+
+		await fixture.settle(verifier.details.runId, reader.details.runId);
+	}
+	const allowed = await call("fresh-live-after", { agent: "operator", task: "change A" });
+	assert.equal(allowed.isError, false, "the gate releases the writer once verification has settled");
+	await waitUntil(() => started.includes("operator"), "the admitted writer to start");
+});
+
+test("a headless fresh-verification refusal does not wait for a follow-up that never comes", async (t) => {
+	const fixture = await freshVerificationFixture(t, false);
+	const { call, started } = fixture;
+	const writer = call("fresh-headless-writer", { agent: "operator", task: "change A" });
+	await waitUntil(() => started.length === 1, "the headless mutation to start");
+
+	const early = await call("fresh-headless-verifier", { agent: "verifier", task: "verify A" });
 	assert.equal(early.isError, true);
 	const text = String(early.content?.[0]?.text ?? "");
 	assert.match(text, /fresh verification/i);
 	assert.match(text, /later call/);
 	assert.doesNotMatch(text, /end your turn|follow-up/i, "headless has no follow-up to wake it, and ending the turn exits the process");
 
-	releases.shift()?.();
+	fixture.releaseNext();
 	assert.equal((await writer).isError, false);
-	fs.rmSync(cwd, { recursive: true, force: true });
+
+	const verifier = call("fresh-headless-running-verifier", { agent: "verifier", task: "verify A", tools: [] });
+	await waitUntil(() => started.length === 2, "the headless verifier to start");
+	const duringVerification = await call("fresh-headless-writer-after-verifier", { agent: "operator", task: "change B" });
+	assert.equal(duringVerification.isError, true, "headless writers also wait for an active verifier");
+	const mutationText = String(duringVerification.content?.[0]?.text ?? "");
+	assert.match(mutationText, /later call/);
+	assert.doesNotMatch(mutationText, /end your turn|follow-up/i, "headless guidance does not promise an interactive wake");
+	fixture.releaseNext();
+	assert.equal((await verifier).isError, false);
 });
 
 test("maxChildren cannot silently truncate the fresh verifier from an otherwise valid serial batch", async () => {

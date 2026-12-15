@@ -10,16 +10,17 @@ import { captureWorktreeArtifact, type WorktreeArtifact } from "./worktree.ts";
 import { verifyConversationWorktree } from "./conversation-worktree.ts";
 import type { AgentResult } from "../orchestration/types.ts";
 
-export interface VerificationTarget { dev: number; ino: number }
+/** Local only: filesystem IDs can exceed Number.MAX_SAFE_INTEGER. */
+export interface VerificationTarget { readonly dev: bigint; readonly ino: bigint }
 
 /** Pin directory identity before worker execution, not after potentially untrusted edits. */
 export async function captureVerificationTarget(dir: string): Promise<VerificationTarget> {
-	const stat = await lstat(dir);
+	const stat = await lstat(dir, { bigint: true });
 	if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error("Verification target is not an owned worktree directory");
 	return { dev: stat.dev, ino: stat.ino };
 }
 
-export async function verificationTargetError(worktree: ConversationWorktree, target: VerificationTarget): Promise<string | undefined> {
+async function verificationTargetError(worktree: ConversationWorktree, target: VerificationTarget): Promise<string | undefined> {
 	try {
 		const current = await captureVerificationTarget(worktree.path);
 		if (current.dev !== target.dev || current.ino !== target.ino) return "The original verification worktree directory was replaced";
@@ -37,7 +38,7 @@ interface VerificationDeps {
 
 export interface VerificationObservation {
 	report: WorktreeVerificationResult;
-	/** Only a clean process close proves that export may begin. Stop is best effort. */
+	/** Foreground exit and pipe drain only. Detached writers cannot be ruled out. */
 	quiescent: boolean;
 }
 
@@ -70,34 +71,52 @@ interface VerificationGate extends VerificationDeps {
 	capture?: typeof captureWorktreeArtifact;
 }
 
+/** A Git snapshot may span several asynchronous commands. Check the original
+ * directory and registration on both sides, including recovery after a failed
+ * worker. A capture error and an unsafe checkout have different cleanup rules. */
+async function captureSnapshot(
+	worktree: ConversationWorktree, target: VerificationTarget, deps: VerificationGate,
+): Promise<{ artifact?: WorktreeArtifact; targetError?: string }> {
+	const before = await verificationTargetError(worktree, target);
+	if (before) return { targetError: before };
+	if (deps.signal?.aborted) return {};
+	const artifact = await (deps.capture ?? captureWorktreeArtifact)(worktree.path, worktree.baseCommit);
+	const after = await verificationTargetError(worktree, target);
+	if (after) return { targetError: after };
+	return deps.signal?.aborted ? {} : { artifact };
+}
+
 /** One captured export serves both the receipt and delivery. Undefined withholds it. */
-export async function applyWorktreeVerification(spec: WorktreeVerificationSpec, worktree: ConversationWorktree, target: VerificationTarget, worker: AgentResult, deps: VerificationGate): Promise<{ result: AgentResult; artifact: WorktreeArtifact | undefined }> {
-	const snapshot = () => (deps.capture ?? captureWorktreeArtifact)(worktree.path, worktree.baseCommit);
-	let targetError = await verificationTargetError(worktree, target);
-	let artifact = !targetError && worker.sessionQuiescent === true && !deps.signal?.aborted ? await snapshot() : undefined;
-	// Never let a verifier create the only change. Recheck identity and grants
-	// after the asynchronous snapshot, immediately before running the command.
-	if (artifact?.ok && worker.ok) targetError = await verificationTargetError(worktree, target);
-	if (targetError) artifact = undefined;
+export async function applyWorktreeVerification(
+	spec: WorktreeVerificationSpec,
+	worktree: ConversationWorktree,
+	target: VerificationTarget,
+	worker: AgentResult,
+	deps: VerificationGate,
+): Promise<{ result: AgentResult; artifact: WorktreeArtifact | undefined }> {
+	const input = worker.sessionQuiescent === true && !deps.signal?.aborted
+		? await captureSnapshot(worktree, target, deps) : {};
+	// Recheck grants after the asynchronous snapshot, immediately before starting the command.
 	const reason = !worker.ok ? "Worker did not complete successfully"
 		: worker.sessionQuiescent !== true ? "Worker may still be writing"
 		: deps.signal?.aborted ? "Cancelled before verification started"
 		: !deps.allowed() ? "Effective bash permission was revoked"
-		: targetError;
+		: input.targetError;
+	let artifact = input.artifact;
 	let report: WorktreeVerificationResult;
 	if (reason || !artifact?.ok || !artifact.diff.trim()) {
 		report = { command: spec.command, cwd: worktree.path, status: "skipped", output: "", outputTruncated: false, durationMs: 0,
 			reason: reason ?? (artifact && !artifact.ok ? artifact.error : "No worktree changes to verify; a proposed patch is not applied") };
 	} else {
-		const input = artifact.diff;
+		const original = artifact.diff;
 		const observation = await runWorktreeVerification(spec, worktree.path, deps);
 		report = observation.report;
-		const changedTarget = await verificationTargetError(worktree, target);
-		artifact = observation.quiescent && !changedTarget && !deps.signal?.aborted ? await snapshot() : undefined;
-		if (changedTarget) report = { ...report, status: "error", reason: changedTarget };
+		const exported = observation.quiescent ? await captureSnapshot(worktree, target, deps) : {};
+		artifact = exported.artifact;
+		if (exported.targetError) report = { ...report, status: "error", reason: exported.targetError };
 		else if (deps.signal?.aborted && report.status === "passed") {
 			report = { ...report, status: "error", reason: "Cancelled before export" };
-		} else if (artifact) report = bindExport(report, worktree.baseCommit, input, artifact);
+		} else if (artifact) report = bindExport(report, worktree.baseCommit, original, artifact);
 	}
 	if (deps.signal?.aborted) artifact = undefined;
 	if (report.reason) report = { ...report, reason: report.reason.slice(0, 1000) };

@@ -2,11 +2,26 @@
  * leave the loop as metadata; the critic's descriptions are untrusted prose. */
 import { inspectContractData, isContractObject } from "./contract-data.ts";
 import { stripTerminalControls } from "./fence.ts";
-import type { CriticReview } from "./types.ts";
 
 export const MAX_DEFECT_ROUNDS = 8;
 export const MAX_DEFECTS = 8;
 export const isDefectId = (id: unknown): id is string => typeof id === "string" && /^D[1-8]$/.test(id);
+
+/** Return the sanitized draft only when terminal sanitization leaves visible content. */
+export function visibleDraft(value: unknown): string | undefined {
+	if (typeof value !== "string") return undefined;
+	const visible = stripTerminalControls(value);
+	return visible.trim() ? visible : undefined;
+}
+
+/** Strategy-owned review observation, separate from worker output and execution state. */
+export interface CriticReview {
+	readonly status: "approved" | "exhausted" | "unverified" | "cancelled";
+	/** Review rounds entered, including a failed or interrupted critique. */
+	readonly rounds: number;
+	/** Opt-in defect reviews only. A failed/interrupted round adds no observation. */
+	readonly checks?: readonly DefectCheck[];
+}
 
 export interface DefectCheck {
 	readonly open: readonly string[];
@@ -28,14 +43,16 @@ export function defectChanges(checks: readonly DefectCheck[]) {
 	});
 }
 
-export type ReviewCounts = ReturnType<typeof reviewCounts>;
-
-/** Shared F9 and telemetry projection. Absence of tracking is not zero defects. */
+/** Shared count-only projection for F9 and telemetry. Never copy IDs or references. */
 export function reviewCounts({ status, rounds, checks }: CriticReview) {
-	return { status, rounds, ...(checks ? { checks: defectChanges(checks).map(({ open, added, fixed, reopened }) => ({
+	if (!checks) return { status, rounds };
+	const counts = defectChanges(checks).map(({ open, added, fixed, reopened }) => ({
 		open: open.length, added: added.length, fixed: fixed.length, reopened: reopened.length,
-	})) } : {}) };
+	}));
+	return { status, rounds, checks: counts };
 }
+
+export type ReviewCounts = ReturnType<typeof reviewCounts>;
 
 interface Finding { id: string; issue: string; state: "open" | "fixed"; evidence: string }
 
@@ -59,25 +76,27 @@ export class DefectReview {
 			|| report.defects.length > MAX_DEFECTS) return "invalid or missing defect report";
 		// Compare the text shown by fenceUntrusted (before line quoting), not CRLF
 		// or terminal controls the critic never saw. Keep the actual output untouched.
-		const visible = stripTerminalControls(draft);
+		const visible = visibleDraft(draft);
+		if (visible === undefined) return "cannot review a draft with no visible text";
 		const next: Finding[] = [];
 		for (const row of report.defects) {
 			if (!isContractObject(row)) return "invalid defect";
 			const { id, issue, state, evidence } = row;
 			if (!isDefectId(id) || !visibleText(issue, 200) || !visibleText(evidence, 512)
 				|| (state !== "open" && state !== "fixed")) return "invalid defect ID, issue, state or evidence";
-			if (next.some(item => item.id === id || item.issue === issue.trim())) return `duplicate defect ID or issue at ${id}`;
+			const description = issue.trim();
+			if (next.some(item => item.id === id || item.issue === description)) return `duplicate defect ID or issue at ${id}`;
 			const prior = this.rows.find(item => item.id === id);
-			if (prior && prior.issue !== issue.trim()) return `changed identity for ${id}`;
+			if (prior && prior.issue !== description) return `changed identity for ${id}`;
 			if (state === "fixed" && (!prior || !visible.includes(evidence))) return `${id} needs a prior issue and an exact quote from this draft`;
 			if (state === "fixed" && prior?.state === "open" && this.lastDraft === visible) return `${id} cannot be fixed in an unchanged draft`;
-			next.push({ id, issue: issue.trim(), state, evidence });
+			next.push({ id, issue: description, state, evidence });
 		}
 		const missing = this.rows.find(item => !next.some(row => row.id === item.id));
 		if (missing) return `missing recheck for ${missing.id}`;
 		const open = next.filter(item => item.state === "open").map(item => item.id).sort();
 		if (report.stance === "approve") {
-			if (open.length || !visible.trim()) return "approval requires a nonempty draft and no open defects";
+			if (open.length) return "approval requires a nonempty draft and no open defects";
 		} else if (!open.length || (report.stance !== "reject" && report.stance !== "revise")) {
 			return "revision requires an explicit negative stance and an open defect";
 		}

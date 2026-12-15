@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { inspectContractData } from "../core/contract-data.ts";
-import { isDefectId, MAX_DEFECT_ROUNDS, MAX_DEFECTS } from "../core/defects.ts";
-import { isThinkingLevel, type CriticReview } from "../core/types.ts";
+import { type CriticReview, isDefectId, MAX_DEFECT_ROUNDS, MAX_DEFECTS } from "../core/defects.ts";
+import { isThinkingLevel } from "../core/types.ts";
 import { parseWorktreeVerificationResult } from "../core/worktree-verification-record.ts";
 import {
 	RESULT_MAX_BODY_CHARS, RESULT_MAX_RECORD_BYTES, RESULT_PROVENANCES, RESULT_READ_DEFAULT, RESULT_READ_MAX, TERMINAL_STATUSES,

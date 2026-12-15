@@ -1,6 +1,5 @@
 /** Supervisor-facing terminal receipts and the shared fenced page projection. No lifecycle effects. */
-import { defectChanges } from "../core/defects.ts";
-import type { CriticReview } from "../core/types.ts";
+import { type CriticReview, defectChanges } from "../core/defects.ts";
 import { patchObservation } from "../core/worktree-verification.ts";
 import { fenceUntrusted } from "../core/fence.ts";
 import { RESULT_READ_DEFAULT, RESULT_READ_MAX, type ResultStorage, type SaveOutcome, type TerminalStatus, type ResultSummary, type VerificationSummary } from "./types.ts";

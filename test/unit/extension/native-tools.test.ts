@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { activateNativeTools, cliToolLoadoutIsExplicit, resolveToolPreferences, nativeToolNames, nativeToolsForHostDefaults, withNativeToolDefaults } from "../../../src/extension/native-tools.ts";
+import { activateNativeTools, cliToolLoadoutIsExplicit, isWorkspaceReader, resolveToolPreferences, nativeToolNames, nativeToolsForHostDefaults, withNativeToolDefaults } from "../../../src/extension/native-tools.ts";
 
 const activeBase = ["read", "bash", "edit", "write", "codemode"];
 const advisoryProfile = {
@@ -12,6 +12,22 @@ const advisoryProfile = {
 
 const missingNativeToolDefaults = (options: Parameters<typeof resolveToolPreferences>[0]) =>
 	resolveToolPreferences(options).missingDefaults;
+
+test("workspace readers require a known implementation, not just a familiar name", () => {
+	const own = "/package/persona/extension.ts";
+	const builtin = (name: string) => ({ name, sourceInfo: { source: "builtin" } });
+	for (const name of ["read", "find", "grep", "ls"]) {
+		assert.equal(isWorkspaceReader(builtin(name), own), true);
+		assert.equal(isWorkspaceReader({ name, sourceInfo: { source: "extension", path: own } }, own), false);
+	}
+	for (const name of ["bash", "powershell", "unrecognized", "code_outline"]) {
+		assert.equal(isWorkspaceReader(builtin(name), own), false);
+	}
+	const outline = { name: "code_outline", sourceInfo: { source: "extension", path: own } };
+	assert.equal(isWorkspaceReader(outline, own), true);
+	assert.equal(isWorkspaceReader(outline, undefined), false);
+	assert.equal(isWorkspaceReader(outline, "/another/extension.ts"), false);
+});
 
 test("persona preferences report active selections and recommend only eligible inactive tools in declared order", () => {
 	const ownExtensionPath = "/package/pi-persona/src/extension.ts";

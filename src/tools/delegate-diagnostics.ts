@@ -1,25 +1,15 @@
 /** Saved operator diagnostics for a rejected launch; never part of model-facing content. */
-import type { DelegateTask } from "./delegate.ts";
+import type { PlannedLeg } from "./delegate.ts";
 
 export const REJECTION_ARGUMENT_LIMIT = 32_768;
 export const REJECTION_GUARD_LIMIT = 16_384;
 export interface DiagnosticText { text: string; truncated: boolean }
-export interface WorkspaceAssessment {
-	mayWrite: boolean;
-	tools: { source: "task" | "agent" | "session-default"; values: readonly string[] | null };
-	mcp: { source: "task" | "agent" | "default"; value: boolean };
-	reason: string;
-	nonReadOnlyTools: readonly string[] | null;
-}
-
 export function boundedDiagnostic(text: string, limit: number): DiagnosticText {
 	const prefix = text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "");
 	return { text: prefix, truncated: text.length > prefix.length };
 }
 
-export function snapshotRejectionDiagnostics(raw: unknown, effectiveConcurrency: number, tasks: readonly {
-	index: number; task: DelegateTask; requested: DelegateTask; assessment: WorkspaceAssessment;
-}[]) {
+export function snapshotRejectionDiagnostics(raw: unknown, effectiveConcurrency: number, tasks: readonly PlannedLeg[]) {
 	let original: string;
 	try { original = JSON.stringify(raw, null, 2) ?? "(arguments unavailable)"; }
 	catch { original = "(arguments could not be serialized as JSON)"; }

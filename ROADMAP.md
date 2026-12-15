@@ -39,7 +39,7 @@ Passing tests do not establish that orchestration beats plain Pi on task outcome
 | B · Incremental work | Interrupted-session comparison complete. A saved delegate is not a saved workflow. | No automatic recovery or replay. |
 | C · Self-correcting orchestration | [`critic-loop`](docs/STRATEGIES.md) revises a draft against criticism. Its outcome and optional per-round defect history survive session reopen. | Keep retries bounded. Only explicit critic approval succeeds; the operator decides acceptance. |
 | D · Persona Evals | [Offline controls and opt-in live comparisons](docs/EVALS.md) are available in the checkout. | Add a case for a concrete failure, not another benchmark by default. |
-| E · Method choice | Direct work, `delegate`, `council` and `flow` remain operator-supervised. | No automatic method, model or provider changes. |
+| E · Method choice | Second-review pilot closed. Direct work, `delegate`, `council` and `flow` remain operator-supervised. | No default recheck or automatic method, model or provider changes. |
 | F · Context | [Mind continuation comparison](docs/EVALS.md#mind-and-a-short-continuation) complete. An earlier goal can go stale. | Prefer an explicit current task. No automatic task carryover. Idle compaction remains blocked. |
 | G · Operator view | Intercom preserves the review separately from execution. F9 and the optional `pi-persona-flow` viewer show terminal review summaries. | No new dashboard or second archive. |
 
@@ -129,7 +129,15 @@ tool, archive, model call or wake.
   the same counts, never drafts, critique text, paths or result references. Intercom
   remains the place to inspect evidence. No new archive, daemon or automatic action.
 
-**P3 — Conditional: choose less work (D, E).** Compare direct work, delegation,
+**P3 — Second-review decision closed (D, E), 2026-12-15.**
+The [paired study](docs/EVALS.md#should-we-pay-for-a-second-review) compared one
+review, a second only after an approval, and always reviewing twice in reverse order.
+On Luna, conditional rechecks put two false approvals **and two correct approvals**
+on hold. On Terra they left 32/32 judgments correct but used 74.9% more tokens than
+one review. No suggestion or routing change met the gate. This was one decision,
+not a universal comparison of orchestration strategies.
+
+**Future comparisons need a concrete failure or decision.** Compare direct work, delegation,
 review, council, Mind and workflow variants only for a named decision. Keep held-out
 cases separate from tuning. Useful controls include conflicting writes, a bug fix with
 unseen tests and an external action whose reply was lost. Report false accepts and

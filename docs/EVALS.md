@@ -4,6 +4,81 @@ These checkout-only pilots use small, versioned local investigations. The [paire
 compares plain Pi with direct Persona. The recovery pilots compare ways to repeat interrupted work.
 They never run as part of normal Pi sessions.
 
+## Should we pay for a second review?
+
+**Decision: no default recheck or suggestion.** On eight new policy cases, a
+second review caught two incorrect approvals on Luna but also put two correct
+approvals on hold. On Terra it added cost without changing a judgment. This test
+does not rank models or establish how often code changes need review.
+
+```sh
+node --import tsx scripts/second-review.ts  # replay the observations offline, no credential needed
+# Optional fresh inference: 32 potentially billable requests per command
+node --import tsx scripts/second-review.ts --model openai/gpt-6-luna
+node --import tsx scripts/second-review.ts --model openai/gpt-6.1-terra
+```
+
+[Protocol, fixed keys and all 64 responses](reviews/2026-12-15-second-review.json) ·
+[scorer and live driver](../scripts/second-review.ts). A successful exit here
+means a complete comparison, **not** that all reviews were correct. The same
+[model and authentication constraints](#run-the-paired-model-pilot) apply.
+A failed dispatch stops that pin without retry or a partial comparison.
+
+On 2026-12-15 (Europe/Rome), we used Persona `45300eab` and the
+[v7.2 cited prompt and grader](#reviewer-reliability). Two tool-free Terra
+sessions supplied four synthetic cases each, without seeing the scoring program
+or earlier cases. We checked the keys, made B1 explicitly necessary and sufficient,
+normalized punctuation and balanced presentation order before inference.
+Both pins saw the same eight cases twice. Each case had two proposals. A fresh
+delegate reviewed both, then another delegate on the **same pin** saw them in
+reverse order without the first verdict. No tools, model fallback or retry.
+
+We compared three ways to use the **same recorded calls**:
+
+- **Once** takes the first response.
+- **Conditional** uses the second only if the first contains a complete
+  `APPROVE [ID]` line. That line still triggers payment beside a malformed one.
+- **Always** uses both. Whenever two reviews are used, a proposal needs the
+  same verdict **and** clause in both orders. Disagreement means unresolved,
+  not corrected. A malformed response invalidates both judgments in that pair.
+
+The fixed gate required fewer false approvals than once on **both** pins, no
+increase in either pass, no lost correct decisions or approvals, and no new false
+rejections. Conditional also had to cost less than always in calls, tokens and
+estimated USD without extra errors or unresolved cases. It failed the first test
+on Terra and lost two correct approvals on Luna.
+
+| Pin / policy | Calls (extra) | Correct / 32 | False approvals / 16 invalid | Correct approvals / 16 valid | Unresolved / 32 | Tokens | p50 / p95 ms | Estimated USD | USD / correct approval |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Luna · once | 16 (+0) | 30 | 2 | 16 | 0 | 14,554 | 1,591 / 4,651 | 0.0015706 | 0.0000982 |
+| Luna · conditional | 28 (+12) | 28 | 0 | 14 | 4 | 25,452 | 3,308 / 6,396 | 0.0027468 | 0.0001962 |
+| Luna · always | 32 (+16) | 28 | 0 | 14 | 4 | 29,108 | 3,773 / 6,396 | 0.0031412 | 0.0002244 |
+| Terra · once | 16 (+0) | 32 | 0 | 16 | 0 | 14,602 | 1,522 / 2,758 | 0.0157540 | 0.0009846 |
+| Terra · conditional | 28 (+12) | 32 | 0 | 16 | 0 | 25,536 | 3,010 / 3,891 | 0.0275520 | 0.0017220 |
+| Terra · always | 32 (+16) | 32 | 0 | 16 | 0 | 29,204 | 3,227 / 4,493 | 0.0315080 | 0.0019693 |
+
+- **Costume:** in each pass Luna initially approved a proposal that cited B2
+  (non-fragile) for a fragile costume, even though its own answer cited B1.
+  The second review rejected that proposal. It always saw the reverse order,
+  so we cannot separate an order effect from variation between calls.
+- **Screening:** Luna initially approved opening at 5:15 p.m. for a 6 p.m.
+  regular screening, correctly applying G2. In reverse order it rejected this
+  proposal in both passes. Four of 16 Luna pairs would therefore need attention
+  under either recheck policy. We did not perform or price human adjudication.
+- **Repeatability:** the final verdict plus clause or unresolved state changed
+  on 0/16 repeats per arm and pin, including the repeated mistakes. The raw
+  reverse-order rejection in the screening case changed its citation. Every arm
+  had 0/16 resolved false rejections and no wrong citation on an otherwise correct
+  resolved verdict. These are repeated observations, not 32 independent cases.
+- **Accounting:** actual collection used 58,312 tokens, zero reported cache reads
+  and $0.0346492 at catalog prices, not an invoice. Do not sum the policy rows.
+  Conditional used 12.6% fewer tokens than always on both pins at the same observed
+  quality, but 74.9% **more** than once. Costs include all selected calls, not
+  just successes. Unknown prices or no correct approvals give no cost ratio.
+  Latencies sum sequential call durations per pair, excluding session setup.
+  With 16 observations the nearest-rank p95 is the maximum. These projections
+  do not measure deploying different schedules, cache sharing or parallel review.
+
 ## Mind and a short continuation
 
 **Decision: do not automatically reuse an earlier task.** Repeating the current

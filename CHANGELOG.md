@@ -6,6 +6,10 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- Reject empty drafts before calling a critic, preserving the previous review on an empty
+  revision. Under fresh verification, refuse a new delegate writer while a verifier is active.
+- Withhold worktree exports if the checkout loses its identity or Git registration during
+  patch capture, including after a successful command. Compare filesystem IDs at full precision.
 - Show recent critic verdicts and optional defect counts in F9. Publish the same summary on
   terminal council telemetry for read-only viewers, without report content or references.
 

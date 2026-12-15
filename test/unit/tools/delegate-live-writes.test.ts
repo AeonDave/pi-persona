@@ -49,7 +49,7 @@ function harness(delegation: Record<string, unknown> | null = { requireDisjointW
 			await new Promise<void>((resolve) => setImmediate(resolve));
 		}
 	};
-	return { tool, tracker, settle, agents: deps.agents as Array<Record<string, unknown>> };
+	return { tool, tracker, settle, deps, agents: deps.agents as Array<Record<string, unknown>> };
 }
 
 function ctx(hasUI = true) {
@@ -65,6 +65,34 @@ function ctx(hasUI = true) {
 }
 
 const text = (result: any): string => String(result.content?.[0]?.text ?? "");
+
+test("workspace grants and launch metadata are read once per call and refreshed on the next call", async () => {
+	let reads = 0, effortReads = 0;
+	const h = harness();
+	h.deps.getAllTools = () => {
+		reads++;
+		return [{ name: "read", sourceInfo: { source: reads === 1 ? "builtin" : "extension", path: "other" } }];
+	};
+	h.deps.launchThinking = () => { effortReads++; return "high"; };
+	const c = ctx();
+	try {
+		const batch = await h.tool.execute("readers", { tasks: [
+			{ agent: "reader", task: "inspect A" },
+			{ agent: "operator", task: "inspect B", tools: ["read"] },
+		] }, undefined, undefined, c);
+		assert.equal(batch.isError, false, text(batch));
+		assert.deepEqual(h.tracker.writers(), [], "the tracker and admission must agree on both readers");
+		assert.equal(reads, 1, "one host tool snapshot for the entire call");
+		assert.equal(effortReads, 2, "one effort resolution per launched leg");
+		assert.deepEqual(batch.details.runs.map((run: { thinking: string }) => run.thinking), ["high", "high"]);
+
+		const single = await h.tool.execute("new", { agent: "reader", task: "inspect C" }, undefined, undefined, c);
+		assert.equal(single.isError, false, text(single));
+		assert.equal(reads, 2, "the next invocation sees the overridden implementation");
+		assert.equal(effortReads, 3);
+		assert.deepEqual(h.tracker.writers().map(run => run.id), [single.details.runId]);
+	} finally { await h.settle(); }
+});
 
 test("a writer cannot start beside a live writer that declared no writeSet; readers still can", async () => {
 	const h = harness();

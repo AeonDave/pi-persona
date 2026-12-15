@@ -253,6 +253,57 @@ test("council-rounds convenes nobody when the run is aborted before it starts", 
 	assert.equal(r.ok, false);
 });
 
+test("critic-loop does not spend a review on an empty initial draft", async () => {
+	const calls: string[] = [];
+	const engine: StrategyEngine = {
+		run: async (spec: AgentRunSpec): Promise<AgentResult> => {
+			calls.push(spec.agent);
+			return spec.agent === "skeptic"
+				? { agent: spec.agent, output: "approved", structured: { stance: "approve" }, usage: usage(), ok: true }
+				: { agent: spec.agent, output: "", usage: usage(), ok: true };
+		},
+	};
+	const sdk = makeSDK({ engine, roster: { team: () => ["writer"] }, limits: LIMITS });
+	const r = await criticLoop.run({ task: "T", roster: "team", params: { critic: "skeptic" } }, sdk);
+
+	assert.deepEqual(calls, ["writer"], "there is no visible draft to send to a critic");
+	assert.equal(r.ok, false);
+	assert.equal(r.failureKind, "contract");
+	assert.equal(r.structured?.status, "unverified");
+	assert.equal(r.structured?.rounds, 0, "an unperformed review does not count as a round");
+});
+
+test("critic-loop preserves the last reviewed draft when revise returns terminal-only text", async () => {
+	const calls: string[] = [];
+	let generatorCalls = 0;
+	let criticCalls = 0;
+	const engine: StrategyEngine = {
+		run: async (spec: AgentRunSpec): Promise<AgentResult> => {
+			calls.push(spec.agent);
+			if (spec.agent === "skeptic") {
+				criticCalls++;
+				return {
+					agent: spec.agent, output: "add the missing proof",
+					structured: { stance: criticCalls === 1 ? "revise" : "approve" }, usage: usage(), ok: true,
+				};
+			}
+			generatorCalls++;
+			return { agent: spec.agent, output: generatorCalls === 1 ? "last reviewed draft" : "\u001b[31m\u001b[0m", usage: usage(), ok: true };
+		},
+	};
+	const sdk = makeSDK({ engine, roster: { team: () => ["writer"] }, limits: LIMITS });
+	const r = await criticLoop.run({ task: "T", roster: "team", params: { critic: "skeptic", rounds: 3 } }, sdk);
+
+	assert.deepEqual(calls, ["writer", "skeptic", "writer"], "terminal-only text cannot be spent as another review round");
+	assert.equal(r.ok, false);
+	assert.equal(r.failureKind, "contract");
+	assert.equal(r.structured?.status, "unverified");
+	assert.equal(r.structured?.rounds, 1);
+	assert.match(r.output, /^last reviewed draft/);
+	assert.match(r.output, /UNRESOLVED CRITIQUE/);
+	assert.match(r.output, /add the missing proof/);
+});
+
 test("critic-loop revises while the critic rejects, then stops on approve", async () => {
 	let criticCalls = 0;
 	let genCalls = 0;

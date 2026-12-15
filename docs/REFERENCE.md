@@ -479,7 +479,8 @@ so they do not repeat command output or bypass page limits. No extra log store i
 
 A nonzero exit fails the run and retains the worktree and safely exported changes for recovery.
 Timeout, cancellation or uncertain process/directory state retain the worktree without exporting
-an artifact. Failed workers skip the check. When verification was requested and the worker fails, the
+an artifact. This includes losing the worktree's Git registration during patch capture.
+Failed workers skip the check. When verification was requested and the worker fails, the
 worktree is retained for recovery, except after a provider failure, where it is removed once any diff has
 been appended. Verification failure never causes an automatic model
 retry. A successful saved continuation keeps the same command and checks permissions again;
@@ -1161,7 +1162,9 @@ recovery cannot help: use `/login` or change `/model`, then reselect with `/pers
 The runtime rejects incomplete briefs before a model call, supplies a missing contract, rejects
 overlapping or missing ownership for parallel writers, and refuses a declared verifier that would
 start before or beside a material writer in the same call or while a mutating background run is in
-flight. Ownership holds across calls too: a `delegate` writer requested while earlier writers still run
+flight. The reverse order is also checked: if a declared verifier is still active, even with no
+write access, a new material writer must wait. Verify again after any later edits.
+Ownership holds across calls too: a `delegate` writer requested while earlier writers still run
 must declare a valid `writeSet` disjoint from theirs, and none starts beside a running writer that declared
 none (a tracked `council` run counts as such a writer). The check runs when `delegate` launches a
 writer, from the model or from a flow's script: launching a `council` or `flow` is not itself checked against live writers. `isolation: worktree`

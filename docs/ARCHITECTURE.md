@@ -43,12 +43,17 @@ can declare the area it alone writes (`writeSet`, e.g. `research` → `.research
 names no `writeSet` inherits it before the gates run, so the disjoint-ownership and overlap checks see a
 declared owner; a leg's own set wins, and the field stays declarative (nothing enforces paths at runtime).
 Legs restricted to read-only `read`/`grep`/`find`/`ls`/`code_outline` tools do not inherit ownership defaults, so parallel readers do not conflict.
-The gates use effective agent/tool capabilities, conservatively
-treat shell-capable, MCP-enabled, or unknown tools as potential writers, and enforce the requested fan-out
-concurrency on the single launch path (interactive background or headless inline). A serialized verifier is accepted only
+For each call, `tools/delegate-workspace.ts` resolves effective grants and inherited ownership
+once. Admission, rejection diagnostics and the live tracker use the same classification. Pi's
+tool inventory is read lazily and never cached across calls. Only original builtin readers and
+this extension's own `code_outline` qualify; shell, MCP and unknown tools count as writers.
+Single and batch legs share the launch path and effort metadata. The per-call concurrency
+limit applies in both interactive and headless sessions. A serialized verifier is accepted only
 after every material writer in that batch; otherwise the call fails before a child starts. The rule
-also holds ACROSS calls: a verifier launched while a material-writer background run is still live is
-rejected, naming the mutating run ids, so a later call cannot slip past the in-batch ordering.
+also holds ACROSS delegate calls: a declared verifier cannot start beside a live material writer,
+and a material writer cannot start while a declared verifier is still active, even a read-only one.
+A later mutation requires a new check. This gate uses the current policy and the tracker's live
+runs, not a second registry; it does not prevent edits by the operator or another process.
 Disjoint ownership follows the same rule: a `delegate` writer requested while earlier writers still run
 is a parallel writer, so its `writeSet` must be valid and disjoint from theirs (each run carries its
 declared set in the tracker), and it cannot start beside a running writer without one, including a tracked
@@ -380,9 +385,11 @@ Ignored outputs and net-zero commit history remain outside the final-state artif
 An explicit `AgentRunSpec.verification` adds a command gate before export. The run snapshots its
 validated command/deadline before any asynchronous work. `engine/worktree-verification.ts` uses
 the existing monitor process adapter and Pi shell configuration, with no separate scheduler or
-archive. It pins the registered worktree directory identity before worker execution, checks it
-again before/after the command, and rechecks supervisor and effective worker `bash` grants before
-starting. Before the worker edits anything, snapshot both possible trust outcomes for inherited
+archive. It pins the registered worktree directory identity before worker execution. The same
+capture helper checks that identity and Git registration on both sides of each asynchronous
+snapshot, even for recovery after a failed worker. A lost checkout invalidates the snapshot:
+retain without export, even if the command exited zero. These observations are not an atomic
+filesystem lock. Recheck supervisor and effective worker `bash` grants before starting. Before the worker edits anything, snapshot both possible trust outcomes for inherited
 defaults. Neither alone can grant verification. Explicit worker tool lists still take precedence. No command runs on a failed or
 non-quiescent worker, or without a nonempty Git patch from the pinned base. Only the captured
 post-command patch can satisfy a verified run, never a diff in worker prose. Use the same export

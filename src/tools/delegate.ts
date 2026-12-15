@@ -46,26 +46,25 @@ export interface DelegateTask {
 	outputContract?: string;
 }
 
-export interface DelegateParams {
-	/** Continue a completed worker's saved conversation with a new task. */
+/** The effective grant, shared by admission, tracker metadata and rejection diagnostics. */
+export interface PlannedLeg {
+	index: number;
+	requested: DelegateTask;
+	task: DelegateTask;
+	assessment: WorkspaceAssessment;
+}
+
+export interface WorkspaceAssessment {
+	mayWrite: boolean;
+	tools: { source: "task" | "agent" | "session-default"; values: readonly string[] | null };
+	mcp: { source: "task" | "agent" | "default"; value: boolean };
+	reason: string;
+	nonReadOnlyTools: readonly string[] | null;
+}
+
+/** Single calls use the same leg fields as batch entries. Resume supplies the saved agent. */
+export interface DelegateParams extends Partial<DelegateTask> {
 	resume?: string;
-	agent?: string;
-	task?: string;
-	brief?: Partial<DelegationBrief>;
-	name?: string;
-	skills?: string[];
-	model?: string;
-	thinking?: ThinkingLevel;
-	tools?: string[];
-	role?: string;
-	isolation?: "none" | "worktree";
-	verification?: WorktreeVerificationSpec;
-	mcp?: boolean;
-	/** Per-leg override (ms) of the shared idle-timeout ceiling (single mode). Ignored unless a
-	 *  finite, positive number (junk/≤0 falls back to the engine's default). */
-	timeoutMs?: number;
-	writeSet?: string[];
-	outputContract?: string;
 	tasks?: DelegateTask[];
 	concurrency?: number;
 }
@@ -388,9 +387,9 @@ export function normalizeDelegateConcurrency(value: number | undefined, maximum:
 /** Map a task to the run-spec fields the engine accepts — the single source of truth for the
  *  delegate path's field mapping (a second copy is how a per-leg knob like `timeoutMs` silently
  *  misses one launch route). */
-export function specOf(t: DelegateTask, index = 0): AgentRunSpec {
+export function specOf(t: DelegateTask, index = 0) {
 	const renderedBrief = renderDelegationBrief(t.brief);
-	const spec: AgentRunSpec = {
+	const spec: AgentRunSpec & { name: string } = {
 		agent: t.agent,
 		name: nameFor(t, index),
 		task: renderedBrief ? `${t.task}\n\n${renderedBrief}` : t.task,

@@ -1,11 +1,9 @@
 /** `delegate` tool registration. */
-import type { AgentToolUpdateCallback, ExtensionAPI, ExtensionContext, KeybindingHints, ToolInfo } from "@earendil-works/pi-coding-agent";
-import { resolve } from "node:path";
-import type { AgentConfig } from "../agents/agent.ts";
+import type { AgentToolUpdateCallback, ExtensionAPI, ExtensionContext, KeybindingHints } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { THINKING_LEVELS, isThinkingLevel, type ThinkingLevel } from "../core/types.ts";
-import { findLiveWriteConflicts, validateParallelWriteSets, writeSetPathError } from "../core/ownership.ts";
+import { planDelegateWorkspace, type WorkspaceSource } from "./delegate-workspace.ts";
 import { canCallTool } from "../core/capabilities.ts";
 import { VERIFICATION_MAX_COMMAND_CHARS, VERIFICATION_MAX_TIMEOUT_MS } from "../core/worktree-verification.ts";
 import { END_TURN_NOTE } from "../core/brief.ts";
@@ -20,28 +18,36 @@ import { hiddenLaunchRequestHint, launchRequestLines, readLaunchRequest, snapsho
 import { effortText, modelEffortText } from "../ui/model-effort.ts";
 import { renderPendingCall } from "../ui/pending-call.ts";
 import { renderDelegateRejection } from "../ui/delegate-rejection.ts";
-import { snapshotRejectionDiagnostics, type WorkspaceAssessment } from "./delegate-diagnostics.ts";
 import { resolveModelRef } from "../core/models.ts";
 import { toolUsageField } from "../ui/usage.ts";
 import { admitFlowRuns, flowOf, flowRunResult, type FlowResultDetails, type FlowScope } from "../flow/scope.ts";
-import { expandDetailHint, failureDetails, isInline } from "../extension/shared.ts";
+import { expandDetailHint, failureDetails, isInline, sanitizeLabel } from "../extension/shared.ts";
 import {
-	DelegationLedger, type DelegateParams as DelegateCall, keyInputOf, nameFor, normalizeDelegateConcurrency,
+	DelegationLedger, type DelegateParams as DelegateCall, type PlannedLeg, keyInputOf, nameFor,
 	shortModel, shouldRecordDelegationOutcome, specOf, unknownAgentError, unknownContractError,
 	validateDelegationBrief, coerceDelegateParams, prepareDelegateArguments,
 } from "./delegate.ts";
 import { Semaphore } from "../orchestration/parallel.ts";
 import type { AgentRunSpec, SteerFn, StrategyEngine } from "../orchestration/sdk.ts";
 import type { AgentResult } from "../orchestration/types.ts";
-import { sanitizeLabel } from "../extension/shared.ts";
 import type { PersonaController } from "../persona/controller.ts";
 import type { AgentTree } from "../ui/agent-tree.ts";
 import { buildCompletionReport, observedRunModel, runDisplayName, type AsyncRunTracker, type RunLauncher } from "../engine/async.ts";
 import type { BackgroundRuns } from "./background-run.ts";
 import { emptyUsage, type ProgressSnapshot, type ToolEvent } from "../engine/stream.ts";
 import { progressPatch } from "../ui/agent-tree.ts";
-import type { RunLimits } from "../core/capabilities.ts";
 import type { ConversationTurn, WorkerConversations } from "../extension/conversations.ts";
+
+function refused(text: string, rejection?: object) {
+	return { content: [{ type: "text" as const, text }], details: failureDetails(rejection ? { rejection } : {}), isError: true };
+}
+
+interface BatchLaunch {
+	batch: string;
+	slots?: Semaphore;
+	groupId?: string;
+	launch: RunLauncher;
+}
 
 interface DelegateLaunchSnapshot {
 	id: string;
@@ -224,28 +230,21 @@ function singleLaunchReceipt(row: DelegateLaunchRow, hints?: Pick<KeybindingHint
 	return rows;
 }
 
-export interface DelegateToolDeps {
+export interface DelegateToolDeps extends WorkspaceSource {
 	conversations?: WorkerConversations;
 	get lastCtx(): ExtensionContext | undefined;
 	set lastCtx(value: ExtensionContext | undefined);
 	controller: PersonaController;
-	agents: AgentConfig[];
 	contractNames: () => string[];
 	buildEngine: (signal?: AbortSignal, onProgress?: (s: ProgressSnapshot) => void, opts?: { async?: boolean }) => StrategyEngine;
 	/** Selected requested effort at launch; Pi may clamp it later for the selected model. */
 	launchThinking(spec: AgentRunSpec): ThinkingLevel | undefined;
 	agentTree: AgentTree;
-	tracker: AsyncRunTracker;
 	/** Headless: joins the runs a call launched (see background-run.ts). */
 	runs: BackgroundRuns;
 	/** The launch pool, shared with the background `council` and `flow` runs (absent ⇒ a private one). */
 	launchPool?: Semaphore;
-	/** Current host registry metadata; missing entries are conservatively treated as writers. */
-	getAllTools: () => ToolInfo[];
-	/** Exact source file registered by this extension, used only to recognize its own AST reader. */
-	ownExtensionPath: string;
 	config: { ledgerV2: boolean };
-	RUN_LIMITS: RunLimits;
 	publishAgentTool(agentId: string, event: ToolEvent): void;
 	stopRegistry: Map<string, () => void>;
 	steerRegistry: Map<string, SteerFn>;
@@ -254,17 +253,6 @@ export interface DelegateToolDeps {
 }
 
 export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): void {
-	const toolIsReadOnly = (name: string): boolean => {
-		const info = d.getAllTools().find((tool) => tool.name === name);
-		if (!info) return false;
-		if (["read", "grep", "find", "ls"].includes(name)) return info.sourceInfo.source === "builtin";
-		if (name !== "code_outline") return false;
-		const normalize = (value: string) => {
-			const path = resolve(value);
-			return process.platform === "win32" ? path.toLowerCase() : path;
-		};
-		return normalize(info.sourceInfo.path) === normalize(d.ownExtensionPath);
-	};
 	// ── delegate tool (opportunistic L0) ────────────────────────────────────────
 	// A worker field means the same in `tasks[]` as at the top level, so the model reads each description
 	// once: the top-level copy carries it, and the `tasks` description says the entries share it.
@@ -343,20 +331,18 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 	function resolveDelegateModels(params: DelegateCall, ctx: ExtensionContext): string | undefined {
 		const models = configuredModels(ctx);
 		if (models.length === 0) return undefined;
-		const preferProvider = ctx.model?.provider; // the loader/session provider (the authenticated one)
-		const slots: Array<{ ref: string; set: (v: string) => void; who: string }> = [];
-		if (params.model) slots.push({ ref: params.model, set: (v) => { params.model = v; }, who: "the sub-agent" });
-		params.tasks?.forEach((t, i) => {
-			if (t.model) slots.push({ ref: t.model, set: (v) => { t.model = v; }, who: `task ${i + 1} (${t.agent})` });
-		});
-		for (const s of slots) {
-			const r = resolveModelRef(s.ref, models, preferProvider);
-			if (r.ok) {
-				s.set(r.ref);
-				continue;
+		const slots = [
+			{ task: params, who: "the sub-agent" },
+			...(params.tasks ?? []).map((task, i) => ({ task, who: `task ${i + 1} (${task.agent})` })),
+		];
+		for (const { task, who } of slots) {
+			if (!task.model) continue;
+			const result = resolveModelRef(task.model, models, ctx.model?.provider);
+			if (!result.ok) {
+				const list = result.candidates.slice(0, 10).join(", ");
+				return `delegate: model "${task.model}" for ${who} is ${result.reason} — use an exact model id. Candidates: ${list}${result.candidates.length > 10 ? ", …" : ""}.`;
 			}
-			const list = r.candidates.slice(0, 10).join(", ");
-			return `delegate: model "${s.ref}" for ${s.who} is ${r.reason} — use an exact model id. Candidates: ${list}${r.candidates.length > 10 ? ", …" : ""}.`;
+			task.model = result.ref;
 		}
 		return undefined;
 	}
@@ -374,52 +360,6 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 	// twice is vetoed BEFORE it spawns — the completion report's "don't re-issue" guidance
 	// is advice; this is the enforcement (capabilities are never prompt-only).
 	const ledger = new DelegationLedger({ ledgerV2: d.config.ledgerV2 });
-
-	// One classifier for in-batch gates and the cross-call gate below. Built-in read tools are
-	// readers only while Pi reports the builtin implementation; code_outline is read-only only when
-	// its exact source path is this extension's registration. Unknown and overridden tools are writers.
-	// `skills`/`role` remain prompt text; enforced session allowlists are the basis for this classification.
-	function assessWorkspace(spec: { agent: string; tools?: string[] | undefined; mcp?: boolean | undefined }): WorkspaceAssessment {
-		const configured = d.agents.find((agent) => agent.name === spec.agent);
-		const effectiveTools = spec.tools !== undefined ? spec.tools : configured?.tools;
-		const effectiveMcp = spec.mcp ?? configured?.mcp;
-		const nonReadOnlyTools = effectiveMcp === true || effectiveTools === undefined ? null : effectiveTools.filter((tool) => !toolIsReadOnly(tool));
-		const mayWrite = effectiveMcp === true || effectiveTools === undefined || (nonReadOnlyTools?.length ?? 0) > 0;
-		return {
-			mayWrite,
-			tools: { source: spec.tools !== undefined ? "task" : configured?.tools !== undefined ? "agent" : "session-default", values: effectiveTools ?? null },
-			mcp: { source: spec.mcp !== undefined ? "task" : configured?.mcp !== undefined ? "agent" : "default", value: effectiveMcp === true },
-			reason: effectiveMcp === true ? "MCP enabled" : effectiveTools === undefined ? "session-default tools (host grant not enumerated)" : mayWrite ? "tools may write or are unrecognized" : "only recognized read-only tools (or no tools)",
-			nonReadOnlyTools,
-		};
-	}
-	const mayMutateWorkspace = (spec: { agent: string; tools?: string[] | undefined; mcp?: boolean | undefined }): boolean => assessWorkspace(spec).mayWrite;
-
-	// Ownership intent belongs to the agent definition, not to the caller. An agent that declares the area
-	// it alone writes (`writeSet` in its frontmatter: research → `.research/`) hands that area to each writing leg
-	// that names none of its own, so the persona's ownership gate sees a writer with disjoint ownership
-	// rather than an unknown one the supervisor would have to guess a fix for. A leg's own non-empty
-	// writeSet always wins, and an agent that declares nothing leaves the leg exactly as the caller wrote
-	// it. Declarative like the field it fills: the paths annotate and gate, nothing enforces them at runtime.
-	function inheritAgentWriteSets(call: DelegateCall, assessments: readonly WorkspaceAssessment[]): DelegateCall {
-		const declared = (agent: string | undefined, own: readonly string[] | undefined): string[] | undefined => {
-			if (own?.some((path) => path.trim())) return undefined;
-			const set = d.agents.find((candidate) => candidate.name === agent)?.writeSet;
-			return set && set.length > 0 ? [...set] : undefined;
-		};
-		if (call.tasks && call.tasks.length > 0) {
-			return {
-				...call,
-				tasks: call.tasks.map((task, index) => {
-					const inherited = assessments[index]!.mayWrite ? declared(task.agent, task.writeSet) : undefined;
-					return inherited ? { ...task, writeSet: inherited } : task;
-				}),
-			};
-		}
-		if (!call.agent || !mayMutateWorkspace({ ...call, agent: call.agent })) return call;
-		const inherited = declared(call.agent, call.writeSet);
-		return inherited ? { ...call, writeSet: inherited } : call;
-	}
 
 	// An interactive `tasks` fan-out of 2+ legs gets one header row — `delegate · N legs`, detail `k/N settled`
 	// — that leaves with its last leg. Settlement only ever updates or removes it, never adds, so a leg that
@@ -447,23 +387,28 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 		d.agentTree.remove(batchRowId(batch));
 	});
 
-	// Launch one agent (tracked) and add its live async node to the tree. `label` is the bare codename
-	// (nameFor) — the model is folded in here (and stored on the d.tracker entry) so the tree node and
-	// every intercom digest show the SAME composed name. `inline` (headless) means the launching call
-	// stays parked until the run settles, so the leg may not block on a supervisor reply it cannot give.
-	// `fanOut` is set for a leg of a `tasks` call: its batch id, the per-call concurrency gate, and the
-	// header row it hangs under (interactive fan-outs of 2+ legs only).
-	function launchAsyncRun(agent: string, task: string, runSpec: AgentRunSpec, label: string, inline: boolean, fanOut?: { batch: string; slots: Semaphore | undefined; groupId: string | undefined }, continuation?: ConversationTurn, brief?: DelegateCall["brief"], ctx = d.lastCtx, flow?: FlowScope,
-		launch: RunLauncher = (meta, run) => d.tracker.launch(meta, run)): string {
+	// Single and batch launches share one classification, identity and receipt.
+	// Keep the raw task for the retry ledger; specOf also appends the structured brief.
+	function launchAsyncRun(
+		leg: PlannedLeg, index: number, ctx: ExtensionContext, inline: boolean,
+		flow: FlowScope | undefined, fanOut?: BatchLaunch, continuation?: ConversationTurn,
+	): DelegateLaunchSnapshot {
+		const { agent, task, brief } = leg.task;
+		const runSpec = specOf(leg.task, index);
+		const label = runSpec.name;
+		const launch: RunLauncher = fanOut?.launch ?? ((meta, run) => d.tracker.launch(meta, run));
 		let turn = continuation;
-		// A worker a flow's script starts (`flow`) saves no conversation: a script's fan-out would fill the
-		// continuation store, which never evicts.
 		const model = shortModel(runSpec.model);
 		const thinking = d.launchThinking(runSpec);
 		// The writer classification travels WITH the run (d.tracker metadata), not in a side Set keyed by
 		// the returned id: a thunk that throws synchronously settles the run inside launch(), so a
 		// registration after launch() returns would re-insert an already-dead run and leak it.
-		const id = launch({ agent, task, label, ...(model ? { model } : {}), mutates: mayMutateWorkspace(runSpec), ...(runSpec.writeSet ? { writeSet: runSpec.writeSet } : {}), queued: true, ...(fanOut ? { batch: fanOut.batch } : {}) }, (onProgress, runId) => {
+		const id = launch({
+			agent, task, label, queued: true, mutates: leg.assessment.mayWrite,
+			...(model ? { model } : {}),
+			...(runSpec.writeSet ? { writeSet: runSpec.writeSet } : {}),
+			...(fanOut ? { batch: fanOut.batch } : {}),
+		}, (onProgress, runId) => {
 			const nodeId = `async:${runId}`;
 			// A real, HARD stop for the async run (a steer is only a soft request the child may
 			// ignore): aborting this signal makes the engine call the sub-agent's `agent.abort()`.
@@ -473,7 +418,8 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 				asyncSlots.with(async () => {
 					if (ac.signal.aborted) throw new DOMException("Agent aborted", "AbortError");
 					d.tracker.markAdmitted(runId);
-					if (!turn && ctx && !flow) turn = d.conversations?.start(ctx, runSpec, brief);
+					// A script fan-out must not fill the continuation store.
+					if (!turn && !flow) turn = d.conversations?.start(ctx, runSpec, brief);
 					const engine = d.buildEngine(
 						undefined,
 						(snap) => {
@@ -538,7 +484,7 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 		// Arm the async-run status/stall monitor (no-op if both cadences are disabled). A headless leg runs
 		// inline with nobody to read a status card, exactly as the pre-tracker headless path did.
 		if (!inline) d.startPeek();
-		return id;
+		return { id, label, agent, ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), request: snapshotLaunchRequest(runSpec) };
 	}
 
 	// Headless (`pi -p`): nothing drains a follow-up once the process exits, so the call that launched
@@ -590,268 +536,86 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 			const flow = flowOf(toolCallId);
 			const joined = inline || flow !== undefined;
 			const coerced = coerceDelegateParams(rawParams);
-			if (!coerced.ok) return { content: [{ type: "text", text: coerced.error }], details: failureDetails({}), isError: true };
+			if (!coerced.ok) return refused(coerced.error);
 			let params = coerced.params;
 			let continuation: ConversationTurn | undefined;
 			let transferred = false;
 			try {
-			if (params.resume !== undefined) {
-				const resumed = d.conversations?.resume(ctx, params as unknown as Record<string, unknown>);
-				if (!resumed?.ok) return { content: [{ type: "text", text: resumed?.error ?? "Worker conversation storage is unavailable." }], details: failureDetails({}), isError: true };
-				params = resumed.value.params;
-				continuation = resumed.value.turn;
-			}
-			const executionGate = d.controller.gate("delegate", params);
-			if (executionGate) return { content: [{ type: "text", text: executionGate.reason }], details: failureDetails({}), isError: true };
-			for (const task of params.tasks?.length ? params.tasks : [params]) {
-				if (!task.verification) continue;
-				const agent = d.agents.find((entry) => entry.name === task.agent);
-				const caps = d.controller.capabilities;
-				const error = (task.isolation ?? agent?.isolation) !== "worktree"
-					? "delegate: verification requires isolation: worktree (or an agent configured for worktree isolation)."
-					: !pi.getActiveTools().includes("bash") || (caps && !canCallTool(caps, "bash"))
-						? "delegate: verification requires callable supervisor bash permission." : undefined;
-				if (error) return { content: [{ type: "text", text: error }], details: failureDetails({}), isError: true };
-			}
-			const policy = d.controller.activePersona?.delegation;
-			const defaultOutputContract = policy?.outputContract;
-			if (defaultOutputContract) {
-				params = params.tasks && params.tasks.length > 0
-					? {
-							...params,
-							tasks: params.tasks.map((task) => task.outputContract?.trim() ? task : { ...task, outputContract: defaultOutputContract }),
-						}
-					: params.agent && params.task && !params.outputContract?.trim()
-						? { ...params, outputContract: defaultOutputContract }
-						: params;
-			}
-			// Before classification and every ownership consumer (the gate, the overlap check, the run specs).
-			const requestedTasks = params.tasks ?? [];
-			const assessments = requestedTasks.map(assessWorkspace);
-			params = inheritAgentWriteSets(params, assessments);
-			if (policy?.requireBrief) {
-				const briefError = validateDelegationBrief(params);
-				if (briefError) return { content: [{ type: "text", text: briefError }], details: failureDetails({}), isError: true };
-			}
-			if (params.tasks && params.tasks.length > 0) {
-				const effectiveConcurrency = normalizeDelegateConcurrency(params.concurrency, d.RUN_LIMITS.maxConcurrency);
-				const admittedTasks = params.tasks.slice(0, d.RUN_LIMITS.maxChildren);
-				const classified = admittedTasks.map((task, index) => ({ task, index, requested: requestedTasks[index]!, assessment: assessments[index]! }));
-				const writing = classified.filter((entry) => entry.assessment.mayWrite);
-				if (policy?.requireFreshVerification && policy.verificationAgents && policy.verificationAgents.length > 0) {
-					const verifierNames = new Set(policy.verificationAgents);
-					const droppedVerifiers = params.tasks
-						.slice(d.RUN_LIMITS.maxChildren)
-						.filter((task) => verifierNames.has(task.agent));
-					if (droppedVerifiers.length > 0) {
-						const names = [...new Set(droppedVerifiers.map((task) => `"${task.agent}"`))].join(", ");
-						const message =
-							`delegate: the max-children limit (${d.RUN_LIMITS.maxChildren}) would truncate declared fresh verifier ${names}. ` +
-							"Split the mutations into smaller batches and run every verifier after the final material mutation; no partial batch was started.";
-						return { content: [{ type: "text", text: message }], details: failureDetails({}), isError: true };
-					}
-					const verifiers = classified.filter(({ task }) => verifierNames.has(task.agent));
-					// A declared verifier may itself have `bash` for running tests; that makes it a
-					// potential filesystem writer for ownership purposes, but not the material mutation
-					// it is meant to approve. Compare it only with the other mutating roles here.
-					const mutations = writing.filter(({ task }) => !verifierNames.has(task.agent));
-					const lastMutation = mutations.reduce((last, entry) => Math.max(last, entry.index), -1);
-					const staleOrder = effectiveConcurrency === 1 && verifiers.some(({ index }) => index <= lastMutation);
-					if (mutations.length > 0 && verifiers.length > 0 && (effectiveConcurrency > 1 || staleOrder)) {
-						const names = verifiers.map(({ index, task }) => `tasks[${index}] ("${task.agent}")`).join(", ");
-						const reason = effectiveConcurrency > 1
-							? "would overlap a material mutation"
-							: "is ordered before a material mutation";
-						const message = `delegate: fresh verification must run after every material mutation; ${names} ${reason}. Serialize the batch with every writer first and every declared verifier last, or start the verifier in a later call once every writer has SETTLED (interactive: end your turn; its completion follow-up wakes you) — a later call while a writer is still running is rejected the same way.`;
-						return { content: [{ type: "text", text: message }], details: failureDetails({}), isError: true };
-					}
+				if (params.resume !== undefined) {
+					const resumed = d.conversations?.resume(ctx, params as unknown as Record<string, unknown>);
+					if (!resumed?.ok) return refused(resumed?.error ?? "Worker conversation storage is unavailable.");
+					params = resumed.value.params;
+					continuation = resumed.value.turn;
 				}
-				if (effectiveConcurrency > 1) {
-					if (policy?.requireDisjointWrites) {
-						if (writing.length > 1) {
-							const unowned = writing.filter(({ task }) => !task.writeSet?.some((path) => path.trim()));
-							if (unowned.length > 0) {
-								const missing = unowned.map(({ index, task }) => `tasks[${index}] ("${task.agent}")`);
-								// One remedy per leg, naming the parameters: the caller should never have to guess a fix.
-								const remedies = unowned.map(({ index, task }) => `tasks[${index}] ("${task.agent}"): add writeSet: ["<files or directories only this leg edits>"].`);
-								const message = `delegate: this persona requires disjoint ownership for parallel writers; missing non-empty writeSet on ${missing.join(", ")}.\n${remedies.join(" ")}\nOr make readers with tools: ["read","grep","find","ls","code_outline"] (or pick scout). Set mcp: false for readers. Shells, script/monitor, MCP and unknown tools can write regardless of task prose.\nOr serialize the batch with concurrency: 1.`;
-								const rejection = { code: "parallel-write-set-required" as const,
-									tasks: unowned.map(({ index, task }) => ({ index, agent: task.agent, ...(task.name ? { name: task.name } : {}) })),
-									diagnostics: snapshotRejectionDiagnostics(rawParams, effectiveConcurrency, classified),
-								};
-								return { content: [{ type: "text", text: message }], details: failureDetails({ rejection }), isError: true };
-							}
-						}
-					}
-					const writeSetError = validateParallelWriteSets(admittedTasks);
-					if (writeSetError) return { content: [{ type: "text", text: writeSetError }], details: failureDetails({}), isError: true };
+				const executionGate = d.controller.gate("delegate", params);
+				if (executionGate) return refused(executionGate.reason);
+				for (const task of params.tasks?.length ? params.tasks : [params]) {
+					if (!task.verification) continue;
+					const agent = d.agents.find((entry) => entry.name === task.agent);
+					const caps = d.controller.capabilities;
+					const error = (task.isolation ?? agent?.isolation) !== "worktree"
+						? "delegate: verification requires isolation: worktree (or an agent configured for worktree isolation)."
+						: !pi.getActiveTools().includes("bash") || (caps && !canCallTool(caps, "bash"))
+							? "delegate: verification requires callable supervisor bash permission." : undefined;
+					if (error) return refused(error);
 				}
-			}
-			// The gate above sees ONE call. Interactive delegate is ALWAYS background, so the
-			// remedy it prescribes — run the verifier in a later call — lands WHILE the mutation is
-			// still running unless the same rule holds across calls; the policy would otherwise be
-			// defeated by following its own instructions. Guidance is never the enforcement here
-			// (capabilities are runtime-checked), so a verifier waits for the writers to settle.
-			if (policy?.requireFreshVerification && policy.verificationAgents && policy.verificationAgents.length > 0) {
-				const verifierNames = new Set(policy.verificationAgents);
-				const requestedAgents = params.tasks && params.tasks.length > 0 ? params.tasks.map((t) => t.agent) : params.agent ? [params.agent] : [];
-				if (requestedAgents.some((agent) => verifierNames.has(agent))) {
-					// A declared verifier's own background legs are not the mutation it must approve
-					// (same carve-out the in-batch gate makes for a test-running verifier).
-					const liveMutations = d.tracker.writers().filter((run) => !verifierNames.has(run.agent));
-					if (liveMutations.length > 0) {
-						const verifierList = [...new Set(requestedAgents.filter((agent) => verifierNames.has(agent)))].map((agent) => `"${agent}"`).join(", ");
-						const visibleMutations = liveMutations.slice(0, 8);
-						const omittedMutations = liveMutations.length - visibleMutations.length;
-						const inFlight = `${visibleMutations.map((run) => `${run.id} (${sanitizeLabel(run.agent)})`).join(", ")}${omittedMutations > 0 ? `, … +${omittedMutations} more` : ""}`;
-						const message =
-							`delegate: fresh verification must run after every material mutation; ${verifierList} cannot start while ${inFlight} ${liveMutations.length === 1 ? "is" : "are"} still running and may mutate the workspace. ` +
-							(inline
-								? "The writer's own call returns its result; start the verifier in a later call against the resulting state."
-								: "End your turn; the writer's completion follow-up wakes you, then start the verifier against the resulting state.");
-						return { content: [{ type: "text", text: message }], details: failureDetails({}), isError: true };
-					}
+				const policy = d.controller.activePersona?.delegation;
+				if (policy?.requireBrief) {
+					const error = validateDelegationBrief(params);
+					if (error) return refused(error);
 				}
-			}
-			// Disjoint ownership has the same cross-call hole: a writer started in a later call runs
-			// BESIDE the writers still live, so it is a parallel writer even when its own call has one leg.
-			// Checked once for the whole call, before any leg launches, so a batch never meets its own legs.
-			if (policy?.requireDisjointWrites) {
-				const legs = params.tasks && params.tasks.length > 0
-					? params.tasks.slice(0, d.RUN_LIMITS.maxChildren).map((task, index) => ({ owner: task, label: `tasks[${index}] ("${task.agent}")`, mayWrite: assessments[index]!.mayWrite }))
-					: params.agent ? [{ owner: params, label: `"${params.agent}"`, mayWrite: mayMutateWorkspace({ ...params, agent: params.agent }) }] : [];
-				const newWriters = legs.filter((leg) => leg.mayWrite);
-				// An absolute or escaping path names no repository-relative ownership and would look disjoint
-				// from every relative one, so it is refused here even when nothing else is running.
-				for (const leg of newWriters) {
-					const invalid = leg.owner.writeSet?.find((path) => path.trim() && writeSetPathError(path));
-					if (invalid) {
-						const message = `delegate: ${leg.label} writeSet path "${invalid}" is ${writeSetPathError(invalid)}.`;
-						return { content: [{ type: "text", text: message }], details: failureDetails({}), isError: true };
-					}
+				const plan = planDelegateWorkspace(params, policy, d, rawParams, inline);
+				if ("error" in plan) return refused(plan.error, plan.rejection);
+				const { tasks, admitted, concurrency } = plan;
+
+				// Canonicalise before the anti-loop check. Batch-level fields are not inherited.
+				const call = plan.batch ? { ...params, tasks } : tasks[0] ?? params;
+				const modelError = resolveDelegateModels(call, ctx);
+				if (modelError) return refused(modelError);
+				const agentError = unknownAgentError(tasks.map(t => t.agent), d.agents.map(a => a.name));
+				if (agentError) return refused(agentError);
+				const contractError = unknownContractError(tasks.map(t => t.outputContract), d.contractNames());
+				if (contractError) return refused(contractError);
+				if (!tasks.length) return refused("delegate: provide either { agent, task } or { tasks: [{ agent, task }, ...] }");
+				const veto = ledger.vet(tasks.map(keyInputOf));
+				if (veto) return refused(veto);
+				// A flow's whole request must fit. Refused calls never consume its budget.
+				const overBudget = flow && admitFlowRuns(flow, tasks.length);
+				if (overBudget) return refused(overBudget);
+
+				if (plan.batch) {
+					const launch = d.tracker.reserveBatch(admitted.length);
+					const dropped = tasks.length - admitted.length;
+					const nameOffset = asyncNameSequence;
+					asyncNameSequence += admitted.length;
+					const batch = `batch-${nameOffset.toString(36)}`;
+					const fanOut: BatchLaunch = { batch, launch };
+					// Avoid an extra scheduling hop when the per-call limit cannot bind.
+					if (concurrency < admitted.length) fanOut.slots = new Semaphore(concurrency);
+					if (!joined && admitted.length > 1) fanOut.groupId = openBatchRow(batch, admitted.length);
+					const runs = admitted.map(leg => launchAsyncRun(leg, nameOffset + leg.index, ctx, inline, flow, fanOut));
+					const ids = runs.map((run) => run.id);
+					const droppedNote = dropped > 0 ? ` ${dropped} task(s) beyond the max-children limit (${d.RUN_LIMITS.maxChildren}) were dropped.` : "";
+					if (joined) return settleInline(ids, signal, onUpdate, droppedNote, flow);
+					return {
+						content: [
+							{
+								type: "text",
+								text: `Launched ${ids.length} background leg${ids.length === 1 ? "" : "s"} as one batch: ${runs.map((run) => `${run.id} (${runDisplayName(run)})`).join(", ")}; you will be woken ONCE when the batch settles (${END_TURN_NOTE}).${droppedNote}`,
+							},
+						],
+						details: { runIds: ids, runs, ...(dropped > 0 ? { dropped } : {}) },
+						isError: false,
+					};
 				}
-				const live = d.tracker.writers().map((run) => ({ id: run.id, agent: sanitizeLabel(run.agent), ...(run.writeSet ? { writeSet: run.writeSet } : {}) }));
-				const conflicts = findLiveWriteConflicts(newWriters.map((leg) => leg.owner), live);
-				if (conflicts.length > 0) {
-					// A new writer without ownership collides with every live writer; otherwise name only the runs involved.
-					const involved = conflicts.some((conflict) => conflict.kind === "unowned-new")
-						? live
-						: [...new Set(conflicts.flatMap((conflict) => (conflict.kind === "unowned-new" ? [] : [conflict.run])))];
-					const visible = involved.slice(0, 8);
-					const running = `${visible.map((run) => `${run.id} (${run.agent})`).join(", ")}${involved.length > visible.length ? `, … +${involved.length - visible.length} more` : ""}`;
-					const reasons = conflicts.map((conflict) =>
-						conflict.kind === "unowned-live"
-							? `${conflict.run.id} (${conflict.run.agent}) has no declared writeSet, so no other writer can run beside it until it settles.`
-							: conflict.kind === "unowned-new"
-								? `${newWriters[conflict.index]!.label}: add writeSet: ["<files or directories only this leg edits>"], disjoint from the running writers.`
-								: `${newWriters[conflict.index]!.label} writeSet path "${conflict.newPath}" overlaps ${conflict.run.id} (${conflict.run.agent}) path "${conflict.livePath}".`);
-					const message =
-						`delegate: this persona requires disjoint ownership for parallel writers, and ${running} ${involved.length === 1 ? "is" : "are"} still running and may write the workspace.\n` +
-						`${reasons.join("\n")}\n` +
-						(inline
-							? "Or wait: each running writer's own call returns its result; start this writer in a later call against the resulting state."
-							: "Or wait: end your turn; a writer's completion follow-up wakes you, then start this one against the resulting state.") +
-						' Readers (tools: ["read","grep","find","ls","code_outline"], mcp: false) are never blocked.';
-					return { content: [{ type: "text", text: message }], details: failureDetails({}), isError: true };
-				}
-			}
-			const modelErr = resolveDelegateModels(params, ctx);
-			if (modelErr) return { content: [{ type: "text", text: modelErr }], details: failureDetails({}), isError: true };
-			// Pre-spawn agent validation (mirrors the model path): a wrong name returns the
-			// installed list instead of spawning into a bare engine failure, and a typo never
-			// counts toward the ledger's 2-strike veto.
-			const agentErr = unknownAgentError(
-				params.tasks && params.tasks.length > 0 ? params.tasks.map((t) => t.agent) : params.agent ? [params.agent] : [],
-				d.agents.map((a) => a.name),
-			);
-			if (agentErr) return { content: [{ type: "text", text: agentErr }], details: failureDetails({}), isError: true };
-			// Same pre-spawn rule for output contracts: a prose description or a typo here used to become a
-			// runtime engine failure on every leg; now it is one rejection that names the installed contracts.
-			const contractErr = unknownContractError(
-				params.tasks && params.tasks.length > 0 ? params.tasks.map((t) => t.outputContract) : [params.outputContract],
-				d.contractNames(),
-			);
-			if (contractErr) return { content: [{ type: "text", text: contractErr }], details: failureDetails({}), isError: true };
-			// Anti-loop veto (after model canonicalisation, so keys match retries): an
-			// identical delegation that already failed twice does not spawn again.
-			const requested =
-				params.tasks && params.tasks.length > 0
-					? params.tasks.map(keyInputOf)
-					: params.agent && params.task
-						? [keyInputOf({ ...params, agent: params.agent, task: params.task })]
-						: [];
-			const veto = ledger.vet(requested);
-			if (veto) return { content: [{ type: "text", text: veto }], details: failureDetails({}), isError: true };
-			// A script's entire batch must fit in the flow's budget. Checked last, so only a call that would launch takes from it.
-			const overBudget = flow && admitFlowRuns(flow, requested.length);
-			if (overBudget) return { content: [{ type: "text", text: overBudget }], details: failureDetails({}), isError: true };
-			if (params.tasks && params.tasks.length > 0) {
-				const tasks = params.tasks.slice(0, d.RUN_LIMITS.maxChildren);
-				const launch = d.tracker.reserveBatch(tasks.length);
-				const dropped = params.tasks.length - tasks.length;
-				const effectiveConcurrency = normalizeDelegateConcurrency(params.concurrency, d.RUN_LIMITS.maxConcurrency);
-				// Avoid an extra scheduling hop when the requested limit cannot bind (also keeps a
-				// one-leg background launch observably immediate, as it was before per-call limits).
-				const batchSlots = effectiveConcurrency < tasks.length ? new Semaphore(effectiveConcurrency) : undefined;
-				const nameOffset = asyncNameSequence;
-				asyncNameSequence += tasks.length;
-				// One id per call: the name offset only ever grows, so no two calls share it.
-				const batch = `batch-${nameOffset.toString(36)}`;
-				const fanOut = { batch, slots: batchSlots, groupId: !joined && tasks.length > 1 ? openBatchRow(batch, tasks.length) : undefined };
-				const runs = tasks.map((t, i): DelegateLaunchSnapshot => {
-					// Routed through specOf() (not a hand-rolled field list): a per-leg knob such as `timeoutMs`
-					// lands here for free instead of needing a second copy.
-					const spec = specOf(t, nameOffset + i);
-					const thinking = d.launchThinking(spec);
-					const label = nameFor(t, nameOffset + i);
-					const id = launchAsyncRun(t.agent, t.task, spec, label, inline, fanOut, undefined, t.brief, ctx, flow, launch);
-					const model = shortModel(spec.model);
-					return { id, label, agent: t.agent, ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), request: snapshotLaunchRequest(spec) };
-				});
-				const ids = runs.map((run) => run.id);
-				const droppedNote = dropped > 0 ? ` ${dropped} task(s) beyond the max-children limit (${d.RUN_LIMITS.maxChildren}) were dropped.` : "";
-				if (joined) return settleInline(ids, signal, onUpdate, droppedNote, flow);
-				return {
-					content: [
-						{
-							type: "text",
-							text: `Launched ${ids.length} background leg${ids.length === 1 ? "" : "s"} as one batch: ${runs.map((run) => `${run.id} (${runDisplayName(run)})`).join(", ")}; you will be woken ONCE when the batch settles (${END_TURN_NOTE}).${droppedNote}`,
-						},
-					],
-					details: { runIds: ids, runs, ...(dropped > 0 ? { dropped } : {}) },
-					isError: false,
-				};
-			}
-			if (params.agent && params.task) {
-				const agent = params.agent;
-				const task = params.task;
-				const nameIndex = asyncNameSequence++;
-				// Use the canonical mapper here too: explicit `none`/`false` and future fields must
-				// survive exactly as they do in a fan-out.
-				const single = { ...params, agent, task };
-				const runSpec = specOf(single, nameIndex);
-				const thinking = d.launchThinking(runSpec);
-				const label = nameFor(single, nameIndex);
-				const id = launchAsyncRun(agent, task, runSpec, label, inline, undefined, continuation, params.brief, ctx, flow);
+				const run = launchAsyncRun(admitted[0]!, asyncNameSequence++, ctx, inline, flow, undefined, continuation);
 				transferred = true;
-				if (joined) return settleInline([id], signal, onUpdate, "", flow);
-				const model = shortModel(runSpec.model);
+				if (joined) return settleInline([run.id], signal, onUpdate, "", flow);
 				return {
-					content: [
-						{
-							type: "text",
-							text: `Launched async run ${id} (${agent}) — runs in the background and wakes you on completion (${END_TURN_NOTE}).`,
-						},
-					],
-					details: { runId: id, runs: [{ id, label, agent, ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), request: snapshotLaunchRequest(runSpec) }] },
+					content: [{ type: "text", text: `Launched async run ${run.id} (${run.agent}) — runs in the background and wakes you on completion (${END_TURN_NOTE}).` }],
+					details: { runId: run.id, runs: [run] },
 					isError: false,
 				};
-			}
-			return {
-				content: [{ type: "text", text: "delegate: provide either { agent, task } or { tasks: [{ agent, task }, ...] }" }],
-				details: failureDetails({}),
-				isError: true,
-			};
 			} finally { if (!transferred) continuation?.release(); }
 		},
 

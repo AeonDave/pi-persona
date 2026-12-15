@@ -13,6 +13,15 @@ interface HostTool {
 	exposure?: string;
 }
 
+/** A replacement with the same name is not necessarily read-only. */
+export function isWorkspaceReader(tool: HostTool, ownExtensionPath: string | undefined): boolean {
+	const { name, sourceInfo } = tool;
+	if (name === "code_outline") {
+		return Boolean(ownExtensionPath && sourceInfo.path && relative(ownExtensionPath, sourceInfo.path) === "");
+	}
+	return sourceInfo.source === "builtin" && (name === "read" || SEARCH_TOOLS.some(reader => reader === name));
+}
+
 function hasNativeBase(tools: readonly HostTool[], active: readonly string[]): boolean {
 	return BASE_DEFAULTS.every(name => active.includes(name) && tools.some(tool => tool.name === name && tool.sourceInfo.source === "builtin"));
 }
@@ -79,7 +88,7 @@ export function resolveToolPreferences(options: {
 		const tool = tools.find(t => t.name === name);
 		if (!tool || (tool.exposure !== undefined && tool.exposure !== "direct")) return false;
 		if (NATIVE_TOOLS.includes(name)) return native.includes(name);
-		if (name === "code_outline") return Boolean(options.ownExtensionPath && tool.sourceInfo.path && relative(options.ownExtensionPath, tool.sourceInfo.path) === "");
+		if (name === "code_outline") return isWorkspaceReader(tool, options.ownExtensionPath);
 		// Pi can retain a direct MCP tool in the registry even when an SDK allowlist prevents its activation.
 		return !name.startsWith("mcp__") && !["list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"].includes(name);
 	});

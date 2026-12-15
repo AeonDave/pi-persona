@@ -1,4 +1,5 @@
-import type { CriticReview, ThinkingLevel } from "../core/types.ts";
+import type { CriticReview } from "../core/defects.ts";
+import type { ThinkingLevel } from "../core/types.ts";
 import type { WorktreeVerificationResult } from "../core/worktree-verification.ts";
 
 export const TERMINAL_RESULT_ENTRY = "pi-persona-terminal-result";

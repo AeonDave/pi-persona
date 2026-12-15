@@ -2,7 +2,8 @@
  * Orchestration-layer types shared by the SDK, strategies, and reducers.
  */
 
-import type { CriticReview, ThinkingLevel } from "../core/types.ts";
+import type { CriticReview } from "../core/defects.ts";
+import type { ThinkingLevel } from "../core/types.ts";
 import type { ChildUsage } from "../engine/stream.ts";
 import type { ConversationWorktree, WorktreeRecovery } from "../core/worktree-recovery.ts";
 import type { ResultReceipt } from "../results/retrieval.ts";

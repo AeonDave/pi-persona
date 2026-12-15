@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseAndValidate, parseContract } from "../../../src/core/contract.ts";
 import { fenceUntrusted } from "../../../src/core/fence.ts";
-import { defectChanges } from "../../../src/core/defects.ts";
+import { DefectReview, defectChanges, visibleDraft } from "../../../src/core/defects.ts";
 import { buildCompletionReport } from "../../../src/engine/async.ts";
 import { resultObservations } from "../../../src/results/retrieval.ts";
 import { emptyUsage } from "../../../src/engine/stream.ts";
@@ -105,6 +105,46 @@ test("a negative review requires actionable defects; empty approval is valid onl
 	const clean = await trial(["42 EUR"], [report("approve")]).run();
 	assert.equal(clean.ok, true);
 	assert.deepEqual(clean.criticReview?.checks, [{ open: [], ref }]);
+});
+
+test("defect review does not spend a round on a terminal-only initial draft", async () => {
+	const hidden = "\u001b[31m\u001b[0m";
+	const t = trial([hidden], [report("approve")]);
+	const r = await t.run();
+	assert.equal(t.calls.length, 1, "there is no visible draft to send to DefectReview");
+	assert.equal(r.ok, false);
+	assert.equal(r.failureKind, "contract");
+	assert.equal(r.criticReview?.status, "unverified");
+	assert.equal(r.criticReview?.rounds, 0, "an unperformed review does not count as a round");
+	assert.deepEqual(r.criticReview?.checks, []);
+});
+
+test("defect review preserves its last checked draft when revise returns empty text", async () => {
+	const t = trial(["41", ""], [first, report("approve", fixed)], { rounds: 3 });
+	const r = await t.run();
+	assert.equal(t.calls.length, 3, "an empty revision cannot be spent as another review round");
+	assert.equal(r.ok, false);
+	assert.equal(r.failureKind, "contract");
+	assert.equal(r.criticReview?.status, "unverified");
+	assert.equal(r.criticReview?.rounds, 1);
+	assert.deepEqual(r.criticReview?.checks, [{ open: ["D1"], ref }]);
+	assert.match(r.output, /^41\n\n--- UNRESOLVED CRITIQUE ---/);
+	assert.match(r.output, /Incorrect sum/);
+	assert.doesNotMatch(r.output, /UNVERIFIED REVISION/);
+});
+
+test("visibleDraft returns sanitized review text only when content remains", () => {
+	assert.equal(visibleDraft("\u001b[31m42\u001b[0m"), "42");
+	assert.equal(visibleDraft("\u001b[31m\u001b[0m"), undefined);
+	assert.equal(visibleDraft(" \n\t "), undefined);
+	assert.equal(visibleDraft(undefined), undefined);
+});
+
+test("DefectReview independently refuses a report for a terminal-only draft", () => {
+	const review = new DefectReview();
+	const error = review.observe(report("revise", one), "\u001b[31m\u001b[0m");
+	assert.match(error ?? "", /no visible text/i);
+	assert.deepEqual(review.checks, [], "an invisible draft cannot enter the checked history");
 });
 
 test("invisible evidence cannot open a repair and a control-only draft is not approvable", async () => {

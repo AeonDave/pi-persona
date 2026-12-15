@@ -12,8 +12,7 @@
  * quietly swapped for a roster member — the antagonist slot is the whole point of the loop.
  */
 
-import type { CriticReview } from "../../core/types.ts";
-import { DefectReview, MAX_DEFECT_ROUNDS } from "../../core/defects.ts";
+import { type CriticReview, DefectReview, MAX_DEFECT_ROUNDS, visibleDraft } from "../../core/defects.ts";
 import { fenceUntrusted } from "../../core/fence.ts";
 import { isResultRef } from "../../results/record.ts";
 import { parseAuxActor } from "../params.ts";
@@ -110,10 +109,11 @@ export const criticLoop: Strategy = {
 		let lastCritique: AgentResult | undefined;
 		let protocolError: string | undefined;
 		let approved = false;
+		if (work.ok && visibleDraft(work.output) === undefined) protocolError = "the generator returned no visible draft";
 
 		// A failed generation leaves nothing to review — critiquing an empty draft only spends
 		// another run.
-		for (let round = 1; work.ok && round <= maxRounds; round++) {
+		for (let round = 1; work.ok && !protocolError && round <= maxRounds; round++) {
 			// An abort settles each leg as ok:false/'abort' instead of throwing, so without this
 			// the loop keeps spending a critic and a generator on every remaining round.
 			if (sdk.signal?.aborted) return cancelled(round - 1, work.output);
@@ -166,6 +166,10 @@ export const criticLoop: Strategy = {
 			// fails technically. The failed leg supplies the cause, not the deliverable.
 			if (!revised.ok) {
 				revisionFailure = revised;
+				break;
+			}
+			if (visibleDraft(revised.output) === undefined) {
+				protocolError = "the generator returned no visible revision";
 				break;
 			}
 			work = revised;

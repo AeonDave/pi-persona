@@ -139,7 +139,10 @@ request. Tasks and result grants are excluded from this display identity.
 `fanout`, `pipeline`, `pair` read no params and omit the schema.
 
 For `critic-loop`, `structured.status` describes the review independently of the run lifecycle.
-Only an explicit successful critic approval yields `approved`. A final negative verdict at the
+Only an explicit successful critic approval of a visible draft yields `approved`.
+An empty, whitespace-only or terminal-control-only draft is `unverified`: it consumes
+no critic round. If a revision is empty, the last reviewed draft and unresolved critique
+remain available. This holds with and without defect tracking. A final negative verdict at the
 round cap or a refused budget admission yields `exhausted`; a stop yields `cancelled`. A broken
 review protocol or other failed leg yields `unverified`. The original error and failure kind
 remain available. Neither a draft's status field nor text claiming approval decides the outcome.

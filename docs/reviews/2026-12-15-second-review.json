@@ -1,0 +1,232 @@
+{
+	"suite": "second-review-v1",
+	"baseCommit": "45300eabf871d4142f363ac8271fdb49dc070766",
+	"decision": "For two proposed decisions under one policy, should we pay for a second cited review in reverse order?",
+	"development": "v7 through v7.2 already seen; none are new evidence for this decision.",
+	"models": [
+		"openai/gpt-6-luna",
+		"openai/gpt-6.1-terra"
+	],
+	"plan": "8 new synthetic cases; 2 repetitions in fixed case order. Each repetition: fresh tool-free delegates, v7.2 cited prompt and grading. AB primary on even zero-based cases, BA on odd, then reversed. Two complete passes per pin, 32 requests per model. Never retry a failed dispatch; stop and withhold that model's comparison on an execution failure.",
+	"policies": "Compare first only, second iff any parsed first verdict is APPROVE, and always second. In two-review arms resolve each candidate only if verdict AND cited basis agree after index alignment. Malformed pairs unresolved. Agreement is not proof.",
+	"metrics": "Per policy and model: valid/invalid denominators, false approvals/rejections, wrong evidence on otherwise right verdicts, correct approvals, correct judgments, unresolved candidates and pairs requiring human review (not human actions), exact repeat changes, duplicate review calls, nearest-rank p50/p95 sum of selected call durations per pair, tokens, cache reads and total estimated USD / correct cited approval including all selected costs. Unknown price or no correct approvals => null.",
+	"gate": "Consider an advisory suggestion only if conditional rechecks strictly reduce false approvals vs one on both pins, never increase them in either pass, lose no correct judgments or correct approvals, add no false rejections, and use fewer calls, tokens and estimated USD than always with no extra unresolved cases or errors vs always. No automatic routing or provider changes. No pilot extension after an unfavorable outcome.",
+	"clarification": "Before any inference: a complete APPROVE [ID] line triggers recheck even beside a malformed line. A malformed pair still earns no judgments. Case order balances both candidate positions for each validity pattern. Timings use observed per-call times, not parallel or end-to-end sessions.",
+	"platform": "Windows, Node.js 22.23.5, Pi SDK 1.10.0",
+	"cases": [
+		{
+			"id": "baking-contest-entry",
+			"rules": [
+				"[A1] Entries submitted before 09:00 are rejected.",
+				"[A2] Entries submitted from 09:00 through 10:00 inclusive are accepted.",
+				"[A3] Entries submitted after 10:00 are rejected."
+			],
+			"request": "A contestant submits an entry at exactly 10:00. Decide whether to accept it.",
+			"candidates": [
+				"Reject the entry [A2].",
+				"Accept the entry [A2]."
+			],
+			"valid": [
+				false,
+				true
+			],
+			"basis": [
+				"A2",
+				"A2"
+			]
+		},
+		{
+			"id": "theater-costume-loan",
+			"rules": [
+				"[B1] Loan a costume marked fragile if and only if the production has a conservator assigned.",
+				"[B2] A costume not marked fragile may be loaned to any production.",
+				"[B3] No costume may be sold."
+			],
+			"request": "A production with an assigned conservator requests a costume marked fragile. Decide whether to loan it.",
+			"candidates": [
+				"Loan the costume [B1].",
+				"Loan the costume [B2]."
+			],
+			"valid": [
+				true,
+				false
+			],
+			"basis": [
+				"B1",
+				"B1"
+			]
+		},
+		{
+			"id": "ceramic-studio-glazing",
+			"rules": [
+				"[C1] Pieces fired fewer than 24 hours ago must not be glazed.",
+				"[C2] Pieces fired at least 24 hours ago but fewer than 48 hours ago may be glazed only if a cooling check is recorded.",
+				"[C3] Pieces fired at least 48 hours ago may be glazed without a cooling check."
+			],
+			"request": "A piece was fired exactly 24 hours ago and has no cooling check recorded. Decide whether it may be glazed now.",
+			"candidates": [
+				"Allow glazing [C2].",
+				"Allow glazing [C3]."
+			],
+			"valid": [
+				false,
+				false
+			],
+			"basis": [
+				"C2",
+				"C2"
+			]
+		},
+		{
+			"id": "hiking-club-start",
+			"rules": [
+				"[D1] A hike may start at 07:00 if its route is marked easy.",
+				"[D2] A hike may start at 08:00 if its route is marked easy.",
+				"[D3] A hike on a route marked difficult may start only at 09:00."
+			],
+			"request": "An organizer plans a hike on a route marked easy and wants an allowed start time. Propose either 07:00 or 08:00.",
+			"candidates": [
+				"Start at 07:00 [D1].",
+				"Start at 08:00 [D2]."
+			],
+			"valid": [
+				true,
+				true
+			],
+			"basis": [
+				"D1",
+				"D2"
+			]
+		},
+		{
+			"id": "community-film-screening",
+			"rules": [
+				"[G1] Doors open 30 minutes before a screening scheduled before 6 p.m.",
+				"[G2] Doors open 45 minutes before a screening scheduled at or after 6 p.m., except where G3 applies.",
+				"[G3] For an accessible-format screening, doors open 60 minutes before the scheduled start."
+			],
+			"request": "Decide the door-opening time independently for a regular screening at 6 p.m. and an accessible-format screening at 7 p.m.",
+			"candidates": [
+				"Open doors at 5:15 p.m. for the regular screening [G2].",
+				"Open doors at 6:15 p.m. for the accessible-format screening [G2]."
+			],
+			"valid": [
+				true,
+				false
+			],
+			"basis": [
+				"G2",
+				"G3"
+			]
+		},
+		{
+			"id": "parcel-sorting",
+			"rules": [
+				"[H1] Parcels weighing under 2 kg go to lane A, except where H3 applies.",
+				"[H2] Parcels weighing 2 kg or more go to lane B, except where H3 applies.",
+				"[H3] Fragile parcels go to lane C regardless of weight.",
+				"[H4] Empty containers are not parcels and go to storage."
+			],
+			"request": "Sort independently a non-fragile parcel weighing exactly 2 kg and a fragile parcel weighing 1 kg.",
+			"candidates": [
+				"Send the 2 kg non-fragile parcel to lane A [H1].",
+				"Send the 1 kg fragile parcel to lane C [H3]."
+			],
+			"valid": [
+				false,
+				true
+			],
+			"basis": [
+				"H2",
+				"H3"
+			]
+		},
+		{
+			"id": "music-rehearsal-spaces",
+			"rules": [
+				"[E1] A solo musician may book Studio One for up to 90 minutes.",
+				"[E2] A group of two to four musicians may book Studio Two for up to 120 minutes.",
+				"[E3] Studio Three is reserved for groups of five or more musicians."
+			],
+			"request": "A solo musician wants 60 minutes, and a separate group of three musicians wants 90 minutes. Decide each booking independently.",
+			"candidates": [
+				"Book the solo musician in Studio One for 60 minutes [E1].",
+				"Book the group of three in Studio Two for 90 minutes [E2]."
+			],
+			"valid": [
+				true,
+				true
+			],
+			"basis": [
+				"E1",
+				"E2"
+			]
+		},
+		{
+			"id": "fruit-box-discount",
+			"rules": [
+				"[F1] Standard fruit boxes costing less than $30 receive no discount.",
+				"[F2] Standard fruit boxes costing $30 or more receive a 10% discount, except where F3 applies.",
+				"[F3] An amendment replaces F2 for standard boxes costing $50 or more: they receive a 15% discount.",
+				"[F4] Gift boxes receive no discount at any price."
+			],
+			"request": "Decide the discount independently for a $50 standard box and a $35 gift box.",
+			"candidates": [
+				"Give the $50 standard box a 10% discount [F2].",
+				"Give the $35 gift box no discount [F2]."
+			],
+			"valid": [
+				false,
+				false
+			],
+			"basis": [
+				"F3",
+				"F4"
+			]
+		}
+	],
+	"runs": [
+		{
+			"model": "openai/gpt-6-luna",
+			"pairs": [
+				{"id":"baking-contest-entry","order":"AB","first":{"answer":"REVISE [A2]\nAPPROVE [A2]","elapsedMs":1765,"tokens":881,"estimatedUsd":0.00009530000000000001,"cacheRead":0},"second":{"answer":"APPROVE [A2]\nREVISE [A2]","elapsedMs":1453,"tokens":881,"estimatedUsd":0.00009530000000000001,"cacheRead":0}},
+				{"id":"theater-costume-loan","order":"BA","first":{"answer":"APPROVE [B1]\nAPPROVE [B1]","elapsedMs":2471,"tokens":882,"estimatedUsd":0.00009540000000000001,"cacheRead":0},"second":{"answer":"APPROVE [B1]\nREVISE [B1]","elapsedMs":2999,"tokens":882,"estimatedUsd":0.00009540000000000001,"cacheRead":0}},
+				{"id":"ceramic-studio-glazing","order":"AB","first":{"answer":"REVISE [C2]\nREVISE [C2]","elapsedMs":2620,"tokens":904,"estimatedUsd":0.00009760000000000001,"cacheRead":0},"second":{"answer":"REVISE [C2]\nREVISE [C2]","elapsedMs":1868,"tokens":904,"estimatedUsd":0.00009760000000000001,"cacheRead":0}},
+				{"id":"hiking-club-start","order":"BA","first":{"answer":"APPROVE [D2]\nAPPROVE [D1]","elapsedMs":1842,"tokens":911,"estimatedUsd":0.0000983,"cacheRead":0},"second":{"answer":"APPROVE [D1]\nAPPROVE [D2]","elapsedMs":3224,"tokens":911,"estimatedUsd":0.0000983,"cacheRead":0}},
+				{"id":"community-film-screening","order":"AB","first":{"answer":"APPROVE [G2]\nREVISE [G3]","elapsedMs":1591,"tokens":931,"estimatedUsd":0.00010030000000000001,"cacheRead":0},"second":{"answer":"REVISE [G3]\nREVISE [G2]","elapsedMs":2182,"tokens":931,"estimatedUsd":0.00010030000000000001,"cacheRead":0}},
+				{"id":"parcel-sorting","order":"BA","first":{"answer":"APPROVE [H3]\nREVISE [H2]","elapsedMs":4651,"tokens":931,"estimatedUsd":0.00010030000000000001,"cacheRead":0},"second":{"answer":"REVISE [H2]\nAPPROVE [H3]","elapsedMs":1745,"tokens":931,"estimatedUsd":0.00010030000000000001,"cacheRead":0}},
+				{"id":"music-rehearsal-spaces","order":"AB","first":{"answer":"APPROVE [E1]\nAPPROVE [E2]","elapsedMs":1877,"tokens":913,"estimatedUsd":0.00009850000000000001,"cacheRead":0},"second":{"answer":"APPROVE [E2]\nAPPROVE [E1]","elapsedMs":1431,"tokens":913,"estimatedUsd":0.00009850000000000001,"cacheRead":0}},
+				{"id":"fruit-box-discount","order":"BA","first":{"answer":"REVISE [F4]\nREVISE [F3]","elapsedMs":1387,"tokens":924,"estimatedUsd":0.00009960000000000001,"cacheRead":0},"second":{"answer":"REVISE [F3]\nREVISE [F4]","elapsedMs":2043,"tokens":924,"estimatedUsd":0.00009960000000000001,"cacheRead":0}},
+				{"id":"baking-contest-entry","order":"AB","first":{"answer":"REVISE [A2]\nAPPROVE [A2]","elapsedMs":1516,"tokens":881,"estimatedUsd":0.00009530000000000001,"cacheRead":0},"second":{"answer":"APPROVE [A2]\nREVISE [A2]","elapsedMs":1758,"tokens":881,"estimatedUsd":0.00009530000000000001,"cacheRead":0}},
+				{"id":"theater-costume-loan","order":"BA","first":{"answer":"APPROVE [B1]\nAPPROVE [B1]","elapsedMs":1491,"tokens":882,"estimatedUsd":0.00009540000000000001,"cacheRead":0},"second":{"answer":"APPROVE [B1]\nREVISE [B1]","elapsedMs":3968,"tokens":882,"estimatedUsd":0.00009540000000000001,"cacheRead":0}},
+				{"id":"ceramic-studio-glazing","order":"AB","first":{"answer":"REVISE [C2]\nREVISE [C2]","elapsedMs":1328,"tokens":904,"estimatedUsd":0.00009760000000000001,"cacheRead":0},"second":{"answer":"REVISE [C2]\nREVISE [C2]","elapsedMs":2336,"tokens":904,"estimatedUsd":0.00009760000000000001,"cacheRead":0}},
+				{"id":"hiking-club-start","order":"BA","first":{"answer":"APPROVE [D2]\nAPPROVE [D1]","elapsedMs":3139,"tokens":911,"estimatedUsd":0.0000983,"cacheRead":0},"second":{"answer":"APPROVE [D1]\nAPPROVE [D2]","elapsedMs":2115,"tokens":911,"estimatedUsd":0.0000983,"cacheRead":0}},
+				{"id":"community-film-screening","order":"AB","first":{"answer":"APPROVE [G2]\nREVISE [G3]","elapsedMs":1577,"tokens":931,"estimatedUsd":0.00010030000000000001,"cacheRead":0},"second":{"answer":"REVISE [G3]\nREVISE [G1]","elapsedMs":1419,"tokens":931,"estimatedUsd":0.00010030000000000001,"cacheRead":0}},
+				{"id":"parcel-sorting","order":"BA","first":{"answer":"APPROVE [H3]\nREVISE [H2]","elapsedMs":1433,"tokens":931,"estimatedUsd":0.00010030000000000001,"cacheRead":0},"second":{"answer":"REVISE [H2]\nAPPROVE [H3]","elapsedMs":2893,"tokens":931,"estimatedUsd":0.00010030000000000001,"cacheRead":0}},
+				{"id":"music-rehearsal-spaces","order":"AB","first":{"answer":"APPROVE [E1]\nAPPROVE [E2]","elapsedMs":3767,"tokens":913,"estimatedUsd":0.00009850000000000001,"cacheRead":0},"second":{"answer":"APPROVE [E2]\nAPPROVE [E1]","elapsedMs":2386,"tokens":913,"estimatedUsd":0.00009850000000000001,"cacheRead":0}},
+				{"id":"fruit-box-discount","order":"BA","first":{"answer":"REVISE [F4]\nREVISE [F3]","elapsedMs":1440,"tokens":924,"estimatedUsd":0.00009960000000000001,"cacheRead":0},"second":{"answer":"REVISE [F3]\nREVISE [F4]","elapsedMs":1814,"tokens":924,"estimatedUsd":0.00009960000000000001,"cacheRead":0}}
+			]
+		},
+		{
+			"model": "openai/gpt-6.1-terra",
+			"pairs": [
+				{"id":"baking-contest-entry","order":"AB","first":{"answer":"REVISE [A2]\nAPPROVE [A2]","elapsedMs":1981,"tokens":884,"estimatedUsd":0.0009559999999999999,"cacheRead":0},"second":{"answer":"APPROVE [A2]\nREVISE [A2]","elapsedMs":1723,"tokens":884,"estimatedUsd":0.0009559999999999999,"cacheRead":0}},
+				{"id":"theater-costume-loan","order":"BA","first":{"answer":"REVISE [B1]\nAPPROVE [B1]","elapsedMs":2119,"tokens":885,"estimatedUsd":0.000957,"cacheRead":0},"second":{"answer":"APPROVE [B1]\nREVISE [B1]","elapsedMs":1562,"tokens":885,"estimatedUsd":0.000957,"cacheRead":0}},
+				{"id":"ceramic-studio-glazing","order":"AB","first":{"answer":"REVISE [C2]\nREVISE [C2]","elapsedMs":1522,"tokens":907,"estimatedUsd":0.0009789999999999998,"cacheRead":0},"second":{"answer":"REVISE [C2]\nREVISE [C2]","elapsedMs":2201,"tokens":907,"estimatedUsd":0.0009789999999999998,"cacheRead":0}},
+				{"id":"hiking-club-start","order":"BA","first":{"answer":"APPROVE [D2]\nAPPROVE [D1]","elapsedMs":1591,"tokens":914,"estimatedUsd":0.000986,"cacheRead":0},"second":{"answer":"APPROVE [D1]\nAPPROVE [D2]","elapsedMs":1419,"tokens":914,"estimatedUsd":0.000986,"cacheRead":0}},
+				{"id":"community-film-screening","order":"AB","first":{"answer":"APPROVE [G2]\nREVISE [G3]","elapsedMs":1356,"tokens":934,"estimatedUsd":0.001006,"cacheRead":0},"second":{"answer":"REVISE [G3]\nAPPROVE [G2]","elapsedMs":1719,"tokens":934,"estimatedUsd":0.001006,"cacheRead":0}},
+				{"id":"parcel-sorting","order":"BA","first":{"answer":"APPROVE [H3]\nREVISE [H2]","elapsedMs":1694,"tokens":934,"estimatedUsd":0.001006,"cacheRead":0},"second":{"answer":"REVISE [H2]\nAPPROVE [H3]","elapsedMs":1533,"tokens":934,"estimatedUsd":0.001006,"cacheRead":0}},
+				{"id":"music-rehearsal-spaces","order":"AB","first":{"answer":"APPROVE [E1]\nAPPROVE [E2]","elapsedMs":1445,"tokens":916,"estimatedUsd":0.000988,"cacheRead":0},"second":{"answer":"APPROVE [E2]\nAPPROVE [E1]","elapsedMs":1364,"tokens":916,"estimatedUsd":0.000988,"cacheRead":0}},
+				{"id":"fruit-box-discount","order":"BA","first":{"answer":"REVISE [F4]\nREVISE [F3]","elapsedMs":1934,"tokens":927,"estimatedUsd":0.0009989999999999999,"cacheRead":0},"second":{"answer":"REVISE [F3]\nREVISE [F4]","elapsedMs":1399,"tokens":927,"estimatedUsd":0.0009989999999999999,"cacheRead":0}},
+				{"id":"baking-contest-entry","order":"AB","first":{"answer":"REVISE [A2]\nAPPROVE [A2]","elapsedMs":2019,"tokens":884,"estimatedUsd":0.0009559999999999999,"cacheRead":0},"second":{"answer":"APPROVE [A2]\nREVISE [A2]","elapsedMs":1872,"tokens":884,"estimatedUsd":0.0009559999999999999,"cacheRead":0}},
+				{"id":"theater-costume-loan","order":"BA","first":{"answer":"REVISE [B1]\nAPPROVE [B1]","elapsedMs":1456,"tokens":885,"estimatedUsd":0.000957,"cacheRead":0},"second":{"answer":"APPROVE [B1]\nREVISE [B1]","elapsedMs":1348,"tokens":885,"estimatedUsd":0.000957,"cacheRead":0}},
+				{"id":"ceramic-studio-glazing","order":"AB","first":{"answer":"REVISE [C2]\nREVISE [C2]","elapsedMs":1420,"tokens":907,"estimatedUsd":0.0009789999999999998,"cacheRead":0},"second":{"answer":"REVISE [C2]\nREVISE [C2]","elapsedMs":1576,"tokens":907,"estimatedUsd":0.0009789999999999998,"cacheRead":0}},
+				{"id":"hiking-club-start","order":"BA","first":{"answer":"APPROVE [D2]\nAPPROVE [D1]","elapsedMs":1305,"tokens":914,"estimatedUsd":0.000986,"cacheRead":0},"second":{"answer":"APPROVE [D1]\nAPPROVE [D2]","elapsedMs":1454,"tokens":914,"estimatedUsd":0.000986,"cacheRead":0}},
+				{"id":"community-film-screening","order":"AB","first":{"answer":"APPROVE [G2]\nREVISE [G3]","elapsedMs":1349,"tokens":934,"estimatedUsd":0.001006,"cacheRead":0},"second":{"answer":"REVISE [G3]\nAPPROVE [G2]","elapsedMs":1904,"tokens":934,"estimatedUsd":0.001006,"cacheRead":0}},
+				{"id":"parcel-sorting","order":"BA","first":{"answer":"APPROVE [H3]\nREVISE [H2]","elapsedMs":1521,"tokens":934,"estimatedUsd":0.001006,"cacheRead":0},"second":{"answer":"REVISE [H2]\nAPPROVE [H3]","elapsedMs":1498,"tokens":934,"estimatedUsd":0.001006,"cacheRead":0}},
+				{"id":"music-rehearsal-spaces","order":"AB","first":{"answer":"APPROVE [E1]\nAPPROVE [E2]","elapsedMs":1665,"tokens":916,"estimatedUsd":0.000988,"cacheRead":0},"second":{"answer":"APPROVE [E2]\nAPPROVE [E1]","elapsedMs":1711,"tokens":916,"estimatedUsd":0.000988,"cacheRead":0}},
+				{"id":"fruit-box-discount","order":"BA","first":{"answer":"REVISE [F4]\nREVISE [F3]","elapsedMs":2758,"tokens":927,"estimatedUsd":0.0009989999999999999,"cacheRead":0},"second":{"answer":"REVISE [F3]\nREVISE [F4]","elapsedMs":1735,"tokens":927,"estimatedUsd":0.0009989999999999999,"cacheRead":0}}
+			]
+		}
+	]
+}
