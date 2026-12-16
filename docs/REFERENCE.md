@@ -322,12 +322,18 @@ from `show_image`. This works for saved reads even if the original file has move
 a PNG and sends it as JPEG, the preview uses the returned JPEG. `terminal.showImages`
 controls both previews. Use `show_image` to display an image again or select a specific display mode.
 
-On automatic detection, Pi also reserves rows for Kitty output in Herdr. If those rows appear
-blank below the cell preview, start Pi in that pane with `PI_IMAGE_PROTOCOL=none`
-(PowerShell: `$env:PI_IMAGE_PROTOCOL = 'none'`, then `pi`). For a persistent profile setting,
-set `terminal.images` to `false` and keep `terminal.showImages` enabled. Either choice gives one
-cell preview. If the pane displays Kitty graphics correctly, explicitly selecting `kitty` gives
-one native image instead.
+Inside `codemode`, use `image(await tools.read({ path: "page.png" }))`. The nested read has
+no separate terminal row. On cell terminals the outer result shows up to six attachments
+in order, in one strip up to eight rows high. Expand the tool row for up to two rows of
+three larger previews. Narrow panes or extra attachments get an omission count. This limit
+only affects the preview. Pi keeps the saved paths, text and original model-facing attachments.
+
+For automatic Kitty detection in Herdr, Persona temporarily selects cell output for the Pi
+TUI so Pi does not also reserve blank rows for native graphics. This affects the whole TUI:
+other tools without a cell renderer may show text placeholders instead. No settings are written.
+Explicit native protocols still work as described above. To force cells in another terminal,
+set `terminal.images` to `false` and leave `terminal.showImages` enabled, or start Pi with
+`PI_IMAGE_PROTOCOL=none` while detection is automatic.
 
 `show_image` returns only metadata to the model. A headless call prepares the bounded preview.
 This supervisor-only tool follows the active tool grants.

@@ -601,7 +601,9 @@ test("piPersona registers the delegate tool, f8/f9 shortcuts, and agents/doctor/
 	assert.ok(m.toolNames().includes("models"));
 	assert.ok(m.toolNames().includes("show_image"));
 	const native = { renderResult: () => ({ render: () => [], invalidate() {} }) };
-	assert.ok(m.toolRenderers.some(resolve => resolve("read", () => native)?.renderResult !== native.renderResult), "read attaches the terminal preview renderer");
+	for (const name of ["read", "codemode"]) {
+		assert.ok(m.toolRenderers.some(resolve => resolve(name, () => native)?.renderResult !== native.renderResult), `${name} attaches the terminal preview renderer`);
+	}
 	assert.deepEqual(m.commandNames().sort(), ["agents", "doctor", "exocom", "models", "orchestrate", "peek", "persona", "persona-settings"]);
 	assert.equal(m.shortcutCount(), 2); // f8 (cycle persona) + f9 (agent overlay)
 });

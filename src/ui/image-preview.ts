@@ -1,5 +1,5 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { getCapabilities, getCellDimensions, Image, visibleWidth, type Component } from "@earendil-works/pi-tui";
+import { getCapabilities, getCellDimensions, Image, setCapabilities, visibleWidth, type Component } from "@earendil-works/pi-tui";
 import {
 	IMAGE_MAX_AXIS, IMAGE_MAX_FILE_BYTES, IMAGE_MAX_PIXELS, IMAGE_MAX_PNG_BASE64,
 	IMAGE_NATIVE_HEIGHT, IMAGE_NATIVE_WIDTH, IMAGE_THUMBNAIL_AXIS,
@@ -19,6 +19,25 @@ export function configuredHerdrProtocol(readSetting?: ConfiguredImageProtocol): 
 		if (protocol === "kitty" || protocol === "iterm2") return protocol;
 	} catch { /* Pi can replay tool rows before the extension settings API has been bound. */ }
 	return undefined;
+}
+
+/**
+ * Pi appends one native Image per attachment *after* renderResult. A renderer alone cannot
+ * prevent those reservations. Treat auto-detected Kitty in Herdr as a cell terminal for the
+ * lifetime of this TUI, like pi-tui's own temporary fallback on alternate screens. Leave Pi's
+ * settings, capability overrides, and explicit protocol selections alone.
+ */
+export function useHerdrImageCells(readSetting: ConfiguredImageProtocol): (() => void) | undefined {
+	if (process.env.TERM_PROGRAM?.toLowerCase() !== "herdr") return;
+	const caps = getCapabilities();
+	if (caps.images !== "kitty" || useNativeImagePreview(caps.images, process.env.TERM_PROGRAM,
+		configuredHerdrProtocol(readSetting) ?? process.env.PI_IMAGE_PROTOCOL)) return;
+	const cells = { ...caps, images: null };
+	setCapabilities(cells);
+	return () => {
+		// A settings change or another component may have replaced our cached capabilities.
+		if (getCapabilities() === cells) setCapabilities(caps);
+	};
 }
 
 const PREVIEW_COLUMNS = 60;

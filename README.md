@@ -156,8 +156,9 @@ Find a declaration with `code_outline`, then read just its lines in one [codemod
 
 ### Display an image
 
-Use `show_image` for a terminal preview or `read` for model analysis. If the terminal leaves blank
-rows, start Pi with `PI_IMAGE_PROTOCOL=none`. [Image modes](docs/REFERENCE.md#terminal-image-preview)
+Use `show_image` for display or `read` for model analysis. In Herdr, Persona draws previews
+with terminal cells, including a strip of up to six images from a `codemode` result.
+[Image modes and native graphics](docs/REFERENCE.md#terminal-image-preview)
 
 </details>
 

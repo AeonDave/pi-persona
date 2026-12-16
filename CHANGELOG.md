@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows the version scheme
 used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
+## [Unreleased]
+
+- Show up to six `codemode` image attachments in one compact strip on cell terminals.
+  Avoid duplicate native image rows for reads and blank Kitty reservations in Herdr
+  when graphics detection is automatic. Explicit native graphics settings still win.
+
 ## [2.0.0](https://github.com/AeonDave/pi-persona/releases/tag/v2.0.0) - 2026-12-16
 
 - Dev recommends a course of action, challenges mistaken assumptions with evidence and

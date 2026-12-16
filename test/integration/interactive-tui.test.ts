@@ -9,10 +9,10 @@ import {
 	type Model, type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import {
-	createAgentSessionFromServices, createAgentSessionRuntime, createAgentSessionServices,
+	createAgentSessionFromServices, createAgentSessionRuntime, createAgentSessionServices, createCodemodeExtension, type ExtensionFactory,
 	InteractiveMode, ModelRuntime, SessionManager, SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { resetCapabilitiesCache, type Terminal } from "@earendil-works/pi-tui";
+import { getCapabilities, resetCapabilitiesCache, type Terminal } from "@earendil-works/pi-tui";
 import { PNG } from "pngjs";
 import piPersona from "../../src/extension.ts";
 
@@ -27,6 +27,7 @@ class FullscreenTerminal implements Terminal {
 	readonly columns = 120;
 	readonly rows = 38;
 	readonly kittyProtocolActive = false;
+	kittyPlacement = false;
 	private readonly screen: string[] = [];
 	private readonly listeners = new Set<() => void>();
 	private onInput: ((data: string) => void) | undefined;
@@ -45,6 +46,7 @@ class FullscreenTerminal implements Terminal {
 	setProgramStatus(): void {}
 
 	write(data: string): void {
+		if (/\x1b_Ga=[Tp]/.test(data)) this.kittyPlacement = true;
 		if (data.includes("\x1b[2J")) this.clearScreen();
 		for (const match of data.matchAll(/\x1b\[(\d+);1H(\x1b\[2K)?([\s\S]*?)(?=\x1b\[\d+;\d+H|\x1b\[\?25[hl]|\x1b\[\?2026l|$)/g)) {
 			if (match[2] || match[3]) this.screen[Number(match[1]) - 1] = match[3]!;
@@ -134,7 +136,7 @@ function controlledWorker() {
 	};
 }
 
-async function fixture(t: TestContext, workers: Record<string, ReturnType<typeof controlledWorker>> = {}) {
+async function fixture(t: TestContext, workers: Record<string, ReturnType<typeof controlledWorker>> = {}, extensions: ExtensionFactory[] = []) {
 	const root = await mkdtemp(join(tmpdir(), "pi-persona-interactive-"));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const cwd = join(root, "workspace");
@@ -170,7 +172,7 @@ async function fixture(t: TestContext, workers: Record<string, ReturnType<typeof
 			const services = await createAgentSessionServices({
 				cwd, agentDir, modelRuntime, settingsManager,
 				resourceLoaderOptions: {
-					extensionFactories: [piPersona], noExtensions: true, noSkills: true,
+					extensionFactories: [piPersona, ...extensions], noExtensions: true, noSkills: true,
 					noContextFiles: true, noPromptTemplates: true, noThemes: true,
 				},
 			});
@@ -202,7 +204,7 @@ async function fixture(t: TestContext, workers: Record<string, ReturnType<typeof
 	return { cwd, faux, installSupervisor, open, sessionDir };
 }
 
-test("Pi reopens native read attachments with Herdr detection, explicit graphics and cell-only settings", { timeout: 45_000 }, async (t) => {
+function herdr(t: TestContext) {
 	const saved = { TERM_PROGRAM: process.env.TERM_PROGRAM, PI_IMAGE_PROTOCOL: process.env.PI_IMAGE_PROTOCOL, TMUX: process.env.TMUX };
 	t.after(() => {
 		for (const [key, value] of Object.entries(saved)) {
@@ -215,6 +217,10 @@ test("Pi reopens native read attachments with Herdr detection, explicit graphics
 	delete process.env.PI_IMAGE_PROTOCOL;
 	delete process.env.TMUX;
 	resetCapabilitiesCache();
+}
+
+test("Pi reopens native read attachments with Herdr detection, explicit graphics and cell-only settings", { timeout: 45_000 }, async (t) => {
+	herdr(t);
 	const { cwd, faux, open, sessionDir } = await fixture(t);
 	const imagePath = join(cwd, "read-history.png");
 	const png = new PNG({ width: 64, height: 8 });
@@ -247,12 +253,13 @@ test("Pi reopens native read attachments with Herdr detection, explicit graphics
 		assert.ok(delivered?.role === "toolResult");
 		assert.deepEqual(delivered.content.find((block) => block.type === "image"), attachment, "Pi delivered the saved attachment to the vision model");
 		await first.terminal.waitFor(cells, true);
-		await first.terminal.waitFor(kitty, true);
+		assert.doesNotMatch(first.terminal.ansi, kitty, "automatic Herdr must not also reserve native rows");
 	} finally { await first.close(); }
+	assert.equal(getCapabilities().images, "kitty", "closing the TUI releases its automatic fallback");
 	await rm(imagePath);
 
 	for (const sample of [
-		{ name: "Herdr auto", settings: {}, native: true, cells: true },
+		{ name: "Herdr auto", settings: {}, native: false, cells: true },
 		{ name: "pane protocol off", protocol: "none", settings: {}, native: false, cells: true },
 		{ name: "Pi protocol off", settings: { images: false }, native: false, cells: true },
 		{ name: "pane selects Kitty", protocol: "kitty", settings: {}, native: true, cells: false },
@@ -276,6 +283,68 @@ test("Pi reopens native read attachments with Herdr detection, explicit graphics
 			assert.equal(faux.state.callCount, 2, "replaying a tool result did not make another model request");
 		} finally { await reopened.close(); }
 	}
+});
+
+test("Herdr codemode displays six read attachments as one strip without extra Kitty rows, live and on replay", { timeout: 45_000 }, async (t) => {
+	herdr(t);
+	const { cwd, faux, open, sessionDir } = await fixture(t, {}, [createCodemodeExtension()]);
+	// Keep Pi's own saved-output files inside the disposable fixture, not the user's temp root.
+	const saved = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP };
+	t.after(() => {
+		for (const [k, v] of Object.entries(saved)) {
+			if (v === undefined) delete process.env[k];
+			else process.env[k] = v;
+		}
+	});
+	process.env.TMPDIR = process.env.TEMP = process.env.TMP = cwd;
+	const pages = [2, 3, 7, 17, 20, 23];
+	const colors = pages.map(n => `\x1b[38;2;${n};104;217m`);
+	for (const n of pages) {
+		const png = new PNG({ width: 96, height: 136 });
+		for (let i = 0; i < png.data.length; i += 4) png.data.set([n, 104, 217, 255], i);
+		await writeFile(join(cwd, `page${n}.png`), PNG.sync.write(png));
+	}
+	const code = 'for (const n of [2,3,7,17,20,23]) image(await tools.read({path: "page"+n+".png",offset:1,limit:1}))';
+	let request: TranscriptContext | undefined;
+	faux.setResponses([
+		fauxAssistantMessage(fauxToolCall("codemode", { code }, { id: "pages" }), { stopReason: "toolUse" }),
+		(context) => { request = context; return fauxAssistantMessage("Six pages received."); },
+	]);
+	async function checkStrip(terminal: FullscreenTerminal) {
+		await terminal.waitFor(/Six pages received/);
+		assert.equal(terminal.kittyPlacement, false, "Pi should not emit Kitty placements for the attachments");
+		await terminal.waitFor(frame => colors.every(color => frame.includes(color)), true);
+		const rows = terminal.ansi.split("\n").filter(line => colors.some(color => line.includes(color)));
+		assert.equal(rows.length, 8, "one compact row of six portraits");
+		assert.ok(rows.every(row => colors.every((color, i) => row.indexOf(color) > (i ? row.indexOf(colors[i - 1]!) : -1))));
+		assert.match(terminal.text, /page23\.png/);
+		assert.match(terminal.text, /Image saved to/);
+	}
+	const first = await open(undefined, {});
+	const path = first.session.sessionManager.getSessionFile();
+	try {
+		first.session.setActiveToolsByName(["read", "codemode"]);
+		await first.session.prompt("Read the six pages.");
+		assert.ok(path);
+		const entry = first.session.sessionManager.getBranch().find(e => e.type === "message" && e.message.role === "toolResult" && e.message.toolName === "codemode");
+		assert.ok(entry?.type === "message" && entry.message.role === "toolResult");
+		const images = entry.message.content.filter(block => block.type === "image");
+		assert.equal(images.length, 6, "native codemode kept the attachments");
+		const delivered = request?.messages.find(m => m.role === "toolResult");
+		assert.ok(delivered?.role === "toolResult");
+		assert.deepEqual(delivered.content.filter(block => block.type === "image"), images);
+		await checkStrip(first.terminal);
+	} finally { await first.close(); }
+	await rm(cwd, { recursive: true });
+	await mkdir(cwd);
+	const reopened = await open(SessionManager.open(path, sessionDir), {});
+	try {
+		await checkStrip(reopened.terminal);
+		reopened.terminal.press(..."/reload", "\r");
+		await reopened.terminal.waitFor(/Reloaded keybindings/);
+		await checkStrip(reopened.terminal);
+		assert.equal(faux.state.callCount, 2);
+	} finally { await reopened.close(); }
 });
 
 const key = { f9: "\x1b[20~", enter: "\r", escape: "\x1b", home: "\x1b[H", end: "\x1b[F" };

@@ -173,10 +173,18 @@ The `code_outline` boundary follows the same direction: `src/tools/code-outline.
 
 `show_image` keeps path admission in `src/image/local-image.ts`; it shares regular-file reads, cancellation and byte caps with `code_outline` through `src/io/read-bounded-file.ts`. Header parsing, preview resizing and presentation remain separate. Pi's public `convertToPng` handles JPEG/GIF/WebP, while `pngjs@7` decodes the normalized PNG. It has no runtime dependencies; because its interlaced decoder inflates internally without a byte ceiling, `src/image/png.ts` first validates the zlib stream against the calculated scanline budget with Node's bounded inflater, then checks decoded dimensions and RGBA size. Keep that guard if changing the decoder. The dependency is pinned, with a maintenance tradeoff: one npm maintainer and a release dating to 2023. The host converter has no cancellation parameter; cancelled results are discarded when it returns.
 
-The supervisor decorates Pi's `read` result renderer for terminals that need image cells.
-It decodes the returned attachment on first paint using the same bounds and cell renderer as
-`show_image`. Restored rows share one conversion slot and each row retains its own thumbnail
-in memory. Pi owns the stored attachment, the model's input and native graphics.
+The supervisor decorates Pi's `read` and `codemode` result renderers for terminals that need
+image cells. Nested reads have no terminal rows. On first paint, `ui/attachment-preview.ts`
+decodes the outer result's attachments (one read, up to six codemode images) with the same
+bounds and cell renderer as `show_image`, never from printed paths. Restored rows share one
+conversion slot; a row owns its thumbnails and requests one redraw per batch. Pi owns the
+stored attachments and the model's input.
+
+Pi appends native image rows independently of the result renderer. In a supervisor TUI with
+auto-detected Herdr Kitty graphics, temporarily mask only the cached pi-tui image capability
+for the whole TUI. Keep explicit graphics selections, color and links. At shutdown restore
+the previous capabilities only if pi-tui still holds our exact fallback. No persisted setting,
+environment edit, host patch or tool result rewrite.
 
 Domain dependencies point toward the kernel: `core ← all`; the bus and Exocom transport/ledger
 do not import presentation or the composition root. Orchestration composes engine, bus and core

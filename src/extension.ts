@@ -54,7 +54,8 @@ import { userAgentDir } from "./extension/agent-dir.ts";
 import { activateNativeTools, resolveToolPreferences } from "./extension/native-tools.ts";
 import { makeCodeOutlineTool } from "./tools/code-outline.ts";
 import { makeShowImageTool } from "./tools/show-image.ts";
-import { makeReadImageRenderer } from "./ui/read-image-preview.ts";
+import { makeAttachmentRenderer } from "./ui/attachment-preview.ts";
+import { useHerdrImageCells } from "./ui/image-preview.ts";
 import { installIdleCompaction } from "./extension/idle-compaction.ts";
 import { installActivityIngress, installCompanionPresence } from "./extension/companion.ts";
 import { installCardFrameProvider } from "./extension/card-frame.ts";
@@ -1148,7 +1149,12 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	pi.registerTool(makeCodeOutlineTool({ authorize: () => toolAllowed("code_outline") }));
 	const configuredProtocol = () => pi.getSettings().terminal?.images;
 	pi.registerTool(makeShowImageTool({ configuredProtocol, authorize: () => toolAllowed("show_image") }));
-	pi.registerToolRenderer(makeReadImageRenderer(configuredProtocol));
+	let releaseImageCells: (() => void) | undefined;
+	pi.on("session_start", (_event, ctx) => {
+		if (ctx.mode === "tui") releaseImageCells ??= useHerdrImageCells(configuredProtocol);
+	});
+	pi.on("session_shutdown", () => { releaseImageCells?.(); releaseImageCells = undefined; });
+	pi.registerToolRenderer(makeAttachmentRenderer(configuredProtocol));
 
 	// The semantic comm plane (guardrails §4.2/§4.9): the in-process bus carries a child's
 	// `contact_supervisor` messages to the supervisor (handle "supervisor"). Distinct from
