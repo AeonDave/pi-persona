@@ -119,7 +119,7 @@ export async function collect(cases: readonly ReviewCase[], model?: Selection) {
 if (import.meta.main) {
 	const model = parseModel(process.argv.slice(2));
 	const study: { cases: ReviewCase[]; runs: { model: string; pairs: Pair[] }[] } =
-		JSON.parse(await readFile(new URL("../docs/reviews/2026-12-15-second-review.json", import.meta.url), "utf8"));
+		JSON.parse(await readFile(new URL("./lib/second-review-study.json", import.meta.url), "utf8"));
 	assert.equal(study.cases.length, 8);
 	const runs = model ? [await collect(study.cases, model)] : study.runs;
 	assert.ok(runs.length);

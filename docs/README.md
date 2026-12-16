@@ -27,26 +27,18 @@ introduced a behavior. An `Unreleased` entry is not yet part of a published rele
 - **For contributors:** begin at `ARCHITECTURE.md`, then `REFERENCE.md` for runtime surfaces and `STRATEGIES.md` for implementation details.
 - **For telemetry producers or consumers:** start with `TELEMETRY.md` and its conformance corpus.
 
-## Research and verification records
+## Development records (checkout only, not in the npm package)
 
-- [Pi 1.7.0 robustness audit](https://github.com/AeonDave/pi-persona/blob/main/docs/reviews/2026-11-29-robustness-audit.md)
-  covers worktree recovery, broker and Exocom failures, F9 selection, council configuration and installed-package qualification.
-- [Architecture coherence review](https://github.com/AeonDave/pi-persona/blob/main/docs/reviews/2026-11-18-architecture-coherence.md)
-  records independent runtime and lifecycle review, reproduced defects, retained shared boundaries
-  and the decision against an unproven result-cache optimization.
-- [Post-release architecture and supervision audit](https://github.com/AeonDave/pi-persona/blob/main/docs/reviews/2026-11-12-post-release-audit.md)
-  reviews the changes after `v1.17.6`, their concrete value, the defects corrected and the verified scope.
-- [Runtime reproductions](https://github.com/AeonDave/pi-persona/blob/main/docs/reviews/2026-10-24-runtime-reproductions.json)
-  preserve the original worktree-export and unanswered-decision failure evidence.
-- [`Current-host cleanup and final requalification`](https://github.com/AeonDave/pi-persona/blob/main/docs/reviews/2026-10-25-current-host-cleanup.md)
-  records the 2026-10-25 snapshot and links the preceding implementation review for its distinct
-  behavioral and live-run evidence. Historical reports do not qualify subsequent source changes.
-- [Persona Evals](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md) compares task
-  outcomes, recovery and supervisor context in a development checkout. The offline run does not measure model quality.
+- [Persona Evals](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md): the paired, recovery,
+  reviewer and second-review instruments, and the closed pilots with their decisions and figures.
+  The offline run does not measure model quality.
+- [Roadmap](https://github.com/AeonDave/pi-persona/blob/main/ROADMAP.md): open work only.
 - After Pi compacts, Persona restores worker status and pending question IDs for the supervisor.
-  The [roadmap](https://github.com/AeonDave/pi-persona/blob/main/ROADMAP.md) tracks the
-  [evaluation of custom summaries](https://github.com/AeonDave/pi-persona/blob/main/docs/plans/2026-10-20-compaction-evaluation-proposal.md).
-  Proactive compaction during idle is disabled on the current host. [Idle compaction availability](EXPERIENCE.md#idle-compaction-availability)
+  Proactive idle compaction is disabled on the current host
+  ([gate and reopening checks](ARCHITECTURE.md#supervisor-continuity-and-the-idle-compaction-gate),
+  [user view](EXPERIENCE.md#idle-compaction-availability)).
+- Dated audits and run receipts are not kept as files: git history holds them, the decision and its
+  figures live in `EVALS.md` and the behavior in the canonical docs.
 
 ## Documentation maintenance notes
 
@@ -55,6 +47,7 @@ When touching this folder:
 - Keep names stable (`ARCHITECTURE.md`, `STRATEGIES.md`, `REFERENCE.md`) because many docs and comments link to them directly.
 - Prefer links to this folder over copying duplicate prose into code comments.
 - Update both this map and inbound links when adding new authoritative docs.
+- Do not add dated review files under `docs/`; put a decision and its figures in `EVALS.md` and behavior in the contract.
 - A few factual claims are machine-checked by `test/unit/docs/doc-claims.test.ts`. Know its blind
   spots before trusting it:
   - **Env names.** It collects the whole `PI_*` identifiers `src/**/*.ts` actually reads and fails

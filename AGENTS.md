@@ -464,10 +464,13 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   authoritative with persistence off; both engines freeze it for delegated legs (private per-child
   factory in-process, spawn-local environment for child processes). `ui/activity-rows.ts` projects
   bounded local Mind work without agent counts, controls, wakes, model usage or agent telemetry.
-  Automatic semantic review instead uses `pi-persona:mind-worker:v1`: one real tracked Mind worker,
-  with the current session model/effort, no tools/fallback/bus, normal shared concurrency and F9
-  controls, a 180s deadline, and a terminal archive. Memory/delegate/target permissions still apply.
-  Its completion belongs to Mind; it never wakes the supervisor. See the companion architecture contract.
+  Mind's automatic consolidation uses no model and no worker; only its explicit review (`/mind optimize`)
+  and knowledge review use `pi-persona:mind-worker:v1`:
+  one real tracked Mind worker, with the current session model/effort, no tools/fallback/bus, no memory
+  owner (a loaded Mind stays inactive inside it and adds nothing to its prompt), normal shared
+  concurrency and F9 controls, a 180s deadline, and a terminal archive. Memory/delegate/target
+  permissions still apply. Its completion belongs to Mind; it never wakes the supervisor. See the
+  companion architecture contract.
   These cooperative contracts are not authentication; see the loaded-companion section
   in `docs/ARCHITECTURE.md`.
 
@@ -513,7 +516,7 @@ selection does not persist; explicit selection gestures use the existing persist
 Idle-compaction code is deliberately retained at the user's request behind a hard host-qualification
 gate: no scheduler or lifecycle/input hooks while blocked, including with saved/environment opt-ins.
 Context settings must report unavailability. Do not unlock by guessed future version, hide the block,
-or patch Pi internals; qualify the upstream fix and the documented admission scenarios first.
+or patch Pi internals; qualify the upstream fix and the documented admission scenarios first ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#supervisor-continuity-and-the-idle-compaction-gate)).
 Mind/Flow contribute supported current values through `pi-persona:settings:collect:v1` (`{ add(id, values) }`);
 their five preferences share the same registry/file. Do not hard-import a companion or start services
 while collecting settings. Flow port/idle changes are for the next shared-service start, never a restart

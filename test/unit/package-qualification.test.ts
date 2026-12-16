@@ -97,7 +97,7 @@ test("peer containment rejects prefix siblings and outside paths", async () => {
 
 test("package inspection accepts only declared resources and host-owned wildcard peers", () => {
 	assert.deepEqual(inspectPackage(manifest, files).extensions, ["src/extension.ts"]);
-	for (const path of ["test/surprise.ts", "node_modules/typebox/index.js", "docs/plans/draft.md", "../outside", "src/../../outside"])
+	for (const path of ["test/surprise.ts", "node_modules/typebox/index.js", "docs/draft.md", "../outside", "src/../../outside"])
 		assert.throws(() => inspectPackage(manifest, [...files, path]), /allowlist|unsafe|bundled/i, path);
 	assert.throws(() => inspectPackage({ ...manifest, dependencies: { typebox: "*" } }, files), /host.*depend/i);
 	assert.throws(() => inspectPackage({ ...manifest, peerDependencies: { ...manifest.peerDependencies, typebox: "^1" } }, files), /wildcard/i);

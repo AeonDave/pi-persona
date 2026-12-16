@@ -190,8 +190,11 @@ outcomes that make sense without remembering those names.
 
 If you use the optional Mind companion, name the current task when you continue,
 especially after switching topics. For example: “Continue the Cartalume binding
-proof. Which desk and how many copies for a shared desk?” A bare “continue” gives
-the memory search little to match, even if the earlier conversation is still visible.
+proof. Which desk and how many copies for a shared desk?” While the stored memory
+fits Mind's caps, every note is listed whatever the request says. Once it exceeds them,
+notes that match the request take the slots first, and a bare “continue” matches little,
+even if the earlier conversation is still visible. A request of fewer than three
+significant words keeps the previous matching request's choice. Name the task either way.
 
 In the TUI, open **F10 → Context** or `/mind browse context` to see the last reference
 Mind prepared, including omissions. This is not a trace of what the provider received.

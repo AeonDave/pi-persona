@@ -489,6 +489,8 @@ running in that exact directory; a missing or foreign worktree never falls back 
 A failed continuation retains the tree for recovery and cannot itself be resumed. Council and
 strategy worktrees retain their existing export and cleanup policy.
 
+### Provider fallback and model recovery
+
 Transient retries inside one agent session belong to the host **Pi runtime**'s `retry.*` settings, not
 a persona contract — pi-persona neither parses retry notation nor schedules its own backoff. Both
 backends read the same resolved global agent directory (`PI_CODING_AGENT_DIR` for spawned children).
@@ -531,6 +533,8 @@ explicit spec request, never inferred provider cognition. Clearing an unknown mo
 `model` string in a telemetry update, preserving the existing string patch contract without leaving
 a stale previous model in consumers.
 
+### Model assignment
+
 **Model assignment repair is configuration, not execution recovery.** `/persona models [profile]`
 is an explicit user edit in the Pi adapter: it reuses `resolveCouncilInvocation`,
 `collectModelParticipants` and the canonical locked settings writer, without adding another roster,
@@ -551,6 +555,8 @@ adapter captures the key before awaiting the host. Briefs and nudges share the s
 gate. Automatic model setup for tools, commands and mandated orchestration shares one
 dialog queue; each run registers its stop handle before entering that queue. Aborting setup discards
 its unsaved choices and removes only prompt markers created by that attempt, so it can be retried.
+
+### Settings
 
 **Unified settings.** `/persona-settings` is independent of Pi's `/settings`: a TUI page in the shared window frame, native
 RPC dialogs, and a read-only `show` report. `core/settings.ts` is the public preference registry and
@@ -590,29 +596,6 @@ The Models section selects the assignment owner independently of the viewed coun
 profile, supports exact-key resets and keeps inline pins immutable. It patches the same file and updates
 the resolver cache for future runs, never changing an already-running worker.
 
-Native manual and automatic compaction remain Pi-owned. After `session_compact`, Persona prepares
-a bounded request-local snapshot of queued/running and pending uncollected runs, their available
-session-backed result refs, and pending ask IDs. Persona attaches the timestamped observation to a
-request-local copy of Pi's compaction summary, which the persona's prompt sections leave
-untouched. The checkpoint belongs to the compaction entry's session and
-branch. A retry observes the tracker again and the first successful assistant response consumes
-the checkpoint. Session storage, tool results and wake delivery retain their normal contracts.
-
-Idle compaction is retained behind a hard host-qualification gate. Pi 1.4.0 through 1.10.0 have a reproduced
-controller-cleanup race between overlapping manual compactions; a public hook veto cannot prevent
-it. The entry point must return before constructing its scheduler or registering any lifecycle/input
-hooks, regardless of saved preferences or environment overrides. Context settings expose this block
-honestly. A version bump alone cannot enable it; a future Persona change must qualify the fixed host.
-
-The preserved policy is off by default, interactive-TUI only, 15 minutes idle and known current
-context occupancy strictly above 40%. Unknown occupancy, workers, queued wakes, unanswered asks,
-pending input and nonblank drafts block admission. Startup, reload and branch selection do not arm
-an episode. Real activity may arm a new one; an attempt consumes its episode even on cancellation,
-failure or an above-threshold result. Pi owns preparation and summary generation; the blocked idle
-scheduler adds no summary prompt or Mind memory write. See the
-[qualification plan](https://github.com/AeonDave/pi-persona/blob/main/docs/plans/2026-10-20-compaction-evaluation-proposal.md)
-for the failing host check and the checks required before removing the gate.
-
 Mind/Flow settings use optional synchronous discovery on Pi's public event bus
 (`pi-persona:settings:collect:v1`). The owning companion reports its current startup values; the same
 central registry validates owner/type and renders only supported fields. Persona alone writes their
@@ -620,6 +603,55 @@ preferences in the canonical file; companions independently read their known fie
 standalone operation with no hard runtime dependency on Persona. No collection call performs I/O,
 starts services or wakes a model. Flow's desired port and idle grace apply to the next shared-service
 startup, never to a daemon other sessions are already using. Skill Optimizer is outside this contract.
+
+### Supervisor continuity and the idle-compaction gate
+
+Native manual and automatic compaction, including preparation and summary generation, remain Pi-owned.
+After `session_compact`, Persona prepares
+a bounded request-local snapshot of queued/running and pending uncollected runs, their available
+session-backed result refs, and pending ask IDs. Persona attaches the timestamped observation to a
+request-local copy of Pi's compaction summary, which the persona's prompt sections leave
+untouched. The checkpoint belongs to the compaction entry's session and
+branch. A retry observes the tracker again and the first successful assistant response consumes
+the checkpoint. Session storage, tool results and wake delivery retain their normal contracts.
+A checkpoint is historical evidence and cannot answer asks, collect reports or authorize a child action.
+
+Idle compaction is retained behind a hard host-qualification gate. The entry point must return before
+constructing its scheduler or registering any lifecycle/input hooks, regardless of saved preferences
+or environment overrides. Context settings expose this block honestly. A version bump alone cannot
+enable it; a future Persona change must qualify the fixed host.
+
+The preserved policy is off by default, interactive-TUI only, 15 minutes idle and known current
+context occupancy strictly above 40%. Unknown occupancy (never replaced by worker usage, session age
+or zero), workers, queued wakes, unanswered asks, pending input and nonblank drafts block admission.
+Startup, reload and branch selection do not arm an episode. Real activity may arm a new one; an
+attempt consumes its episode even on cancellation, failure or an above-threshold result. The blocked
+idle scheduler adds no summary prompt or Mind memory write.
+
+Reopening gate. The block is a reproduced host defect, not a missing threshold. On Pi 1.4.0 through
+1.10.0, an overlapping manual `session.compact()` aborts an owned `ctx.compact()`: the first operation
+clears the shared controller, so the second operation's failure handler dereferences an absent signal
+("Cannot read properties of undefined (reading 'signal')", two `compaction_start` events, one
+`compaction_end`). A public `{ cancel: true }` hook veto cannot prevent it. The tested correction keeps
+a controller local to each operation and guards every shared cleanup by controller identity
+([Pi #7738 follow-up](https://github.com/earendil-works/pi/issues/7738#issuecomment-6436968518)).
+`node scripts/idle-compaction-host-check.mjs` is the offline host check (no provider, no network); it
+fails on every affected host. Unlock only when the supported host passes it and the input, wake and
+cancellation scenarios also pass: TUI input buffering, Intercom, Exocom and timer deliveries with no
+loss and no duplicate wake, tested in the TUI and in each explicitly unsupported mode. Do not suppress
+the exception, patch private host fields or intercept `/compact`. Do not claim quality or cost gains
+from timing alone; the [paired coding pilot](EVALS.md#compaction-and-a-corrected-convention) measured
+one native-summary scenario only.
+
+Constraints on any other summary path, which would need separate authorization and measurement against
+native behavior: use public APIs only; never copy hidden reasoning, secrets or skill catalogs; no
+history rewrite, handoff skill, new session or memory write during compaction; keep provider pins,
+auth, billing and cancellation (a direct model call is not parity with native generation); show usage
+for failed or cancelled attempts, with no hidden paid fallback and no retry after an abort; do not
+mirror native settings into a Persona store. A context hook is not proof that a provider request
+ran. Timers and passive monitors are not active workers, and their fired deliveries must queue safely
+during compaction. Evaluate with deterministic checks first, with no universal cutoff, no fix claimed
+from a judge's preference alone, and on Windows, Linux and macOS.
 
 ### MCP (and other `session_start`-scoped extensions) in sub-agents
 
@@ -652,6 +684,18 @@ When the supervisor already has the required artifacts, it can pass them directl
 When a worker needs MCP, grant access according to the server's tool exposure. Native tools use
 names such as `mcp__<server>__<tool>`; `codemode` or `tool_search` can reach tools with indirect exposure.
 Pass a backend session id only when that server requires one to reuse existing state.
+
+### Boundaries kept on purpose
+
+- The launch pool and a strategy's worker semaphore govern different resources. Merging them can deadlock a run
+  that holds a launch slot while it starts its workers.
+- The two engines share `StrategyEngine` and the stream reducer, not an implementation: in-process disposal
+  and child tree-kill have different guarantees.
+- Scripts reuse the monitor process lifecycle with their own admission, ids and archive; a general job
+  framework would duplicate it.
+- Cards, resource groups and F9/F10 are projections, never runtime agents.
+- There is no report-body cache: the terminal-result list scans native history. Add retained state only for a
+  demonstrated bottleneck.
 
 ## The supervisor prompt — Pi sections, never a replacement
 
@@ -818,8 +862,8 @@ delegated leg and `false` for a disabled supervisor. `capabilities.activity` is 
 supervisor. Persona registers this responder before its bridge and disable guards. Pi owns the
 subscription lifetime and revokes it on disposal/reload. Companions query the loaded extension;
 settings files, package installation, and environment flags cannot establish its presence. This is
-a cooperative local extension contract, not authentication or an OS permission boundary. The
-contract is available from Persona 1.17.5, paired with Mind 0.8.4 or later; qualify both together.
+a cooperative local extension contract, not authentication or an OS permission boundary. Qualify
+Persona and Mind together.
 
 Memory ownership is queried through `pi-persona:memory-owner:v1` with
 `{ version: 1, sessionId, respond }`. Its synchronous response is
@@ -837,7 +881,7 @@ private ResourceLoader factory and their own native manager/EventBus responder; 
 receive the versioned `PI_PERSONA_MEMORY_PERSONA` record only in that spawn's environment. Inherited
 values are scrubbed before spawning. Neither route mutates a shared process-wide persona value.
 Delegated legs expose this frozen owner while retaining their lean memory-only role, including an
-explicit `null` owner when the parent had Persona off.
+explicit `null` owner when the parent had Persona off. The Mind review worker is the one build with no owner at all.
 
 `pi-persona:activity:v1` contributes operator-only local-work rows through a closed record:
 `{ version: 1, producerId: "pi-persona-mind", activityId, sessionId, phase, state, target }`.
@@ -870,7 +914,9 @@ Output remains untrusted data for Mind's bounded proposal parser, never executab
 
 This is an ordinary tracked `mind` sub-agent in the tree and F9, sharing the launch pool, usage,
 progress, stop/steer controls and terminal-result archive. Its private definition has an explicit empty
-tool allowlist. Provider/model and thinking are pinned to the accepting session;
+tool allowlist. Persona builds it, on both engines, with no memory owner: a loaded Mind stays inactive
+inside the worker and adds nothing to its prompt. The contract serves Mind's explicit and knowledge reviews;
+its automatic consolidation uses no model and no worker. Provider/model and thinking are pinned to the accepting session;
 provider fallback is disabled. The worker has a 180-second cancellation ceiling; owner readiness or
 selection changes cancel it. Mind can also cancel through its accepted handle. Settlement returns
 to the requesting companion and retains operator failure reporting, but never wakes a supervisor

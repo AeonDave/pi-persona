@@ -103,7 +103,7 @@ test("reject missing pairs or a wrong case/order rather than scoring a different
 
 test("the committed study still reproduces its published totals", async () => {
 	const study: { cases: ReviewCase[]; runs: { model: string; pairs: Pair[] }[] } =
-		JSON.parse(await readFile(new URL("../../docs/reviews/2026-12-15-second-review.json", import.meta.url), "utf8"));
+		JSON.parse(await readFile(new URL("../../scripts/lib/second-review-study.json", import.meta.url), "utf8"));
 	const totals = study.runs.map(run => [run.model, assess(study.cases, run.pairs).map(s =>
 		[s.policy, s.calls, s.correct, s.falseApprovals, s.unresolved, s.tokens])]);
 	assert.deepEqual(totals, [
