@@ -13,6 +13,8 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   approvals of its own.
 - Build the Mind review worker without a memory owner, so a loaded Mind no longer adds its
   memory block to that worker's prompt.
+- Add a development-only `semver` 7.8.6 override for GHSA-rfgr-cjwv-66j6, which the host's
+  pinned 7.8.5 is affected by.
 - Keep a saved in-process worker resumable after a changed skill or prompt is rejected
   before inference and the original configuration is restored.
 - Keep the session start in the system prompt. Send coarse age with the existing
