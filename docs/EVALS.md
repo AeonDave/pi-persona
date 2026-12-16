@@ -82,7 +82,8 @@ not establish quality equivalence or isolate a causal loader effect.
 
 **Follow-up.** After the Flow and wake corrections, two three-turn cases completed on Terra and Opus in
 both arms. On Ember the fixture rejected a compact-arm delegate call although the verdict was correct;
-that route was stopped without retry. Both screens precede restoration of the Intercom handle hint.
+the log did not retain the offending field. Previous Dev passed that case, then hit an error without
+usage on the next one. That route was stopped without retry, and one compact cell remains unrun. Both screens precede restoration of the Intercom handle hint.
 
 **The one-shot loader was not adopted.** A cold loader restored declarations but not the roster and
 brief, so nested Flow delegation failed while cold. A guide returned as tool output is not equivalent to a
@@ -106,9 +107,10 @@ authorization or a replacement for a saved identity.
   full exact-output checks. The neutral profile retained only one of seven teams without reconfiguration.
   One case was excluded across all arms because of scoring and input-domain defects. The dynamic arms are
   viable for individual tasks, not proven equivalent replacements.
-- **Ember:** both arms completed both original cases under an instrumented guard. The earlier refusal is
-  not reproducible from its retained metadata, so this diagnoses nothing about it and establishes no cost
-  or quality advantage. Costs are catalog estimates, not invoices.
+- **Ember:** a repeat of the two original Ember cases, under a guard that records the reason for any
+  refusal, completed in both arms (previous Dev and the candidate). The compact-arm rejection described
+  under the Adaptive screen's follow-up is not reproducible from its retained metadata, so this diagnoses
+  nothing about it and establishes no cost or quality advantage. Costs are catalog estimates, not invoices.
 
 ## Should we pay for a second review?
 
@@ -152,8 +154,9 @@ approvals on Luna.
 | Terra · always | 32 (+16) | 32 | 0 | 16 | 0 | 29,204 | 3,227 / 4,493 | 0.0315080 | 0.0019693 |
 
 - **Luna's mistakes:** in each pass Luna approved a proposal citing B2 (non-fragile) for a fragile
-  costume and an opening at 5:15 p.m. for a 6 p.m. regular screening; in reverse order it rejected both,
-  so 4 of 16 Luna pairs need attention under either recheck policy. The reverse order was always second,
+  costume, a false approval that the reverse order correctly rejected. It also correctly approved
+  opening at 5:15 p.m. for a 6 p.m. regular screening (G2) but rejected it in reverse order, losing a
+  correct approval. So 4 of 16 Luna pairs need attention under either recheck policy. The reverse order was always second,
   so an order effect cannot be separated from call variation. No human adjudication was done or priced.
 - **Repeatability and cost:** the final verdict plus clause changed on 0/16 repeats per arm and pin,
   including the repeated mistakes (repeated observations, not 32 independent cases). Conditional used
@@ -233,7 +236,8 @@ goal in the request was enough to retrieve the right notes with unmodified Mind
 in these cases. A unique earlier label was not proof that the task was still active.
 This was measured on Mind 0.9.12; later Mind lists every stored note that fits its caps whatever the request says; beyond them,
 notes matching the request take the slots first, and a request of fewer than three significant words
-keeps the previous matching request's choice.
+(ASCII words of one or two letters do not count) that matches no note borrows the choice of the last
+request that matched.
 
 On 2026-12-14 Persona `482f936f` and Mind 0.9.12 (`8393cf6`) ran in disposable Pi 1.10.0 supervisor
 sessions. A tool-free Sol session supplied four Italian tasks, each needing a corrected assignment and an
@@ -362,7 +366,11 @@ when a summary omits or misstates the rule is open. Limit: one convention under 
 `transit-documents-v4` used two synthetic documents, a fare schedule and a delay credit policy (four
 adults, one way, 46 minutes late). The answer selects the effective clauses, applies the party size and
 subtracts one credit per order from the gross fare; the blue analysis also consumes the service class
-header from red (a declared dependency). Four changes covered `red`, `blue`, `none` and `shared` edits. The
+header from red (a declared dependency). Four changes: `red` (express tariff amendment; blue stays
+valid; expected 84 [F2], 12 [C1], net 72), `blue` (delay amendment; red stays valid; 76 [F1], 17 [C2],
+59), `none` (unchanged documents; red and blue stay valid; 76 [F1], 12 [C1], 64) and `shared` (express
+becomes regional; neither stays valid; 64 [F1], 20 [C1], 44). Restart reruns both analyses, Prefix keeps
+findings only until the first changed source in red-blue order, Selective keeps every unchanged finding. The
 scheduler never delegated the reuse decision to a model, and a wrong proposal, finding, report or missing
 approval rejected the trial.
 
@@ -427,7 +435,8 @@ not establish truth.
 
 `locker-workers-v3` ran the real Persona extension in Pi SDK sessions with a scripted supervisor using
 `read` and `delegate` and tool-less workers. Two workers analyzed the red and blue records; the pilot aborted
-the next supervisor turn and applied a change, on a fresh fork of the same history per comparison.
+the next supervisor turn and applied a change, on a fresh fork of the same history per comparison. Restart repeated both analyses, Prefix kept findings
+only until the first changed source and Selective kept each unchanged finding.
 Acceptance required exact current findings, an exact final report **and** reviewer approval. Two control
 forks excluding `read` and `delegate` each rejected the tool with zero worker requests.
 

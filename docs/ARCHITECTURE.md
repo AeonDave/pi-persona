@@ -623,7 +623,7 @@ enable it; a future Persona change must qualify the fixed host.
 
 The preserved policy is off by default, interactive-TUI only, 15 minutes idle and known current
 context occupancy strictly above 40%. Unknown occupancy (never replaced by worker usage, session age
-or zero), workers, queued wakes, unanswered asks, pending input and nonblank drafts block admission.
+or zero), workers, orchestration, queued wakes, unanswered asks, pending input and nonblank drafts block admission.
 Startup, reload and branch selection do not arm an episode. Real activity may arm a new one; an
 attempt consumes its episode even on cancellation, failure or an above-threshold result. The blocked
 idle scheduler adds no summary prompt or Mind memory write.
@@ -640,7 +640,7 @@ fails on every affected host. Unlock only when the supported host passes it and 
 cancellation scenarios also pass: TUI input buffering, Intercom, Exocom and timer deliveries with no
 loss and no duplicate wake, tested in the TUI and in each explicitly unsupported mode. Do not suppress
 the exception, patch private host fields or intercept `/compact`. Do not claim quality or cost gains
-from timing alone; the [paired coding pilot](EVALS.md#compaction-and-a-corrected-convention) measured
+from timing alone; the [paired coding pilot](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#compaction-and-a-corrected-convention) measured
 one native-summary scenario only.
 
 Constraints on any other summary path, which would need separate authorization and measurement against

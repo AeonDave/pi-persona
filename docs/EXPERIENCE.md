@@ -194,7 +194,9 @@ proof. Which desk and how many copies for a shared desk?” While the stored mem
 fits Mind's caps, every note is listed whatever the request says. Once it exceeds them,
 notes that match the request take the slots first, and a bare “continue” matches little,
 even if the earlier conversation is still visible. A request of fewer than three
-significant words keeps the previous matching request's choice. Name the task either way.
+significant words (ASCII words of one or two letters do not count) that matches no note borrows
+the choice of the last request that matched; a request with words of its own is ranked by them alone.
+Name the task either way.
 
 In the TUI, open **F10 → Context** or `/mind browse context` to see the last reference
 Mind prepared, including omissions. This is not a trace of what the provider received.
