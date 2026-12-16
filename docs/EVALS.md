@@ -91,6 +91,22 @@ system instruction (simulated input -28.45% for late delegation, +11.96% for ear
 action per panel. An earlier Freehand-style pilot (83 of 84 correct) held only read and delegate and never
 exercised delegation, so it supports no capability or latency claim.
 
+### Development recheck · 2026-12-16
+
+On Pi 1.10.0, a local SDK comparison of `3007ccd9` and `046d6504` without Mind measured
+the system prompt plus serialized tool declarations. Seeded Dev went from 46,329 to 42,409
+UTF-16 units with the same 19 tools (−8.5%). With no workers installed, 36,685 became
+22,235 (19 declarations to 17, not a reduction in host grants). The first delegation after
+seeding succeeded in both arms. These are sizes, not tokens or a comparison with plain Pi.
+
+With Mind fixed at `8393cf6`, a separate Sonnet 5.5 low-effort comparison used two synthetic
+stores, five requests each, reversed arm order and the same 21 tools. Both Persona revisions
+returned 10/10 exact values, including after a replacement. SDK tokens fell from 217,445 to
+206,145 and estimated catalog cost from $0.10279 to $0.09757. Initial cache reads differed.
+This measures one retrieval workload, not general coding performance. The offline CLI does
+not replay these live calls. Mind's own selection and scope checks are documented in its
+[design](https://github.com/AeonDave/pi-persona-mind/blob/main/docs/DESIGN.md#verification-boundaries).
+
 ## Clock and worker definitions
 
 **Close-out · 2026-12-15 · development only.** Keep the compact declarations and
@@ -234,10 +250,9 @@ more. Keep review advisory.
 **Decision: do not automatically reuse an earlier task.** Repeating the current
 goal in the request was enough to retrieve the right notes with unmodified Mind
 in these cases. A unique earlier label was not proof that the task was still active.
-This was measured on Mind 0.9.12; later Mind lists every stored note that fits its caps whatever the request says; beyond them,
-notes matching the request take the slots first, and a request of fewer than three significant words
-(ASCII words of one or two letters do not count) that matches no note borrows the choice of the last
-request that matched.
+This was measured on Mind 0.9.12. Later Mind keeps a stable reference when all rows fit.
+A short continuation with no match can reuse the previous request's ranking on that branch.
+This orders records for a bounded reference; it does not establish that the earlier goal is current.
 
 On 2026-12-14 Persona `482f936f` and Mind 0.9.12 (`8393cf6`) ran in disposable Pi 1.10.0 supervisor
 sessions. A tool-free Sol session supplied four Italian tasks, each needing a corrected assignment and an

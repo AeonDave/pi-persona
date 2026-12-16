@@ -190,8 +190,10 @@ enlarge it. If Herdr leaves blank rows below the preview, start Pi with `PI_IMAG
 
 ## Optional memory companion
 
-`pi install npm:@aeondave/pi-persona-mind` adds project and persona memory, session notes and an
-F10 inspector. Restart Pi or use `/reload` after installation. [pi-persona-mind](https://github.com/AeonDave/pi-persona-mind#readme)
+Persona works without Mind. [pi-persona-mind](https://github.com/AeonDave/pi-persona-mind#readme)
+requires a compatible Persona loaded in the same Pi instance. For project and persona memory,
+session notes and the F10 inspector, run `pi install npm:@aeondave/pi-persona-mind`, then restart
+Pi or use `/reload`.
 
 ## Documentation
 
