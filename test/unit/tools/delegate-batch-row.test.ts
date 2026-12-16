@@ -186,6 +186,7 @@ test("a delegate a flow's script calls waits for its worker and leaves the super
 	assert.doesNotMatch(result.content[0].text, /unread note/);
 	assert.equal(h.drains(), 0);
 	assert.equal(flow.joined.length, 1);
+	assert.equal(h.tracker.peek(flow.joined[0]!)?.delivery, "flow", "joined reports aren't ready for the supervisor");
 
 	// The same call from the supervisor in a headless session is its own result, and takes the notes.
 	const own = h.launch(1, false, "call-2");

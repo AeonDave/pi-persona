@@ -405,6 +405,7 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 		// registration after launch() returns would re-insert an already-dead run and leak it.
 		const id = launch({
 			agent, task, label, queued: true, mutates: leg.assessment.mayWrite,
+			...(flow ? { delivery: "flow" } : {}),
 			...(model ? { model } : {}),
 			...(runSpec.writeSet ? { writeSet: runSpec.writeSet } : {}),
 			...(fanOut ? { batch: fanOut.batch } : {}),
@@ -522,7 +523,7 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 		description: [
 			"Hand bounded, independent work to supervised sub-agents; you keep the objective, the decisions and the review. Keep quick or tightly coupled work local.",
 			"One agent + task or a tasks[] batch. Missing required fields are named and reject the call before launch.",
-			"Interactive: IDs now; one wake per run or completed batch. Work on, then end your turn; never sleep, poll or arm a `timer` to wait for a worker. Headless: inline.",
+			"Interactive: IDs now; one wake for uncollected results when idle. Do independent work, then end your turn; never sleep, poll or arm a `timer` to wait for a worker. Headless: inline.",
 		].join(" "),
 		parameters: DelegateParams,
 		// Pi validates after preparation, including its native primitive/null coercion.

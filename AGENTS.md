@@ -171,6 +171,9 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   (`ctx.hasUI`, TUI and RPC) ALWAYS run `delegate` in the background (each result an idle-gated
   completion follow-up; a `tasks` fan-out is ONE follow-up when its last member settles), headless
   `pi -p` ALWAYS blocks and returns results inline (nothing drains a follow-up after the single turn).
+  A continuing tool loop may get one metadata-only readiness hint per settled run after its batch
+  finishes (`extension/completion-delivery.ts`). It never requests continuation or consumes a
+  report. Explicit collection before dependent work is not polling; keep idle fallback intact.
   A finished child wakes the supervisor by itself, so any in-turn wait (a sleep, a peek loop, a
   `timer`/`monitor` used as a wait) blocks the wake it waits for. The prompt layer says to end the
   turn; the call-time guards (`PollGuard` on repeated `peek`/`result`, the long-`sleep` block) live

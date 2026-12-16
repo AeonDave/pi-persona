@@ -1514,7 +1514,15 @@ There is no `sync`/`async` switch on `delegate` and no `intercom wait`; the mode
 - **Interactive (TUI and RPC)** — delegation is ALWAYS background: the call returns run ids at once
   and each result returns as an idle-gated completion follow-up (`intercom result { to: runId }`
   retrieves a settled run; `peek`/`steer`/`stop` stay available, which a blocking call could never
-  offer). With only background children left, the supervisor ends its turn and goes idle until a wake;
+  offer). While the supervisor is doing independent tool work, a completed `turn_end` with
+  non-handoff tool results can append one bounded, non-displayed `pi-persona-reports-ready`
+  message to the existing turn. Only retained, settled, uncollected run IDs and statuses are
+  eligible, after the last batch member settles. No labels, prose, usage, worker output or
+  inbox payload. Skip headless sessions, joined flow legs, companion runs and unavailable
+  Intercom. This is a point-in-time advisory; each run is offered at most once. It neither
+  sets `continue` nor acknowledges delivery, alters tool results or consumes notes. Even if a
+  later hook drops the proposal, the idle notifier owns delivery until explicit collection.
+  With only background children left, the supervisor ends its turn and goes idle until a wake;
   it never sleeps, polls, or arms a `timer` to wait for a child or a monitor. The **peek watchdog**
   fires while async children run but stays SILENT unless there is something to act on. A newly
   detected stall (`STALL_FLAG_MS`, 90s) appends a durable, expandable operator-only warning showing

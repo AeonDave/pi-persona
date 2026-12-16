@@ -148,14 +148,17 @@ and trust diagnostics. A receipt confirms submission, not that the worker follow
   `council` tool); both run inline and their result also reaches the
   supervisor's next turn. In the F9 list, `X` stops every running leaf agent after a
   second press that states how many. Timers, monitors, scripts and independent peers are excluded.
-- **Background results arrive automatically.** A supervisor can continue independent work while
-  they run. When only background workers remain, end the turn and let completion follow-ups return
-  their results; never sleep, poll, or arm a timer to wait for healthy workers (or monitors) - a
-  finished worker wakes the supervisor by itself. `intercom result { to: runId }` retrieves a settled
-  run. Interactive `delegate`, `council` and `flow` always run in the background (a receipt now, one
-  follow-up with the outcome; Esc does not abort
-  them: stop legs from F9 with `x`/`X`, or have the supervisor `intercom stop` the run); headless `pi -p` always blocks for the
-  turn and returns results inline, since nothing drains a follow-up after the process exits.
+- **Use results before dependent work.** Interactive `delegate`, `council` and `flow` return
+  a receipt. During other tool work a supervisor with Intercom can see which reports are ready
+  and read one immediately with `intercom result { to: runId }`. Uncollected reports arrive
+  automatically when the supervisor is idle. End the turn if only workers remain; never poll,
+  sleep or set a timer to wait. Esc does not stop workers; use F9 `x`/`X` or `intercom stop`.
+  Headless `pi -p` returns the reports inline.
+- **Stop when the evidence is enough.** For example, if two readers independently checked the
+  requested sections and the final text hasn't changed, synthesize their findings. If a revision
+  changes a figure, check the affected claim and totals. Resume a worker for context or use a
+  fresh reader if independence matters. This is guidance, not an automatic loop. Required
+  checks, including a fresh verifier after material edits where configured, still apply.
 - **Answer a waiting worker promptly.** A coaching worker may need a decision from its
   supervisor before it can finish. An unanswered question is actionable work.
 - **Steering is a request.** Check the subsequent output to see whether the worker incorporated

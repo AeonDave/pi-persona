@@ -77,8 +77,8 @@ export interface AsyncRun {
 	/** The id of the one `tasks` call this leg was launched by. Its members are delivered together, once the
 	 *  last of them settles (see {@link AsyncRunTracker.batchSettled}); a single-leg launch has none. */
 	batch?: string;
-	/** Companion-owned maintenance settles to its owner without waking the supervisor model. */
-	delivery?: "companion";
+	/** The companion or joining flow owns the result, not the supervisor's tool loop. */
+	delivery?: "companion" | "flow";
 	/** What a running run is blocked on, when it is the OPERATOR (the model picker a run opens before it starts): shown in the
 	 *  digest instead of a stall verdict, because silence while a human decides is not a wedge. */
 	awaiting?: string;

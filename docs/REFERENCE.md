@@ -666,6 +666,13 @@ When content is clipped, a retained footer supplies the consumed message IDs for
 `intercom message` retrieval within the bus's retention window. A failed host send leaves its
 snapshot unread for retry; active questions stay on their separate reply path.
 
+During an interactive tool loop, a `Reports ready` hint can name settled runs before the
+idle follow-up. It contains runtime IDs and statuses, not worker output. A batch must finish
+first. The supervisor can use `intercom { action: "result", to: "run-1" }` with an announced
+ID before dependent work. This is a read of a known result, not a poll. If it does nothing,
+the normal follow-up still delivers the reports. The hint is a historical observation, not a
+reservation: live IDs remain subject to retention and do not survive reload.
+
 A live result's first page covering its entire body, or an explicit `collect: true`, acknowledges
 that result and returns pending non-blocking notes in the same tool response. The note block is
 bounded separately, so the result page and its offsets are unchanged. Notes are consumed once and

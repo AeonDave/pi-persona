@@ -101,6 +101,27 @@ trial in the data compared two audit prompts: both inspected the branch before m
 on only one of two tasks. Its costs are not part of the table. Reopen the delegation question
 only with new, discriminating work and independent scoring.
 
+### When to stop after delegation
+
+A 2026-12-16 development smoke on Pi 1.10.0 used `scripts/drive.ts`, Multiagent, the in-process
+engine and Sonnet 5.5 at low effort for both roles. Each case had an isolated profile, synthetic
+read-only files and one attempt. In the last two cases the request required an independent
+read covering the final revision. The fixture published a manifest only after the first scout
+returned. No target round count was given to the model. The harness allowed up to two launches
+and checked successful worker reads, revision order and the exact answer, not just worker claims.
+
+| Case | Scout reads by revision | Model calls including workers | Answer |
+|---|---|---:|---|
+| Read one record directly | None | 3 | Correct |
+| Manifest confirms revision 17 | 17 | 6 | Correct |
+| Fixture replaces 17 with 18 before publishing the manifest | 17, 18 | 9 | Correct |
+
+This tests a stopping decision under explicit requirements, not spontaneous delegation
+frequency, relative quality or improvement over a previous release. Headless results are inline.
+The separate [interactive regression](../test/integration/ready-batches-sdk.test.ts) uses
+scripted local models and real SDK events. It tests timing, collection and fallback delivery,
+not whether a live model will act on the hint.
+
 ## Adaptive harness screen
 
 **2026-12-15 · unreleased candidate.** Keep first-call access to working tools. The

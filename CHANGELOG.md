@@ -6,6 +6,10 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- Tell a busy supervisor when a batch is ready to read, without polling or starting
+  a new model turn. Uncollected results still arrive on idle. Multiagent now weighs
+  follow-up work against risk and current evidence, without requiring another round.
+
 - Show up to six `codemode` image attachments in one compact strip on cell terminals.
   Avoid duplicate native image rows for reads and blank Kitty reservations in Herdr
   when graphics detection is automatic. Explicit native graphics settings still win.

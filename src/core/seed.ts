@@ -88,6 +88,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 1272, sha256: "9009edd687070b22397fd726017c358dab3e4e738e678024611e04d62ed9d258" },
 	],
 	"personas/multiagent.md": [
+		// v2.0.0 pristine seed (LF and CRLF).
+		{ size: 1176, sha256: "e617c06531efd65d62a092277bf19e01e7d86c25adf899adaf3696141a20bb15" },
+		{ size: 1199, sha256: "8b168d623c83ad30de5c115f4e4296d9fecf4133c262e2aef5c892d4e2497199" },
 		// v1.21.1 pristine seed (LF and CRLF).
 		{ size: 1114, sha256: "26ab517d4b1742a124b56840db3a2b56c048cb02e6f103b18f7fa4d103904be4" },
 		{ size: 1137, sha256: "290412895a60eff1cd6f78cd88458bfe5409912c15234c73eab8ac00559c93d2" },

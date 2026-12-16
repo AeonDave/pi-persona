@@ -61,7 +61,7 @@ import { installActivityIngress, installCompanionPresence } from "./extension/co
 import { installCardFrameProvider } from "./extension/card-frame.ts";
 import { installInspectorFrameProvider } from "./extension/inspector-frame.ts";
 import { buildCommunicationCardDetails } from "./ui/communication-card.ts";
-import { createCompletionInboxDelivery, deliverPendingNotes, formatPendingNotes } from "./extension/completion-delivery.ts";
+import { createCompletionInboxDelivery, createReadyReports, deliverPendingNotes, formatPendingNotes } from "./extension/completion-delivery.ts";
 import { buildRunLabelDetails, buildSettlementDetails } from "./ui/run-labels.ts";
 import { installMemoryOwner } from "./extension/memory-owner.ts";
 import { installMindWorker } from "./extension/mind-worker.ts";
@@ -2306,6 +2306,18 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		onReleased: () => kickNotifications(hookHost, exocom),
 	});
 	installHooks(pi, hookHost, exocom);
+	const readyReports = createReadyReports(tracker);
+	pi.on("turn_end", (event, ctx) => {
+		if (!ctx.hasUI || disposed || ctx.signal?.aborted) return;
+		const pending = completionNotifier.peekPending();
+		if (!pending.length || !toolAllowed("intercom")) return;
+		// During an Exocom ask the supervisor cannot collect results. Don't advertise a blocked action.
+		if (exocom.ledgerFile) {
+			try { if (exocom.pendingAsks(ctx).length) return; }
+			catch { return; }
+		}
+		return readyReports(event, pending);
+	});
 	installSupervisorContinuity(pi, () => ({
 		runs: [...tracker.running(), ...completionNotifier.peekPending()].filter((run) =>
 			run.delivery !== "companion" && !run.collected,

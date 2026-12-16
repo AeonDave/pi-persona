@@ -76,7 +76,7 @@ export function findStoredRuns(entries: readonly unknown[], sessionId: string): 
 const TERMINAL_RESULT_ENTRY = "pi-persona-terminal-result";
 
 /** The counter value behind a tracker run id (`run-<base36>`), or 0 for anything else. */
-function runOrdinal(id: unknown): number {
+export function runOrdinal(id: unknown): number {
 	if (typeof id !== "string" || !RUN_ID.test(id)) return 0;
 	const n = Number.parseInt(id.slice("run-".length), 36);
 	return Number.isSafeInteger(n) && n > 0 && n <= MAX_ISSUED_RUN ? n : 0;

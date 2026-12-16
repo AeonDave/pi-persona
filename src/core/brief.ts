@@ -193,7 +193,7 @@ export function buildDelegationBrief(input: BriefInput): string | undefined {
 	const inline = council ? `${inlineRule} A council returns the scoped ruling its method promises; you still own the objective, whether that ruling fits, and what proceeds.` : inlineRule;
 	const example = input.agents.some((a) => a.name === "operator") ? "operator" : (listed[0]?.name ?? "operator");
 	const delivery = input.background
-		? `they run in the background; results arrive as a follow-up only after your turn ends (a fan-out's once, when its last leg settles) — do independent work meanwhile; ${END_TURN_NOTE}`
+		? `they run in the background; uncollected reports arrive in a follow-up after your turn ends (a fan-out's once, when its last leg settles) — do independent work meanwhile; ${END_TURN_NOTE}`
 		: "the call returns when they finish";
 	const modelSizing = input.canListModels === false ? MODEL_SIZING_WITHOUT_DISCOVERY : MODEL_SIZING;
 	if (!input.standing) {
@@ -225,6 +225,8 @@ export function buildDelegationBrief(input: BriefInput): string | undefined {
 		lines.push(input.preferDirect
 			? `Work directly by default. Follow the persona's hand-off criteria. If you launch workers, ${delivery}.`
 			: `You are the supervisor: you own the objective, plan, major choices and final synthesis. Workers execute well-bounded work and return evidence; they do not own major choices. Default to an early hand-off for bounded, multi-step or parallel work. Fan independent legs out in one \`delegate\` call (${delivery}).${methods} ${inline}`);
+		lines.push("Check returned evidence before dependent work. Stop when current evidence covers the request and required checks. " +
+			"If inputs changed, recheck affected conclusions. For missing or conflicting evidence, pursue the smallest check that could change the answer; otherwise state the limit.");
 		lines.push(`Name each leg yourself. ${inventedLegNameHint()}`);
 	}
 	lines.push(`${modelSizing} ${MODEL_SELECTION} ${MODEL_FIT}`);

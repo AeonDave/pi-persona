@@ -318,6 +318,8 @@ test("a council a flow's script convenes is a row under the flow's row", async (
 	const own = parked();
 	const nestedId = h.runs.launch({ kind: "council", label: "council", task: "t", inline: true, flow: scope }, nested.work);
 	const ownId = h.runs.launch({ kind: "council", label: "council", task: "t", inline: true }, own.work);
+	assert.equal(h.tracker.peek(nestedId)?.delivery, "flow", "the script owns readiness, not the supervisor");
+	assert.equal(h.tracker.peek(ownId)?.delivery, undefined);
 	assert.equal(h.tree.snapshot().find((node) => node.id === `async:${nestedId}`)?.parentId, "async:flow");
 	assert.equal(h.tree.snapshot().find((node) => node.id === `async:${ownId}`)?.parentId, undefined);
 	await tick();

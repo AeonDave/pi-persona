@@ -27,7 +27,9 @@ release approval. See the [changelog](CHANGELOG.md) for what changed.
 - **Cost and quality.** The [engineering comparison](docs/EVALS.md#engineering-comparison-direct-work-or-a-separate-reader)
   found no quality advantage for delegation on three small problems. Change defaults
   only with harder paired tasks, like grants, complete usage and independent scoring.
-  Count all attempts per accepted result, including supervision and failures.
+  Count all attempts per accepted result, including supervision and failures. The
+  [stopping smoke](docs/EVALS.md#when-to-stop-after-delegation) is not evidence for a
+  mandatory second round. Revisit if current evidence is ignored or changed inputs go unchecked.
 - **Memory.** Do not infer the active task from an old objective. Before automating
   cross-scope corrections, show that the supervisor actually inspects all affected
   records, preserves valid local exceptions and asks about ambiguous intent.

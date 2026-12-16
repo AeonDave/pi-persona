@@ -129,6 +129,17 @@ test("Judge preserves the distinction between a surviving proposal and a verdict
 	assert.match(judge, /disproves[^.]*reopen[^.]*new evidence/i);
 });
 
+test("Multiagent reviews returns and stops on sufficient proof rather than requiring another wave", () => {
+	const multi = body("multiagent");
+	assert.match(multi, /straightforward work direct/i);
+	assert.match(multi, /each (?:return|result|report).*evidence/i);
+	assert.match(multi, /risk.*coverage|coverage.*risk/i);
+	assert.match(multi, /stop.*current.*checks/i);
+	assert.match(multi, /changed.*(?:part|claim|section)|affected.*(?:part|claim|section)/i);
+	assert.match(multi, /independent.*check/i);
+	assert.doesNotMatch(multi, /always delegate|at least two|minimum rounds/i);
+});
+
 test("Swarm preserves item ownership, partial coverage and freshness of evidence", () => {
 	const swarm = body("swarm");
 	assert.doesNotMatch(swarm, /do not raise run limits|never rerun completed items|retry only failed items/i);

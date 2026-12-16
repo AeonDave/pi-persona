@@ -111,6 +111,20 @@ test("the standing default delegates bounded multi-step execution while keeping 
 	assert.match(sync, /Fan independent legs out in one `delegate` call \(the call returns when they finish\)\./);
 });
 
+test("a hand-off changes depth with the outstanding evidence, not the number of rounds", () => {
+	for (const background of [true, false]) {
+		const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: true, background, requireFreshVerification: true })!;
+		assert.match(brief, /evidence.*before dependent work/i);
+		assert.match(brief, /stop.*current evidence.*covers.*request/i);
+		assert.match(brief, /missing|conflicting/i);
+		assert.match(brief, /changed.*recheck|recheck.*changed/i);
+		assert.match(brief, /After a material mutation, start a fresh verifier sequentially/);
+		assert.doesNotMatch(brief, /always (?:reopen|resume|repeat|run a second)/i);
+		if (background) assert.match(brief, /uncollected reports.*follow-up/i);
+		else assert.doesNotMatch(brief, /uncollected reports|background work remains/);
+	}
+});
+
 test("a direct-first persona keeps the hand-off contract without the early delegation default", () => {
 	const base = { agents: AGENTS, teams: {}, standing: true, background: true, preferDirect: true };
 	const brief = buildDelegationBrief({ ...base, requireBrief: true }) ?? "";

@@ -105,7 +105,10 @@ export function createBackgroundRuns(d: BackgroundRunDeps): BackgroundRuns {
 		// (whose refusal says "may mutate", which is all this classification knows). A flow is not: each
 		// run its script launches is tracked and classed by itself, and a flow that counted as an undeclared
 		// writer would make a persona's ownership rule refuse the flow's own first writer.
-		const id = d.tracker.launch({ agent: meta.label, task: meta.task, label: meta.label, mutates: meta.kind !== "flow", queued: true }, (onProgress, runId) => {
+		const id = d.tracker.launch({
+			agent: meta.label, task: meta.task, label: meta.label, mutates: meta.kind !== "flow", queued: true,
+			...(meta.flow ? { delivery: "flow" } : {}),
+		}, (onProgress, runId) => {
 			const rootId = `async:${runId}`;
 			const ac = new AbortController();
 			d.stopRegistry.set(rootId, () => ac.abort());
