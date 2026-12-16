@@ -4,40 +4,38 @@
 
 # pi-persona
 
-Give the Pi coding agent a team of workers. Delegate independent tasks in parallel, watch their
-tool calls and conversations live, and steer or stop work from the terminal. The supervisor
-collects the reports and integrates the results.
+**Run a team of coding agents from one Pi terminal.** Split a review across models, watch the
+tool calls live, and redirect a worker with **F9**. When a fix comes back, see exactly which
+patch the tests ran against.
 
 [![CI](https://github.com/AeonDave/pi-persona/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/AeonDave/pi-persona/actions/workflows/test.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/AeonDave/pi-persona/badge)](https://scorecard.dev/viewer/?uri=github.com/AeonDave/pi-persona)
 [![npm version](https://img.shields.io/npm/v/@aeondave/pi-persona?logo=npm)](https://www.npmjs.com/package/@aeondave/pi-persona)
 
-[Quick start](#quick-start) · [Features](#features) · [Demos](#see-it-work) · [Personas](#personas) · [Documentation](#documentation)
+[Quick start](#quick-start) · [Features](#features) · [Benchmarks](#quality-and-benchmarks) · [Demos](#see-it-work) · [Docs](#documentation)
 
 ## Quick start
 
-Use **Node.js ≥ 22.19** and configure a model provider in Pi. This checkout targets **Pi 1.10.0**.
-For earlier versions, check the README at the [corresponding Git tag](https://github.com/AeonDave/pi-persona/tags).
+Use **Pi 1.10.0**, **Node.js ≥ 22.19** and a model provider configured in Pi.
 
 ```sh
 pi install npm:@aeondave/pi-persona
 ```
 
-Start Pi in your project. Run these commands to install the bundled personas and workers, then select `dev` as your supervisor.
+Start Pi in your project. Install the bundled personas and workers, then select Dev:
 
 ```text
 /persona seed
 /persona dev
 ```
 
-Try a read-only review in a repository with uncommitted changes.
+Try this on a branch with uncommitted changes:
 
-> Have one worker review the diff for regressions and another check the test coverage. Summarize their findings with file and line references. Leave the files unchanged.
+> Give one worker the diff and another the tests. Which regressions could ship unnoticed?
+> Cite files and lines. Don’t edit anything.
 
-Press **F9** to follow the work. Start later sessions with `pi --persona dev`, or add
-`"piPersona": { "defaultPersona": "dev" }` to the project's `.pi/settings.json`. Pi applies the
-project setting when it trusts the workspace. Seeding preserves customized files.
-[Initial persona settings](docs/REFERENCE.md#initial-persona)
+Press **F9** to read either conversation. The batch reports back once, with both results.
+Next time, start with `pi --persona dev` or [set a project default](docs/REFERENCE.md#initial-persona).
 
 <details>
 <summary>Using codemode with native search or PowerShell</summary>
@@ -64,8 +62,8 @@ the TUI names them once at startup. [Native tools and permissions](docs/REFERENC
 | Option | Command |
 |---|---|
 | Install for this project | `pi install -l npm:@aeondave/pi-persona` |
-| Pin an npm release | `pi install npm:@aeondave/pi-persona@1.21.2` |
-| Pin the Git tag | `pi install git:github.com/AeonDave/pi-persona@v1.21.2` |
+| Pin an npm release | `pi install npm:@aeondave/pi-persona@2.0.0` |
+| Pin the Git tag | `pi install git:github.com/AeonDave/pi-persona@v2.0.0` |
 | Update an unpinned npm install | `pi update npm:@aeondave/pi-persona` |
 
 Restart Pi after updating. Run `/persona seed` to add new personas and workers while keeping
@@ -76,20 +74,25 @@ Git source first, for example `pi remove git:github.com/AeonDave/pi-persona` for
 
 ## Features
 
-| Feature | What you can do |
+| When you need to… | What Persona does |
 |---|---|
-| Parallel workers | Assign each worker a role, tools, skills, model and reasoning effort. In the TUI, a parallel batch reports once when all workers finish and Pi is idle. Headless `pi -p` returns the reports inline. [Delegation](docs/REFERENCE.md#multi-agent-quick-start) |
-| Worker chat and controls | Press **F9** to inspect tool calls, search a conversation, steer a live worker or stop it. After a reload, open **recent workers** to read an eligible saved conversation. [Worker controls](docs/REFERENCE.md#reading-and-messaging-workers) |
-| Personas and councils | Switch personas, gather independent reviews, run a MAGI vote or put a draft through rounds of critic review. F9 lists the recent verdicts. [Strategies](docs/STRATEGIES.md) |
-| Flows | For work whose steps depend on each other, the model writes a short script: find problems in parallel, verify each one, fix what survives. It runs in the background and reports once. [Flows](docs/REFERENCE.md#flows) |
-| Reviewable edits | Isolate changes in a Git worktree and run a verification command there. Only the worker's real edits count: a diff in its reply cannot pass, and the report records the Git base and patch hashes. A nonzero exit fails the run and preserves the worktree for inspection. [Verification and recovery](docs/REFERENCE.md#verifying-isolated-changes) |
-| Directory-specific instructions | In a trusted workspace with project guidance loaded, Pi requires the model to read applicable nested `AGENTS.md` files before native edits or writes. The same check applies to supervised workers and codemode. [Scope and setup](docs/REFERENCE.md#nested-project-instructions) |
-| Reports and follow-ups | Retrieve a retained report after reload or continue a saved worker’s conversation. After compaction the supervisor gets worker status and pending question IDs. [Report retention](docs/REFERENCE.md#data-retention-and-cleanup) · [Worker continuation](docs/REFERENCE.md#continuing-a-worker-conversation) |
-| Session collaboration | Exchange questions, tasks and evidence between independent Pi sessions and coordinate who edits which files. [Exocom guide](docs/COLLABORATION.md) |
-| Background jobs | Run scripts, watch for events and set timers. Track them alongside workers in F9. [Jobs and timers](docs/MONITORS.md) |
-| Structured findings | Collect findings with file, line, severity and evidence, or validate results against your own format. [Result contracts](docs/REFERENCE.md#structured-results) |
-| Source navigation | Find functions, types and line ranges with `code_outline`. The extension enables Pi’s native `grep`, `find` and `ls` for implicit default toolsets, plus `powershell` on Windows. [Code outline](#explore-source-code) · [Native tools](docs/REFERENCE.md#native-ossearch-tools) |
-| Terminal images | See the screenshot Pi is analyzing directly in its `read` row, or display a local image with `show_image`. [Image preview](#display-an-image) |
+| **Split a job** | Give each [worker](docs/REFERENCE.md#multi-agent-quick-start) its own model, tools and skills. Steer or stop it live. |
+| **Verify a fix** | Run tests in a [Git worktree](docs/REFERENCE.md#verifying-isolated-changes). If the check changes the patch, the report flags it for a recheck, even on exit 0. |
+| **Challenge a draft** | Run a [critic loop](docs/STRATEGIES.md) that tracks open and reopened defects, or compare independent answers in a blind review. |
+| **Pick up tomorrow** | [Resume a saved worker](docs/REFERENCE.md#continuing-a-worker-conversation) or [compare an archived export](docs/REFERENCE.md#check-a-historical-export) with today's checkout. |
+| **Coordinate work** | Chain dependent steps in a [flow](docs/REFERENCE.md#flows), watch [background jobs](docs/MONITORS.md), or share tasks across sessions with [Exocom](docs/COLLABORATION.md). |
+
+## Quality and benchmarks
+
+**What does a passing test prove?** A worker can report success, but a text-only diff cannot
+pass worktree verification. Persona records the Git base and hashes the patch before and after the check.
+
+| Development benchmark | Result |
+|---|---|
+| Engineering pilot · Sonnet 5.5 | **12/12 accepted** across a bug fix, a refactor and a review in four configurations. Plain Pi cost least on all three small tasks. |
+| Dev prompt + tool definitions · Pi 1.10.0 | **8.5% smaller** across two revisions (46,329 → 42,409 UTF-16 units), with the same 19 tools. |
+
+These are separate development snapshots, not a speedup claim. [Cases and costs](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#engineering-comparison-direct-work-or-a-separate-reader) · [Prompt measurements](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#development-recheck--2026-12-16) · [Windows and Linux CI](https://github.com/AeonDave/pi-persona/actions/workflows/test.yml)
 
 ## See it work
 
@@ -124,69 +127,39 @@ follow-up. [Worker controls](docs/REFERENCE.md#reading-and-messaging-workers)
 
 ## Personas
 
-The 12 bundled personas shape how the supervisor speaks, what it questions and when it digs
-deeper. Skills supply the methods. On the first substantive request, the supervisor looks for
-relevant descriptions in your installed catalog. Skill names can differ across machines.
+Switch with **F8**. A persona guides the supervisor; workers handle individual assignments.
 
-Use `dev` to design, implement, repair or verify a change. Dev leads with the result and the
-evidence behind it. For checks only, try this prompt.
+| Start with | For |
+|---|---|
+| `dev` | Choose an approach, challenge assumptions and verify the change. |
+| `audit` · `planner` · `researcher` | Review a diff, plan a migration or check sources. |
+| `multiagent` · `swarm` | Coordinate specialists or repeat a task across independent items. |
+| `magi` · `judge` | See the dissent behind a vote or compare proposals anonymously. |
 
-> Run the project’s tests on the current revision and report each command and exit status. Leave the code as it is.
+[All 12 personas](docs/EXPERIENCE.md#choose-a-starting-persona) · [Tool preferences](docs/REFERENCE.md#persona-tool-preferences) · [Context cost](docs/REFERENCE.md#fixed-context-cost)
 
-Choose `minimal` for general work with one line of chat by default. Use
-`audit` for independent review, `planner` for an implementation plan, or `researcher` for
-a source-backed answer. Use `multiagent` to coordinate different workstreams and `swarm` to apply
-one operation across independent items. Choose `magi` for a three-perspective vote with dissent or
-`judge` for a blind comparison of complete proposals. Choose `data` for quantitative evidence,
-`reverser` for artifact analysis or `elite` for live red team attacks, CTF rounds, pentests and
-incident response.
-[Full persona guide](docs/EXPERIENCE.md#choose-a-starting-persona)
+<details>
+<summary>Customize the team and explore more workflows</summary>
 
-Personas can recommend tools for their work. Dev uses `find` to locate files and `code_outline`
-to jump to declarations. MAGI and Judge recommend `council` for their panels. Use `/doctor` to
-see which are active and what to add to a profile such as `["+codemode"]`. [Preferences by persona](docs/REFERENCE.md#persona-tool-preferences)
+Edit `~/.pi/agent/persona/agents/` or a trusted project's `.pi/agents/`, then run
+`/persona reload`. Seeding keeps customizations. **`/persona restore` overwrites bundled defaults, including your edits.**
 
-pi-persona adds a fixed block of text to every request, most of it tool descriptions. A persona
-can drop a tool it does not need with `tools: { deny: [...] }`, which removes the capability too.
-The instructions the extension adds change only when their inputs do, such as your persona,
-permissions or workers, and never because time passed. That keeps a provider's cache of the
-earlier text reusable; whether it is reused is up to the provider.
-[Sizes in characters](docs/REFERENCE.md#fixed-context-cost)
+### Collaborate with another Pi
 
-A worker can receive a selected skill by its exact installed name.
-[Skills in worker runs](docs/REFERENCE.md#multi-agent-quick-start)
+Run `pi --exocom --persona dev` in two terminals in the same workspace. Ask one session to
+send the other a review request. [Cross-workspace setup](docs/COLLABORATION.md)
 
-Ask for a flow when a job's later steps branch or loop on earlier results, for example “find the
-flaky tests, fix them, and repeat until none are left”. The supervisor also starts one on its own
-when no simpler hand-off fits.
-[Flows](docs/REFERENCE.md#flows)
+### Explore source code
 
-Edit definitions in `~/.pi/agent/persona/agents/` or add an override in a trusted project's `.pi/agents/`.
-Use `/persona reload` to refresh definitions. **`/persona restore` replaces installed bundled
-defaults, including your edits to them.** [Configuration and profiles](docs/REFERENCE.md#configuration-and-data)
+Find a declaration with `code_outline`, then read just its lines in one [codemode call](docs/REFERENCE.md#native-codemode).
+[Languages](docs/REFERENCE.md#multilanguage-code-outline) · [Nested AGENTS.md](docs/REFERENCE.md#nested-project-instructions) · [Structured findings](docs/REFERENCE.md#structured-results)
 
-## Collaborate with another Pi
+### Display an image
 
-Start `pi --exocom --persona dev` in two terminals in the same workspace. In the first session,
-ask Pi to name itself Ember and list its Exocom peers. In the second, ask Pi to send Ember
-a review request. Use `/exocom status` for the four-character workspace code. A session in another
-workspace can join with `pi --exocom=Ab0T`, using the exact code and the same machine and Pi profile.
-[First exchange and task workflows](docs/COLLABORATION.md)
+Use `show_image` for a terminal preview or `read` for model analysis. If the terminal leaves blank
+rows, start Pi with `PI_IMAGE_PROTOCOL=none`. [Image modes](docs/REFERENCE.md#terminal-image-preview)
 
-## Explore source code
-
-Ask Pi to show a function from a source file. `code_outline` finds its start and end lines.
-With Pi’s `codemode` enabled, a script can look up the function and read those lines in one call.
-
-[Supported languages and limits](docs/REFERENCE.md#multilanguage-code-outline) · [Codemode example](docs/REFERENCE.md#native-codemode) · [Native search tools](docs/REFERENCE.md#native-ossearch-tools)
-
-## Display an image
-
-Ask Pi to show a local PNG, JPEG, GIF or WebP with `show_image`. If you ask it to analyze a screenshot,
-`read` sends the image to the model and shows it in the same tool row. Herdr and basic terminals
-can display it using colored cells or plain ASCII. Click the cell preview or press **Ctrl+O** to
-enlarge it. If Herdr leaves blank rows below the preview, start Pi with `PI_IMAGE_PROTOCOL=none`.
-[Display modes and limits](docs/REFERENCE.md#terminal-image-preview)
+</details>
 
 ## Optional memory companion
 
@@ -202,13 +175,6 @@ Pi or use `/reload`.
 
 ## Develop
 
-From a checkout, run `npm ci`, `npm run typecheck` and `npm test`. The native search integration
-tests require `rg` and `fd` on PATH. Pi loads the TypeScript extension directly.
-`npm run evals` runs the Persona Evals offline. Adding `--model <provider/id>` makes real model
-calls and spends tokens. [Persona Evals](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md)
-
-Before a release, inspect `npm pack --dry-run` and run the live `smoke:wake` check with a
-provider-qualified `LIVE_MODEL`. It spends model tokens and checks that a three-worker batch
-triggers one completion turn with all results and no polling. [Smoke test setup](AGENTS.md#commands)
-
-[Contributor instructions](AGENTS.md) · [Security policy](SECURITY.md) · [MIT license](LICENSE)
+From a checkout: `npm ci`, `npm run typecheck`, `npm test` (requires `rg` and `fd`).
+`npm run evals` runs offline; `--model <provider/id>` spends tokens.
+[Release checks and live wake smoke](AGENTS.md#commands) · [Security](SECURITY.md) · [MIT license](LICENSE)

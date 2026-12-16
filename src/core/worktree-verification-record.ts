@@ -1,8 +1,8 @@
 /** Admission and detached canonical copying of runtime verification evidence for storage. */
 import { posix, win32 } from "node:path";
-import { parseVerification, VERIFICATION_MAX_OUTPUT_CHARS, type WorktreeVerificationResult } from "./worktree-verification.ts";
+import { parseVerification, verificationSummary, VERIFICATION_MAX_OUTPUT_CHARS, type WorktreeVerificationResult } from "./worktree-verification.ts";
 
-const KEYS = ["command", "cwd", "status", "exitCode", "output", "outputTruncated", "durationMs", "reason", "baseCommit", "inputPatchSha256", "exportPatchSha256"];
+const KEYS = ["command", "cwd", "status", "exitCode", "output", "outputTruncated", "durationMs", "reason", "baseCommit", "inputPatchSha256", "exportPatchSha256", "exportStatus"];
 const STATUSES: readonly WorktreeVerificationResult["status"][] = ["passed", "failed", "timeout", "aborted", "error", "skipped"];
 
 /** This validates runtime metadata; it never infers a result from command output or prose. */
@@ -40,12 +40,20 @@ export function parseWorktreeVerificationResult(raw: unknown): WorktreeVerificat
 				|| typeof exportPatchSha256 !== "string" || !/^[0-9a-f]{64}$/.test(exportPatchSha256)) return undefined;
 			patch = { baseCommit, inputPatchSha256, exportPatchSha256 };
 		}
-		return {
+		const report: WorktreeVerificationResult = {
 			...patch,
 			command: spec.value.command, cwd: value.cwd, status: value.status as WorktreeVerificationResult["status"],
 			...(value.exitCode === undefined ? {} : { exitCode: value.exitCode as number }),
 			output: value.output, outputTruncated: value.outputTruncated, durationMs: value.durationMs,
 			...(value.reason === undefined ? {} : { reason: value.reason as string }),
 		};
+		// Older receipts did not carry a verdict. Preserve their serialized
+		// identity and derive it on read. New receipts may never contradict it.
+		if (Object.hasOwn(value, "exportStatus")) {
+			const verdict = verificationSummary(report).exportStatus;
+			if (value.exportStatus !== verdict) return undefined;
+			report.exportStatus = verdict;
+		}
+		return report;
 	} catch { return undefined; }
 }

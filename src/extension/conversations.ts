@@ -68,6 +68,11 @@ export class WorkerConversations {
 		});
 	}
 
+	launchWarnings(ctx: ExtensionContext, newLineages: number, resume?: ConversationRecord): string[] {
+		try { return this.store(ctx).launchWarnings(newLineages, resume?.key); }
+		catch { return ["Worker transcript storage could not be inspected; continuation is not guaranteed."]; }
+	}
+
 	list(ctx: ExtensionContext): ConversationRecord[] {
 		try { return this.store(ctx).list(ctx.sessionManager.getBranch()).filter((r) => this.valid(ctx, r) === undefined); }
 		catch { return []; }

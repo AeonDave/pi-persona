@@ -1,8 +1,8 @@
 /** Supervisor-facing terminal receipts and the shared fenced page projection. No lifecycle effects. */
 import { type CriticReview, defectChanges } from "../core/defects.ts";
-import { patchObservation } from "../core/worktree-verification.ts";
+import { exportVerdict, patchObservation, verificationSummary, type VerificationSummary, type WorktreeVerificationResult } from "../core/worktree-verification.ts";
 import { fenceUntrusted } from "../core/fence.ts";
-import { RESULT_READ_DEFAULT, RESULT_READ_MAX, type ResultStorage, type SaveOutcome, type TerminalStatus, type ResultSummary, type VerificationSummary } from "./types.ts";
+import { RESULT_READ_DEFAULT, RESULT_READ_MAX, type ResultStorage, type SaveOutcome, type TerminalStatus } from "./types.ts";
 import type { StoredBodyPage } from "./record.ts";
 
 export interface ResultReceipt {
@@ -68,7 +68,7 @@ function runtimeVerificationSummary(report: VerificationSummary): string {
 	return `Runtime verification observation: ${report.status} · ${report.exitCode === undefined ? "no exit observed" : `exit ${report.exitCode}`} · ${report.durationMs} ms${report.outputTruncated ? " · command output truncated" : ""}${patch}.`;
 }
 
-type Observations = Pick<ResultSummary, "criticReview" | "verification">;
+type Observations = { criticReview?: CriticReview; verification?: VerificationSummary | WorktreeVerificationResult };
 
 /** IDs are validated; issue and evidence prose stay inside the critic's fenced report. */
 function defectReport(review: CriticReview | undefined, compact: boolean): string {
@@ -97,7 +97,10 @@ export function resultObservations({ criticReview, verification }: Observations,
 	if (criticReview) lines.push(`Critic review: ${criticReview.status} · rounds: ${criticReview.rounds}`);
 	const defects = defectReport(criticReview, compact);
 	if (defects) lines.push(defects);
-	if (verification) lines.push(runtimeVerificationSummary(verification));
+	if (verification) {
+		const summary = "command" in verification ? verificationSummary(verification) : verification;
+		lines.push(exportVerdict(summary.exportStatus), runtimeVerificationSummary(summary));
+	}
 	return lines;
 }
 

@@ -4,7 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows the version scheme
 used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
-## [Unreleased]
+## [2.0.0](https://github.com/AeonDave/pi-persona/releases/tag/v2.0.0) - 2026-12-16
+
+- Dev recommends a course of action, challenges mistaken assumptions with evidence and
+  keeps responsibility for testing and documentation when delegating. No change to grants
+  or delegation policy.
+
+- Warn about known report and conversation storage limits before launching work. Check
+  them independently and keep settlement authoritative. No new quota or automatic eviction.
+
+- Separate worktree command status from the exported patch verdict, including in compact
+  settlements and reopened reports. `/agents freshness result:<UUID>` compares the current
+  trusted checkout with the recorded Git export without rerunning the verification.
 
 - Rework Elite for live operations: red team attacks, pentests, CTF rounds and defense while an
   incident is running. One loop per phase loads the relevant skills, researches the product, version,

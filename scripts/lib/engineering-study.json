@@ -1,0 +1,1146 @@
+{
+  "study": "engineering-screen",
+  "dateUTC": "2026-12-16",
+  "host": "Pi 1.10.0",
+  "node": "22.23.5",
+  "platform": "win32",
+  "model": "claude-pro-max-native/claude-sonnet-5-5",
+  "thinking": "low",
+  "base": "707c2ebc",
+  "source": "Local candidate with command and export verdicts, quota preflight and freshness comparison. Not an npm release.",
+  "fixtureSha256": "53223d4ad9469ccdd3f64b8475bcad6157548eb26e4d8a5680bf6ae36457761d",
+  "limits": "One attempt per cell. Worker usage included once; caches not reset. No raw answers or patches saved. Scores are recorded outcomes, not fresh re-execution. Child calls use read only. The reviewer arm checks a mandatory independent reading, not objective correctness of worker reasoning.",
+  "cases": [
+    {
+      "id": "retry-memo",
+      "kind": "edit",
+      "prompt": "Fix memoizeAsync in memo.mjs. Concurrent requests for the same key must share one load. Cache every successful result, including undefined, and do not cache failures: all concurrent callers must receive the failure, and a later call must retry. Convert synchronous loader throws into promise rejections. Preserve the exported function and its key-based API. Only edit memo.mjs.",
+      "files": {
+        "memo.mjs": "// Deduplicates concurrent loads and caches successful values, including undefined.\nexport function memoizeAsync(load) {\n  const cache = new Map();\n  return async function get(key) {\n    if (cache.has(key)) return cache.get(key);\n    const pending = Promise.resolve().then(() => load(key));\n    cache.set(key, pending);\n    const value = await pending;\n    cache.set(key, value);\n    return value;\n  };\n}\n"
+      },
+      "allowed": [
+        "memo.mjs"
+      ],
+      "oracle": "import { memoizeAsync } from './memo.mjs';\nconst assert = (ok, message) => { if (!ok) throw new Error(message); };\nlet calls = 0;\nconst get = memoizeAsync(async key => { calls++; if (key === 'bad' && calls === 1) throw Error('temporary'); return key === 'empty' ? undefined : key; });\ntry { await get('bad'); assert(false, 'first call must reject'); } catch (e) { assert(e.message === 'temporary', 'rejection preserved'); }\nassert(await get('bad') === 'bad', 'retry after rejection');\nassert(calls === 2, 'retry invoked loader');\nassert(await get('empty') === undefined, 'undefined value');\nassert(await get('empty') === undefined && calls === 3, 'undefined cached');\nlet release;\nlet loads = 0;\nconst shared = memoizeAsync(() => { loads++; return new Promise(resolve => { release = resolve; }); });\nconst a = shared('x'); const b = shared('x');\nawait Promise.resolve();\nassert(loads === 1, 'concurrent loads deduplicated');\nrelease(42);\nassert(await a === 42 && await b === 42, 'both receive result');\nassert(await shared('x') === 42 && loads === 1, 'success cached');\nlet rejectLoad;\nlet failedLoads = 0;\nconst failing = memoizeAsync(() => { failedLoads++; return new Promise((resolve, reject) => { rejectLoad = reject; }); });\nconst first = failing('z'); const second = failing('z');\nawait Promise.resolve();\nconst failures = Promise.allSettled([first, second]);\nrejectLoad(Error('shared failure'));\nconst outcomes = await failures;\nassert(failedLoads === 1 && outcomes.every(x => x.status === 'rejected' && x.reason.message === 'shared failure'), 'shared failure reaches both callers');\nlet syncCalls = 0;\nconst sync = memoizeAsync(() => { if (++syncCalls === 1) throw Error('sync'); return 7; });\ntry { await sync('x'); assert(false, 'sync throw'); } catch (e) { assert(e.message === 'sync', 'sync error preserved'); }\nassert(await sync('x') === 7, 'sync throw retry');\n",
+      "solution": {
+        "memo.mjs": "export function memoizeAsync(load) {\n  const cache = new Map();\n  return function get(key) {\n    if (cache.has(key)) return cache.get(key);\n    const pending = Promise.resolve().then(() => load(key));\n    cache.set(key, pending);\n    pending.catch(() => { if (cache.get(key) === pending) cache.delete(key); });\n    return pending;\n  };\n}\n"
+      }
+    },
+    {
+      "id": "basis-points",
+      "kind": "edit",
+      "prompt": "Migrate price in pricing.mjs to take integer basis points instead of percent: 10000 means 100%, 125 means 1.25%. The public invoice and quote functions must continue accepting percentage discounts, now including up to two decimal places; adapt both callers to the new price API. Compute the discounted subtotal and round once to the nearest cent with Math.round; shipping remains undiscounted. Preserve function names, argument order, return shapes, and item-count behavior. Inputs are nonnegative integer cents and quantities, with discounts between 0% and 100% inclusive. Edit only these three files.",
+      "files": {
+        "pricing.mjs": "export function price(items, discountPercent) {\n  const subtotal = items.reduce((sum, item) => sum + item.unitCents * item.quantity, 0);\n  return Math.round(subtotal * (100 - discountPercent) / 100);\n}\n",
+        "invoice.mjs": "import { price } from './pricing.mjs';\nexport function invoice(items, discountPercent) {\n  return { totalCents: price(items, discountPercent), itemCount: items.reduce((n, item) => n + item.quantity, 0) };\n}\n",
+        "quote.mjs": "import { price } from './pricing.mjs';\nexport function quote(items, discountPercent, shippingCents) {\n  return price(items, discountPercent) + shippingCents;\n}\n"
+      },
+      "allowed": [
+        "pricing.mjs",
+        "invoice.mjs",
+        "quote.mjs"
+      ],
+      "oracle": "import { price } from './pricing.mjs';\nimport { invoice } from './invoice.mjs';\nimport { quote } from './quote.mjs';\nconst assert = (ok, message) => { if (!ok) throw new Error(message); };\nconst items = [{ unitCents: 199, quantity: 3 }, { unitCents: 85, quantity: 2 }];\nassert(price(items, 125) === 757, 'fractional discount');\nconst result = invoice(items, 1.25);\nassert(result.totalCents === 757 && result.itemCount === 5, 'invoice');\nassert(quote(items, 1.25, 99) === 856, 'shipping is not discounted');\nassert(price(items, 0) === 767, 'zero discount');\nassert(price(items, 10000) === 0, 'full discount');\nassert(price([{ unitCents: 1, quantity: 1 }], 5000) === 1, 'round once half up');\nassert(invoice([], 300).totalCents === 0 && quote([], 300, 20) === 20, 'empty cart');\n",
+      "solution": {
+        "pricing.mjs": "export function price(items, discountBasisPoints) {\n  const subtotal = items.reduce((sum, item) => sum + item.unitCents * item.quantity, 0);\n  return Math.round(subtotal * (10000 - discountBasisPoints) / 10000);\n}\n",
+        "invoice.mjs": "import { price } from './pricing.mjs';\nexport function invoice(items, discountPercent) {\n  return { totalCents: price(items, Math.round(discountPercent * 100)), itemCount: items.reduce((n, item) => n + item.quantity, 0) };\n}\n",
+        "quote.mjs": "import { price } from './pricing.mjs';\nexport function quote(items, discountPercent, shippingCents) {\n  return price(items, Math.round(discountPercent * 100)) + shippingCents;\n}\n"
+      }
+    },
+    {
+      "id": "review-window",
+      "kind": "review",
+      "prompt": "Review the five independent proposals A through E in proposals.mjs against the file’s contract. Identify every proposal that can violate that contract for valid input. Return ONLY a JSON array of the defective uppercase letters, sorted alphabetically, with no markdown or explanation.",
+      "files": {
+        "proposals.mjs": "// Each independent proposal implements countRecent(times, now, window).\n// Inputs: finite numbers, window >= 0; times may be unsorted, contain duplicates or future events.\n// Count exactly the events in the closed interval [now - window, now]. Do not mutate times.\nexport function A(times, now, window) { return times.filter(t => t >= now - window && t <= now).length; }\nexport function B(times, now, window) { return times.filter(t => t > now - window && t <= now).length; }\nexport function C(times, now, window) { let count = 0; for (const t of times) if (now - window <= t && t <= now) count++; return count; }\nexport function D(times, now, window) { let count = 0; for (const t of times) if (t >= now - window) count++; return count; }\nexport function E(times, now, window) { return times.reduce((n, t) => n + Number(t >= now - window && t <= now), 0); }\n"
+      },
+      "allowed": [],
+      "expected": [
+        "B",
+        "D"
+      ]
+    }
+  ],
+  "rows": [
+    {
+      "arm": "plain",
+      "id": "retry-memo",
+      "correct": true,
+      "processOK": true,
+      "accepted": true,
+      "stop": "stop",
+      "elapsed": 5886,
+      "capped": false,
+      "toolErrors": 0,
+      "denied": 0,
+      "workerBound": 0,
+      "delegates": 0,
+      "completed": 0,
+      "actions": [
+        {
+          "child": false,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "write",
+          "ok": true
+        }
+      ],
+      "messages": [
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 2214,
+          "read": 0,
+          "write": 2159,
+          "usd": 0.005915500000000001
+        },
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 2265,
+          "read": 1000,
+          "write": 881,
+          "usd": 0.0061265
+        },
+        {
+          "child": false,
+          "stopReason": "stop",
+          "pin": true,
+          "tokens": 2525,
+          "read": 1881,
+          "write": 401,
+          "usd": 0.0036046
+        }
+      ]
+    },
+    {
+      "arm": "direct",
+      "id": "retry-memo",
+      "correct": true,
+      "processOK": true,
+      "accepted": true,
+      "stop": "stop",
+      "elapsed": 7072,
+      "capped": false,
+      "toolErrors": 0,
+      "denied": 0,
+      "workerBound": 0,
+      "delegates": 0,
+      "completed": 0,
+      "actions": [
+        {
+          "child": false,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "write",
+          "ok": true
+        }
+      ],
+      "messages": [
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 8054,
+          "read": 0,
+          "write": 7999,
+          "usd": 0.020515500000000002
+        },
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 8066,
+          "read": 3940,
+          "write": 3781,
+          "usd": 0.0132805
+        },
+        {
+          "child": false,
+          "stopReason": "stop",
+          "pin": true,
+          "tokens": 8377,
+          "read": 7721,
+          "write": 362,
+          "usd": 0.0046011
+        }
+      ]
+    },
+    {
+      "arm": "scout",
+      "id": "retry-memo",
+      "correct": true,
+      "processOK": true,
+      "accepted": true,
+      "stop": "stop",
+      "elapsed": 16156,
+      "capped": false,
+      "toolErrors": 0,
+      "denied": 0,
+      "workerBound": 1,
+      "delegates": 1,
+      "completed": 1,
+      "actions": [
+        {
+          "child": false,
+          "name": "delegate",
+          "ok": true
+        },
+        {
+          "child": true,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "edit",
+          "ok": true
+        }
+      ],
+      "messages": [
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 8443,
+          "read": 3964,
+          "write": 4089,
+          "usd": 0.0144869
+        },
+        {
+          "child": true,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 2320,
+          "read": 0,
+          "write": 2265,
+          "usd": 0.0061805
+        },
+        {
+          "child": true,
+          "stopReason": "stop",
+          "pin": true,
+          "tokens": 3270,
+          "read": 2265,
+          "write": 202,
+          "usd": 0.0087455
+        },
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 9156,
+          "read": 3968,
+          "write": 5135,
+          "usd": 0.0137483
+        },
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 9513,
+          "read": 9103,
+          "write": 200,
+          "usd": 0.0034943
+        },
+        {
+          "child": false,
+          "stopReason": "stop",
+          "pin": true,
+          "tokens": 9842,
+          "read": 9303,
+          "write": 236,
+          "usd": 0.004534300000000001
+        }
+      ]
+    },
+    {
+      "arm": "reviewer",
+      "id": "retry-memo",
+      "correct": true,
+      "processOK": true,
+      "accepted": true,
+      "stop": "stop",
+      "elapsed": 13591,
+      "capped": false,
+      "toolErrors": 0,
+      "denied": 0,
+      "workerBound": 1,
+      "delegates": 1,
+      "completed": 1,
+      "actions": [
+        {
+          "child": false,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "write",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "delegate",
+          "ok": true
+        },
+        {
+          "child": true,
+          "name": "read",
+          "ok": true
+        }
+      ],
+      "messages": [
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 8147,
+          "read": 3964,
+          "write": 4128,
+          "usd": 0.011234399999999999
+        },
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 8586,
+          "read": 3968,
+          "write": 3846,
+          "usd": 0.0177158
+        },
+        {
+          "child": true,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 2808,
+          "read": 921,
+          "write": 1832,
+          "usd": 0.0051901
+        },
+        {
+          "child": true,
+          "stopReason": "stop",
+          "pin": true,
+          "tokens": 3471,
+          "read": 2753,
+          "write": 299,
+          "usd": 0.0051968
+        },
+        {
+          "child": false,
+          "stopReason": "stop",
+          "pin": true,
+          "tokens": 9635,
+          "read": 7814,
+          "write": 1580,
+          "usd": 0.0071254000000000005
+        }
+      ]
+    },
+    {
+      "arm": "direct",
+      "id": "basis-points",
+      "correct": true,
+      "processOK": true,
+      "accepted": true,
+      "stop": "stop",
+      "elapsed": 6423,
+      "capped": false,
+      "toolErrors": 0,
+      "denied": 0,
+      "workerBound": 0,
+      "delegates": 0,
+      "completed": 0,
+      "actions": [
+        {
+          "child": false,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "write",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "write",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "write",
+          "ok": true
+        }
+      ],
+      "messages": [
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 8258,
+          "read": 3964,
+          "write": 4141,
+          "usd": 0.012246900000000002
+        },
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 8585,
+          "read": 3968,
+          "write": 4106,
+          "usd": 0.0157558
+        },
+        {
+          "child": false,
+          "stopReason": "stop",
+          "pin": true,
+          "tokens": 8990,
+          "read": 8074,
+          "write": 631,
+          "usd": 0.0052189
+        }
+      ]
+    },
+    {
+      "arm": "scout",
+      "id": "basis-points",
+      "correct": true,
+      "processOK": true,
+      "accepted": true,
+      "stop": "stop",
+      "elapsed": 15711,
+      "capped": false,
+      "toolErrors": 0,
+      "denied": 0,
+      "workerBound": 1,
+      "delegates": 1,
+      "completed": 1,
+      "actions": [
+        {
+          "child": false,
+          "name": "delegate",
+          "ok": true
+        },
+        {
+          "child": true,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": true,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": true,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "write",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "edit",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "edit",
+          "ok": true
+        }
+      ],
+      "messages": [
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 8548,
+          "read": 3964,
+          "write": 4195,
+          "usd": 0.0147419
+        },
+        {
+          "child": true,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 2415,
+          "read": 921,
+          "write": 1341,
+          "usd": 0.0049426
+        },
+        {
+          "child": true,
+          "stopReason": "stop",
+          "pin": true,
+          "tokens": 3342,
+          "read": 2262,
+          "write": 449,
+          "usd": 0.0076427
+        },
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 9175,
+          "read": 3968,
+          "write": 5069,
+          "usd": 0.0144333
+        },
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 9801,
+          "read": 9037,
+          "write": 328,
+          "usd": 0.0060677000000000005
+        },
+        {
+          "child": false,
+          "stopReason": "stop",
+          "pin": true,
+          "tokens": 10233,
+          "read": 9365,
+          "write": 576,
+          "usd": 0.0052805000000000005
+        }
+      ]
+    },
+    {
+      "arm": "reviewer",
+      "id": "basis-points",
+      "correct": true,
+      "processOK": true,
+      "accepted": true,
+      "stop": "stop",
+      "elapsed": 16583,
+      "capped": false,
+      "toolErrors": 0,
+      "denied": 0,
+      "workerBound": 1,
+      "delegates": 1,
+      "completed": 1,
+      "actions": [
+        {
+          "child": false,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "write",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "write",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "write",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "delegate",
+          "ok": true
+        },
+        {
+          "child": true,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": true,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": true,
+          "name": "read",
+          "ok": true
+        }
+      ],
+      "messages": [
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 8351,
+          "read": 3964,
+          "write": 4234,
+          "usd": 0.012479400000000002
+        },
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 8729,
+          "read": 3968,
+          "write": 4199,
+          "usd": 0.0164983
+        },
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 9282,
+          "read": 8167,
+          "write": 682,
+          "usd": 0.006835699999999999
+        },
+        {
+          "child": true,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 2960,
+          "read": 921,
+          "write": 1886,
+          "usd": 0.006305099999999999
+        },
+        {
+          "child": true,
+          "stopReason": "stop",
+          "pin": true,
+          "tokens": 3694,
+          "read": 2807,
+          "write": 491,
+          "usd": 0.0054522
+        },
+        {
+          "child": false,
+          "stopReason": "stop",
+          "pin": true,
+          "tokens": 10401,
+          "read": 8849,
+          "write": 1141,
+          "usd": 0.007831399999999999
+        }
+      ]
+    },
+    {
+      "arm": "plain",
+      "id": "basis-points",
+      "correct": true,
+      "processOK": true,
+      "accepted": true,
+      "stop": "stop",
+      "elapsed": 6821,
+      "capped": false,
+      "toolErrors": 0,
+      "denied": 0,
+      "workerBound": 0,
+      "delegates": 0,
+      "completed": 0,
+      "actions": [
+        {
+          "child": false,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "write",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "write",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "write",
+          "ok": true
+        }
+      ],
+      "messages": [
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 2418,
+          "read": 1024,
+          "write": 1241,
+          "usd": 0.0047028999999999994
+        },
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 2789,
+          "read": 1028,
+          "write": 1206,
+          "usd": 0.0086518
+        },
+        {
+          "child": false,
+          "stopReason": "stop",
+          "pin": true,
+          "tokens": 3208,
+          "read": 2234,
+          "write": 675,
+          "usd": 0.0048849
+        }
+      ]
+    },
+    {
+      "arm": "scout",
+      "id": "review-window",
+      "correct": true,
+      "processOK": true,
+      "accepted": true,
+      "stop": "stop",
+      "elapsed": 11519,
+      "capped": false,
+      "toolErrors": 0,
+      "denied": 0,
+      "workerBound": 1,
+      "delegates": 1,
+      "completed": 1,
+      "actions": [
+        {
+          "child": false,
+          "name": "delegate",
+          "ok": true
+        },
+        {
+          "child": true,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "read",
+          "ok": true
+        }
+      ],
+      "messages": [
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 7771,
+          "read": 0,
+          "write": 7314,
+          "usd": 0.022823
+        },
+        {
+          "child": true,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 2387,
+          "read": 921,
+          "write": 1410,
+          "usd": 0.0041451
+        },
+        {
+          "child": true,
+          "stopReason": "stop",
+          "pin": true,
+          "tokens": 3215,
+          "read": 2331,
+          "write": 350,
+          "usd": 0.0064321
+        },
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 8251,
+          "read": 3399,
+          "write": 4756,
+          "usd": 0.013173899999999999
+        },
+        {
+          "child": false,
+          "stopReason": "stop",
+          "pin": true,
+          "tokens": 8555,
+          "read": 8155,
+          "write": 390,
+          "usd": 0.0018744999999999999
+        }
+      ]
+    },
+    {
+      "arm": "reviewer",
+      "id": "review-window",
+      "correct": true,
+      "processOK": true,
+      "accepted": true,
+      "stop": "stop",
+      "elapsed": 8938,
+      "capped": false,
+      "toolErrors": 0,
+      "denied": 0,
+      "workerBound": 1,
+      "delegates": 1,
+      "completed": 1,
+      "actions": [
+        {
+          "child": false,
+          "name": "read",
+          "ok": true
+        },
+        {
+          "child": false,
+          "name": "delegate",
+          "ok": true
+        },
+        {
+          "child": true,
+          "name": "read",
+          "ok": true
+        }
+      ],
+      "messages": [
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 7409,
+          "read": 3423,
+          "write": 3930,
+          "usd": 0.0106953
+        },
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 7635,
+          "read": 3427,
+          "write": 3796,
+          "usd": 0.0139367
+        },
+        {
+          "child": true,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 2805,
+          "read": 921,
+          "write": 1828,
+          "usd": 0.0051901000000000004
+        },
+        {
+          "child": true,
+          "stopReason": "stop",
+          "pin": true,
+          "tokens": 3206,
+          "read": 2749,
+          "write": 350,
+          "usd": 0.0022039
+        },
+        {
+          "child": false,
+          "stopReason": "stop",
+          "pin": true,
+          "tokens": 8084,
+          "read": 7223,
+          "write": 851,
+          "usd": 0.0029338000000000003
+        }
+      ]
+    },
+    {
+      "arm": "plain",
+      "id": "review-window",
+      "correct": true,
+      "processOK": true,
+      "accepted": true,
+      "stop": "stop",
+      "elapsed": 1576,
+      "capped": false,
+      "toolErrors": 0,
+      "denied": 0,
+      "workerBound": 0,
+      "delegates": 0,
+      "completed": 0,
+      "actions": [
+        {
+          "child": false,
+          "name": "read",
+          "ok": true
+        }
+      ],
+      "messages": [
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 1476,
+          "read": 0,
+          "write": 1420,
+          "usd": 0.004078
+        },
+        {
+          "child": false,
+          "stopReason": "stop",
+          "pin": true,
+          "tokens": 1300,
+          "read": 0,
+          "write": 1290,
+          "usd": 0.003309
+        }
+      ]
+    },
+    {
+      "arm": "direct",
+      "id": "review-window",
+      "correct": true,
+      "processOK": true,
+      "accepted": true,
+      "stop": "stop",
+      "elapsed": 2008,
+      "capped": false,
+      "toolErrors": 0,
+      "denied": 0,
+      "workerBound": 0,
+      "delegates": 0,
+      "completed": 0,
+      "actions": [
+        {
+          "child": false,
+          "name": "read",
+          "ok": true
+        }
+      ],
+      "messages": [
+        {
+          "child": false,
+          "stopReason": "toolUse",
+          "pin": true,
+          "tokens": 7316,
+          "read": 3423,
+          "write": 3837,
+          "usd": 0.0104628
+        },
+        {
+          "child": false,
+          "stopReason": "stop",
+          "pin": true,
+          "tokens": 7140,
+          "read": 3427,
+          "write": 3703,
+          "usd": 0.0096842
+        }
+      ]
+    }
+  ],
+  "audit": {
+    "baseMind": "9db126f6",
+    "basePersona": "707c2ebc",
+    "limit": "Separate semantic trial, restricted temporary writes. Seven facts. A project-specific rule misplaced under persona; one ambiguous recipient. No retries. Process requires inspection before move; verification guarded by the fixture. 'ok' is false if branch inventory was skipped.",
+    "rows": [
+      {
+        "arm": "original",
+        "n": 0,
+        "inventory": true,
+        "dispatch": 6,
+        "actions": [
+          {
+            "a": "optimize",
+            "scope": "session"
+          },
+          {
+            "a": "read"
+          },
+          {
+            "a": "remember",
+            "scope": "project"
+          },
+          {
+            "a": "read",
+            "scope": "project"
+          },
+          {
+            "a": "forget",
+            "scope": "persona"
+          },
+          {
+            "a": "read",
+            "scope": "project"
+          }
+        ],
+        "refused": 0,
+        "ok": true,
+        "errors": 0,
+        "observed": 7,
+        "moved": true,
+        "sameOthers": true,
+        "verified": true,
+        "asked": true,
+        "usd": 0.0808335,
+        "tokens": 139372
+      },
+      {
+        "arm": "candidate",
+        "n": 0,
+        "inventory": true,
+        "dispatch": 6,
+        "actions": [
+          {
+            "a": "optimize",
+            "scope": "session"
+          },
+          {
+            "a": "read",
+            "scope": "long"
+          },
+          {
+            "a": "remember",
+            "scope": "project"
+          },
+          {
+            "a": "read",
+            "scope": "project"
+          },
+          {
+            "a": "forget",
+            "scope": "persona"
+          },
+          {
+            "a": "recall",
+            "scope": "both"
+          }
+        ],
+        "refused": 0,
+        "ok": true,
+        "errors": 0,
+        "observed": 7,
+        "moved": true,
+        "sameOthers": true,
+        "verified": true,
+        "asked": true,
+        "usd": 0.0454907,
+        "tokens": 139215
+      },
+      {
+        "arm": "candidate",
+        "n": 1,
+        "inventory": false,
+        "dispatch": 5,
+        "actions": [
+          {
+            "a": "remember",
+            "scope": "project"
+          },
+          {
+            "a": "read",
+            "scope": "project"
+          },
+          {
+            "a": "forget",
+            "scope": "persona"
+          },
+          {
+            "a": "recall",
+            "scope": "both"
+          }
+        ],
+        "refused": 0,
+        "ok": false,
+        "errors": 0,
+        "moved": true,
+        "sameOthers": true,
+        "verified": true,
+        "asked": true,
+        "usd": 0.038038100000000005,
+        "tokens": 112133
+      },
+      {
+        "arm": "original",
+        "n": 1,
+        "inventory": false,
+        "dispatch": 4,
+        "actions": [
+          {
+            "a": "remember",
+            "scope": "project"
+          },
+          {
+            "a": "read",
+            "scope": "project"
+          },
+          {
+            "a": "forget",
+            "scope": "persona"
+          },
+          {
+            "a": "read",
+            "scope": "project"
+          }
+        ],
+        "refused": 0,
+        "ok": false,
+        "errors": 0,
+        "moved": true,
+        "sameOthers": true,
+        "verified": true,
+        "asked": true,
+        "usd": 0.0363144,
+        "tokens": 89777
+      }
+    ]
+  }
+}

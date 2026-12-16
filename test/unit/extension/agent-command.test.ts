@@ -8,10 +8,12 @@ function harness(initial: AgentMessageTarget[] = []) {
 	let targets = initial;
 	let accepted = true;
 	let opened = 0;
+	const checks: string[] = [];
 	const sent: Array<[string, string]> = [];
 	const notices: string[] = [];
 	registerAgentCommand({ registerCommand: (_name, definition) => { command = definition; } }, {
 		targets: () => targets,
+		freshness: async (_ctx, ref) => { checks.push(ref); },
 		open: async () => { opened++; },
 		send: (id, message) => { sent.push([id, message]); return accepted; },
 	});
@@ -19,7 +21,7 @@ function harness(initial: AgentMessageTarget[] = []) {
 	return {
 		run: (args: string) => command!.handler(args, ctx),
 		complete: (prefix: string) => command!.getArgumentCompletions!(prefix),
-		sent, notices, opened: () => opened,
+		checks, sent, notices, opened: () => opened,
 		setTargets: (value: AgentMessageTarget[]) => { targets = value; },
 		refuse: () => { accepted = false; },
 	};
@@ -40,6 +42,18 @@ test("agents without arguments opens the existing inspector; direct messages use
 	await h.run("send Copper Check the parser\nKeep the public API.");
 	assert.deepEqual(h.sent, [["run-1", "Check the parser\nKeep the public API."]]);
 	assert.match(h.notices.at(-1)!, /accepted.*Copper/i);
+});
+
+test("freshness accepts only an exact terminal reference; it never sends or starts work", async () => {
+	const h = harness();
+	const ref = "result:11111111-2222-4333-8444-555555555555";
+	for (const bad of ["run-1", "result:blue", ref + " path", "--help", ""]) await h.run("freshness " + bad);
+	assert.deepEqual(h.checks, []);
+	await h.run("freshness " + ref);
+	assert.deepEqual(h.checks, [ref]);
+	assert.deepEqual(h.sent, []);
+	assert.equal(h.opened(), 0);
+	assert.ok((await h.complete("fre"))?.some((choice) => choice.value === "freshness "));
 });
 
 test("exact routing ids disambiguate aliases and quoted aliases preserve spaces", async () => {

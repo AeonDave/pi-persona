@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { reviewCounts } from "../core/defects.ts";
+import { verificationSummary } from "../core/worktree-verification.ts";
 import {
-	createTerminalResultRecord, isResultRef, readStoredBodyPage, parseTerminalResultInput,
+	createTerminalResultRecord, intactVerification, isResultRef, readStoredBodyPage, parseTerminalResultInput,
 	parseTerminalResultRecord, payloadBytes,
 } from "./record.ts";
 import {
-	TERMINAL_RESULT_ENTRY, RESULT_MAX_ENTRIES, RESULT_MAX_PAYLOAD_BYTES, RESULT_LIST_DEFAULT, RESULT_LIST_MAX,
+	TERMINAL_RESULT_ENTRY, RESULT_MAX_ENTRIES, RESULT_MAX_PAYLOAD_BYTES, RESULT_MAX_RECORD_BYTES, RESULT_LIST_DEFAULT, RESULT_LIST_MAX,
 	type ArchiveEvidence, type ArchiveFailure, type ResultListRequest, type ResultPage, type ResultReadRequest,
 	type ResultStorage, type ResultSummary, type ResultSummaryPage, type ResultWarning, type SaveOutcome,
 	type TerminalResultArchiveDeps, type TerminalResultInput, type TerminalResultRecord,
@@ -37,11 +38,7 @@ function summary(record: TerminalResultRecord, storage: ResultStorage): ResultSu
 	// a full command report through their summaries.
 	const copy = parseTerminalResultRecord(record)!;
 	const { body: _body, payloadHash: _hash, verification, ...metadata } = copy;
-	return { ...metadata, storage, ...(verification ? { verification: {
-		status: verification.status, ...(verification.exitCode === undefined ? {} : { exitCode: verification.exitCode }),
-		durationMs: verification.durationMs, outputTruncated: verification.outputTruncated,
-		...(verification.inputPatchSha256 ? { patchChanged: verification.inputPatchSha256 !== verification.exportPatchSha256 } : {}),
-	} } : {}) };
+	return { ...metadata, storage, ...(verification ? { verification: verificationSummary(verification) } : {}) };
 }
 
 function validQuery(value: unknown, keys: readonly string[]): boolean {
@@ -94,6 +91,31 @@ export class TerminalResultArchive {
 		this.saving = true;
 		try { this.hydrate(); return this.saveInput(input); }
 		finally { this.saving = false; }
+	}
+
+	/** Advisory from the owning history snapshot and local writes. No file claim, reservation
+	 * or persistence promise: another activation and the eventual payload can change the outcome. */
+	launchWarnings(expectedReports: number): string[] {
+		if (expectedReports <= 0 || this.hydrating || this.saving) return [];
+		this.hydrate();
+		const warnings: string[] = [];
+		const slots = RESULT_MAX_ENTRIES - this.chargedEntries;
+		if (slots <= 0) warnings.push("Terminal report count quota exhausted; new reports cannot be archived under the current quota.");
+		else if (slots < expectedReports) warnings.push(`Terminal report archive has only ${slots} ${slots === 1 ? "slot" : "slots"} left for at least ${expectedReports} reports.`);
+		const charged = this.chargedPayloadBytes;
+		if (charged === null && this.deps.persistent) warnings.push("Terminal report storage accounting is unavailable; new reports can only be kept in memory.");
+		const bytes = RESULT_MAX_PAYLOAD_BYTES - (charged ?? this.localBytes);
+		if (bytes <= 0) warnings.push("Terminal report byte quota exhausted; new reports cannot be archived under the current quota.");
+		else if (bytes < expectedReports * RESULT_MAX_RECORD_BYTES) warnings.push("Terminal reports may not fit the remaining archive byte quota; final size is checked at settlement.");
+		return warnings;
+	}
+
+	/** Operator-only export comparison: never reassemble paged worker output. */
+	verificationFor(ref: string) {
+		if (!isResultRef(ref) || this.hydrating || this.saving) return undefined;
+		this.hydrate();
+		const found = this.lookup("ref", ref);
+		return found.kind === "found" ? intactVerification(found.record) : undefined;
 	}
 
 	read(request: ResultReadRequest): ResultPage {

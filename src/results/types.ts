@@ -1,6 +1,6 @@
 import type { CriticReview } from "../core/defects.ts";
 import type { ThinkingLevel } from "../core/types.ts";
-import type { WorktreeVerificationResult } from "../core/worktree-verification.ts";
+import type { VerificationSummary, WorktreeVerificationResult } from "../core/worktree-verification.ts";
 
 export const TERMINAL_RESULT_ENTRY = "pi-persona-terminal-result";
 export const RESULT_MAX_ENTRIES = 128;
@@ -66,9 +66,6 @@ export interface TerminalResultRecord extends Omit<TerminalResultInput, "created
 	storedChars: number;
 	truncated: boolean;
 }
-
-/** Small observations only; command text/output remain in the record and paged body. */
-export type VerificationSummary = Pick<WorktreeVerificationResult, "status" | "exitCode" | "durationMs" | "outputTruncated"> & { patchChanged?: boolean };
 
 export interface ResultSummary extends Omit<TerminalResultRecord, "body" | "payloadHash" | "verification"> {
 	verification?: VerificationSummary;

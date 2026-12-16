@@ -29,6 +29,7 @@ import { flowOf } from "../flow/scope.ts";
 import { emptyUsage } from "../engine/stream.ts";
 import { toolUsageField, type ChildUsageLedger } from "../ui/usage.ts";
 import type { TerminalResultArchive } from "../results/archive.ts";
+import { verificationSummary } from "../core/worktree-verification.ts";
 import { pageLiveResult, projectResultPage, resultReceiptHint, resultObservations } from "../results/retrieval.ts";
 import type { WorkerConversations } from "../extension/conversations.ts";
 
@@ -220,7 +221,7 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 							const label = sanitizeDisplayLabel(r.label ?? r.agent);
 							const storage = r.storage + (r.truncated ? " · truncated" : "");
 							// Put both outcomes ahead of a long council label in the compact preview.
-							const fields = r.criticReview
+							const fields = r.criticReview || r.verification
 								? [r.ref, r.status, ...resultObservations(r, true), storage, label]
 								: [r.ref, label, r.status, storage, ...resultObservations(r)];
 							return fields.join(" · ");
@@ -263,7 +264,10 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 				const page = pageLiveResult(full, params.offset, params.limit);
 				if (!page) return { content: [{ type: "text", text: "Invalid result offset/limit; use nextOffset and 2..16000 units." }], details: failureDetails({ action: "result", ...targetSnapshot }), isError: true };
 				const collecting = params.collect === true || (page.offset === 0 && page.endOfStoredBody);
-				const review = run.result?.criticReview ? { criticReview: run.result.criticReview } : {};
+				const review = {
+					...(run.result?.criticReview ? { criticReview: run.result.criticReview } : {}),
+					...(run.result?.verification ? { verification: verificationSummary(run.result.verification) } : {}),
+				};
 				const body = projectResultPage(page, run.error, review);
 				const receipt = resultReceiptHint(run.resultReceipt);
 				const displayRun = displayRunTarget(run.id);
@@ -407,8 +411,8 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 		renderResult(result, { expanded }, theme, context) {
 			const details = (result.details ?? {}) as {
 				action?: string; ok?: boolean; runId?: string; busId?: string; askId?: string; target?: string; message?: string; sentMessage?: string; modelUsed?: string;
-				results?: Array<{ truncated?: boolean }>;
-				summary?: { ref?: string; storage?: string; storedChars?: number; truncated?: boolean; error?: string; criticReview?: unknown };
+				results?: Array<{ truncated?: boolean; verification?: { exportStatus?: unknown } }>;
+				summary?: { ref?: string; storage?: string; storedChars?: number; truncated?: boolean; error?: string; criticReview?: unknown; verification?: unknown };
 				offset?: number; nextCursor?: number; nextOffset?: number; warnings?: readonly string[];
 			};
 			const state = context?.state as IntercomRenderState | undefined;
@@ -500,7 +504,9 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 				// Purpose line first (count + paging/truncation/storage honesty), then a bounded
 				// listing preview; the payload's own header line is replaced by the purpose line.
 				const truncated = listing.filter((entry) => entry?.truncated === true).length;
+				const rechecks = listing.filter((entry) => entry?.verification?.exportStatus === "recheck-required").length;
 				const flags = [
+					...(rechecks ? [`export needs recheck: ${rechecks}`] : []),
 					...(details.nextCursor !== undefined ? [`next page: cursor ${details.nextCursor}`] : []),
 					...(truncated > 0 ? [`${truncated} truncated`] : []),
 					...(details.warnings?.length ? [`warnings: ${details.warnings.join(", ")}`] : []),
@@ -525,7 +531,7 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 				const flagLine = flags.length > 0 ? `\n${theme.fg("dim", compactInlineText(flags.join(" · "), { maxChars: 100 }))}` : "";
 				// The payload's receipt header and paging diagnostic line are replaced by the purpose
 				// line; the fence wrapper is dropped by the preview, leaving the page body quoted.
-				const previewSource = start === end && !archivedPage.error && !archivedPage.criticReview ? "(empty page)" : full.split("\n").slice(2).join("\n");
+				const previewSource = start === end && !archivedPage.error && !archivedPage.criticReview && !archivedPage.verification ? "(empty page)" : full.split("\n").slice(2).join("\n");
 				const preview = compactVisibleText(previewSource, { maxLines: 3, maxLineChars: 100 });
 				return new Text(`${theme.fg("success", purpose)}${flagLine}\n${theme.fg("toolOutput", preview.text)}${preview.truncated ? `\n${theme.fg("dim", expandDetailHint(context))}` : ""}`, 0, 0);
 			}

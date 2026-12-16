@@ -1,3 +1,4 @@
+import { verificationSummary, type ExportStatus } from "../core/worktree-verification.ts";
 import { runDisplayLabel, runDurationLabel, type AsyncRun } from "../engine/async.ts";
 import { compactInlineText } from "./presentation.ts";
 
@@ -26,7 +27,7 @@ export function parseRunLabelDetails(value: unknown): ReadonlyMap<string, string
 }
 
 type SettlementStatus = "done" | "failed" | "stopped";
-interface SettlementRow { id: string; status: SettlementStatus; duration?: string }
+interface SettlementRow { id: string; status: SettlementStatus; duration?: string; exportStatus?: ExportStatus }
 export interface SettlementSnapshot { done: number; failed: number; stopped: number; runs: SettlementRow[] }
 
 /** Capture runtime-owned settlement facts separately from fenced worker output. */
@@ -40,7 +41,8 @@ export function buildSettlementDetails(runs: readonly AsyncRun[]): { runLabels: 
 			stopped: terminal.filter((run) => run.status === "stopped").length,
 			runs: terminal.slice(0, 256).map((run) => {
 				const duration = runDurationLabel(run);
-				return { id: compactInlineText(run.id, { maxChars: 120 }), status: run.status, ...(duration ? { duration } : {}) };
+				return { id: compactInlineText(run.id, { maxChars: 120 }), status: run.status, ...(duration ? { duration } : {}),
+					...(run.result?.verification ? { exportStatus: verificationSummary(run.result.verification).exportStatus } : {}) };
 			}),
 		},
 	};
@@ -57,8 +59,10 @@ export function parseSettlementDetails(value: unknown): SettlementSnapshot | und
 	for (const item of data.runs) {
 		if (!item || typeof item !== "object" || typeof item.id !== "string" || !item.id || item.id.length > 120 ||
 			(item.status !== "done" && item.status !== "failed" && item.status !== "stopped") ||
+			(item.exportStatus !== undefined && !["same-patch", "recheck-required", "unverified"].includes(item.exportStatus)) ||
 			(item.duration !== undefined && (typeof item.duration !== "string" || item.duration.length > 32))) return undefined;
 		runs.push({ id: compactInlineText(item.id, { maxChars: 120 }), status: item.status,
+			...(item.exportStatus ? { exportStatus: item.exportStatus } : {}),
 			...(typeof item.duration === "string" ? { duration: compactInlineText(item.duration, { maxChars: 32 }) } : {}) });
 	}
 	const done = data.done as number, failed = data.failed as number, stopped = data.stopped as number;

@@ -20,6 +20,7 @@ test("same extension and tracker retain delegate receipts and Intercom history a
 	writeFileSync(join(cwd, ".pi", "agents", "reader.md"), "---\nname: reader\ntools: [read]\n---\nRead only.\n");
 	let manager = SessionManager.create(cwd, join(agentDir, "sessions"));
 	const hooks = new Map<string, AnyFn>();
+	const commands = new Map<string, { handler: AnyFn }>();
 	const tools = new Map<string, { execute: AnyFn }>();
 	let activeTools = ["read", "delegate", "intercom"];
 	const notifications: string[] = [];
@@ -29,7 +30,7 @@ test("same extension and tracker retain delegate receipts and Intercom history a
 		registerTool: (tool: { name: string; execute: AnyFn }) => { tools.set(tool.name, tool); },
 		registerToolRenderer() {},
 		registerMessageRenderer: () => {}, registerEntryRenderer: () => {},
-		registerCommand: () => {}, registerShortcut: () => {}, registerFlag: () => {}, getFlag: () => false,
+		registerCommand: (name: string, command: { handler: AnyFn }) => commands.set(name, command), registerShortcut: () => {}, registerFlag: () => {}, getFlag: () => false,
 		getSettings: () => ({}),
 		appendEntry: (type: string, data: unknown) => { manager.appendCustomEntry(type, data); },
 		sendMessage: (message: { content?: unknown }) => { if (typeof message.content === "string") notifications.push(message.content); },
@@ -81,6 +82,16 @@ test("same extension and tracker retain delegate receipts and Intercom history a
 			const ref = listed.details.results[0].ref;
 			assert.ok(ref, "Intercom exposes a retained receipt after each activation");
 			assert.ok(receipt.content[0].text.includes(ref), "the actual delegate completion carries that same archived receipt");
+			const notices: string[] = [];
+			const operator = { ...ctx, ui: { ...ctx.ui, notify: (message: string) => notices.push(message) } };
+			await commands.get("agents")!.handler("freshness " + ref, operator);
+			assert.match(notices.at(-1)!, /unknown.*bash/i, "permission checks precede any Git access");
+			activeTools.push("bash");
+			await commands.get("agents")!.handler("freshness " + ref, { ...operator, isProjectTrusted: () => false });
+			assert.match(notices.at(-1)!, /unknown.*trust/i);
+			await commands.get("agents")!.handler("freshness " + ref, operator);
+			assert.match(notices.at(-1)!, /unknown.*receipt/i, "a completed report alone is not verification evidence");
+			activeTools = activeTools.filter((name) => name !== "bash");
 			const page = await tools.get("intercom")!.execute(`page-${cycle}`, { action: "result", ref }, undefined, undefined, ctx);
 			assert.equal(page.isError, false);
 			assert.match(page.content[0].text, new RegExp(`durable report ${cycle + 1}`));

@@ -110,6 +110,29 @@ export class ConversationStore {
 		this.sessionFile = storage?.file;
 	}
 
+	/** A non-owning snapshot: no session-history scan, transcript reads, cleanup or claims.
+	 * Admission can free an expired/orphaned transcript and later writers can change this picture. */
+	launchWarnings(newLineages: number, resumeKey?: string): string[] {
+		if (newLineages <= 0 && resumeKey === undefined) return [];
+		if (!this.directory) return ["Worker transcripts cannot be saved for continuation without a persistent supervisor session."];
+		try {
+			const directory = lstatSync(this.directory, { throwIfNoEntry: false });
+			if (!directory) return [];
+			if (!directory.isDirectory() || !regularPath(this.directory)) return ["Worker transcript storage directory is unsafe; continuation cannot be saved there."];
+			const { count, bytes } = this.quota();
+			const warnings: string[] = [];
+			const slots = CONVERSATION_MAX_LINEAGES - count;
+			if (newLineages > 0 && slots <= 0) warnings.push("Worker transcript lineage quota is currently full; admission may reclaim unused storage, but new continuations may not be saved.");
+			else if (slots < newLineages && newLineages > 0) warnings.push(`Worker transcript lineage quota has only ${slots} free for ${newLineages} new continuations before admission can reclaim unused storage.`);
+			if (bytes >= CONVERSATION_MAX_TOTAL_BYTES) warnings.push("Worker total transcript byte quota is currently full; continuation may not be saved unless space is freed.");
+			if (resumeKey && UUID.test(resumeKey)) {
+				const file = lstatSync(join(this.directory, `${resumeKey}.jsonl`), { throwIfNoEntry: false });
+				if (file?.isFile() && file.size >= CONVERSATION_MAX_FILE_BYTES) warnings.push("Resumed worker is at its per-transcript byte quota; further growth cannot be saved under the current quota.");
+			}
+			return warnings;
+		} catch { return ["Worker transcript storage could not be inspected; continuation is not guaranteed."]; }
+	}
+
 	create(): ConversationResult<ConversationLease> {
 		try {
 			const prepared = this.prepare();

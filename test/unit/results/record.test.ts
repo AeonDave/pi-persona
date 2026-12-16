@@ -100,11 +100,26 @@ test("bounded runtime verification evidence is detached and retained independent
 	assert.equal((parseTerminalResultRecord(h.writes[0]) as unknown as { verification: WorktreeVerificationResult }).verification.command, "npm test");
 });
 
+test("a reopened historical receipt exposes both outcomes without changing its original identity", () => {
+	const h = fixture();
+	const v = { ...verification(), baseCommit: "d".repeat(40), inputPatchSha256: "e".repeat(64), exportPatchSha256: "f".repeat(64) };
+	const saved = h.archive.save({ ...h.input, verification: v });
+	assert.ok(saved.ok);
+	const reopened = new TerminalResultArchive({ entries: () => [{ type: "custom", customType: "pi-persona-terminal-result", data: h.writes[0] }],
+		persistent: true, append: () => assert.fail() });
+	const page = reopened.read({ ref: saved.ref, offset: 2, limit: 2 });
+	assert.ok(page.ok);
+	assert.equal(page.summary.verification?.exportStatus, "recheck-required");
+	assert.equal(page.summary.verification?.status, "passed");
+	assert.equal(parseTerminalResultRecord(h.writes[0])?.verification?.exportStatus, undefined);
+});
+
 test("malformed runtime verification reports are rejected rather than truncated or inferred", () => {
 	const h = fixture();
 	const report = verification();
 	const binding = { baseCommit: "a".repeat(40), inputPatchSha256: "b".repeat(64), exportPatchSha256: "c".repeat(64) };
 	const bad = [
+		{ ...report, ...binding, exportStatus: "same-patch" }, { ...report, exportStatus: "recheck-required" },
 		{ ...report, baseCommit: binding.baseCommit }, { ...report, ...binding, inputPatchSha256: "bad" },
 		{ ...report, ...binding, baseCommit: "deadbeef" }, { ...report, ...binding, exportPatchSha256: "" },
 		{ ...report, ...binding, status: "skipped", exitCode: undefined, output: "", durationMs: 0 },
@@ -133,7 +148,7 @@ test("a failed postcondition preserves the observed command exit code in runtime
 	const result = h.archive.save({ ...h.input, status: "failed", verification: report });
 	assert.equal(result.ok, true);
 	if (!result.ok) return;
-	assert.deepEqual(result.summary.verification, { status: "error", exitCode: 0, durationMs: 123, outputTruncated: false });
+	assert.deepEqual(result.summary.verification, { status: "error", exitCode: 0, durationMs: 123, outputTruncated: false, exportStatus: "unverified" });
 	assert.equal(parseTerminalResultRecord(h.writes[0])?.verification?.exitCode, 0);
 });
 

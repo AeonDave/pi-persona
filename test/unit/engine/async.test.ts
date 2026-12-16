@@ -15,6 +15,7 @@ import { applyEvent, createStreamState, emptyUsage, type ProgressSnapshot, snaps
 import type { AgentResult } from "../../../src/orchestration/types.ts";
 import { DEFAULT_ASYNC_RETAIN } from "../../../src/core/config.ts";
 import { RUN_LIMITS } from "../../../src/extension.ts";
+import { flowRunResult } from "../../../src/flow/scope.ts";
 import { PersistenceNudge } from "../../../src/core/nudge.ts";
 
 // The real surrender scan, so the test exercises the actual composition (report + persistence note),
@@ -39,6 +40,20 @@ const failedRun = (id: string, agent: string, error: string): AsyncRun => ({
 	status: "failed",
 	progress: { output: "", turns: 1, tokens: 1 },
 	error,
+});
+
+test("a late changed export is called out before clipping, and also in a joined flow", () => {
+	const runs = Array.from({ length: 68 }, (_, i) => doneRun("run-" + i, "worker", "complete ".repeat(400)));
+	const last = runs.at(-1)!;
+	last.result!.verification = { command: "untrusted", cwd: "/tmp/example", status: "passed", exitCode: 0,
+		output: "assertion", outputTruncated: false, durationMs: 42, baseCommit: "a".repeat(40),
+		inputPatchSha256: "b".repeat(64), exportPatchSha256: "c".repeat(64) };
+	const text = buildCompletionReport(runs, t => "> " + t);
+	assert.match(text.split("\n").slice(0, 3).join("\n"), /run-67: Command passed · export needs recheck/);
+	const joined = flowRunResult(last);
+	assert.equal(joined.ok, true);
+	assert.equal(joined.verification?.exportStatus, "recheck-required");
+	assert.ok(!("output" in joined.verification));
 });
 
 test("explicit live retrieval salvages only interrupted exact-prefix progress extensions", () => {

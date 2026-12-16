@@ -20,7 +20,7 @@ import { orchestrationLaunchLines, withOrchestrationRequest, type OrchestrationL
 import { compactInlineText, compactVisibleText, sanitizeTerminalText } from "../ui/presentation.ts";
 import { toolUsageField } from "../ui/usage.ts";
 import { emptyUsage } from "../engine/stream.ts";
-import { launchReceipt, type BackgroundRuns, type TrackedRun } from "./background-run.ts";
+import { launchReceipt, storageAdvisory, type BackgroundRuns, type TrackedRun } from "./background-run.ts";
 import { admitFlowRuns, flowOf, flowRunResult } from "../flow/scope.ts";
 
 
@@ -165,14 +165,16 @@ ${strategyCatalog()}`,
 				// One run of the flow's budget; the council's own budget bounds its members, and its spend is charged when it settles.
 				const overBudget = flow && admitFlowRuns(flow, 1);
 				if (overBudget) return { content: [{ type: "text", text: overBudget }], details: failureDetails({ error: overBudget, strategy, roster: panel }), isError: true };
+				// At least the root is archived. The number of SDK leg reports is strategy-dependent.
+				const advisory = storageAdvisory(ctx, d.runs, 1);
 				const runId = d.runs.launch({ kind: "council", label: `council ${strategy}`, task: params.question, inline, flow }, async (run) =>
 					(await d.runStrategyVisible(ctx, orch, params.question, "council", run)) ??
 					{ agent: strategy, output: "(the council returned no ruling)", usage: emptyUsage(), ok: false, error: "no ruling" });
 				if (!inline && !flow) {
 					const names = compactInlineText(`${strategy} · ${panel}`, { maxChars: 120 });
 					return {
-						content: [{ type: "text", text: `${launchReceipt("council", runId, names, "with the ruling")}${paramNote}` }],
-						details: { runId, strategy, roster: panel, persona, launch },
+						content: [{ type: "text", text: `${launchReceipt("council", runId, names, "with the ruling")}${paramNote}${advisory.note}` }],
+						details: { runId, strategy, roster: panel, persona, launch, ...advisory.details },
 						isError: false,
 					};
 				}
@@ -181,7 +183,8 @@ ${strategyCatalog()}`,
 				const result = run?.result;
 				if (!result) {
 					const message = run?.error ?? run?.status ?? "the run record is gone";
-					return { content: [{ type: "text", text: `council failed: ${message}` }], details: failureDetails({ error: message, strategy, roster: panel, ...(launch ? { launch } : {}) }), isError: true };
+					const receipt = run?.resultReceipt ? `\n\n${resultReceiptHint(run.resultReceipt)}` : "";
+					return { content: [{ type: "text", text: `council failed: ${message}${receipt}${advisory.note}` }], details: failureDetails({ error: message, strategy, roster: panel, ...(launch ? { launch } : {}), ...advisory.details }), isError: true };
 				}
 				const s = (result.structured ?? {}) as {
 					headline?: string;
@@ -212,12 +215,13 @@ ${strategyCatalog()}`,
 					...(result.failureKind ? { failureKind: result.failureKind } : {}),
 					...(run?.resultReceipt ? { resultReceipt: { ...run.resultReceipt } } : {}),
 					...(flow && run ? { flowResults: [flowRunResult(run)] } : {}),
+					...advisory.details,
 				};
 				return {
 					// The ruling is sub-agent (council member) text — fence it like every other
 					// path that hands sub-agent output to the supervisor.
 					// A run stopped before it convened has no ruling, only its cause: show that, not an empty fence.
-					content: [{ type: "text", text: `${fenceUntrusted(result.output || result.error || "")}${defects ? `\n\n${defects}${reason}` : ""}${run?.resultReceipt ? `\n\n${resultReceiptHint(run.resultReceipt)}` : ""}${paramNote}${flow ? "" : d.drainBusBlock()}` }],
+					content: [{ type: "text", text: `${fenceUntrusted(result.output || result.error || "")}${defects ? `\n\n${defects}${reason}` : ""}${run?.resultReceipt ? `\n\n${resultReceiptHint(run.resultReceipt)}` : ""}${paramNote}${advisory.note}${flow ? "" : d.drainBusBlock()}` }],
 					details: result.ok ? details : failureDetails(details),
 					isError: !result.ok,
 					...toolUsageField(usage),

@@ -164,6 +164,7 @@ import { shortModel } from "./tools/delegate.ts";
 import { formatIntercomDelivery, formatIntercomSender } from "./tools/intercom.ts";
 import { renderTimerFire, TimerScheduler, type TimerEntry } from "./core/timer.ts";
 import { AgentOverlay, type SavedWorkerRow } from "./ui/agent-overlay.ts";
+import { compareExport, describeComparison } from "./engine/export-freshness.ts";
 import { registerAgentCommand, type AgentMessageTarget } from "./extension/agent-command.ts";
 import { inspectorFrame } from "./ui/inspector-frame.ts";
 import { windowOverlayOptions } from "./ui/window-chrome.ts";
@@ -2334,6 +2335,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		tracker, tree: agentTree, slots: launchPool, stopRegistry, steerRegistry, buildEngine, startPeek,
 	});
 	const backgroundRuns = createBackgroundRuns({
+		reportLaunchWarnings: (ctx, expectedReports) => results.launchWarnings(ctx, expectedReports),
 		tracker,
 		agentTree,
 		stopRegistry,
@@ -2473,6 +2475,28 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		},
 	});
 	registerAgentCommand(pi, {
+		freshness: async (ctx, ref) => {
+			const manager = ctx.sessionManager;
+			const id = manager.getSessionId();
+			const file = manager.getSessionFile();
+			const archive = results.archive;
+			const owner = () => !disposed && results.archive === archive && ctx.sessionManager === manager
+				&& manager.getSessionId() === id && manager.getSessionFile() === file;
+			const allowed = () => owner() && ctx.isProjectTrusted?.() === true
+				&& toolAllowed("intercom") && toolAllowed("bash") && toolAllowed("read");
+			if (!allowed()) {
+				ctx.ui.notify("Git export: unknown — requires a trusted project and active intercom, bash and read permissions.", "warning");
+				return;
+			}
+			const outcome = await compareExport(ctx.cwd, archive?.verificationFor(ref), allowed);
+			if (!owner()) return;
+			if (!allowed()) {
+				ctx.ui.notify("Git export: unknown — access changed during comparison.", "warning");
+				return;
+			}
+			const matched = outcome.state === "same-snapshot" && outcome.exportStatus === "same-patch";
+			ctx.ui.notify(describeComparison(outcome), matched ? "info" : "warning");
+		},
 		open: async (ctx) => {
 			lastCtx = ctx;
 			await openAgentOverlay(ctx);

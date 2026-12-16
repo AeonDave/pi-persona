@@ -15,7 +15,7 @@ import { settleAsyncTreeNode } from "../../../src/ui/async-settlement.ts";
 
 /** The tree and tracker are real. The extension's own terminal projection
  *  is registered first, exactly as in production, so the order in which listeners fire is the real one. */
-function harness() {
+function harness(preflight?: { reports(expected: number): string[]; notify(text: string): void }) {
 	let tool: any;
 	const tree = new AgentTree(() => 1_000);
 	const tracker = new AsyncRunTracker();
@@ -50,13 +50,17 @@ function harness() {
 		publishPersonaCost: () => {},
 	};
 	// A headless call joins its runs through the shared launcher, wired exactly as the extension wires it.
-	deps.runs = createBackgroundRuns({ tracker, agentTree: tree, stopRegistry: deps.stopRegistry, slots: new Semaphore(8), completionNotifier: deps.completionNotifier, startPeek: deps.startPeek, childUsage: deps.childUsage, publishPersonaCost: deps.publishPersonaCost });
+	deps.runs = createBackgroundRuns({ tracker, agentTree: tree, stopRegistry: deps.stopRegistry, slots: new Semaphore(8), completionNotifier: deps.completionNotifier, startPeek: deps.startPeek, childUsage: deps.childUsage, publishPersonaCost: deps.publishPersonaCost,
+		...(preflight ? { reportLaunchWarnings: (_ctx: unknown, n: number) => preflight.reports(n) } : {}),
+	});
 	registerDelegateTool({ registerTool: (definition: unknown) => { tool = definition; } } as unknown as ExtensionAPI, deps);
-	const launch = (tasks: number, hasUI = true, callId = "batch") => {
+	const launch = (tasks: number, hasUI = true, callId = "batch", batch = true) => {
 		const sessionManager = SessionManager.inMemory(process.cwd());
 		sessionManager.newSession({ id: "delegate-batch-row" });
-		return tool.execute(callId, { tasks: Array.from({ length: tasks }, (_, i) => ({ agent: "scout", task: `leg-${i}` })) }, undefined, undefined, {
+		const workers = Array.from({ length: tasks }, (_, i) => ({ agent: "scout", task: `leg-${i}` }));
+		return tool.execute(callId, batch ? { tasks: workers } : workers[0], undefined, undefined, {
 			hasUI,
+			ui: { notify: (text: string) => preflight?.notify(text) },
 			modelRegistry: {
 				getAll: () => [],
 				getAvailable: () => [],
@@ -78,6 +82,32 @@ function harness() {
 }
 
 const header = (tree: AgentTree) => tree.snapshot().find((node) => node.id.startsWith("delegate:"));
+
+test("storage launch advice reaches the operator before any run and survives in interactive and headless receipts", async () => {
+	const observed: number[] = [];
+	const notices: string[] = [];
+	const warning = "Report quota exhausted";
+	const h = harness({ reports(n) { observed.push(n); return [warning]; }, notify(text) {
+		assert.equal(h.tracker.running().length, 0, "notify before tracker launch");
+		notices.push(text);
+	} });
+	const batch = await h.launch(2);
+	assert.equal(batch.isError, false);
+	assert.deepEqual(batch.details.storageWarnings, [warning]);
+	assert.match(batch.content[0].text, /Before launch: Report quota exhausted/);
+	assert.equal(notices.length, 1);
+	for (const task of ["leg-0", "leg-1"]) await h.settle(task);
+
+	const single = h.launch(1, false, "single", false);
+	await new Promise<void>((resolve) => setImmediate(resolve));
+	await h.settle("leg-0");
+	const completed = await single;
+	assert.equal(completed.isError, false);
+	assert.deepEqual(completed.details.storageWarnings, [warning]);
+	assert.match(completed.content[0].text, /Before launch: Report quota exhausted/);
+	assert.deepEqual(observed, [2, 1]);
+	assert.equal(notices.length, 1, "headless advice remains in its receipt, without a UI toast");
+});
 
 test("an async fan-out gets ONE header row that counts settled legs and leaves with the last of them", async () => {
 	const h = harness();

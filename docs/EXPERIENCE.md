@@ -20,6 +20,11 @@ the work. You can inspect or redirect individual workers without managing every 
 | Compare complete proposals | `judge` | An impartial verdict on an anonymous ballot, with the deciding criterion and the trade-off |
 | Run a live attack, a CTF round or an incident | `elite` | Hacker shorthand, one loop per phase that loads the right skills, researches the target online and matches each claim to its proof |
 
+For a decision, Dev recommends an option, explains the trade-off and says what would change
+that advice. If a premise is wrong, expect evidence, the consequence and a better path. A
+preference is your call. For a change, Dev considers callers, tests and affected documentation
+through final verification. The depth depends on the risk; a question is not a request to edit.
+
 The same incident sounds different through each persona. For a slow checkout, Dev leads with the
 cause and the check behind a fix. Data asks which customers and time window the latency figure
 covers. Audit points to the exact change and the conditions that trigger the delay.
@@ -253,6 +258,11 @@ you've already been told about.
 A useful completion tells you what changed, which checks ran against the final state, and what
 still needs attention. A successful review, a passing mocked test, and a live integration check
 answer different questions. Skipped checks and partial batch coverage remain visible.
+
+**Command passed · export needs recheck** means the command changed the delivered patch.
+Do not approve it on that basis. To compare your checkout with an earlier export, use
+[`/agents freshness result:<UUID>`](REFERENCE.md#check-a-historical-export). A match
+confirms only the recorded Git snapshot, not that the change solves the task.
 
 A worker that did not run in its own isolated worktree has its report followed by a "files changed"
 block: every path `git status` saw move since the worker started, flagging anything outside what it

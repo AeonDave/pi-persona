@@ -32,7 +32,7 @@ introduced a behavior. An `Unreleased` entry is not yet part of a published rele
 - [Persona Evals](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md): the paired, recovery,
   reviewer and second-review instruments, and the closed pilots with their decisions and figures.
   The offline run does not measure model quality.
-- [Roadmap](https://github.com/AeonDave/pi-persona/blob/main/ROADMAP.md): open work only.
+- [Roadmap](https://github.com/AeonDave/pi-persona/blob/main/ROADMAP.md): release checks and criteria for reopening development.
 - After Pi compacts, Persona restores worker status and pending question IDs for the supervisor.
   Proactive idle compaction is disabled on the current host
   ([gate and reopening checks](ARCHITECTURE.md#supervisor-continuity-and-the-idle-compaction-gate),

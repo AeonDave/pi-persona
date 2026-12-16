@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { isResultRef } from "../results/record.ts";
 import { MAX_INTERCOM_MESSAGE_CHARS } from "../tools/intercom.ts";
 import { compactInlineText } from "../ui/presentation.ts";
 
@@ -14,12 +15,13 @@ export interface AgentMessageTarget {
 
 interface AgentCommandDeps {
 	targets(): readonly AgentMessageTarget[];
+	freshness(ctx: ExtensionContext, ref: string): Promise<void>;
 	open(ctx: ExtensionContext): Promise<void>;
 	/** Rechecks the exact live handle and returns whether it accepted the message. */
 	send(id: string, text: string): boolean;
 }
 
-const USAGE = '/agents opens F9. To message a running worker: /agents send <run-id|name> <message>. Quote names containing spaces.';
+const USAGE = '/agents opens F9. To message a running worker: /agents send <run-id|name> <message>. Quote names containing spaces. Compare an export: /agents freshness result:<UUID>.';
 const safe = (value: string): string => compactInlineText(value, { maxChars: 120 });
 const quote = (value: string): string => /[\s"\\\u0000-\u001f\u007f-\u009f]/.test(value)
 	? JSON.stringify(value).replace(/[\u007f-\u009f]/g, (character) => "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0")) : value;
@@ -27,9 +29,15 @@ const quote = (value: string): string => /[\s"\\\u0000-\u001f\u007f-\u009f]/.tes
 /** Operator-only direct steering: no model turn, worker creation or implicit continuation. */
 export function registerAgentCommand(pi: Pick<ExtensionAPI, "registerCommand">, d: AgentCommandDeps): void {
 	pi.registerCommand("agents", {
-		description: "Open F9, or message a worker: /agents send <run-id|name> <message>",
+		description: "Open F9, message a worker (send), or compare the current checkout to a report (freshness)",
 		getArgumentCompletions: (prefix) => {
-			if (!prefix.includes(" ")) return "send".startsWith(prefix) ? [{ value: "send ", label: "send", description: "Message a running worker directly" }] : null;
+			if (!prefix.includes(" ")) {
+				const choices = [
+					{ value: "send ", label: "send", description: "Message a running worker directly" },
+					{ value: "freshness ", label: "freshness", description: "Compare this Git checkout to a result:<UUID> export" },
+				].filter((choice) => choice.value.startsWith(prefix));
+				return choices.length ? choices : null;
+			}
 			if (!prefix.startsWith("send ")) return null;
 			const query = prefix.slice(5).toLocaleLowerCase();
 			const choices = d.targets().filter((target) => target.sendable &&
@@ -39,6 +47,8 @@ export function registerAgentCommand(pi: Pick<ExtensionAPI, "registerCommand">, 
 		},
 		handler: async (args, ctx) => {
 			if (!args.trim()) { await d.open(ctx); return; }
+			const ref = /^freshness\s+(\S+)$/.exec(args.trim())?.[1];
+			if (isResultRef(ref)) { await d.freshness(ctx, ref); return; }
 			const match = /^send\s+("(?:[^"\\]|\\.)*"|\S+)\s+([\s\S]+)$/.exec(args.trim());
 			if (!match) { ctx.ui.notify(USAGE, "warning"); return; }
 			let targetRef = match[1]!;

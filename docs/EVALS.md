@@ -54,6 +54,53 @@ extra context, not a reason to route all tasks one way. No workers ran in either
 
 Three cases with fixed ordering and one sample per arm are a pipeline and scoring check, not a benchmark or evidence that Persona is better. The constrained format penalizes otherwise reasonable prose; the live comparison measures this particular Persona configuration, not all personas. Order, provider variance, and provider caching can affect results. Bump the fixture ID when the source packets, question, answer contract, or ground truth change.
 
+## Engineering comparison: direct work or a separate reader?
+
+**Decision, 2026-12-16:** keep direct work available. No mandatory delegation, second
+reader or automatic model routing. On these three small tasks the extra work cost more
+without improving the observed answer. This is not a verdict on complex repositories.
+
+A bounded live screen used Pi 1.10.0, Node 22 on Windows and
+`claude-pro-max-native/claude-sonnet-5-5` at low effort in disposable profiles. Cases
+were authored separately and frozen before inference (fixture SHA-256
+`53223d4ad9469ccdd3f64b8475bcad6157548eb26e4d8a5680bf6ae36457761d`). One attempt
+per cell, arm order rotated across cases. No Mind, MCP, shell, retries or compaction.
+All arms could read the fixture; edits had native write/edit for the named files. The
+Persona arms also had delegate; the direct arm was asked not to use it. These were
+restricted grants, not the full stock Dev catalog.
+
+- Repair an asynchronous memoizer: failed loads must be retryable without losing
+  concurrency or caching of successful undefined results.
+- Convert a pricing API to integer basis points and update both callers while preserving
+  cent rounding, quantities and shipping behavior.
+- Review five competing event-window implementations; report the two defective ones in
+  a sorted JSON array. Include both boundaries and exclude future events.
+
+The first two required actual edits passing separate hidden assertions in an isolated
+QuickJS VM. Initial versions and single-file reversions failed; reference edits passed.
+The review required the exact array. Separately require the requested process: no
+disallowed calls, an actual read-only scout first or an independent reader after the
+supervisor's edits/analysis where requested. Both delegated arms completed all three
+worker runs. This assessed timing and access, not the quality of each worker's reasoning.
+
+| Arm | Accepted | SDK calls (worker) | Total tokens | Catalog USD / accepted | Elapsed seconds by case |
+|---|---:|---:|---:|---:|---|
+| Plain Pi | 3/3 | 8 (0) | 18,195 | 0.01376 | 5.89 / 6.82 / 1.58 |
+| Direct Dev | 3/3 | 8 (0) | 64,786 | 0.03059 | 7.07 / 6.42 / 2.01 |
+| Dev + scout | 3/3 | 17 (6) | 116,237 | 0.05092 | 16.16 / 15.71 / 11.52 |
+| Dev + reviewer | 3/3 | 16 (6) | 105,203 | 0.04561 | 13.59 / 16.58 / 8.94 |
+
+All 49 assistant calls, including 12 worker calls: 304,421 observed tokens, $0.42261
+at catalog prices, not an invoice. No double-counting of nested tool usage. Elapsed time
+covers the foreground prompt, not setup or offline grading. Cache state was not controlled.
+A single model and three saturated synthetic problems establish neither equivalence nor
+when delegation pays for itself. The [frozen inputs and observations](../scripts/lib/engineering-study.json)
+are checked by [offline accounting tests](../test/unit/engineering-study.test.ts), not a rerun
+of live inference or independent verification of the discarded patches. The separate Mind
+trial in the data compared two audit prompts: both inspected the branch before moving a fact
+on only one of two tasks. Its costs are not part of the table. Reopen the delegation question
+only with new, discriminating work and independent scoring.
+
 ## Adaptive harness screen
 
 **2026-12-15 · unreleased candidate.** Keep first-call access to working tools. The

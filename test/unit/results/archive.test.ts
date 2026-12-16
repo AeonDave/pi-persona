@@ -60,7 +60,7 @@ test("runtime verification evidence survives reopen and participates in immutabl
 	const source = { ...input("verified", "x".repeat(300000)), verification } as TerminalResultInput;
 	const first = saved(h.archive.save(source));
 	assert.equal(first.summary.truncated, true);
-	const summary = { status: "failed", exitCode: 2, durationMs: 20, outputTruncated: false };
+	const summary = { status: "failed", exitCode: 2, durationMs: 20, outputTruncated: false, exportStatus: "unverified" };
 	assert.deepEqual(first.summary.verification, summary);
 	const reordered = { durationMs: 20, outputTruncated: false, output: "1 failed", exitCode: 2, status: "failed", cwd: "/isolated/worktree", command: "npm test" };
 	assert.equal(saved(h.archive.save({ ...source, verification: reordered } as TerminalResultInput)).idempotent, true);
@@ -167,6 +167,39 @@ test("generated reference collisions never overwrite or retry into an alias", ()
 	const page = archive.read({ ref: first.ref });
 	assert.ok(page.ok && page.body === "first");
 	assert.equal(h.writes.length, 1);
+});
+
+test("launch advisory reports exhausted count and batch pressure, without writing or reserving", () => {
+	const h = host();
+	for (let i = 0; i < RESULT_MAX_ENTRIES - 1; i++) saved(h.archive.save(input(`preflight-${i}`)));
+	assert.deepEqual(h.archive.launchWarnings(1), []);
+	assert.match(h.archive.launchWarnings(2).join("\n"), /only 1 .*slot.*2/i);
+	assert.equal(h.writes.length, RESULT_MAX_ENTRIES - 1);
+	saved(h.archive.save(input("last-slot")));
+	assert.match(h.archive.launchWarnings(1).join("\n"), /report.*count quota exhausted/i);
+	let reads = 0;
+	const reopened = new TerminalResultArchive({ ...h.deps, entries: () => { reads++; return h.entries; }, append: () => assert.fail("launch must not append") });
+	assert.match(reopened.launchWarnings(1).join("\n"), /report.*count quota exhausted/i);
+	assert.match(reopened.launchWarnings(1).join("\n"), /report.*count quota exhausted/i);
+	assert.equal(reads, 1);
+	assert.equal(h.writes.length, RESULT_MAX_ENTRIES);
+	assert.deepEqual(host().archive.launchWarnings(1), []);
+});
+
+test("launch advisory distinguishes append-only byte exhaustion from payload-size pressure", () => {
+	// Malformed native entries are still charged exact bytes; these fixtures fill only the byte limit.
+	const large = custom("x".repeat(RESULT_MAX_PAYLOAD_BYTES - 1026));
+	const pressure = host([large]);
+	assert.match(pressure.archive.launchWarnings(1).join("\n"), /report.*may not fit.*byte/i);
+	assert.equal(pressure.writes.length, 0);
+	assert.equal(saved(pressure.archive.save(input("small"))).storage, "session-entry");
+	const full = host([large, custom("x".repeat(1022))]);
+	const reopened = new TerminalResultArchive(full.deps);
+	assert.match(reopened.launchWarnings(1).join("\n"), /report.*byte quota exhausted/i);
+	assert.equal(full.writes.length, 0);
+	const denied = reopened.save(input("outside-budget"));
+	assert.ok(!denied.ok && denied.reason === "quota");
+	assert.equal(denied.accounting.chargedPayloadBytes, RESULT_MAX_PAYLOAD_BYTES);
 });
 
 test("count limit is lifetime append quota, unchanged by reads or reopen", () => {

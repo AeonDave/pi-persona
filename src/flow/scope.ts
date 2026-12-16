@@ -8,6 +8,7 @@
  * the async chain also covers what a tool the script called left running (a timer, a worker's wake), so
  * a later call from the supervisor can run inside it.
  */
+import { verificationSummary, type VerificationSummary } from "../core/worktree-verification.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { AsyncRun, ProgressReading } from "../engine/async.ts";
 import type { RunBudget } from "../orchestration/run-budget.ts";
@@ -50,6 +51,7 @@ export function admitFlowRuns(flow: FlowScope, runs: number): string | undefined
 /** One joined run as the script receives it: the worker's own text, never the fenced report. */
 export interface FlowRunResult {
 	ok: boolean;
+	verification?: VerificationSummary;
 	output: string;
 	runId: string;
 	error?: string;
@@ -68,6 +70,7 @@ export function flowRunResult(run: AsyncRun): FlowRunResult {
 		ok: run.status === "done",
 		output: run.result?.output ?? "",
 		runId: run.id,
+		...(run.result?.verification ? { verification: verificationSummary(run.result.verification) } : {}),
 		...(error ? { error } : {}),
 		...(run.result?.failureKind ? { failureKind: run.result.failureKind } : {}),
 	};

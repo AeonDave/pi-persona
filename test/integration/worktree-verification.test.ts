@@ -262,6 +262,8 @@ test("runtime verification executes in the exact worktree before export and cann
 		const result = await f.engine.run({ agent: "a", task: "edit", isolation: "worktree", verification: { command: "node -e \"require('node:fs').writeFileSync('verified.txt',process.cwd())\"" } });
 		assert.equal(result.ok, true, result.error);
 		assert.equal(result.verification?.status, "passed");
+		assert.equal(result.verification?.exportStatus, "recheck-required");
+		assert.match(result.output, /Command passed · export needs recheck/);
 		assert.equal(result.verification?.cwd, f.dirs[0]);
 		assert.match(result.output, /verified.txt/);
 		assert.match(result.output, /patch changed during verification; recheck the export/i);
@@ -272,6 +274,21 @@ test("runtime verification executes in the exact worktree before export and cann
 		assert.equal(existsSync(f.dirs[0]!), false);
 		assert.equal(existsSync(join(f.repo, "verified.txt")), false);
 		assert.equal(await readFile(join(f.repo, "file.txt"), "utf8"), "baseline\n");
+	} finally { await f.cleanup(); }
+});
+
+test("a passing check rewriting one of two edits keeps both files but cannot approve the changed export", { timeout: 30000 }, async () => {
+	const f = await fixture();
+	try {
+		f.afterWorker(() => writeFile(join(f.dirs[0]!, "second.txt"), "preserved\n"));
+		const result = await f.engine.run({ agent: "a", task: "edit", isolation: "worktree",
+			verification: { command: "node -e \"require('node:fs').writeFileSync('file.txt','rewritten\\n')\"" } });
+		assert.equal(result.ok, true, result.error);
+		assert.equal(result.verification?.status, "passed");
+		assert.equal(result.verification?.exportStatus, "recheck-required");
+		assert.match(result.output, /Command passed · export needs recheck/);
+		assert.match(result.output, /\+preserved/);
+		assert.match(result.output, /\+rewritten/);
 	} finally { await f.cleanup(); }
 });
 
@@ -288,6 +305,7 @@ test("runtime verification evidence precedes verbose worker prose and survives a
 		assert.match(record.verification!.baseCommit!, /^[a-f0-9]{40,64}$/);
 		assert.match(record.verification!.inputPatchSha256!, /^[a-f0-9]{64}$/);
 		assert.equal(record.verification?.exportPatchSha256, record.verification?.inputPatchSha256);
+		assert.equal(record.verification?.exportStatus, "same-patch");
 		assert.match(record.body, /same patch before and after verification/i);
 		const page = readStoredBodyPage(record);
 		assert.ok(page.ok);

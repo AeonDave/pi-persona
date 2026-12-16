@@ -9,7 +9,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { CONVERSATION_ENTRY, CONVERSATION_MAX_FILE_BYTES, CONVERSATION_MAX_LINEAGES, CONVERSATION_RETENTION_MS, ConversationStore } from "../../../src/conversations/store.ts";
+import { CONVERSATION_ENTRY, CONVERSATION_MAX_FILE_BYTES, CONVERSATION_MAX_LINEAGES, CONVERSATION_MAX_TOTAL_BYTES, CONVERSATION_RETENTION_MS, ConversationStore } from "../../../src/conversations/store.ts";
 
 test("conversation leases persist, reject concurrent and stale continuations, and honor branches", () => {
 	const dir = mkdtempSync(join(tmpdir(), "persona-conversation-"));
@@ -236,6 +236,51 @@ test("releasing a fresh uncommitted lease does not read session history", () => 
 		assert.equal(existsSync(created.value.file), false);
 		assert.equal(existsSync(created.value.file.replace(/\.jsonl$/, ".lock")), false);
 	} finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("launch advisory observes lineage pressure without reclaiming or counting a resume as new", () => {
+	const h = storeFixture("persona-conversation-preflight-count-");
+	try {
+		assert.deepEqual(h.store.launchWarnings(1), []);
+		assert.equal(existsSync(join(h.dir, "persona-workers")), false, "preflight does not create storage");
+		const saved = h.commit();
+		const dead = h.orphan(DEAD);
+		for (let i = 2; i < CONVERSATION_MAX_LINEAGES - 1; i++) h.orphan(JSON.stringify({ pid: process.pid }));
+		assert.match(h.store.launchWarnings(2).join("\n"), /lineage.*1.*2.*reclaim/i);
+		const busy = h.orphan(JSON.stringify({ pid: process.pid }));
+		const before = readdirSync(dirname(busy));
+		assert.match(h.store.launchWarnings(1).join("\n"), /lineage.*full.*reclaim/i);
+		const resumed = h.store.acquire(saved.runId);
+		assert.ok(resumed.ok);
+		try { assert.deepEqual(h.store.launchWarnings(0, resumed.value.record.key), []); }
+		finally { resumed.value.lease.release(); }
+		assert.deepEqual(readdirSync(dirname(busy)), before, "advice neither reclaims nor reserves");
+		assert.ok(existsSync(dead));
+		const launched = h.store.create();
+		assert.ok(launched.ok, "writer is still allowed to reclaim and admit a new transcript");
+		launched.value.release();
+		assert.equal(existsSync(dead), false);
+	} finally { h.close(); }
+});
+
+test("launch advisory warns about total transcript bytes and a resumed transcript's own limit independently", () => {
+	const h = storeFixture("persona-conversation-preflight-bytes-");
+	try {
+		const saved = h.commit();
+		const resumeKey = /([0-9a-f-]{36})\.jsonl$/.exec(saved.file)![1]!;
+		truncateSync(saved.file, CONVERSATION_MAX_FILE_BYTES);
+		assert.match(h.store.launchWarnings(0, resumeKey).join("\n"), /per-transcript byte quota/i);
+		assert.deepEqual(h.store.launchWarnings(1), []);
+		const live = h.orphan(JSON.stringify({ pid: process.pid }));
+		truncateSync(live, CONVERSATION_MAX_TOTAL_BYTES - CONVERSATION_MAX_FILE_BYTES);
+		for (const warnings of [h.store.launchWarnings(1), h.store.launchWarnings(0, resumeKey)]) {
+			assert.match(warnings.join("\n"), /total transcript byte quota.*full/i);
+			assert.doesNotMatch(warnings.join("\n"), /lineage/i);
+		}
+		const refused = h.store.create();
+		assert.ok(!refused.ok && refused.code === "quota", "the writer independently enforces the real limit");
+		assert.ok(existsSync(live));
+	} finally { h.close(); }
 });
 
 test("admission reclaims a dead-owner orphan at the lineage ceiling and never touches live, unknown or indexed files", () => {

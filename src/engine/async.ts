@@ -17,6 +17,7 @@ import { clipCodeUnits, MAX_DISPLAY_LABEL_CHARS, sanitizeDisplayLabel, sanitizeS
 import { compactTokens } from "../core/format.ts";
 import { isThinkingLevel } from "../core/types.ts";
 import { formatDuration } from "../core/time.ts";
+import { exportVerdict, verificationSummary } from "../core/worktree-verification.ts";
 import { formatWorktreeLocation } from "../core/worktree-recovery.ts";
 
 /** "possibly stuck" — the soft stall signal shared by the operator card, the peek digest and the UI
@@ -729,6 +730,15 @@ export function buildCompletionReport(runs: AsyncRun[], fence: (text: string) =>
 	const stoppedCount = stopped.length > 0 ? `, ${stopped.length} stopped` : "";
 	const head = `[pi-persona] ${runs.length} async run${runs.length === 1 ? "" : "s"} settled — ${done.length} done, ${failed.length} failed${stoppedCount}`;
 	const blocks: string[] = [head];
+	// Put the runtime verdict ahead of labels, receipts and worker prose.
+	// In particular, never hide the only recheck on a late leg of a wide batch.
+	const exports = runs.flatMap((run) => run.result?.verification
+		? [{ id: run.id, verdict: verificationSummary(run.result.verification).exportStatus }] : [])
+		.sort((a, b) => Number(b.verdict === "recheck-required") - Number(a.verdict === "recheck-required"));
+	if (exports.length) {
+		blocks.push(exports.slice(0, MAX_ASYNC_STATUS_ROWS).map(({ id, verdict }) => `${id}: ${exportVerdict(verdict)}`).join("\n"));
+		if (exports.length > MAX_ASYNC_STATUS_ROWS) blocks.push("Additional export results omitted; inspect each report before acceptance.");
+	}
 	const models = runs.flatMap((run) => {
 		const model = observedRunModel(run);
 		return model ? [`${run.id}: Observed model: ${model}`] : [];
@@ -749,7 +759,7 @@ export function buildCompletionReport(runs: AsyncRun[], fence: (text: string) =>
 	});
 	if (efforts.length > 0) blocks.push(`\nThinking (not provider cognition):\n${efforts.join("\n")}`);
 	for (const run of runs.slice(0, MAX_ASYNC_STATUS_ROWS)) {
-		if (run.result?.criticReview?.checks) blocks.push(`\n${run.id}: ${resultObservations(run.result).join("\n")}`);
+		if (run.result?.criticReview?.checks) blocks.push(`\n${run.id}: ${resultObservations({ criticReview: run.result.criticReview }).join("\n")}`);
 	}
 	for (const r of done) {
 		// Only fence REAL output — an empty/whitespace result gets a plain "(no output)", never an

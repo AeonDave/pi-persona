@@ -12,7 +12,13 @@ export interface WorktreeVerificationSpec {
 	timeoutMs?: number;
 }
 
+/** The command outcome and what can be said about the exported Git patch
+ * are separate. A match says nothing about coverage or the environment. */
+export type ExportStatus = "same-patch" | "recheck-required" | "unverified";
+
 export interface WorktreeVerificationResult {
+	/** Bound at export; absent on bare command observations and historical records. */
+	exportStatus?: ExportStatus;
 	command: string;
 	cwd: string;
 	status: "passed" | "failed" | "timeout" | "aborted" | "error" | "skipped";
@@ -44,12 +50,40 @@ export function verificationAllowsBash(tools: readonly string[] | undefined, def
 	return tools === undefined ? (defaultTools?.includes("bash") ?? true) : matchesPiTool("bash", tools);
 }
 
+export interface VerificationSummary {
+	status: WorktreeVerificationResult["status"];
+	exitCode?: number;
+	durationMs: number;
+	outputTruncated: boolean;
+	exportStatus: ExportStatus;
+	patchChanged?: boolean;
+}
+
+/** Never trust a worker's output, or an earlier display string, for this decision. */
+export function verificationSummary(report: WorktreeVerificationResult): VerificationSummary {
+	const { status, exitCode, durationMs, outputTruncated, baseCommit, inputPatchSha256, exportPatchSha256 } = report;
+	const bound = baseCommit && inputPatchSha256 && exportPatchSha256;
+	const changed = inputPatchSha256 !== exportPatchSha256;
+	return {
+		status, ...(exitCode !== undefined ? { exitCode } : {}), durationMs, outputTruncated,
+		exportStatus: !bound || status !== "passed" || exitCode !== 0 ? "unverified" : changed ? "recheck-required" : "same-patch",
+		...(bound ? { patchChanged: changed } : {}),
+	};
+}
+
+export function exportVerdict(status: ExportStatus): string {
+	if (status === "recheck-required") return "Command passed · export needs recheck";
+	if (status === "same-patch") return "Command passed · same Git patch";
+	return "Export not verified";
+}
+
 export function patchObservation(changed: boolean): string {
 	return changed ? "Patch changed during verification; recheck the export" : "Same patch before and after verification";
 }
 
 export function renderWorktreeVerification(report: WorktreeVerificationResult): string {
 	const rows = [
+		exportVerdict(verificationSummary(report).exportStatus),
 		`--- RUNTIME WORKTREE VERIFICATION: ${report.status} ---`,
 		`Command: ${JSON.stringify(report.command)}`,
 		`Working directory: ${JSON.stringify(report.cwd)}`,

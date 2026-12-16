@@ -5,7 +5,7 @@ import { StringEnum } from "@earendil-works/pi-ai";
 import { THINKING_LEVELS, isThinkingLevel, type ThinkingLevel } from "../core/types.ts";
 import { planDelegateWorkspace, type WorkspaceSource } from "./delegate-workspace.ts";
 import { canCallTool } from "../core/capabilities.ts";
-import { VERIFICATION_MAX_COMMAND_CHARS, VERIFICATION_MAX_TIMEOUT_MS } from "../core/worktree-verification.ts";
+import { VERIFICATION_MAX_COMMAND_CHARS, VERIFICATION_MAX_TIMEOUT_MS, verificationSummary } from "../core/worktree-verification.ts";
 import { END_TURN_NOTE } from "../core/brief.ts";
 import { fenceUntrusted } from "../core/fence.ts";
 import { Text, visibleWidth } from "@earendil-works/pi-tui";
@@ -33,7 +33,7 @@ import type { AgentResult } from "../orchestration/types.ts";
 import type { PersonaController } from "../persona/controller.ts";
 import type { AgentTree } from "../ui/agent-tree.ts";
 import { buildCompletionReport, observedRunModel, runDisplayName, type AsyncRunTracker, type RunLauncher } from "../engine/async.ts";
-import type { BackgroundRuns } from "./background-run.ts";
+import { storageAdvisory, type BackgroundRuns } from "./background-run.ts";
 import { emptyUsage, type ProgressSnapshot, type ToolEvent } from "../engine/stream.ts";
 import { progressPatch } from "../ui/agent-tree.ts";
 import type { ConversationTurn, WorkerConversations } from "../extension/conversations.ts";
@@ -490,7 +490,7 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 	// Headless (`pi -p`): nothing drains a follow-up once the process exits, so the call that launched
 	// the runs joins them and returns the very report their completion follow-up would have carried.
 	// A flow's script joins the same way and also receives each worker's own text (`forScript`).
-	async function settleInline(ids: string[], signal: AbortSignal | undefined, onUpdate: AgentToolUpdateCallback | undefined, droppedNote = "", flow?: FlowScope) {
+	async function settleInline(ids: string[], signal: AbortSignal | undefined, onUpdate: AgentToolUpdateCallback | undefined, advisory: ReturnType<typeof storageAdvisory>, droppedNote = "", flow?: FlowScope) {
 		const { runs, usage } = await d.runs.settle(ids, signal, (done, total) => {
 			onUpdate?.({ content: [{ type: "text", text: `delegate: ${done}/${total} done` }], details: {} });
 		}, flow);
@@ -501,13 +501,14 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 		const settledRuns = runs.map((run) => {
 			const modelUsed = observedRunModel(run);
 			return { id: run.id, agent: run.agent, ...(run.label ? { label: run.label } : {}),
-				...(run.model ? { requestedModel: run.model } : {}), ...(modelUsed ? { modelUsed } : {}) };
+				...(run.model ? { requestedModel: run.model } : {}), ...(modelUsed ? { modelUsed } : {}),
+				...(run.result?.verification ? { verification: verificationSummary(run.result.verification) } : {}) };
 		});
 		const scriptResults: FlowResultDetails | undefined = flow ? { flowResults: runs.map(flowRunResult) } : undefined;
 		return {
 			// A script's call must not take the supervisor's unread notes: its result is not the supervisor's.
-			content: [{ type: "text" as const, text: `${buildCompletionReport(runs, fenceUntrusted, { bounded: false })}${dropped}${flow ? "" : d.drainBusBlock()}` }],
-			details: ok ? { settledRuns, ...scriptResults } : failureDetails({ settledRuns, settlementPreview: delegateSettlementPreview(runs), ...scriptResults }),
+			content: [{ type: "text" as const, text: `${buildCompletionReport(runs, fenceUntrusted, { bounded: false })}${dropped}${advisory.note}${flow ? "" : d.drainBusBlock()}` }],
+			details: ok ? { settledRuns, ...scriptResults, ...advisory.details } : failureDetails({ settledRuns, settlementPreview: delegateSettlementPreview(runs), ...scriptResults, ...advisory.details }),
 			isError: !ok,
 			...toolUsageField(usage),
 		};
@@ -585,6 +586,10 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 				const overBudget = flow && admitFlowRuns(flow, tasks.length);
 				if (overBudget) return refused(overBudget);
 
+				// Check each store once per call, before reserving run IDs or starting the engine.
+				// Resuming can grow a transcript without taking a lineage; nested workers save none.
+				const advisory = storageAdvisory(ctx, d.runs, admitted.length, flow ? undefined
+					: d.conversations?.launchWarnings(ctx, continuation ? 0 : admitted.length, continuation?.previous));
 				if (plan.batch) {
 					const launch = d.tracker.reserveBatch(admitted.length);
 					const dropped = tasks.length - admitted.length;
@@ -598,24 +603,24 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 					const runs = admitted.map(leg => launchAsyncRun(leg, nameOffset + leg.index, ctx, inline, flow, fanOut));
 					const ids = runs.map((run) => run.id);
 					const droppedNote = dropped > 0 ? ` ${dropped} task(s) beyond the max-children limit (${d.RUN_LIMITS.maxChildren}) were dropped.` : "";
-					if (joined) return settleInline(ids, signal, onUpdate, droppedNote, flow);
+					if (joined) return settleInline(ids, signal, onUpdate, advisory, droppedNote, flow);
 					return {
 						content: [
 							{
 								type: "text",
-								text: `Launched ${ids.length} background leg${ids.length === 1 ? "" : "s"} as one batch: ${runs.map((run) => `${run.id} (${runDisplayName(run)})`).join(", ")}; you will be woken ONCE when the batch settles (${END_TURN_NOTE}).${droppedNote}`,
+								text: `Launched ${ids.length} background leg${ids.length === 1 ? "" : "s"} as one batch: ${runs.map((run) => `${run.id} (${runDisplayName(run)})`).join(", ")}; you will be woken ONCE when the batch settles (${END_TURN_NOTE}).${droppedNote}${advisory.note}`,
 							},
 						],
-						details: { runIds: ids, runs, ...(dropped > 0 ? { dropped } : {}) },
+						details: { runIds: ids, runs, ...(dropped > 0 ? { dropped } : {}), ...advisory.details },
 						isError: false,
 					};
 				}
 				const run = launchAsyncRun(admitted[0]!, asyncNameSequence++, ctx, inline, flow, undefined, continuation);
 				transferred = true;
-				if (joined) return settleInline([run.id], signal, onUpdate, "", flow);
+				if (joined) return settleInline([run.id], signal, onUpdate, advisory, "", flow);
 				return {
-					content: [{ type: "text", text: `Launched async run ${run.id} (${run.agent}) — runs in the background and wakes you on completion (${END_TURN_NOTE}).` }],
-					details: { runId: run.id, runs: [run] },
+					content: [{ type: "text", text: `Launched async run ${run.id} (${run.agent}) — runs in the background and wakes you on completion (${END_TURN_NOTE}).${advisory.note}` }],
+					details: { runId: run.id, runs: [run], ...advisory.details },
 					isError: false,
 				};
 			} finally { if (!transferred) continuation?.release(); }

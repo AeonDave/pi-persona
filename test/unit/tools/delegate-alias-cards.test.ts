@@ -554,6 +554,17 @@ test("only a background launch arms the status monitor; a headless leg runs inli
 	assert.equal(armed, 1);
 });
 
+test("headless settlement separates runtime command success from export acceptance", async () => {
+	const h = register({ buildEngine: () => ({ run: async (spec: any) => ({ agent: spec.agent, output: "all good", usage: emptyUsage(), ok: true,
+		verification: { status: "passed", exitCode: 0, cwd: "/tmp/example", command: "check", durationMs: 42, output: "", outputTruncated: false,
+			baseCommit: "a".repeat(40), inputPatchSha256: "b".repeat(64), exportPatchSha256: "c".repeat(64) } }) }) });
+	const result = await h.tool.execute("headless", { agent: "operator", task: "t" }, undefined, undefined, { ...ctx(), hasUI: false });
+	assert.equal(result.isError, false);
+	assert.equal(result.details.settledRuns[0].verification.status, "passed");
+	assert.equal(result.details.settledRuns[0].verification.exportStatus, "recheck-required");
+	assert.match(render(h.tool, result, false, 120), /export needs recheck/i);
+});
+
 test("headless delegate completion persists observed model metadata independently of its launch model", async () => {
 	initTheme("dark");
 	const h = register({ buildEngine: () => ({ run: async (spec: any) => ({ agent: spec.agent, output: "verified", usage: emptyUsage(), ok: true, modelUsed: "provider/resolved" }) }) });
@@ -734,6 +745,24 @@ test("the compact headless delegate outcome shows each sibling status and the fa
 	const expanded = render(register().tool, saved, true, 240);
 	assert.match(expanded, /req-44/);
 	assert.match(expanded, /Sibling inspected the build/);
+});
+
+test("a mixed headless batch preserves a recheck in the omitted-row count", async () => {
+	const h = register({ buildEngine: () => ({ run: async (spec: any) => ({
+		agent: spec.agent, ok: spec.agent === "scout", output: "", usage: emptyUsage(),
+		...(spec.agent === "operator" ? { error: "bad job" } : { verification: {
+			command: "check", cwd: "/tmp/example", status: "passed", exitCode: 0, durationMs: 42, output: "", outputTruncated: false,
+			baseCommit: "a".repeat(40), inputPatchSha256: "b".repeat(64), exportPatchSha256: "c".repeat(64),
+		} }),
+	}) }) });
+	const result = await h.tool.execute("batch", { concurrency: 1, tasks: [
+		...["Alpha","Beta","Gamma"].map((name) => ({ agent: "operator", name, task: name })),
+		{ agent: "scout", name: "Birch", task: "inspect" },
+	] }, undefined, undefined, { ...ctx(), hasUI: false });
+	assert.equal(result.isError, true);
+	const compact = render(h.tool, JSON.parse(JSON.stringify(result)), false, 180);
+	assert.match(compact, /bad job/);
+	assert.match(compact, /export needs recheck/i);
 });
 
 test("a headless batch stopped by the operator shows stopped in its saved preview", async () => {

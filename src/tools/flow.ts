@@ -24,7 +24,7 @@ import { renderPendingCall } from "../ui/pending-call.ts";
 import { createReportBody } from "../ui/report-body.ts";
 import { compactInlineText, compactVisibleText, sanitizeTerminalText } from "../ui/presentation.ts";
 import { toolUsageField } from "../ui/usage.ts";
-import { launchReceipt, type BackgroundRuns, type TrackedRun } from "./background-run.ts";
+import { launchReceipt, storageAdvisory, type BackgroundRuns, type TrackedRun } from "./background-run.ts";
 
 /** Tool calls one script may make. It ends a runaway loop over any tool; the runs a script starts
  *  draw on the flow's own budget (`FlowScope.budget`). */
@@ -176,9 +176,10 @@ export function registerFlowTool(pi: ExtensionAPI, d: FlowToolDeps): void {
 			// result as ONE completion follow-up; headless sessions join the run before returning.
 			const inline = isInline(ctx);
 			const joined: string[] = [];
+			const advisory = storageAdvisory(ctx, d.runs, 1);
 			const id = d.runs.launch({ kind: "flow", label, task: compactInlineText(params.script, { maxChars: 200 }), inline }, (run) => runFlow(pi, ctx, d, label, callId, params, run, joined));
 			if (!inline) {
-				return { content: [{ type: "text", text: launchReceipt("flow", id, name || "script", "when the script ends") }], details: { runId: id }, isError: false };
+				return { content: [{ type: "text", text: `${launchReceipt("flow", id, name || "script", "when the script ends")}${advisory.note}` }], details: { runId: id, ...advisory.details }, isError: false };
 			}
 			const run = (await d.runs.settle([id], signal)).runs[0];
 			const result = run?.result;
@@ -188,13 +189,16 @@ export function registerFlowTool(pi: ExtensionAPI, d: FlowToolDeps): void {
 			const usage = spent.usage;
 			// Only the runs billed here: one whose record was already evicted stays uncollected spend.
 			const settledRuns = spent.runs.map((joinedRun) => ({ id: joinedRun.id }));
+			const receipt = run?.resultReceipt ? `\n\n${resultReceiptHint(run.resultReceipt)}` : "";
 			if (!result?.ok) {
 				// The cause may quote text a worker wrote: one bounded line, as data.
 				const error = compactInlineText(result?.error ?? run?.error ?? run?.status ?? "the run record is gone", { maxChars: 300 });
-				return { content: [{ type: "text", text: `flow failed: ${JSON.stringify(error)}` }], details: failureDetails({ error, settledRuns }), isError: true, ...toolUsageField(usage) };
+				// Preserve the single-line error contract for an archived failure.
+				// Surface an actual storage refusal even if preflight had no warning.
+				const refusal = run?.resultReceipt?.ref ? "" : receipt;
+				return { content: [{ type: "text", text: `flow failed: ${JSON.stringify(error)}${refusal}${advisory.note}` }], details: failureDetails({ error, settledRuns, ...(run?.resultReceipt ? { resultReceipt: run.resultReceipt } : {}), ...advisory.details }), isError: true, ...toolUsageField(usage) };
 			}
-			const receipt = run?.resultReceipt ? `\n\n${resultReceiptHint(run.resultReceipt)}` : "";
-			return { content: [{ type: "text", text: `${fenceUntrusted(result.output)}${receipt}` }], details: { settledRuns }, isError: false, ...toolUsageField(usage) };
+			return { content: [{ type: "text", text: `${fenceUntrusted(result.output)}${receipt}${advisory.note}` }], details: { settledRuns, ...advisory.details }, isError: false, ...toolUsageField(usage) };
 		},
 		renderCall(args, theme, context) {
 			const pending = renderPendingCall("flow", theme, context);

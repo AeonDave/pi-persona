@@ -141,16 +141,27 @@ function safeEnd(body: string, end: number): number {
 	return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff ? end - 1 : end;
 }
 
-export function createTerminalResultRecord(input: TerminalResultInput, ref: string, createdAt: number): TerminalResultRecord {
-	if (!isResultRef(ref) || !counter(createdAt)) throw new Error("Invalid terminal result reference or timestamp");
-	const canonical = fields(input);
+function resultHash(canonical: TerminalResultInput): string {
 	// Hash the original body separately so canonicalization need not allocate a JSON-escaped
 	// copy of an arbitrarily large input. Hash UTF-16LE: distinct lone surrogates stay distinct.
 	const bodyHash = createHash("sha256").update(canonical.body, "utf16le").digest("hex");
 	// Timestamp equality is checked on the canonical record itself: explicitly supplying
 	// the original default timestamp must not change content identity on a repeat save.
 	const { createdAt: _timestamp, ...content } = canonical;
-	const payloadHash = createHash("sha256").update(JSON.stringify({ ...content, body: bodyHash })).digest("hex");
+	return createHash("sha256").update(JSON.stringify({ ...content, body: bodyHash })).digest("hex");
+}
+
+/** Only a complete, parsed record can reproduce its original payload hash.
+ * This detects accidental damage; session storage is not authenticated. */
+export function intactVerification(record: TerminalResultRecord) {
+	if (record.truncated || !record.verification || resultHash(fields(record)) !== record.payloadHash) return undefined;
+	return record.verification;
+}
+
+export function createTerminalResultRecord(input: TerminalResultInput, ref: string, createdAt: number): TerminalResultRecord {
+	if (!isResultRef(ref) || !counter(createdAt)) throw new Error("Invalid terminal result reference or timestamp");
+	const canonical = fields(input);
+	const payloadHash = resultHash(canonical);
 	const record: TerminalResultRecord = {
 		...canonical, version: 1, ref, createdAt, payloadHash,
 		body: "", originalChars: input.body.length, storedChars: 0, truncated: input.body.length > 0,

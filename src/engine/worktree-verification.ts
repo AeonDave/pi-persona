@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import type { MonitorCommand, MonitorProcess } from "../core/monitor.ts";
 import type { ConversationWorktree } from "../core/worktree-recovery.ts";
-import { renderWorktreeVerification, VERIFICATION_DEFAULT_TIMEOUT_MS, VERIFICATION_MAX_OUTPUT_CHARS, type WorktreeVerificationResult, type WorktreeVerificationSpec } from "../core/worktree-verification.ts";
+import { renderWorktreeVerification, verificationSummary, VERIFICATION_DEFAULT_TIMEOUT_MS, VERIFICATION_MAX_OUTPUT_CHARS, type WorktreeVerificationResult, type WorktreeVerificationSpec } from "../core/worktree-verification.ts";
 import { resolveShellCommand, startMonitorProcess } from "../monitor/process.ts";
 import { captureWorktreeArtifact, type WorktreeArtifact } from "./worktree.ts";
 import { verifyConversationWorktree } from "./conversation-worktree.ts";
@@ -120,6 +120,7 @@ export async function applyWorktreeVerification(
 	}
 	if (deps.signal?.aborted) artifact = undefined;
 	if (report.reason) report = { ...report, reason: report.reason.slice(0, 1000) };
+	report = { ...report, exportStatus: verificationSummary(report).exportStatus };
 	const block = renderWorktreeVerification(report);
 	// Keep runtime evidence in the retained prefix when the archive truncates verbose worker prose.
 	let result: AgentResult = { ...worker, verification: report, output: worker.output.trim() ? `${block}\n\n${worker.output.trimEnd()}` : block };

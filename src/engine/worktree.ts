@@ -24,7 +24,7 @@ export interface GitResult {
 	stderr: string;
 }
 
-export type GitExec = (args: string[]) => Promise<GitResult>;
+export type GitExec = (args: string[], timeoutMs?: number) => Promise<GitResult>;
 
 export type WorktreeArtifact =
 	| { ok: true; diff: string }
@@ -43,9 +43,9 @@ export function gitFailureCode(error: { code?: unknown; signal?: unknown; killed
 }
 
 /** Default git runner — `git <args>`, never throwing (returns the exit code). */
-export const defaultGitExec: GitExec = (args) =>
+export const defaultGitExec: GitExec = (args, timeoutMs = 120_000) =>
 	new Promise((resolveResult) => {
-		execFile("git", args, { encoding: "buffer", maxBuffer: GIT_MAX_BUFFER, windowsHide: true, timeout: 120_000 }, (err, stdout, stderr) => {
+		execFile("git", args, { encoding: "buffer", maxBuffer: GIT_MAX_BUFFER, windowsHide: true, timeout: timeoutMs }, (err, stdout, stderr) => {
 			const code = err ? gitFailureCode(err) : 0;
 			// Status 1 can carry a successful --no-index diff. Both paths and patches must survive string transport.
 			if ((code === 0 || code === 1) && !isUtf8(stdout)) {

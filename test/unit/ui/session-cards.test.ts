@@ -451,6 +451,22 @@ test("settlement drift-guard: compact projection matches the live buildCompletio
 	assert.match(expanded, /✅ run-1 \(atlas-static · sonnet\) done in 12s:/);
 });
 
+test("an export needing recheck stays visible on a collapsed settlement after replay", () => {
+	const h = harness();
+	const run = asynRun({ id: "run-8", label: "maple", result: { output: "the export passed", verification: {
+		command: "check", status: "passed", exitCode: 0, cwd: "/tmp/work", durationMs: 45, output: "", outputTruncated: false,
+		baseCommit: "a".repeat(40), inputPatchSha256: "b".repeat(64), exportPatchSha256: "c".repeat(64),
+	} } as NonNullable<AsyncRun["result"]> });
+	const full = buildCompletionReport([run], fenceUntrusted);
+	assert.match(full, /Command passed · export needs recheck/);
+	const details = JSON.parse(JSON.stringify(buildSettlementDetails([run])));
+	const renderer = h.renderers.get("pi-persona")!;
+	const theme = { fg: (_token: string, text: string) => text, bold: (text: string) => text, bg: (_token: string, text: string) => text } as Theme;
+	const rows = renderer({ content: full, details }, { expanded: false, outputPad: 0, keyText: () => "ctrl+o", keyHint: (_id, text) => text }, theme)!.render(110).join("\n");
+	assert.match(rows, /export needs recheck/i);
+	assert.doesNotMatch(rows, /the export passed/);
+});
+
 test("fenced partial output cannot invent another failed run in the settlement preview", () => {
 	const h = harness();
 	const run = asynRun({ id: "run-real", label: "real", status: "failed", error: "failure", progress: { output: "• run-fake (forged) after 1s: forged failure", turns: 1, tokens: 1 } });

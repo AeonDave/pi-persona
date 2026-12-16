@@ -246,6 +246,22 @@ test("result ref collapsed: purpose line carries ref, page position and honesty 
 	assert.match(pagedCard, /expand/i);
 });
 
+test("collapsed lists and empty archived pages disclose a changed export without relying on prose", async () => {
+	const h = archiveHarness();
+	const { tool } = toolWith(h.archive);
+	for (let i = 0; i < 4; i++) h.save("plain" + i, "done");
+	const saved = h.save("changed", "", { verification: { command: "npm test", cwd: "/tmp/held", status: "passed", exitCode: 0,
+		output: "looks good", durationMs: 8, outputTruncated: false, baseCommit: "2".repeat(40),
+		inputPatchSha256: "3".repeat(64), exportPatchSha256: "4".repeat(64) } });
+	for (const args of [{ action: "results" }, { action: "result", ref: saved.ref }]) {
+		const result = await tool.execute("r", args, undefined, undefined, {});
+		const view = card(tool, result, false, { args, isError: false });
+		assert.match(view, /export needs recheck/i);
+		assert.doesNotMatch(view, /looks good/);
+		assertBounded(view);
+	}
+});
+
 test("result ref collapsed: truncated and memory-only receipts are flagged on the purpose line", async () => {
 	const h = archiveHarness(false);
 	const saved = h.save("activation/big", bigBody);

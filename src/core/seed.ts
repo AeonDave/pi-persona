@@ -102,6 +102,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 2873, sha256: "aa0fc581228cad6d6402d5fb240d93f8393bd594017371681a851fbfe3df17a7" },
 	],
 	"personas/dev.md": [
+		// v1.21.2 pristine seed (LF and CRLF).
+		{ size: 1666, sha256: "99fed847b75fefaccc5f65254a35b07ad073ac65e4f5edeb9d8abad0e7c84944" },
+		{ size: 1698, sha256: "e5b06f42fe9cc68f744bf6868007a99f84f54fabd44fbf49a07fb27ed46f1b26" },
 		// v1.21.1 pristine seed (LF and CRLF).
 		{ size: 1835, sha256: "de13c2971c1d90b098c29ac2fa270f1711a32675ce0b863303c4bd02617a9da1" },
 		{ size: 1867, sha256: "7c45a740141a013c7bd60fa5d183c8e31b2173010a5ca2fd74db420a01045bc6" },

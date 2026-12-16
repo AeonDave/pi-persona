@@ -12,6 +12,7 @@ import { compactInlineText, compactVisibleText, sanitizeTerminalText } from "./p
 import { modelEffortText } from "./model-effort.ts";
 import { createCardFrame, type CardFramePresentation, type CardFrameState } from "./card-frame.ts";
 import { communicationPreview, parseCommunicationCardDetails } from "./communication-card.ts";
+import { exportVerdict } from "../core/worktree-verification.ts";
 import { parseRunLabelDetails, parseSettlementDetails } from "./run-labels.ts";
 import { parseStatusRuns, statusCounts, statusPreview } from "./run-status.ts";
 
@@ -282,7 +283,10 @@ function settlementPreview(details: unknown): Card["preview"] | undefined {
 	if (snapshot.runs.some((run) => !labels.has(run.id))) return undefined;
 	// The counts ride in the title (`settled · 1 done, 1 failed`); the body lists the runs.
 	return () => {
-		const lines = snapshot.runs.map((run) => `${labels.get(run.id)} · ${run.status}${run.duration && visibleWidth(run.duration) <= 8 ? ` · ${run.duration}` : ""}`);
+		const lines = snapshot.runs.slice()
+			.sort((a, b) => Number(b.exportStatus === "recheck-required") - Number(a.exportStatus === "recheck-required"))
+			.map((run) => [run.exportStatus ? exportVerdict(run.exportStatus) : "", labels.get(run.id), run.status,
+				run.duration && visibleWidth(run.duration) <= 8 ? run.duration : ""].filter(Boolean).join(" · "));
 		const visible = lines.length <= COMPACT_BODY_ROWS ? lines : [...lines.slice(0, COMPACT_BODY_ROWS - 1), `… +${lines.length - (COMPACT_BODY_ROWS - 1)} more`];
 		return { text: visible.join("\n"), truncated: true };
 	};

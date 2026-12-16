@@ -91,6 +91,14 @@ export class SessionResults {
 
 	get archive(): TerminalResultArchive | undefined { return this.owner?.archive; }
 
+	launchWarnings(ctx: ExtensionContext, expectedReports: number): string[] {
+		const owner = this.owner;
+		const manager = ctx.sessionManager;
+		if (!owner || manager?.getSessionFile() !== owner.file || (manager && manager.getSessionId() !== owner.id)
+			|| (owner.file === undefined && owner.manager !== manager)) return [];
+		return owner.archive.launchWarnings(expectedReports);
+	}
+
 	/** Bind at logical creation, not at settlement through lastCtx. Each scope has its own origin namespace. */
 	bind(scope: string): CaptureResult {
 		const owner = this.owner;

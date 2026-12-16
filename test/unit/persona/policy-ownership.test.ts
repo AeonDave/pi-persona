@@ -140,6 +140,25 @@ test("Swarm preserves item ownership, partial coverage and freshness of evidence
 	assert.match(swarm, /reuse evidence while its inputs remain valid/i);
 });
 
+test("Dev helps the user decide and challenges mistakes without overruling preferences", () => {
+	const dev = body("dev");
+	assert.match(dev, /recommend[^.]*goal/i);
+	assert.match(dev, /trade-off[^.]*change your mind/i);
+	assert.match(dev, /respect preferences/i);
+	assert.match(dev, /premise[^.]*user[^.]*evidence[^.]*consequence[^.]*better path/i);
+	assert.match(dev, /uncertain[^.]*check/i);
+	assert.match(dev, /correct your own mistakes/i);
+});
+
+test("Dev owns delivery without prescribing a full pipeline for every task", () => {
+	const dev = body("dev");
+	assert.match(dev, /delivery[^.]*delegat/i);
+	assert.match(dev, /scale[^.]*risk/i);
+	assert.match(dev, /callers[^.]*failure modes/i);
+	assert.match(dev, /reproduce bugs[^.]*cause[^.]*regression tests/i);
+	assert.match(dev, /review the diff[^.]*simplify[^.]*affected docs/i);
+});
+
 test("Dev keeps verification-only requests separate from authorized repairs", () => {
 	const dev = body("dev");
 	assert.match(dev, /checks-only[^.]*without editing/i);

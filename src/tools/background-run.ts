@@ -16,6 +16,7 @@
  *  - Token budgets, the child limit and the fork-bomb guard live in that SDK and the engine, untouched.
  *    A flow has a budget of its own for the runs its script starts (`FlowScope.budget`).
  */
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { END_TURN_NOTE } from "../core/brief.ts";
 import type { ChildUsage } from "../engine/stream.ts";
 import { emptyUsage } from "../engine/stream.ts";
@@ -49,6 +50,7 @@ export interface BackgroundRunDeps {
 	slots: Semaphore;
 	completionNotifier: Pick<IdleCoalescingNotifier<AsyncRun>, "discard">;
 	startPeek(): void;
+	reportLaunchWarnings?(ctx: ExtensionContext, expectedReports: number): string[];
 	childUsage: ChildUsageLedger;
 	publishPersonaCost(): void;
 }
@@ -70,7 +72,22 @@ export function launchReceipt(kind: LaunchMeta["kind"], id: string, subject: str
 	return `Launched ${kind} ${id} (${subject}) in the background — you will be woken ONCE ${wake} (${END_TURN_NOTE}).`;
 }
 
+export function storageAdvisory(ctx: ExtensionContext, runs: BackgroundRuns, expectedReports: number, transcriptWarnings: readonly string[] = []) {
+	const storageWarnings = [...transcriptWarnings];
+	try { storageWarnings.unshift(...runs.reportLaunchWarnings?.(ctx, expectedReports) ?? []); }
+	catch { storageWarnings.unshift("Terminal report quota could not be inspected; archiving is not guaranteed."); }
+	if (storageWarnings.length > 0 && ctx.hasUI) {
+		try { ctx.ui.notify(`Before launch: ${storageWarnings.join(" ")}`, "warning"); }
+		catch { /* An operator notification must not deny a launch. */ }
+	}
+	return {
+		note: storageWarnings.map((warning) => `\n\n[pi-persona] Before launch: ${warning}`).join(""),
+		details: storageWarnings.length ? { storageWarnings } : {},
+	};
+}
+
 export interface BackgroundRuns {
+	reportLaunchWarnings?(ctx: ExtensionContext, expectedReports: number): string[];
 	/** Launch `work` as one tracked run and return its id. */
 	launch(meta: LaunchMeta, work: RunWork): string;
 	/** Join launched runs (headless): wait for all of them, stop them if `signal` aborts, drop the follow-ups
@@ -171,5 +188,5 @@ export function createBackgroundRuns(d: BackgroundRunDeps): BackgroundRuns {
 		return { runs, usage };
 	}
 
-	return { launch, settle };
+	return { launch, settle, ...(d.reportLaunchWarnings ? { reportLaunchWarnings: d.reportLaunchWarnings } : {}) };
 }

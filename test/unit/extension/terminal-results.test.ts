@@ -22,7 +22,7 @@ test("capture persists the runtime verification report independently of worker p
 		if (page.ok) {
 			assert.equal(page.summary.status, "failed");
 			assert.equal(page.summary.truncated, true);
-			assert.deepEqual(page.summary.verification, { status: "failed", exitCode: 1, durationMs: 10, outputTruncated: false });
+			assert.deepEqual(page.summary.verification, { status: "failed", exitCode: 1, durationMs: 10, outputTruncated: false, exportStatus: "unverified" });
 		}
 		const proseOnly = owner.bind("test")("run-2", outcome(JSON.stringify({ verification })));
 		assert.ok(proseOnly.ref);

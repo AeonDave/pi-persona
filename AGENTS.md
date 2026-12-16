@@ -243,7 +243,9 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   must permit it before launch and before execution. Inherited Bash must be available with and
   without project trust. Require an actual input patch and at least one intact file patch at export.
   Keep both patch hashes with the Git base; a changed export needs a fresh check. Never substitute
-  a worker's text diff under verification. Snapshot the validated command/deadline;
+  a worker's text diff under verification. Keep the command status separate from the derived
+  exportStatus on every delivery and history path. /agents freshness compares an intact receipt
+  with the current trusted Git root, never the recorded command or directory. Snapshot the validated command/deadline;
   worker prose cannot supply runtime evidence. Preserve `AgentResult.verification` in terminal
   metadata independently of body truncation. Nonzero checks retain exported work; uncertain
   termination/directory state retains without export; so does a command that exits while a background
@@ -261,7 +263,8 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   days of availability. A running writer can cross a byte limit before settlement; do not claim a
   rejected transcript was saved for continuation.
   Saved unexpired conversations are never evicted; at quota, new delegations still run without
-  continuation storage. Admission first reclaims transcripts that can never be resumed (stopped,
+  continuation storage. Report and continuation quota warnings are independent, read-only
+  preflight advice, never reservations or reasons to deny work. Admission first reclaims transcripts that can never be resumed (stopped,
   timed-out, failed or aborted attempts, crash leftovers whose lease owner is dead) and expired
   lineages without a retained worktree; an unindexed transcript goes only when the session file on
   disk does not mention its key. Stopped or timed-out in-process workers run the bounded shutdown

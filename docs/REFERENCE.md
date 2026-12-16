@@ -471,6 +471,40 @@ the command can still pass, but **recheck the export**. Listings and result page
 difference. Equal patches describe only two snapshots, not ignored files, transient writes, test
 coverage or the environment. No check is automatically reused.
 
+Read both fields of the runtime observation. `verification.status` reports the command gate;
+`verification.exportStatus` reports what survived. A successful worker or command alone is
+not an acceptance decision. The archive and live result pages, joined Flow results and
+settlement cards distinguish:
+
+| Export status | Meaning |
+|---|---|
+| `same-patch` | Command passed and the Git patches at input and export had identical hashes. |
+| `recheck-required` | Command passed, but the exported patch changed. Review it and run a fresh check before accepting it. |
+| `unverified` | No passing check bound to both patches. Inspect the failure or missing evidence. |
+
+#### Check a historical export
+
+From a trusted Git root, use `/agents freshness result:<UUID>` with the exact reference from
+`intercom results`. This operator command compares the **current checkout**, including
+non-ignored untracked files, with the archived export. It never follows the report's working
+directory, applies a patch or reruns the command. The supervisor needs active `intercom`,
+`read` and `bash` grants. The result is a snapshot observation:
+
+- **same-snapshot**: HEAD matches the pinned base and the Git patch matches the exported
+  patch, not necessarily the patch that went into verification. A recheck remains a recheck.
+- **changed**: the base or patch differs. Even committing the same edits changes the base.
+- **unknown**: missing, truncated, ambiguous or damaged receipt, insufficient access,
+  unsupported Git state, a changing checkout or a comparison limit. Never treat it as a pass.
+
+The comparison requires Git with `--no-lazy-fetch`; it will not silently retry without
+that guard. Stable root aliases are allowed, but a retargeted symlink or junction makes
+the observation unknown. The Git work is limited to 128 calls and a 30-second budget.
+
+The comparison uses Git's patch representation, not a byte audit of the filesystem. Git
+attributes, line endings and ignore rules matter. Two observations cannot rule out concurrent
+writes, and neither the receipt nor the comparison establishes coverage or environmental
+equivalence.
+
 The run records command, cwd, status, exit code when observed, duration and up to 16,000 output
 characters as runtime evidence, separately from the worker's claims. The launch card exposes
 the requested command when expanded. The evidence precedes worker prose in the paged terminal
@@ -539,6 +573,19 @@ limit. The toast confirms acceptance, not that the worker has acted on it. An un
 is never restarted automatically; continuing a saved worker still uses `delegate { resume, task }`.
 
 ### Data retention and cleanup
+
+Before a delegate launch Persona checks two independent constraints: terminal report
+capacity and worker continuation storage. Council and Flow check their report capacity;
+workers joined by a script do not start a resumable lineage. Resuming a worker can grow a
+transcript without using a new lineage. A warning is advisory, never a reservation, launch
+denial or cleanup action. Admission can reclaim eligible dead/expired writers; concurrent
+activity and the eventual output size can still change what fits.
+
+In interactive mode the warning appears before launch. The receipt also carries the
+warning in `details.storageWarnings`, including on a headless return. Check the actual
+settlement for a result reference, memory-only storage or an unavailable continuation.
+A delivered message alone proves none of them.
+
 
 Temporary views and saved work have different owners and deletion rules:
 
@@ -947,6 +994,14 @@ saved preferences nor environment values enable it while blocked; the scheduler 
 compaction hooks are not installed. Restarting, reloading or updating Pi alone does not remove this
 gate. A future Persona update must first qualify the upstream fix and integration scenarios.
 Pi's own compaction settings and manual `/compact` retain their existing behavior.
+
+**Compact earlier during a long tool loop.** Pi checks whether estimated context exceeds
+the model window minus `compaction.reserveTokens` (default 16,384). This is a fixed reserve,
+not a percentage. In Pi's `settings.json`, set `compaction.modelOverrides["provider/modelId"].reserveTokens`
+for the exact model. For example, with a 200,000-token window, reserving 40,001 triggers at
+160,000 estimated tokens (80%). Recalculate if the window changes. Leave headroom for large
+tool results: Pi's estimate and the provider's limit can differ. This is native auto-compaction,
+not Persona's idle scheduler.
 
 Mind and Flow report their supported settings through Pi's public event bus; the panel does not import
 or require either plugin. Their preferences live in the same `preferences` object above, not in new

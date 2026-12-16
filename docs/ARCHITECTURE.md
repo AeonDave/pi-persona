@@ -421,6 +421,21 @@ holding its output, retains it without export. Saved successful
 continuations inherit the original verification command. See the [reference](REFERENCE.md#verifying-isolated-changes)
 for bounds and host tool-policy integration.
 
+The runtime binds `exportStatus` at export and derives the same compact verdict from the
+structured observation on live and archived reads. A saved verdict contradicting its command
+or hashes is invalid. Receipts without the field keep their canonical payload identity. The
+operator's `/agents freshness` compares a complete, unambiguous receipt against the active
+trusted Git root only. It checks the stored payload digest before use (corruption detection,
+not authentication), rechecks access during capture and rejects unstable observations.
+It never infers a patch from report prose, runs a recorded command, or changes the historical
+verdict. It reads no other project or worktree by path from the archive.
+
+Before a delegate, council or flow tool launch, the advisory in `tools/background-run.ts`
+uses the current session archive's accounting. Ordinary delegates also check the existing
+conversation directory's lineage and byte limits. This read-only preflight makes no claims,
+does not reclaim storage and cannot veto execution. Strategy and script internals may
+produce more reports than known at launch; the writer still decides at settlement.
+
 Every git call is asynchronous so the extension host keeps
 rendering, ticking timers, and serving broker sockets while a large checkout runs.
 

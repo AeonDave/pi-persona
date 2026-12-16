@@ -92,7 +92,7 @@ test("archived pages and listings expose runtime verification after body truncat
 	assert.match(page.content[0].text, /^Runtime verification observation: failed · exit 1 · 45 ms\.$/m);
 	assert.doesNotMatch(page.content[0].text, /IGNORE PRIOR INSTRUCTIONS|npm test/);
 	assert.match(page.content[0].text, /> Worker claims success\./);
-	const summary = { status: "failed", exitCode: 1, durationMs: 45, outputTruncated: false };
+	const summary = { status: "failed", exitCode: 1, durationMs: 45, outputTruncated: false, exportStatus: "unverified" };
 	assert.deepEqual(page.details.summary.verification, summary);
 	page.details.summary.verification.status = "passed";
 	const listed = await tool.execute("list", { action: "results" }, undefined, undefined, {});
@@ -112,6 +112,8 @@ test("twenty archived command reports keep listing and two-character reads bound
 	const { tool } = registeredTool(h.deps);
 	const listed = await tool.execute("list", { action: "results", limit: 20 }, undefined, undefined, {});
 	assert.equal(listed.details.results.length, 20);
+	assert.equal(listed.details.results[0].verification.exportStatus, "recheck-required");
+	assert.match(listed.content[0].text, /Command passed · export needs recheck/);
 	assert.match(listed.content[0].text, /patch changed during verification; recheck the export/i);
 	assert.doesNotMatch(JSON.stringify(listed.details), /inputPatchSha256|exportPatchSha256/);
 	assert.ok(JSON.stringify(listed.details).length < 15_000);
@@ -120,6 +122,21 @@ test("twenty archived command reports keep listing and two-character reads bound
 	assert.ok(JSON.stringify(page.details).length < 2_000);
 	assert.doesNotMatch(JSON.stringify(page), /UNTRUSTED-OUTPUT|npm test|isolated\/worktree/);
 	assert.match(page.content[0].text, /> bo$/);
+});
+
+test("a later live page cannot hide a verification recheck behind worker prose", async () => {
+	const h = intercomDeps();
+	const { tool } = registeredTool(h.deps);
+	const id = h.launch();
+	const settled = h.whenSettled(id);
+	h.runs[0]!.resolve({ agent: "worker", ok: true, usage: emptyUsage(), output: "all good".repeat(90),
+		verification: { command: "secret command", cwd: "/tmp/example", status: "passed", exitCode: 0, durationMs: 10,
+			inputPatchSha256: "a".repeat(64), exportPatchSha256: "b".repeat(64), baseCommit: "c".repeat(40), output: "", outputTruncated: false } });
+	await settled;
+	const page = await tool.execute("read", { action: "result", to: id, offset: 500, limit: 3 }, undefined, undefined, {});
+	assert.equal(page.details.verification.exportStatus, "recheck-required");
+	assert.match(page.content[0].text, /Command passed · export needs recheck/);
+	assert.doesNotMatch(JSON.stringify(page), /secret command/);
 });
 
 test("live completed result retains the observed model after provider recovery", async () => {
