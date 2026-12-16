@@ -73,6 +73,9 @@ export type BuildEngine = (
 		agentOverride?: AgentConfig;
 		/** Internal tool-less maintenance may revoke communication even for a coaching persona. */
 		canUseBus?: false;
+		/** Build the legs with no frozen memory owner on either engine, so a loaded memory companion
+		 *  stays inactive inside them. Only Mind's own review worker uses this. */
+		memoryOwner?: false;
 	},
 ) => StrategyEngine;
 
@@ -113,6 +116,8 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 			// (`persona/model-participants.ts`): a role member's own key first, then the bare agent
 			// key, so assignments saved before roles existed keep applying.
 			const persona = controller.activePersona?.name;
+			// The frozen memory owner every leg inherits; absent only when the build opts out.
+			const memoryOwner: { memoryPersona?: string | null } = engOpts?.memoryOwner === false ? {} : { memoryPersona: persona ?? null };
 			const savedModels = persona ? personaModels(personaConfigs, persona) : undefined;
 			const modelFor = (agent: string, role?: string): string | undefined => {
 				const trimmed = role?.trim();
@@ -151,7 +156,7 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 			// A child-process engine pinned to a specific cwd — the seam worktree isolation runs
 			// through (a worktree needs its own working dir, i.e. a separate process).
 			const childEngineAt = (cwd: string): StrategyEngine => {
-				const deps: EngineAdapterDeps = { resolveAgent, contracts, modelFor, childThinking, cwd, memoryPersona: persona ?? null };
+				const deps: EngineAdapterDeps = { resolveAgent, contracts, modelFor, childThinking, cwd, ...memoryOwner };
 				if (sessionModel) deps.defaultModel = sessionModel;
 				deps.listAgents = () => agents.map((a) => a.name);
 				deps.listContracts = contractNames;
@@ -181,7 +186,7 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 			let base: StrategyEngine;
 			if (config.engine === "inproc" && lastCtx) {
 				if (process.env.PI_PERSONA_DEBUG) process.stderr.write("[pi-persona] engine=inproc\n");
-				const ideps: InProcessDeps = { resolveAgent, contracts, modelFor, childThinking, modelRegistry: lastCtx.modelRegistry, cwd: lastCtx.cwd, agentDir: userAgentDir(), memoryPersona: persona ?? null, legGuardOwner: controller };
+				const ideps: InProcessDeps = { resolveAgent, contracts, modelFor, childThinking, modelRegistry: lastCtx.modelRegistry, cwd: lastCtx.cwd, agentDir: userAgentDir(), ...memoryOwner, legGuardOwner: controller };
 				ideps.listAgents = () => agents.map((a) => a.name);
 				ideps.listContracts = contractNames;
 				ideps.timeoutMs = RUN_LIMITS.timeoutMs; // idle watchdog — a hung session must settle, like the child engine's idle kill
@@ -204,7 +209,7 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 				base = engineFactories.makeInProcessEngine(ideps);
 			} else {
 				if (process.env.PI_PERSONA_DEBUG) process.stderr.write("[pi-persona] engine=child\n");
-				const deps: EngineAdapterDeps = { resolveAgent, contracts, modelFor, childThinking, memoryPersona: persona ?? null };
+				const deps: EngineAdapterDeps = { resolveAgent, contracts, modelFor, childThinking, ...memoryOwner };
 				if (sessionModel) deps.defaultModel = sessionModel;
 				deps.listAgents = () => agents.map((a) => a.name);
 				deps.listContracts = contractNames;

@@ -46,6 +46,7 @@ function harness() {
 			if (seen.length === 1) assert.equal(steer.has(tree.snapshot()[0]?.id ?? ""), false, "first steer handle is cleared before corrective engine construction");
 			assert.equal(options?.providerFallback, false);
 			assert.equal(options?.canUseBus, false);
+			assert.equal(options?.memoryOwner, false, "the review worker is built with no memory owner on every attempt");
 			assert.deepEqual(options?.agentOverride?.excludeTools, ["*"]);
 			assert.deepEqual(options?.agentOverride?.tools, []);
 			const number = seen.length + 1;

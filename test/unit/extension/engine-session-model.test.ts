@@ -14,7 +14,7 @@ import type { AgentResult } from "../../../src/orchestration/types.ts";
 
 const done: AgentResult = { agent: "a", output: "done", usage: { input: 0, output: 0, turns: 0 } as never, ok: true };
 
-function build(engine: "inproc" | "child", sessionModel: { provider: string; id: string } | undefined) {
+function build(engine: "inproc" | "child", sessionModel: { provider: string; id: string } | undefined, engOpts?: { memoryOwner?: false }, persona?: string) {
 	const child: EngineAdapterDeps[] = [];
 	const inproc: InProcessDeps[] = [];
 	const fake = { run: async () => done };
@@ -27,7 +27,7 @@ function build(engine: "inproc" | "child", sessionModel: { provider: string; id:
 	const deps = (): BuildEngineDeps => ({
 		agents: [{ name: "a", systemPrompt: "x", source: "t" } as never],
 		contractDefs: {},
-		controller: { activePersona: undefined, capabilities: undefined } as never,
+		controller: { activePersona: persona ? { name: persona } : undefined, capabilities: undefined } as never,
 		host: { getThinkingLevel: () => "high" } as never,
 		config: { engine, broker: false } as never,
 		personaConfigs: {} as never,
@@ -43,7 +43,7 @@ function build(engine: "inproc" | "child", sessionModel: { provider: string; id:
 		bus: {} as never,
 		supervisorHandle: "supervisor",
 	});
-	return { run: createBuildEngine(deps)(), child, inproc };
+	return { run: createBuildEngine(deps)(undefined, undefined, engOpts), child, inproc };
 }
 
 test("every engine construction receives the session model for legs that name none", async () => {
@@ -62,4 +62,22 @@ test("every engine construction receives the session model for legs that name no
 	const unknown = build("child", undefined);
 	await unknown.run.run({ agent: "a", task: "t" });
 	assert.equal(unknown.child.at(-1)?.defaultModel, undefined, "no session model: nothing is invented");
+});
+
+test("a build with memoryOwner: false hands no memory owner to any engine construction; an ordinary build still does", async () => {
+	for (const engine of ["inproc", "child"] as const) {
+		const ordinary = build(engine, undefined, undefined, "alpha");
+		await ordinary.run.run({ agent: "a", task: "t" });
+		await ordinary.run.run({ agent: "a", task: "t", mcp: true });
+		const seen = [...ordinary.inproc, ...ordinary.child];
+		assert.equal(seen.length, 2);
+		for (const d of seen) assert.equal(d.memoryPersona, "alpha", `${engine}: ordinary leg keeps the frozen owner`);
+
+		const mind = build(engine, undefined, { memoryOwner: false }, "alpha");
+		await mind.run.run({ agent: "a", task: "t" });
+		await mind.run.run({ agent: "a", task: "t", mcp: true });
+		const mindSeen = [...mind.inproc, ...mind.child];
+		assert.equal(mindSeen.length, 2);
+		for (const d of mindSeen) assert.equal(Object.hasOwn(d, "memoryPersona"), false, `${engine}: Mind worker carries no owner key`);
+	}
 });

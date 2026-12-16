@@ -125,12 +125,12 @@ const update = (text: string): unknown => ({ type: "message_update", message: { 
 
 test("concurrent inproc engines pass distinct immutable memory owners to their per-child factories", async () => {
 	const observed: Array<string | null | undefined> = [];
-	const run = (memoryPersona: string | null) => makeInProcessEngine({
-		resolveAgent, modelRegistry: fakeRegistry, cwd: ".", memoryPersona,
+	const run = (memoryPersona?: string | null) => makeInProcessEngine({
+		resolveAgent, modelRegistry: fakeRegistry, cwd: ".", ...(memoryPersona === undefined ? {} : { memoryPersona }),
 		createSession: async (options) => { observed.push(options.memoryPersona); return fakeSession([msgEnd("done")]); },
 	}).run({ agent: "a", task: "inspect" });
-	await Promise.all([run("alpha"), run("beta"), run(null)]);
-	assert.deepEqual(observed, ["alpha", "beta", null]);
+	await Promise.all([run("alpha"), run("beta"), run(null), run()]);
+	assert.deepEqual(observed, ["alpha", "beta", null, undefined], "no owner configured (Mind worker) installs none");
 });
 
 test("inproc resolves mixed per-leg thinking through specs, agents and shared defaults; Pi readback may clamp up or down", async () => {

@@ -11,6 +11,8 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   CVE or alert online, and matches each claim to its proof. A red ladder and the blue, purple and
   delegation procedures replace the earlier descriptive prompt. Elite sets no scope, limits or
   approvals of its own.
+- Build the Mind review worker without a memory owner, so a loaded Mind no longer adds its
+  memory block to that worker's prompt.
 - Keep a saved in-process worker resumable after a changed skill or prompt is rejected
   before inference and the original configuration is restored.
 - Keep the session start in the system prompt. Send coarse age with the existing
