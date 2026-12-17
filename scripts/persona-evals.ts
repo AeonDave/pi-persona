@@ -6,12 +6,12 @@ import { contentText, fauxAssistantMessage, fauxProvider, getSystemMessageText, 
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, VERSION } from "@earendil-works/pi-coding-agent";
 import { MAX_TOKENS, PERSONA, settings as evalSettings, TIMEOUT_MS, withEvalWorkspace, type Selection } from "./lib/eval-workspace.ts";
 import persona from "../src/extension.ts";
-import { CASES, SUITE, score, scorerControls, summarize, task, usageCost, type EvalCase, type Outcome } from "./lib/persona-evals.ts";
+import { CASES, SUITE, compareOutcomes, score, scorerControls, summarize, task, usageCost, type EvalCase, type Outcome } from "./lib/persona-evals.ts";
 
 const ARMS = ["plain", "persona-direct"] as const;
 const PERSONA_PROMPT = "Prefer primary evidence. Check revisions before making a claim, and state when the provided evidence is insufficient.";
 const OFFLINE = { provider: "persona-eval-fixture", id: "local" };
-const USAGE = "node --import tsx scripts/persona-evals.ts [--recovery | [--review] [--model provider/id [--auth-file <absolute path>]]]";
+const USAGE = "node --import tsx scripts/persona-evals.ts [--recovery | [--review | --workflows | --challenges] [--model provider/id [--auth-file <absolute path>]]]";
 
 type Arm = typeof ARMS[number];
 interface Trial extends Outcome {
@@ -142,6 +142,7 @@ export async function evaluate(model?: Selection) {
 	const live = model !== undefined;
 	const selection = model ?? OFFLINE;
 	const trials: Trial[] = [];
+	const started = performance.now();
 	await withEvalWorkspace(model, async (root, cwd) => {
 		for (const fixture of CASES) {
 			for (const arm of ARMS) {
@@ -163,7 +164,12 @@ export async function evaluate(model?: Selection) {
 	return {
 		suite: SUITE, mode: live ? "live" : "offline-smoke", model: `${selection.provider}/${selection.id}`,
 		host: { pi: VERSION, node: process.version, platform: process.platform },
+		elapsedMs: Math.round(performance.now() - started),
 		controls: scorerControls(), trials,
+		comparison: compareOutcomes(CASES.map(({ id }) => ({
+			baseline: trials.find(t => t.caseId === id && t.arm === "plain")!,
+			candidate: trials.find(t => t.caseId === id && t.arm === "persona-direct")!,
+		}))),
 		arms: { plain: summarize(trials.filter((trial) => trial.arm === "plain")),
 			"persona-direct": summarize(trials.filter((trial) => trial.arm === "persona-direct")) },
 	};
@@ -177,10 +183,15 @@ export function exitCode(report: Awaited<ReturnType<typeof evaluate>>): number {
 if (import.meta.main) {
 	try {
 		const args = process.argv.slice(2);
-		if (args.length === 1 && args[0] === "--help") console.log(`${USAGE}\nDefault: local SDK smoke. --recovery: offline claim and citation changes from one checkpoint. --review: solo and paired review, with and without clause IDs. --model opts into billable provider inference.\nPi may refresh an explicit auth file in place.`);
+		if (args.length === 1 && args[0] === "--help") console.log(`${USAGE}\nDefault: local SDK smoke. --recovery: offline claim and citation changes from one checkpoint. --review: solo and paired review, with and without clause IDs. --workflows: matched project tasks with tools and bundled profiles. --challenges: linked files, stale evidence and skill conflicts. --model opts into billable provider inference.\nPi may refresh an explicit auth file in place.`);
 		else if (args.length === 1 && args[0] === "--recovery") {
 			const { recoveryEval } = await import("./lib/recovery-eval.ts");
 			console.log(JSON.stringify(await recoveryEval(), null, 2));
+		} else if (args[0] === "--workflows" || args[0] === "--challenges") {
+			const panel = args[0] === "--challenges" ? "challenges" : "workflows";
+			const report = await (await import("./lib/workflow-eval.ts")).workflowEval(parseModel(args.slice(1)), panel);
+			console.log(JSON.stringify(report, null, 2));
+			process.exitCode = report.exitCode;
 		} else if (args[0] === "--review") {
 			const report = await (await import("./lib/reviewer-eval.ts")).reviewerEval(parseModel(args.slice(1)));
 			console.log(JSON.stringify(report, null, 2));

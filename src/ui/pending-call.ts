@@ -1,7 +1,8 @@
 /** The one pending line every pi-persona tool card shows while the model is still streaming that
  * call's arguments: `<title> ⠋ preparing…`, instead of a card built from half-parsed arguments
  * (`delegate ?` → `delegate parallel (3)` → rows). The full card replaces it once Pi reports the
- * arguments complete.
+ * arguments complete. Only a sustained stream shows seconds in this preparation episode;
+ * this is neither worker execution time nor a predicted duration.
  *
  * Pi's flags alone cannot tell a call being composed from a restored one: its restore loop builds
  * every saved tool row partial, args-incomplete and not started, and only a following result
@@ -94,6 +95,7 @@ export function pendingCallLine(title: string, theme: Pick<Theme, "fg" | "bold">
 		existing.args = context?.args;
 		const signature = signatureOf(context?.args);
 		if (signature !== existing.signature) {
+			if (isQuiet(existing, now)) existing.startedAt = now;
 			existing.signature = signature;
 			existing.changedAt = now;
 		}
@@ -112,6 +114,8 @@ export function pendingCallLine(title: string, theme: Pick<Theme, "fg" | "bold">
 		}, PENDING_CALL_FRAME_MS);
 		(ticker.timer as { unref?: () => void }).unref?.();
 	}
-	const frame = PENDING_CALL_FRAMES[Math.floor(Math.max(0, now - ticker.startedAt) / PENDING_CALL_FRAME_MS) % PENDING_CALL_FRAMES.length]!;
-	return `${theme.fg("toolTitle", theme.bold(title))} ${theme.fg("accent", frame)} ${theme.fg("muted", PENDING_CALL_TEXT)}`;
+	const elapsed = Math.max(0, now - ticker.startedAt);
+	const frame = PENDING_CALL_FRAMES[Math.floor(elapsed / PENDING_CALL_FRAME_MS) % PENDING_CALL_FRAMES.length]!;
+	const duration = elapsed >= PENDING_CALL_QUIET_MS ? ` ${Math.floor(elapsed / 1000)}s` : "";
+	return `${theme.fg("toolTitle", theme.bold(title))} ${theme.fg("accent", frame)} ${theme.fg("muted", PENDING_CALL_TEXT + duration)}`;
 }

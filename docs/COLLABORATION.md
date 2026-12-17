@@ -4,6 +4,12 @@ Use **Intercom** for workers launched by this session. Use **Exocom** for indepe
 that choose to collaborate. An Exocom peer is responsible to its own user; messages and shared tasks
 do not make it a subordinate or grant it permission to act.
 
+A `/handoff` goal can request a [separate Pi window](REFERENCE.md#independent-pi-windows)
+connected to the existing active Exocom group. It does not enable Exocom in the source or
+change preferences. Without a link request the new window starts outside Exocom.
+A cross-workspace peer cannot claim local paths in the foreign scope. Exocom supplies communication, not supervision:
+closing the first Pi does not stop work already started in the other one.
+
 ## Supervising a leg
 
 Choose `thinking` independently of `model` in a delegate or roster entry. The runtime preserves an

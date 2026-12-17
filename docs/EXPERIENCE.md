@@ -25,6 +25,11 @@ that advice. If a premise is wrong, expect evidence, the consequence and a bette
 preference is your call. For a change, Dev considers callers, tests and affected documentation
 through final verification. The depth depends on the risk; a question is not a request to edit.
 
+If both routes are available, expect Dev to read one setting directly and to consider
+`codemode` when combining several files. The next request can go straight back to `edit`.
+You can see the chosen tool and any nested calls in Pi. Other personas keep their own
+methods; no tool is blocked or rotated just because the previous step used it.
+
 The same incident sounds different through each persona. For a slow checkout, Dev leads with the
 cause and the check behind a fix. Data asks which customers and time window the latency figure
 covers. Audit points to the exact change and the conditions that trigger the delay.
@@ -43,12 +48,16 @@ supervisor which topics to look for in the installed catalog, whatever the skill
 For a PHP bug at a native boundary, Dev looks for guidance on the runtime, calling convention
 and regression tests. For a public API change, caller contracts and migration may matter more.
 Planner prioritizes design constraints and Researcher looks for source evaluation and corroboration.
-If a skill fits, the supervisor loads its instructions and can assign its exact name to a worker.
-The same instructions can serve related follow-ups. A new task, artifact or phase warrants another
-search when it needs different expertise. With no matching skill, work continues from the available
-context. This selection is guidance to the model. The bundled profiles leave tool access to the
-session. Their [delegation settings](REFERENCE.md#multi-agent-quick-start) still govern how workers
-coordinate writes and verify changes.
+A similar name is a lead, not a match. For example, when a service moves from v1 to v4,
+check the version in the project and the procedure's exclusions. A v1 guide for that service
+may be less useful than a differently named v4 compatibility checklist. If neither applies,
+work from project evidence rather than importing an unrelated workflow. Report a missing
+requirement instead of silently substituting another skill.
+
+Reuse applicable instructions on related follow-ups. Search again when the task, artifact or
+phase needs different expertise. This is guidance, not a semantic filter. The session controls
+tool access and [delegation settings](REFERENCE.md#multi-agent-quick-start) still govern write
+coordination and verification.
 
 Choose a specialist by the work shape: `reverser` for understanding an unfamiliar artifact, `swarm`
 for independent repeated items, and `multiagent` for general-purpose supervision across kinds of work.
@@ -69,6 +78,26 @@ database permissions. The persona adds no connectors. For example:
 > Compare weekly signup conversion: one row per eligible user, converted users / eligible users,
 > Europe/Rome weeks, source snapshot as of 2026-10-25. Read only; state sampling and uncertainty,
 > cross-check with an independent query, and report missing access.
+
+## Choose the shortest route to a checked result
+
+These are working defaults, not automatic routing or extra permissions. Project checks
+and the user's explicit instructions still apply. A persona's usual style never excuses
+ignoring the requested format.
+
+| What changes the result? | Start here | Switch when… |
+|---|---|---|
+| A fact or a linked chain of lookups | Read the decisive source directly; keep dependent steps together. | Several independent files need the same calculation: batch and reduce with codemode if available. |
+| A project-specific rule | Check the version and local exception. Search the skill catalog by purpose; load the matching procedure. | A different stage or risk needs different expertise. Don't reload an unchanged skill or apply a mismatched one. |
+| Independent evidence | Give a worker a bounded question and an observable success condition. Group known independent questions in one batch. | The work depends on a shared live session or the merge would cost more than the investigation: keep it local. |
+| A decision under disagreement | Compare the evidence first. Use a council for a genuine choice or a critique with a defined criterion. | A single missing check can settle it: run that check. A vote cannot verify an artifact. |
+| A sequence of dependent actions | Use an existing strategy when it fits, or a flow for a conditional loop. | A human decision is needed: stop before it. Don't automate a new approval. |
+| A slow operation | A short foreground check can finish inline. For a long job use a script for exit, a monitor for a meaningful line before exit, a timer only for a clock deadline. | The source already notifies you: don't add another wake. Headless runs can't wait for an event after they exit. |
+
+For a long task, a useful update says what changed and why it matters. For instance,
+“The test passed on r17, but the patch changed. I'm checking r18.” No command diary,
+no routine status question. Report the first useful finding or a decision the operator
+can still influence. Keep the final answer as short as the required evidence permits.
 
 ## Give a reviewer the evidence it needs
 
@@ -183,7 +212,9 @@ Wherever a worker's model appears — launch cards, the live tree, F9, Exocom pe
 follows in full (`haiku-5 · medium`; `xhigh→high` when Pi reports a different level). An unknown
 effort is omitted rather than guessed. While the model is still writing a tool call, its card is
 one line, the tool name and a spinner (`delegate ⠋ preparing…`), replaced by the full card once
-the arguments are complete.
+the arguments are complete. After three seconds of sustained updates, the same line shows elapsed
+preparation time. This is not worker runtime: no launch has been confirmed. A pause of three
+seconds ends that indicator; new argument activity starts a fresh count.
 
 A truncated message includes a message id. The supervisor can retrieve its retained body with
 `intercom { action: "message", messageId: "m1" }`. A worker's final report has a run id instead:
@@ -193,6 +224,25 @@ evidence needed beyond the current session as a project artifact.
 For a long task, useful updates say what changed, what is blocked, and what happens next. Worker
 names help distinguish concurrent work; the final answer should use file names and concrete
 outcomes that make sense without remembering those names.
+
+## Choose how to continue
+
+- **Stay in this session:** `/compact` summarizes earlier work and keeps recent messages.
+- **Carry a long investigation forward:** [`/handoff`](REFERENCE.md#handoff-to-a-fresh-session)
+  asks for the decisions, reasoning, checks and unresolved issues across the session. Use
+  **Ctrl+X** in the review to copy the whole draft, including edits. Esc keeps you here.
+- **Narrow the next phase:** `/handoff Recheck issue KIT-382 on r18. Don't publish.`
+  Review the draft before switching.
+  The local draft keeps your persona, model and effort when available. `/resume` reopens
+  the source for evidence or [saved worker conversations](REFERENCE.md#continuing-a-worker-conversation).
+- **Work side by side:** try `/handoff Open another Pi with Dev to check KIT-382. Join my Exocom group.`
+  Review the [destination and prompt](REFERENCE.md#independent-pi-windows). The other Pi is
+  independent, not a worker. You need an active Exocom group only if you ask to link the sessions.
+- **Change topics:** `/new` starts without a transfer. Use `/resume` to return to a saved session.
+
+Two windows in the same directory share files, including uncommitted edits. For isolation,
+prepare a worktree first and name its directory. A fresh session can still load project
+instructions and applicable memory.
 
 ## Continue a task with Mind
 

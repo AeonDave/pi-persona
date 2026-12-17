@@ -31,11 +31,44 @@ import { modelCostTiers, type ModelCostMetadata } from "./model-tier.ts";
 
 /** Tools that mean "the operator handed work off" — they end (reset) a by-hand run. */
 export const HANDOFF_TOOL_NAMES: ReadonlySet<string> = new Set(["delegate", "council", "flow"]);
-/** Supervision glue: collecting a delegated result (`intercom result`) or arming a
- *  `timer`/`monitor` is neither hands-on work nor a hand-off. Their payloads are large by nature, so
- *  counting them would punish the exact behavior the nudge exists to encourage. They neither
- *  advance nor reset the run, and never nudge. */
-const GLUE_TOOLS = new Set(["intercom", "timer", "monitor", "script"]);
+/** Supervision and catalog discovery prepare work; they neither advance nor reset a
+ *  hands-on sweep. Use registered names only, never infer setup from a path or script. */
+const GLUE_TOOLS = new Set([
+	"intercom", "timer", "monitor", "script",
+	"models", "skill_search", "tool_search", "optimizer_tool_search",
+]);
+
+/** An exemption needs both Pi's explicit parent IDs and the complete native codemode
+ * calls snapshot. No script parsing or inferred parentage. Unknown, mixed, model,
+ * deeper, failed or missing calls leave ordinary accounting intact. No payloads kept. */
+export class CodemodeSetup {
+	private static readonly MAX_RECORDS = 512;
+	private readonly children = new Map<string, Map<string, string>>();
+	private count = 0;
+
+	clear(): void { this.children.clear(); this.count = 0; }
+
+	record(parent: string, id: string, name: string, failed: boolean): void {
+		if (++this.count > CodemodeSetup.MAX_RECORDS) return;
+		const calls = this.children.get(parent) ?? new Map<string, string>();
+		calls.set(id, !failed && GLUE_TOOLS.has(name) && !calls.has(id) ? name : "");
+		this.children.set(parent, calls);
+	}
+
+	matches(parent: string, details: unknown): boolean {
+		const children = this.children.get(parent);
+		if (this.count > CodemodeSetup.MAX_RECORDS || !children || !details || typeof details !== "object" || !("calls" in details)) return false;
+		const calls = details.calls;
+		if (!Array.isArray(calls) || calls.length !== children.size) return false;
+		const remaining = new Set(children.keys());
+		for (const call of calls) {
+			if (!call || call.status !== "ok" || !call.name || call.name !== children.get(call.id)
+				|| !remaining.delete(call.id) || this.children.has(call.id)) return false;
+		}
+		return remaining.size === 0;
+	}
+}
+
 /** Mutation tools often return only a terse acknowledgement. Their output size is not a useful
  * proxy for the amount of direct coding work, so every call counts as substantive. */
 const MUTATING_TOOLS = new Set(["edit", "write", "apply_patch"]);

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getKeybindings, KeybindingsManager, setKeybindings, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { AsyncRunTracker } from "../../src/engine/async.ts";
@@ -75,10 +74,9 @@ test("native delegate first frame and saved receipt preserve explicit or inherit
 	}
 });
 
-test("a restored delegate row saved without its result settles on its full card in Pi's real tool row", async (t) => {
+test("a restored delegate row saved without its result settles on its full card in Pi's real tool row", (t) => {
 	initTheme("dark", false);
-	// Node 22's mock interval ignores cancellation from inside its callback. Advance only the clock.
-	t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
+	t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000 });
 	let tool!: Parameters<ExtensionAPI["registerTool"]>[0];
 	const api = { registerTool(definition: typeof tool) { tool = definition; } } as ExtensionAPI;
 	registerDelegateTool(api, { tracker: new AsyncRunTracker(), RUN_LIMITS: { maxChildren: 4, maxConcurrency: 4 }, config: { ledgerV2: false }, launchThinking: () => "low" } as any);
@@ -88,10 +86,10 @@ test("a restored delegate row saved without its result settles on its full card 
 	const render = () => sanitizeTerminalText(component.render(140).join("\n"));
 	assert.match(render(), /delegate . preparing…/);
 	const pending = renders;
-	t.mock.timers.tick(PENDING_CALL_QUIET_MS);
-	await delay(PENDING_CALL_FRAME_MS * 2);
+	t.mock.timers.setTime(1_000 + PENDING_CALL_QUIET_MS);
+	t.mock.timers.tick(PENDING_CALL_FRAME_MS * 2);
 	assert.equal(renders, pending + 1, "the quiet tick requests the final repaint");
 	assert.match(render(), /delegate Cedar/, "the resting state is the normal call card");
-	await delay(PENDING_CALL_FRAME_MS * 2);
+	t.mock.timers.tick(PENDING_CALL_FRAME_MS * 2);
 	assert.equal(renders, pending + 1, "no further render requests");
 });

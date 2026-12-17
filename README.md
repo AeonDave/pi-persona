@@ -4,19 +4,21 @@
 
 # pi-persona
 
-**Run a team of coding agents from one Pi terminal.** Split a review across models, watch the
-tool calls live, and redirect a worker with **F9**. When a fix comes back, see exactly which
-patch the tests ran against.
+**Work directly in Pi or bring in a second pair of eyes.** Give a worker a bounded task,
+watch its tool calls and steer it with **F9**. When a fix comes back, check which patch the
+tests actually covered. Persona works without a memory service or a separate dashboard.
 
 [![CI](https://github.com/AeonDave/pi-persona/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/AeonDave/pi-persona/actions/workflows/test.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/AeonDave/pi-persona/badge)](https://scorecard.dev/viewer/?uri=github.com/AeonDave/pi-persona)
 [![npm version](https://img.shields.io/npm/v/@aeondave/pi-persona?logo=npm)](https://www.npmjs.com/package/@aeondave/pi-persona)
 
-[Quick start](#quick-start) · [Features](#features) · [Benchmarks](#quality-and-benchmarks) · [Demos](#see-it-work) · [Docs](#documentation)
+[Quick start](#quick-start) · [Features](#features) · [Handoff](#handoff) · [Benchmarks](#quality-and-benchmarks) · [Demos](#see-it-work) · [Docs](#documentation)
 
 ## Quick start
 
-Use **Pi 1.10.0**, **Node.js ≥ 22.19** and a model provider configured in Pi.
+Use **Pi 1.10.0** with a configured model provider. The published
+[2.0.0 release](https://github.com/AeonDave/pi-persona/releases/tag/v2.0.0) requires Node.js ≥ 22.19.
+This [development checkout](#develop) requires **Node.js ≥ 26** and adds [`/handoff`](#handoff).
 
 ```sh
 pi install npm:@aeondave/pi-persona
@@ -29,7 +31,8 @@ Start Pi in your project. Install the bundled personas and workers, then select 
 /persona dev
 ```
 
-Try this on a branch with uncommitted changes:
+For a small fix, ask Dev to reproduce the bug, fix it and rerun the failing test. For a
+second opinion on uncommitted changes, try:
 
 > Give one worker the diff and another the tests. Which regressions could ship unnoticed?
 > Cite files and lines. Don’t edit anything.
@@ -82,17 +85,47 @@ Git source first, for example `pi remove git:github.com/AeonDave/pi-persona` for
 | **Pick up tomorrow** | [Resume a saved worker](docs/REFERENCE.md#continuing-a-worker-conversation) or [compare an archived export](docs/REFERENCE.md#check-a-historical-export) with today's checkout. |
 | **Coordinate work** | Chain dependent steps in a [flow](docs/REFERENCE.md#flows), watch [background jobs](docs/MONITORS.md), or share tasks across sessions with [Exocom](docs/COLLABORATION.md). |
 
+## Handoff
+
+**Unreleased.** Use `/compact` to stay on the same task, `/new` to start empty, or
+`/handoff` to carry decisions, evidence and open questions across a long session into a fresh
+one. Give it a goal to narrow the context:
+
+```text
+/handoff Recheck the failed export on r18. Keep the public API unchanged.
+```
+
+Confirm one model request, then edit the draft. **Ctrl+X** copies the entire edited text
+without closing the review. The local handoff keeps the selected persona,
+model and effort when available. It **does not send** the draft. Return to the source with `/resume`.
+
+To keep the source open, describe a [separate window](docs/REFERENCE.md#independent-pi-windows):
+
+```text
+/handoff Open a separate Pi with Dev and openai/gpt-6-luna high. Focus on the export tests.
+```
+
+Ask to join your active Exocom group if needed. Starting work immediately requires an explicit
+choice. [What gets transferred](docs/REFERENCE.md#handoff-to-a-fresh-session)
+
 ## Quality and benchmarks
 
-**What does a passing test prove?** A worker can report success, but a text-only diff cannot
-pass worktree verification. Persona records the Git base and hashes the patch before and after the check.
+**Start with the simplest approach that passes the checks.** On four small project tasks with
+two variants each, the development snapshot passed two more cases than the release.
+The table charges failed attempts to the results that passed.
 
-| Development benchmark | Result |
-|---|---|
-| Engineering pilot · Sonnet 5.5 | **12/12 accepted** across a bug fix, a refactor and a review in four configurations. Plain Pi cost least on all three small tasks. |
-| Dev prompt + tool definitions · Pi 1.10.0 | **8.5% smaller** across two revisions (46,329 → 42,409 UTF-16 units), with the same 19 tools. |
+| Matched project tasks · Terra low | Accepted | Seconds / accepted | Catalog USD / accepted |
+|---|---:|---:|---:|
+| Plain Pi | 7/8 | 12.02 | $0.002717 |
+| Persona 2.0.0 | 6/8 | 13.12 | $0.003159 |
+| Development snapshot | 8/8 | 10.77 | $0.002393 |
 
-These are separate development snapshots, not a speedup claim. [Cases and costs](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#engineering-comparison-direct-work-or-a-separate-reader) · [Prompt measurements](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#development-recheck--2026-12-16) · [Windows and Linux CI](https://github.com/AeonDave/pi-persona/actions/workflows/test.yml)
+Compared with 2.0.0, that is **17.9% less time and 24.2% lower cost per accepted result**.
+Total time and estimated spend actually rose (78.72 → 86.14 s; $0.01896 → $0.01915).
+All misses came from one fee calculation. In a separate test of reopened sessions, all three
+methods passed 3/3 and plain Pi was fastest and cheapest on average.
+
+These are small, synthetic live-model studies, not a forecast or a bill. [Methods, evidence and limits](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#post-release-comparisons) · [When a worker cost more](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#engineering-comparison-direct-work-or-a-separate-reader)
 
 ## See it work
 
@@ -120,6 +153,7 @@ The recordings use the real Pi interface and scripted model replies.
 | **F9** or `/agents` | Open the live view. Select a worker and press **Enter** to read its chat, then `/` to search. In the live list, press `s` to steer or `x` to stop the selected worker. |
 | Click a card or **Ctrl+O** | Expand prompts, results and diagnostics. Ctrl+O is Pi’s default expand binding. |
 | `/peek` | Show a compact progress summary. |
+| [`/handoff [goal]`](#handoff) (checkout) | Review a focused brief for a fresh session here or in a separate window. |
 | `/persona-settings` or `/doctor` | Change preferences and model assignments, or diagnose configuration. |
 
 Steering reaches in-process workers during a run. Child-process workers receive it as a queued
@@ -156,8 +190,8 @@ Find a declaration with `code_outline`, then read just its lines in one [codemod
 
 ### Display an image
 
-Use `show_image` for display or `read` for model analysis. In Herdr, Persona draws previews
-with terminal cells, including a strip of up to six images from a `codemode` result.
+Use `show_image` for display or `read` for model analysis. The development checkout adds a
+strip of up to six `codemode` images on cell terminals, including Herdr in automatic mode.
 [Image modes and native graphics](docs/REFERENCE.md#terminal-image-preview)
 
 </details>
@@ -176,6 +210,19 @@ Pi or use `/reload`.
 
 ## Develop
 
-From a checkout: `npm ci`, `npm run typecheck`, `npm test` (requires `rg` and `fd`).
-`npm run evals` runs offline; `--model <provider/id>` spends tokens.
-[Release checks and live wake smoke](AGENTS.md#commands) · [Security](SECURITY.md) · [MIT license](LICENSE)
+Use Node 26 (`.node-version`) and put `rg` and `fd` on your PATH. From the checkout:
+
+```sh
+npm ci
+npm run typecheck
+npm test
+```
+
+To try this checkout instead of npm, use `pi install /absolute/path/to/pi-persona` with a
+profile that doesn't already load Persona. After editing the extension, use `/reload`.
+
+Run `npm run evals -- --workflows` for project pairs or `npm run evals -- --challenges`
+for linked changes and conflicting evidence. Scripted replies test the harness, not model
+quality. Adding `--model <provider/id>` makes billable requests.
+
+[Evaluation method](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#outcome-evaluation-protocol) · [Release checks](AGENTS.md#commands) · [Security](SECURITY.md) · [MIT license](LICENSE)

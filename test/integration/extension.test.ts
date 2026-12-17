@@ -592,7 +592,7 @@ function projectCwdWithLockedPersona(): string {
 	return cwd;
 }
 
-test("piPersona registers the delegate tool, f8/f9 shortcuts, and agents/doctor/orchestrate/peek/persona commands", () => {
+test("piPersona registers the delegate tool, f8/f9 shortcuts and supervisor commands including handoff", () => {
 	const m = makeMockPi();
 	piPersona(m.pi);
 	assert.ok(m.toolNames().includes("delegate"));
@@ -604,7 +604,7 @@ test("piPersona registers the delegate tool, f8/f9 shortcuts, and agents/doctor/
 	for (const name of ["read", "codemode"]) {
 		assert.ok(m.toolRenderers.some(resolve => resolve(name, () => native)?.renderResult !== native.renderResult), `${name} attaches the terminal preview renderer`);
 	}
-	assert.deepEqual(m.commandNames().sort(), ["agents", "doctor", "exocom", "models", "orchestrate", "peek", "persona", "persona-settings"]);
+	assert.deepEqual(m.commandNames().sort(), ["agents", "doctor", "exocom", "handoff", "models", "orchestrate", "peek", "persona", "persona-settings"]);
 	assert.equal(m.shortcutCount(), 2); // f8 (cycle persona) + f9 (agent overlay)
 });
 
@@ -7095,6 +7095,24 @@ test("failed-hand-off and persistence checkpoints each append exactly one visibl
 	m.fire("tool_result", { toolName: "delegate", content: [{ type: "text", text: "[BLOCKED] need access" }], isError: false }, ctx);
 	assert.equal(m.entries().length, baseline + 2);
 	assert.match(String((m.entries().at(-1)?.data as { content?: string }).content), /delegated result needs verification/);
+});
+
+test("required catalog discovery does not ask Dev to delegate setup or create a card", async () => {
+	const m = makeMockPi();
+	piPersona(m.pi);
+	const { ctx } = makeCtx(os.tmpdir());
+	await m.fire("session_start", undefined, ctx);
+	try {
+		await m.cmd("persona", "dev", ctx);
+		const before = m.entries().length;
+		const result = (toolName: string) => m.fire("tool_result", {
+			toolName, input: { action: "search" }, content: [{ type: "text", text: "x".repeat(1800) }],
+		}, ctx);
+		for (const tool of ["skill_search", "models", "skill_search", "read", "grep"]) assert.equal(result(tool), undefined, tool);
+		assert.equal(m.entries().length, before);
+		assert.ok(result("read"));
+		assert.equal(m.entries().at(-1)?.customType, "pi-persona-nudge");
+	} finally { await m.fire("session_shutdown", undefined, ctx); }
 });
 
 test("switching persona clears the by-hand delegation run instead of billing it to the next persona", async () => {

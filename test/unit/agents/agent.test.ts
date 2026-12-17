@@ -154,6 +154,16 @@ test("parseAgent omits writeSet when nothing valid remains, or when it is not de
 	assert.equal(parseAgent("---\nname: r\n---\nbody", "/s")?.writeSet, undefined, "absent ⇒ undefined");
 });
 
+test("bundled workers do not substitute a near-name skill for a missing requirement", () => {
+	for (const name of ["architect", "operator", "research", "reviewer", "scout"]) {
+		const source = new URL(`../../../agents/${name}.md`, import.meta.url);
+		const prompt = parseAgent(readFileSync(source, "utf8"), source.pathname)!.systemPrompt;
+		assert.doesNotMatch(prompt, /missing: the nearest|nearest affine/i, name);
+		assert.match(prompt, /report (?:any )?missing required skills/i, name);
+		assert.match(prompt, /description.*(?:task|artifact|review|question|change)/i, name);
+	}
+});
+
 test("the bundled research worker declares .research/ as the area it alone writes", () => {
 	// Read-only in intent but write+bash-capable in grant: without a declared area, a persona that
 	// requires disjoint ownership would see an unknown writer and refuse every parallel batch.

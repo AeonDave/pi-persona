@@ -170,6 +170,13 @@ test("Dev owns delivery without prescribing a full pipeline for every task", () 
 	assert.match(dev, /review the diff[^.]*simplify[^.]*affected docs/i);
 });
 
+test("Dev chooses a tool by the work it saves, without requiring codemode", () => {
+	const dev = body("dev");
+	assert.match(dev, /when both routes exist[^.]*direct tools[^.]*simple read or edit/i);
+	assert.match(dev, /prefer codemode[^.]*batch[^.]*aggregate/i);
+	assert.match(dev, /return the result, not a raw dump/i);
+});
+
 test("Dev keeps verification-only requests separate from authorized repairs", () => {
 	const dev = body("dev");
 	assert.match(dev, /checks-only[^.]*without editing/i);

@@ -27,9 +27,10 @@ export const END_TURN_NOTE = "never sleep, poll, peek, or arm a timer for it; en
 /** Standing supervisor instruction while a persona is active; its text scopes itself to user requests.
  *  Pi or its discovery extension supplies the actual skills. */
 export const PERSONA_SKILL_ORIENTATION =
-	"On the first substantive user request, before substantive work or delegation, select installed skills for the task through your persona's lens. " +
-	"Match by description using Pi's catalog or an available skill resolver. Reuse instructions already loaded and load only the relevant ones still needed. " +
-	"If none fit or can be loaded, continue with the available context. Revisit selection only when a change of task, artifact or phase calls for new expertise.";
+	"On the first substantive user request, before substantive work or delegation, select installed skills via catalog or resolver. " +
+	"Match by description and scope to the deliverable, project/version and exclusions, not name similarity. Inspect if uncertain. " +
+	"Honor explicit requests and applicable installed mandatory procedures. Reuse what's already loaded; correct mismatches. Load only what fits. " +
+	"If none fit or can be loaded, continue. Revisit only for new expertise.";
 
 /** Stable protocol guidance, not a user-like reminder. */
 export const RUNTIME_CONTEXT_GUIDANCE =
@@ -221,7 +222,7 @@ export function buildDelegationBrief(input: BriefInput): string | undefined {
 			"Do not invent a writeSet or restrict tools to pass. For temp-only shell work omit writeSet and run with no other writer.",
 		);
 		if (input.requireFreshVerification) lines.push("After a material mutation, start a fresh verifier sequentially. Earlier or concurrent checks cannot approve the result.");
-		lines.push("For engineering, research or review, set that worker's `skills` field only to relevant confirmed installed names. Omit if none.");
+		lines.push("Set that worker's `skills` field only to exact installed names that fit its own deliverable. Omit if none fit.");
 		lines.push(input.preferDirect
 			? `Work directly by default. Follow the persona's hand-off criteria. If you launch workers, ${delivery}.`
 			: `You are the supervisor: you own the objective, plan, major choices and final synthesis. Workers execute well-bounded work and return evidence; they do not own major choices. Default to an early hand-off for bounded, multi-step or parallel work. Fan independent legs out in one \`delegate\` call (${delivery}).${methods} ${inline}`);

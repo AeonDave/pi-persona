@@ -105,6 +105,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 2873, sha256: "aa0fc581228cad6d6402d5fb240d93f8393bd594017371681a851fbfe3df17a7" },
 	],
 	"personas/dev.md": [
+		// v2.0.0 pristine seed (LF and CRLF).
+		{ size: 1814, sha256: "11778e75d27f2964d358a106af7fcfc694dc27dae8bdde80781fd7cbc7245ab4" },
+		{ size: 1850, sha256: "9ec1cd96d815474baee01e0dfed40eb8cf28e365e9ccd507776239315bdc9e76" },
 		// v1.21.2 pristine seed (LF and CRLF).
 		{ size: 1666, sha256: "99fed847b75fefaccc5f65254a35b07ad073ac65e4f5edeb9d8abad0e7c84944" },
 		{ size: 1698, sha256: "e5b06f42fe9cc68f744bf6868007a99f84f54fabd44fbf49a07fb27ed46f1b26" },
@@ -319,6 +322,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 	],
 	// Current pristine seed before the compact-digest/reusable-artifact prompt update (LF and CRLF).
 	"agents/research.md": [
+		// v2.0.0 pristine seed (LF and CRLF).
+		{ size: 2334, sha256: "e94b3014c4763479872e73c9c74f71fe4512e4ad736a2358a41b54bcb8e69bdc" },
+		{ size: 2357, sha256: "3ac1d6b51232dbc68e3197e205f651ef38b9f4d412c77c6feb423f26c92b89d9" },
 		{ size: 3771, sha256: "6d084d11c84a594ddac0986bcf81aea6e5768b9df18196fedc8715bfd3f1eb16" },
 		{ size: 3825, sha256: "768899c4c9a5f60a8ff18602d7ee5a696414fd35a8d53e6ae2cc9dfa41d7a88f" },
 		// v1.17.1 pristine seed (LF and CRLF checkout variants).
@@ -335,10 +341,16 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 	],
 	// v1.17.1 pristine seeds (LF and CRLF checkout variants); these four had no row before.
 	"agents/operator.md": [
+		// v2.0.0 pristine seed (LF and CRLF).
+		{ size: 3128, sha256: "810ba491a1749e0ce807ef0df359bfcd9b7c98300bbe0cb8e8f1a56d0c088bac" },
+		{ size: 3150, sha256: "17a3737674bc86e4eafc453514499c8b8c1ebfca4990a72bb293dfdf099d7d69" },
 		{ size: 4598, sha256: "be7a18654c6106c8fa3be9694c75ef375d17bf13789bfce9ed1f76012d646d59" },
 		{ size: 4661, sha256: "9031054af66bca2b726536e5348f6d0223f66bb7b544cc256457b015d55c850f" },
 	],
 	"agents/reviewer.md": [
+		// v2.0.0 pristine seed (LF and CRLF).
+		{ size: 2588, sha256: "b4ee372029a73d06ddfcd462041377ce3609761a698e1ff544905a53d9a969fb" },
+		{ size: 2618, sha256: "f663c6b684fc2445c0f066f98f51cc885b6e4b5bda346b49fd4c60e9737ff7e0" },
 		// v1.17.6 pristine seed (LF and CRLF checkout variants).
 		{ size: 2574, sha256: "28b4282286c1b74164c3b24e6201513b696b3be86dca38e563aa31a957ba2871" },
 		{ size: 2604, sha256: "4d8605a637d4e1787690be8ef991eff7e840eb5167da628d2e95f1986c95a987" },
@@ -346,6 +358,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 3476, sha256: "73f404259730719051f8e9aedb17ddd398304ed40068128cd97eae3a884b0912" },
 	],
 	"agents/scout.md": [
+		// v2.0.0 pristine seed (LF and CRLF).
+		{ size: 1290, sha256: "5f7eccb6b1876931d01dcf2f1829ca00ddaaae17565c53e11da2b899a89365a8" },
+		{ size: 1312, sha256: "9d8462c8bb1cb02ba19899554a57e9699c6a001ed8227a8bb9de58303b2296b8" },
 		// v1.17.6 pristine seed (LF and CRLF checkout variants).
 		{ size: 1276, sha256: "8ba1a09175ccb5994286730f60596acc9bc3096a973f729ade0b689d8a960501" },
 		{ size: 1298, sha256: "6bdc361d3473dd8f7088a742fdcd0774ad38a85ab775c79392730bccaed7f457" },
@@ -353,6 +368,9 @@ export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>
 		{ size: 1364, sha256: "425b8ef2c1141b602b2f67e47224f855a8a11f936affd4429272347678de8b58" },
 	],
 	"agents/architect.md": [
+		// v2.0.0 pristine seed (LF and CRLF).
+		{ size: 1394, sha256: "8543547f3869b75f9bd8af6bb0c17cdf2a35184df24eb156b232416daf538e89" },
+		{ size: 1415, sha256: "c690d18bf745c871b41571603fe27c1bf58efab2d3d2a19a196d2b2cb3ad373c" },
 		// v1.17.6 pristine seed (LF and CRLF checkout variants).
 		{ size: 1380, sha256: "907d1edb8e31a2fca66cee3a7508b88ea14275f36c7d272e3dd1a865813014fc" },
 		{ size: 1401, sha256: "1fd36722b5c3834fec27eb139a78abbf928a3efb04e6d57ac8137b10cb14ed90" },

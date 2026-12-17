@@ -1,8 +1,8 @@
 # pi-persona documentation
 
-This folder contains the long-form documentation that defines how the project is designed and run.
-It follows the current checkout; consult the [changelog](../CHANGELOG.md) for the release that
-introduced a behavior. An `Unreleased` entry is not yet part of a published release.
+Start with [everyday workflows](EXPERIENCE.md) or look up a [command](REFERENCE.md#commands-flags-and-environment).
+These pages describe the checkout. Check the [changelog](../CHANGELOG.md) before relying on
+an unreleased feature such as [`/handoff`](REFERENCE.md#handoff-to-a-fresh-session) in npm 2.0.0.
 
 ## Canonical docs
 
@@ -23,22 +23,26 @@ introduced a behavior. An `Unreleased` entry is not yet part of a published rele
 
 ## Quick map
 
-- **For users / operators:** start from [README](../README.md) and [EXPERIENCE.md](./EXPERIENCE.md); use `REFERENCE.md` for configuration and recipes.
+- **For users / operators:** start with the [README](../README.md) and [everyday workflows](EXPERIENCE.md).
+  [Choose how to continue](EXPERIENCE.md#choose-how-to-continue) or [review a handoff](REFERENCE.md#handoff-to-a-fresh-session).
 - **For contributors:** begin at `ARCHITECTURE.md`, then `REFERENCE.md` for runtime surfaces and `STRATEGIES.md` for implementation details.
 - **For telemetry producers or consumers:** start with `TELEMETRY.md` and its conformance corpus.
 
 ## Development records (checkout only, not in the npm package)
 
 - [Persona Evals](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md): the paired, recovery,
-  reviewer and second-review instruments, and the closed pilots with their decisions and figures.
-  The offline run does not measure model quality.
+  project workflow and reviewer checks. [Post-release comparisons](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#post-release-comparisons)
+  report quality, time and catalog cost per accepted result, including where plain Pi won. Run `npm run evals -- --workflows`
+  for scripted project pairs, or `npm run evals -- --challenges` for multi-source and
+  skill-choice cases. Offline checks do not measure model quality.
 - [Roadmap](https://github.com/AeonDave/pi-persona/blob/main/ROADMAP.md): release checks and criteria for reopening development.
 - After Pi compacts, Persona restores worker status and pending question IDs for the supervisor.
   Proactive idle compaction is disabled on the current host
   ([gate and reopening checks](ARCHITECTURE.md#supervisor-continuity-and-the-idle-compaction-gate),
   [user view](EXPERIENCE.md#idle-compaction-availability)).
-- Dated audits and run receipts are not kept as files: git history holds them, the decision and its
-  figures live in `EVALS.md` and the behavior in the canonical docs.
+- Keep methods, versions, failures, results and limits in `EVALS.md`. Selected study data
+  under `scripts/lib/` have offline accounting checks. Temporary environments and raw
+  development logs are not part of the checkout or the npm package.
 
 ## Documentation maintenance notes
 

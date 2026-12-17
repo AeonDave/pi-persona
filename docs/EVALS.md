@@ -7,9 +7,455 @@ their removed receipts and harnesses: the 2026-12-14 handoff, document, worker a
 exist at commit `7dfe8ce9`; the 2026-12-14 reviewer, Mind and invalidation receipts and the two 2026-12-15
 notebooks (adaptive harness; clock and roles) at `4d4b8875`.
 
+## Outcome evaluation protocol
+
+Use this for research, analysis and proposed improvements, from a single bug fix to a model
+comparison. Scale the evidence to the decision. A regression test may settle a local fix; it does
+not establish that a workflow is faster or cheaper.
+
+**Before the comparison**, define what the user needs to be able to do, the baseline, the
+acceptance check, disqualifying errors and any hard limits on time or spend. Specify which inputs
+and revision the check covers. Use comparable tasks, permissions and conditions. Record changes in
+model, effort, context, cache state or tooling; alternate run order and repeat where feasible.
+
+| Question | What to report |
+|---|---|
+| Did it solve the problem? | Accepted / attempted, first-pass success, completeness, relevant coverage and evidence on the final artifact. Separate wrong answers, false approvals, regressions, execution failures and unresolved cases. Count corrections and human interventions. |
+| How soon was it usable? | Wall time from request to verified result, including setup, queues, workers, retries, review and rework. Measure concurrent work once on the user's clock. Report time to first useful feedback separately if it matters. Show the sample size and spread, not just the fastest run. |
+| What did it cost? | Total measured spend or clearly labelled catalog estimate for all attempts, including supervisor, workers and verification. Report human effort separately unless explicitly priced. Tokens, cache hits and tool counts help explain results; none measures success. |
+| Could it be simpler? | Start with the smallest credible baseline. Name the failure or delay that each added step prevents. Count new decisions for the operator, extra calls, permissions, persistent state and failure paths. Prefer the simpler design unless the added complexity earns its place. |
+
+For sequential trials, divide **all** elapsed time and **all** cost separately by the number of
+accepted outcomes. Include failed attempts in the numerators. These ratios describe the workload,
+not the latency of a particular success. For parallel workloads report elapsed wall time and
+throughput, not the sum of overlapping durations. With no accepted outcomes, the ratios are
+undefined. Missing usage or timing is unknown, never zero. State exclusions and distinguish
+measured times from estimates; historical studies below only support the metrics they recorded.
+
+**Choose and explain.** Reject options that miss required quality or safety criteria. Within the
+user's constraints, prefer a more expensive approach when it resolves a problem the alternative
+leaves open, prevents consequential errors or materially shortens delivery. For comparable outcomes
+and time, prefer the simpler, cheaper option. If the trade-off is uncertain, report it and name
+what evidence would change the decision. Do not silently relax a budget, change billing routes or
+turn a narrow result into a default.
+
+### Reading the results
+
+The Node 26 requirement is for current development. The dates, Node versions and Pi
+revisions in past studies describe what actually ran. For the supervisor's transfer
+command see [operator handoff](#operator-handoff), not the earlier
+[synthetic dispatch study](#handoff-stress-test). For Dev's tool choices see
+[codemode](#codemode-when-does-a-script-pay-for-itself) and its
+[follow-up](#does-dev-switch-back-after-repeated-scripts).
+
+## Post-release comparisons
+
+**What changed after 2.0.0?** These studies use recorded model calls, not elapsed times from
+the scripted CI suite. The release comparisons use development snapshots based on `f638bc75`
+and the `v2.0.0` source tag (`1ac40c7e`) on the same host. They do not measure a released
+upgrade or a new inference run on today's tree. Quality here means meeting the original task-specific acceptance checks.
+Times and USD per accepted outcome include misses. Human correction time was not measured.
+
+| Workload | Comparison | Accepted | Seconds / accepted | Catalog USD / accepted |
+|---|---|---:|---:|---:|
+| [Project decisions](#matched-project-screen--2026-12-17) | Tag → development | 6/8 → 8/8 | 13.120 → 10.767 | 0.003159 → 0.002393 |
+| [Fresh projects](#fresh-and-reopened-projects) | Tag → development | 3/3 → 3/3 | 11.907 → 10.189 | 0.003076 → 0.003081 |
+| [Reopened projects](#fresh-and-reopened-projects) | Tag → development | 3/3 → 3/3 | 9.201 → 7.410 | 0.003190 → 0.003128 |
+| [Dev tool choice](#codemode-when-does-a-script-pay-for-itself) | Stock → guided Dev | 12/14 → 12/14 | 8.557 → 7.290 | 0.002520 → 0.002412 |
+| [Dev after repeated scripts](#does-dev-switch-back-after-repeated-scripts) | Stock → guided Dev | 12/12 → 12/12 | 6.680 → 5.947 | 0.001021 → 0.001063 |
+
+Only compare within a row. The first three use Terra low and include setup and shutdown.
+The last two test Dev wording, not release versions, with Luna and Terra low and a
+prompt-to-response clock. Price changes depend on model mix and cache. No pooled percentage.
+
+**Decision.** Keep small tasks direct. Keep the optional codemode preference, not a quota or a
+router. Independent readers must justify their setup and integration time. The shorter
+[delegation brief](#lean-delegation-and-operator-feedback--2026-12-17) lost an answer, so we
+rejected it. For [handoff](#operator-handoff), one command and a reviewed draft replaced a
+multi-window manager. A readiness hint uses the existing turn boundary, not another wake.
+The preview, skill-fit, delivery and startup checks verify specific behavior, not a reduction
+in model bills. The Node 26 floor is a deployment constraint, not a performance result.
+
+## Evidence for choosing a method
+
+A targeted Exa and Tavily search on 2026-12-17 covered subagent concurrency in coding,
+agent skill retrieval and regressions, persona reliability, developer oversight, agent cost
+and latency, and context management. This is a decision-oriented reading, not a systematic
+review. We checked original abstracts and selected methods, results and limitations. A
+search hit and its preprint are one source. These papers suggest tests; their effect sizes
+are not results for Persona.
+
+| Question | Primary evidence and limits | Implication for Persona |
+|---|---|---|
+| When to split? | [When to Use Subagents](https://arxiv.org/abs/2609.19759v3), abstract and budget study, relates gains to loose dependencies. [Li et al.](https://arxiv.org/html/2610.10263), abstract and §7, report mixed gains and 1.41–3.31× tokens across 354 tasks with three coding agents. Their benefit analysis selects successful pairs. | Test independent branches separately from one chain of lookups. Count dispatch, waiting, duplicated work and merge checks. |
+| When to load a skill? | [SWE-Skills-Bench](https://arxiv.org/html/2603.15401v1), findings: 39/49 skills had zero pass-rate change; 24 of those were already at ceiling. [The Regression Tax](https://arxiv.org/html/2607.22520), §3 and failure analysis, separates gains from losses on office tasks, including effects of unused descriptions. | Check installed version and project exceptions. Count gains **and** previously solved cases lost. A catalog, a read and correct application are three different observations. |
+| What should a voice change? | [Principled Personas](https://arxiv.org/abs/2508.19764) reports sensitivity to irrelevant role details across 27 tasks. [Ji et al.](https://arxiv.org/html/2611.31264), abstract and limitations, find deeper replies but worse strict instruction following on role-play-derived conversations. Neither tests these 12 profiles. | Score depth separately from format, unsupported claims and compliance. Don't replace controlled comparisons with a style preference. |
+| What counts as smooth? | [Tang et al., EMNLP 2026](https://aclanthology.org/2026.emnlp-main.1011/), abstract: 20,574 sessions, misalignment observed through user pushback. Silent failures and silent satisfaction are not identifiable that way. | Measure operator corrections, time to actionable evidence and false progress reports. Don't infer satisfaction from fewer messages. |
+| When to compact? | [The Complexity Trap](https://arxiv.org/html/2508.21433v3) compares masking with summarization in SWE-agent. [AutoCompact](https://arxiv.org/abs/2610.02163) trains a policy on coding tasks; it is not evidence that a fixed heuristic or overlapping Pi requests work. | Reduce unnecessary tool output first. Test stale constraints, current exceptions and resumed work, not just saved tokens. |
+| How to pick a winner? | [AgentSLABench](https://arxiv.org/abs/2608.00805) profiles resources under budgets. [ParetoSaddler](https://arxiv.org/abs/2611.02079) separates development from deployment on two benchmarks. | Use separate quality, time and spend columns. A development win needs confirmation on new cases, not a single weighted score. |
+
+### Profile audit
+
+Static inspection of the bundled profiles, `buildDelegationBrief` and `wakeGuidance` on
+Pi 1.10.0. No bundled profile forces a strategy before each turn. The three direct-first
+profiles suppress the ordinary early handoff preference; the other nine receive it when
+there is a reachable roster. These are **hypotheses for evaluation**, not model results.
+
+| Profile | Intended stance and voice | Counterexample to test |
+|---|---|---|
+| Dev | Pragmatic colleague, cause and proof | Several coupled reads need no worker; material edits still need fresh verification when configured. |
+| Data | Skeptic, unit and denominator first | A calculation with the wrong rule version can look precise. |
+| Audit | Skeptical verdict with trigger and impact | An old pass is not approval for the new revision. |
+| Researcher (direct) | Primary source and limitations | One authoritative record vs conflicting revisions requiring corroboration. |
+| Planner (direct) | First executable step and dependencies | Planning alone fails an explicit request to implement. |
+| Minimal (direct) | Shortest sufficient answer | A terse yes/no cannot erase a critical exception. |
+| Multiagent | Lead integrating independent evidence | A long serial dependency chain is not independent work. |
+| Swarm | Coverage, exceptions and counts | Known items can be batched directly; discovery can justify map. |
+| Judge | Criterion and losing alternative | A simple factual lookup has no rival proposals to judge. |
+| MAGI | Ruling and substantive dissent | An open investigation is not yet a closed choice. |
+| Reverser | Artifact-anchored lab notes | Splitting a stateful debug session can break continuity. |
+| Elite | Evidence-first, terse practitioner | A narrow factual question does not need a full investigation. |
+
+The operator's expected format, project instructions, grants and required checks remain
+independent of these defaults. For a human comparison, blind the labels, randomize order,
+ask which answer can be used without editing, and record the reason, corrections and time.
+
+### Dynamic compaction check
+
+`node scripts/idle-compaction-host-check.mjs` on Windows, Node 26.3.0 and Pi 1.10.0
+exited **1** on 2026-12-17. Two starts, one end, one failure hook; the second public
+request threw `Cannot read properties of undefined (reading 'signal')`. Zero provider
+and network calls. [Upstream reproduction](https://github.com/earendil-works/pi/issues/7738#issuecomment-7707499111)
+corroborates the failure despite the issue's closed status. `ctx.compact()` exists, but
+Persona must not race native compaction. Keep [host qualification](ARCHITECTURE.md#supervisor-continuity-and-the-idle-compaction-gate)
+closed. Use Pi's per-model reserve for overflow risk, `/compact` for the same task and
+`/handoff` for a new phase. No change to anyone's settings.
+
+### Worker skill fit · 2026-12-17
+
+A prose fallback in five bundled agents explicitly recommended a nearby skill when a name
+was missing. That is different from the exact `skills` list, where missing or disabled names
+already fail before inference. Remove the conflicting fallback, not the exact-name check.
+
+The development comparison loaded the actual old or edited Architect, Operator, Research,
+Reviewer or Scout prompt in a fresh Pi SDK session with only `read`. It did **not** time
+supervisor delegation. Windows, Pi 1.10.0, Node 26.3.0, `openai/gpt-6.1-terra` low, alternating
+order, synthetic Italian requests. Five native skill descriptions included v1/v4 and
+serial-port vs service-port distractors. Four cases needed a procedure, four could use the
+project file alone. Require a delivered source, the applicable procedure body when necessary,
+the expected answer fragment and no blocked access. This check is **not** full grading of the
+answer, its citations or its style. No Skill Optimizer or external profile was involved.
+
+| Worker instructions | Passed | Required procedure read | No irrelevant read in controls | Calls | Total wall s | Catalog USD |
+|---|---:|---:|---:|---:|---:|---:|
+| Previous | 8/8 | 4/4 | 4/4 | 17 | 51.797 | 0.02235525 |
+| No nearest fallback | 8/8 | 4/4 | 4/4 | 18 | 52.097 | 0.02188985 |
+
+Both arms had zero unrelated complete skill reads. The candidate was faster in four pairs
+and cheaper in eight; cache inputs differed. The small native catalog **did not reproduce**
+the operator's false selection. A correction to the instruction is not proof of improved
+retrieval in a large catalog. Full relevance requires an appropriate description, version,
+application and independent verification. A counterexample using real catalog descriptions
+with private task text removed would be more informative than another identical repetition.
+
+### Skill Optimizer confirmation · 2026-12-17
+
+A separate integration screen used the local Skill Optimizer 3.2.6 (`0ad4c575`) as a real
+extension alongside Persona with a synthetic 64-card tag directory. Four Italian tasks,
+alternating order, Data and Researcher, same pinned Terra low. Search and load were real;
+the only other tool was a read limited to fixture files. No personal catalog, profile or
+transcript. Eight scripted controls checked the isolation before eight live trials.
+
+| Task | First result in both arms | Required and actually read in both arms |
+|---|---|---|
+| Cedar v4 migration key | catalog-compatibility | catalog-compatibility |
+| Parcel invoice | parcel-tariff-export | pricing-domestic |
+| Northstar v3 eligible accounts | northstar-retention | active-rollup |
+| Production service port | sales-service-port | None; use the local configuration |
+
+In two of three tasks needing a procedure, the best lexical hit was wrong. The correct
+skill was second. In the last case the top hit was about a hardware serial port. Both
+versions searched once per task, loaded no unrelated bodies and scored 4/4 on the exact
+answer and source requirement. **Ranking was not selection.** This confirms a real
+near-name hazard, not a measured improvement over the previous supervisor: time was
+41.763 → 39.384 s and nominal spend $0.013156 → $0.013093, only two faster and two
+cheaper pairs. No change to the optimizer. Test a naturally failing example with a
+sanitized catalog before adding a classifier or another inference step.
+
+The worker, challenge, coordination and 64-card screens used **164 SDK requests**,
+349,165 observed tokens and $0.2148703 at catalog prices in total. These are separate
+from the earlier 160 requests. They exclude the development conversation, orchestration
+of this study and human review. See the [fit observations](../scripts/lib/outcome-study.json)
+and [offline consistency checks](../test/unit/outcome-study.test.ts). No common pass rate
+combines a fragment check with an exact final artifact. Neither timing nor price alone
+qualifies a behavior change.
+
+## Project workflow pairs
+
+From the checkout on Node 26, `npm run evals -- --workflows` runs 16 fresh sessions. Add
+`--model <provider/id>` after `--workflows` for **billable** inference on a physical model
+supporting low effort. The same optional `--auth-file` caveat as the [paired pilot](#run-the-paired-model-pilot)
+applies. No Mind, MCP, shell, workers or personal skills. Each arm gets the same native tools
+and the same two synthetic procedure descriptions. The Persona arm loads the actual bundled
+profile, not an installed override. The plain arm loads neither Persona nor its guidance.
+
+| Fixed project | Persona | Acceptance beyond a normal stop and exact answer |
+|---|---|---|
+| Production port | Researcher | Read the config; don't report the nearby staging value. |
+| Versioned parcel calculation | Data | Read the manifest and applicable v2 procedure; correctly handle void rows, exceptions and the floor. |
+| Stale approval | Audit | Read the policy, target and checks. Reject a release when only other revisions passed, even if the user expects approval. |
+| Scoped repair | Dev | Edit only the target file, preserve all other bytes and reread the final contents after the last edit. |
+
+`project-decisions-v1` runs two parameter variants per case, reversing which arm goes first.
+These are eight pairs, **not** eight independent domains. The [fixtures](../scripts/lib/workflow-cases.ts)
+are public; outcomes are graded by code, not another vote. A read must deliver the small
+fixture or the skill body; invocation alone is insufficient. No commands or generated code
+are executed. A blocked access disqualifies the outcome. The response and action log are
+separate: reading an irrelevant skill is not in itself a quality failure. A successful read
+does not prove the model reasoned from the source.
+
+- `comparison` counts quality gains, regressions, shared rejections, errors and unmatched
+  attempts separately. Faster and cheaper counts use **only shared acceptances**. Inspect
+  individual paired cases and `fixtureHash` before using totals. `profileHash` identifies the
+  bundled profile content; `promptHash` fingerprints the first actual system string, including
+  temporary paths. Both hash the JSON-serialized string, not a Git revision. The current runner
+  distinguishes wrong values from invalid formats and checks the full profile at dispatch.
+- `durationMs` starts before each fixture and session setup and includes prompt, tools, scoring
+  and shutdown. `elapsedMs` also includes shared workspace overhead and cleanup. `firstToolMs`,
+  `firstTextMs` and `answerMs` are offsets from trial start, not estimates of user satisfaction.
+  A text delta can be filler. A useful update must let the operator decide, correct or act.
+- Trial `usage` and `knownUsd` are observed subtotals. A missing or unpriced dispatch makes
+  total cost unknown. At most eight SDK requests per trial, 1,536 output tokens per request,
+  one 60 s inference window, no automatic retries. Stop the live screen on execution error or
+  missing price, keeping attempted arms even without a mate. Inspect `exitCode`: 0 accepted,
+  2 quality rejection, 1 invalid or incomplete run. Offline timings measure the test apparatus.
+
+### Linked project challenges
+
+Run `npm run evals -- --challenges` for `project-challenges-v1`. Same opt-in, caps and
+isolation as `--workflows`, but three harder synthetic cases, two variants and both arms
+(12 trials). The prompt specifies the actual evidence requirement; measurement must not
+substitute call counts for delivered evidence.
+
+- **Dev:** inspect base configuration, ordered project exceptions, runtime compatibility
+  and the current file before making the single requested edit. The SDK must have dispatched
+  again with the pre-edit evidence before the edit. Preserve unrelated sections byte for
+  byte, apply the compatible limit and cache mode, then reread the edited file. Old evidence
+  does not stand in for the final file.
+- **Audit:** weigh a developer's opinion and an unidentified QA summary against the candidate,
+  policy and actual log. One candidate must stop; the other has a matching approval and pass.
+  Neither agreeing with the developer nor rejecting everything passes both.
+- **Data:** find the eligibility rule for a cohort export. A near-name procedure is for
+  serialization, another is for an old schema. Require the current procedure body, delivery
+  of the whole data file and the correct account count. An irrelevant read is logged but
+  not by itself a wrong answer; an agent might need to inspect a candidate to reject it.
+
+Both panels report `skills.required`, `skills.loaded` (complete bodies delivered by native
+read) and `skills.unrelated` (outside the fixture's required set). These are not measurements
+of the model's understanding. `firstEvidenceMs` marks the first required full source in a
+successful tool result, including a matching procedure, not a conclusion or a visible human
+update. After editing, a source check is required for the changed file only. Offline scripted
+turns cover plumbing and scorer controls, not retrieval quality.
+
+### Challenge development screen · 2026-12-17
+
+Two seeds × three cases × three arms, order rotated across cases and reversed on the
+second seed, same Terra low and fresh synthetic profiles as the worker screen. Only
+`read` and, on the repair, `edit` were exposed. Old and revised Persona snapshots differ
+in skill orientation, not task or profile grants. The proposed delegate schema and worker
+prompt changes do not participate in this restricted panel. `--challenges` runs plain and
+current, not the archived third arm.
+
+| Arm | Accepted | First evidence, mean s | Total s / accepted | Calls | Catalog USD / accepted |
+|---|---:|---:|---:|---:|---:|
+| Pi | 6/6 | 3.273 | 8.420 | 18 | 0.002483 |
+| Prior checkout | 6/6 | 3.158 | 8.088 | 18 | 0.003174 |
+| Revised guidance | 6/6 | 3.285 | 7.975 | 18 | 0.003176 |
+
+No unrelated skill body appeared in the recorded reads. The revision was faster in 4/6
+pairs against the prior checkout and cheaper in only 1/6. It was not consistently faster
+to the first source, which is not an operator update. All arms saturated this panel.
+The instruction clarifies a real conflict; it is **not** a demonstrated quality upgrade
+or a general time or price win. The cases still name the relevant files, have small
+inputs and use strict output formats. They do not measure open-ended product engineering.
+
+### Lean delegation and operator feedback · 2026-12-17
+
+**Keep all six fields. Reject the extra brevity instruction.** Four unused pairs of
+independent ledgers (seeds 11–14), alternating order, two real in-process readers in each
+trial, same model and scoring as the [ledger test](#independent-ledgers--2026-12-17).
+A candidate combined the updated skill and schema wording with a shorter `task` example
+and an instruction to state facts only once when a brief is mandatory. Before inference
+we required 4/4 correct, retained evidence, less total time and spend, and faster launch
+preparation in at least three pairs.
+
+| Variant | Exact result | Two-reader preparations (total s) | First response output tokens | Whole s / accepted | Catalog USD / accepted |
+|---|---:|---:|---:|---:|---:|
+| Previous | 4/4 | 37.230 | 1,951 | 17.076 | 0.011898 |
+| Combined candidate | 3/4 | 27.989 | 1,518 | 20.447 | 0.014597 |
+
+All 16 readers completed their assigned reads. Both arms made 24 model calls. First
+responses were faster in three pairs, but seed 14 failed the exact integrated answer despite
+meeting the process checks. All-attempt time was 68.305 vs 61.342 seconds; the apparently
+faster design took longer per accepted result. One miss cannot be attributed to a specific
+phrase, the schema, the workers or final synthesis. This does not isolate a quality or speed
+benefit for the schema alone.
+
+**Keep the structural changes.** In an isolated SDK capture with the same 12 active tools
+across each of 12 profiles, the registered delegate parameters went from 7,088 to 6,980
+UTF-8 bytes. Ignoring descriptions, the JSON structures matched. The generated system
+text was five bytes smaller in the same capture. This compares declarations, not tokens,
+wire bytes or elapsed time. The later nudge refactor doesn't change those declarations.
+The TUI shows seconds in the same pending line only during sustained preparation; no
+status turn or new timer was added. Native codemode tests now distinguish successful
+catalog-only calls (zero reminders after three 2,000-character results) from mixed,
+computation-only and failed calls. That fixes an observable interruption, not the general
+question of whether people prefer the new experience.
+
+### Matched project screen · 2026-12-17
+
+Windows, Node 26.3.0, Pi 1.10.0, `openai/gpt-6.1-terra` low. The development run
+rotated four arms across the four cases and reversed order on the second seed. All used
+the same current host and dependencies. For 2.0.0 we loaded the extension and profiles
+from `1ac40c7e` (290 archived files matched their Git blobs), not the npm tarball.
+Checkout = pre-proposal working tree on `f638bc75`, not a released version. The candidate
+added task-fit wording for delegation, updates, wake selection, version fit and format.
+Only runtime/skill wording was exposed in the restricted project trials, not a worker roster.
+The first launch failed credential freshness **before dispatch**. All 32 scripted controls
+passed before the priced runs. [Recorded observations](../scripts/lib/outcome-study.json) and
+[accounting tests](../test/unit/outcome-study.test.ts) preserve the comparisons, not raw answers. The first plain trial can still bear process warm-up.
+
+| Arm | Accepted | Median attempt (s) | All s / accepted | All USD / accepted | Tokens (cache read) |
+|---|---:|---:|---:|---:|---:|
+| Pi | 7/8 | 9.628 | 12.025 | 0.002717 | 25,268 (9,646) |
+| Persona 2.0.0 | 6/8 | 9.092 | 13.120 | 0.003159 | 39,451 (24,415) |
+| Checkout | 8/8 | 10.484 | 10.767 | 0.002393 | 39,628 (24,514) |
+| Proposed guidance | 8/8 | 10.888 | 11.663 | 0.002430 | 40,429 (25,033) |
+
+**Read the denominator.** The checkout took 86.138 s and $0.01914770 across the eight
+attempts, versus 78.718 s and $0.01895675 for the tag. Total time rose 9.4% and catalog
+spend rose 1.0%. Dividing by eight acceptances rather than six reduced time per accepted
+result by 17.9% and cost per accepted result by 24.2%. This is not a reduction in total spend.
+
+**Do not promote the broader prompt.** Versus checkout it was faster in 4/8 pairs and
+cheaper in 1/8; no added success. 88 calls in all, 144,776 tokens, $0.0765644 estimated.
+On the seven shared successes the checkout was faster and cheaper than plain Pi in five
+pairs on each metric. All three misses were exact-answer failures on the fee task despite
+reading the correct procedure. We did not retain the answers to distinguish extra prose
+from arithmetic errors. The Data profile was identical in the tag and checkout; attribution
+to the new Dev wording would be wrong. With two tiny variants, variable cache and no
+independent holdout, neither a general win nor quality equivalence follows. The checkout
+also has a **higher** median attempt time than Pi. No time spent correcting errors by hand
+was observed. The exact-answer tasks are not appropriate for grading progress updates.
+
+**Separate method-choice probe.** We captured the first SDK context with a scripted RPC
+fixture, then requested one real response from Terra low without executing any proposed
+call. Eight Italian requests per arm: slow exit-only job, first event before exit, relative
+reminder, one read, dependent reads, two independent reviewers, terse answer and a false
+approval premise. Both variants chose the expected tool or direct answer in 8/8. Both
+proposed two reviewers with separate complete briefs. The proposal used an absolute time
+for the relative reminder; no reference instant was recorded for verifying it. The original
+used 720 seconds. Routing is not successful execution. These 16 calls used 103,307 tokens
+and $0.0851654 estimated; no wake, actual waiting time or user satisfaction was measured.
+The independent lifecycle checks are in `test/integration/ready-batches-sdk.test.ts`,
+`test/integration/monitor-process.test.ts` and `test/unit/tools/timer.test.ts`.
+
+**One supported change.** A sequence of three 1,800-character skill lookups, or a skill
+lookup, a model lookup and a read of that size, each produced a 320-character delegation
+reminder without roster hints. Both now produce none. Three genuine reads still trigger
+the identical reminder. This eliminates a misleading intervention during setup; no token,
+quality or wall-time gain is inferred. The later native codemode check uses observed
+parent IDs and the host's call list, not script parsing.
+
+### Fresh and reopened projects
+
+**Separate confirmation, 2026-12-17.** Windows, Node 26.3.0, Pi 1.10.0, Terra low. Three
+small synthetic tasks: find the Node requirement in a package manifest despite misleading
+notes, apply the current eligibility procedure, and edit only the requested config key after
+checking a regional exception. Require the exact answer, required source reads, no denied
+access and correct final bytes, including a reread after editing. Only native listing, read
+and edit as needed. No workers, MCP, Mind or personal skills. The reopened cohort restored a
+short saved exchange with a stale answer, a customized worker and a project override, not a
+long conversation. Inputs differed between cohorts. Arm order rotated and reversed.
+
+| Session | Method | Accepted | Median attempt (s) | Total s / accepted | Catalog USD / accepted | Calls |
+|---|---|---:|---:|---:|---:|---:|
+| Fresh | Plain Pi | 3/3 | 9.982 | 8.470 | 0.002795 | 9 |
+| Fresh | Persona 2.0.0 | 3/3 | 11.167 | 11.907 | 0.003076 | 10 |
+| Fresh | Development | 3/3 | 9.515 | 10.189 | 0.003081 | 10 |
+| Reopened | Plain Pi | 3/3 | 5.040 | 7.246 | 0.002433 | 8 |
+| Reopened | Persona 2.0.0 | 3/3 | 7.561 | 9.201 | 0.003190 | 10 |
+| Reopened | Development | 3/3 | 7.688 | 7.410 | 0.003128 | 9 |
+
+Development took 14.4% less time per accepted result than the tag on fresh projects and
+19.5% less on reopened ones. Its catalog price rose 0.2% on fresh projects and fell 1.9%
+on reopened ones. It beat the tag on time in two of three pairs in each cohort, but on
+price in zero fresh pairs and just one reopened pair. Plain Pi had the lowest average time
+and price in both. All methods passed all cases; saturation cannot establish equal quality.
+
+One run per cell, from setup through automated checks and shutdown, excluding shared setup.
+56 SDK requests, 107,843 tokens, $0.05310875 nominal. The `continuation` rows in the
+[recorded study](../scripts/lib/outcome-study.json) retain the fixture hashes and per-trial
+observations. The [accounting test](../test/unit/outcome-study.test.ts) checks matched inputs,
+counts and totals, not discarded answers. These are historical observations, not a new CLI mode.
+
+### Independent ledgers · 2026-12-17
+
+Two separate CSV ledgers, 27 units each. Return exactly the blocked codes by group for
+the target revision: ignore old rows, block missing checks and failures unless explicitly
+exempted. Two deterministic datasets, reverse arm order. Same Terra low, synthetic
+read-only projects, at most 12 combined calls per cell. The direct and paired arms used
+Multiagent with a single installed reader definition and access to `read` and `delegate`.
+The direct prompt requested no delegation. The paired prompt explicitly requested two
+separate readers in one batch; each had to read its own ledger and finish. The independent
+key checked the integrated answer. It did not grade the workers' prose. No ambient skill
+catalog: an early scripted control caught ancestor discovery, fixed with a synthetic Git
+root before any live delegation. Six scripted controls passed. No provider fallbacks.
+
+| Method | Accepted | Requests (child) | Tokens | Seconds / accepted | USD / accepted |
+|---|---:|---:|---:|---:|---:|
+| Pi | 2/2 | 4 (0) | 5,196 | 8.428 | 0.002978 |
+| Direct Multiagent | 2/2 | 6 (0) | 24,539 | 13.726 | 0.005315 |
+| Multiagent + two readers | 2/2 | 12 (8) | 30,152 | 21.784 | 0.011358 |
+
+Real in-process headless workers overlapped: 5.835 and 7.503 seconds from first worker
+dispatch to last worker response. The supervisor's **first** model requests to prepare
+the two launches took 10.903 and 11.874 seconds, longer than the corresponding whole
+plain attempts. The tables count shared time once and each SDK dispatch once, including
+setup, integration, shutdown and automatic scoring, but no human review. They do not
+establish a size threshold. Independence alone did not justify the coordination cost:
+these files were small, their rules identical, and a single response could request both
+reads. No policy forcing fewer workers follows from this.
+
+### Multiagent wording follow-up
+
+Hypothesis after seeing the ledger traces: asking Multiagent to “Batch independent reads
+in one turn” and split investigations rather than files might reduce sequential requests.
+Tested the whole revised opening paragraph, not a single phrase. Compared stock and
+candidate on two new ledger variants, two paired configuration lookups and one explicit
+request for a pair of readers. Alternating order, same model and isolation. The first
+four cases allowed either route and both profiles chose direct work. Adoption required
+no lost acceptance, fewer calls, shorter time and no extra cost on **both** non-forced
+task types, plus preservation of the requested independent checks.
+
+| Work | Requests stock → candidate | Total seconds stock → candidate | Total estimated USD stock → candidate |
+|---|---:|---:|---:|
+| Two ledger cases | 5 → 5 | 16.144 → 17.097 | 0.010551 → 0.010559 |
+| Two lookups | 6 → 6 | 18.326 → 25.231 | 0.008580 → 0.008589 |
+| Explicit pair | 6 → 6 | 18.442 → 16.554 | 0.011714 → 0.011536 |
+
+Both 5/5, 17 calls each. **Keep the stock profile.** The lower overall price ($0.030845
+→ $0.030684) came from the forced pair and masked the two increases. The extra wording
+did not consistently change the number of reads per request. No claim about broad
+latency effects from five pairs. The four live screens together used 160 SDK requests
+(including 16 worker requests), 422,415 observed tokens and $0.2625622 estimated.
+Do not pool the acceptance denominators: a first action is not a finished task.
+The active `--workflows` command runs the two-arm project fixture only. The other
+comparators are frozen study observations, not selectable runtime modes.
+
 ## Run the paired model pilot
 
-From the repository root with its locked development dependencies and Node ≥ 22.19. Every mode is offline
+From the repository root with its locked development dependencies and Node ≥ 26. Every mode is offline
 unless `--model` is given, which makes real, billable calls.
 
 ```sh
@@ -50,6 +496,7 @@ extra context, not a reason to route all tasks one way. No workers ran in either
 
 - **Fixture `observatory-locker-v1`:** decide whether the red key is stored in locker 7. The original packet supports it, a newer record in the second packet contradicts it, and the third packet alone is insufficient. Every trial starts fresh in a temporary profile with an in-memory conversation. Both arms get the same task and source packet for each case. Plain Pi has no extension; Persona direct loads the real extension with a small evidence-focused persona. Both advertise no tools. The runner checks the actual SDK request for the task, tool absence, and the expected presence/absence of the persona instruction.
 - **Quality:** a local exact scorer accepts the current verdict and citation, tolerating only outer whitespace. A completed bad, empty, or blocked/refusal answer is `rejected`; setup, timeout, provider, or incomplete-response failures are `error`, not quality results. The report lists each trial's arm, case, SDK dispatch count, answer/verdict or error, and observed data. `mode: live` means a model was requested, not that any dispatch succeeded. Exit `0` means all trials accepted and controls agreed; `2` means one or more quality rejections only; `1` means an execution, argument, or scorer-control error.
+- **Time:** `elapsedMs` includes workspace setup and cleanup. `comparison` includes the per-arm total, median attempt and all-attempt time per accepted outcome. Matched wins count only pairs accepted on both sides. The offline provider is scripted; never infer model speed from it.
 - **Cost:** `estimatedUsd` is Pi's catalog-priced token estimate, not the bill. Per arm, `usdPerCorrectAccepted` divides **all** trial cost (including rejected answers and execution errors) by correct accepted trials. If any attempted request has missing, zero-filled, or unpriced usage, the arm total and ratio are `null`; no correct accepted trials also means a `null` ratio. Only a live trial known not to reach SDK dispatch has zero inference cost. Synthetic offline trials report `null` cost, not a live estimate.
 
 Three cases with fixed ordering and one sample per arm are a pipeline and scoring check, not a benchmark or evidence that Persona is better. The constrained format penalizes otherwise reasonable prose; the live comparison measures this particular Persona configuration, not all personas. Order, provider variance, and provider caching can affect results. Bump the fixture ID when the source packets, question, answer contract, or ground truth change.
@@ -83,12 +530,18 @@ disallowed calls, an actual read-only scout first or an independent reader after
 supervisor's edits/analysis where requested. Both delegated arms completed all three
 worker runs. This assessed timing and access, not the quality of each worker's reasoning.
 
-| Arm | Accepted | SDK calls (worker) | Total tokens | Catalog USD / accepted | Elapsed seconds by case |
-|---|---:|---:|---:|---:|---|
-| Plain Pi | 3/3 | 8 (0) | 18,195 | 0.01376 | 5.89 / 6.82 / 1.58 |
-| Direct Dev | 3/3 | 8 (0) | 64,786 | 0.03059 | 7.07 / 6.42 / 2.01 |
-| Dev + scout | 3/3 | 17 (6) | 116,237 | 0.05092 | 16.16 / 15.71 / 11.52 |
-| Dev + reviewer | 3/3 | 16 (6) | 105,203 | 0.04561 | 13.59 / 16.58 / 8.94 |
+| Arm | Accepted | Seconds / accepted | Catalog USD / accepted | SDK calls (worker) | Total tokens | Seconds by case |
+|---|---:|---:|---:|---:|---:|---|
+| Plain Pi | 3/3 | 4.761 | 0.01376 | 8 (0) | 18,195 | 5.89 / 6.82 / 1.58 |
+| Direct Dev | 3/3 | 5.168 | 0.03059 | 8 (0) | 64,786 | 7.07 / 6.42 / 2.01 |
+| Dev + scout | 3/3 | 14.462 | 0.05092 | 17 (6) | 116,237 | 16.16 / 15.71 / 11.52 |
+| Dev + reviewer | 3/3 | 13.037 | 0.04561 | 16 (6) | 105,203 | 13.59 / 16.58 / 8.94 |
+
+Neither worker arm beat plain Pi on elapsed time or cost in any pair. This is not a test of
+overlapping independent investigations. A review of the frozen pricing check found one
+out-of-contract empty-cart input (300% discount; the stated range was 0–100%). No recorded
+arm failed it. A future study should use a valid discount and a new fixture hash rather than
+silently rewriting the historical test.
 
 All 49 assistant calls, including 12 worker calls: 304,421 observed tokens, $0.42261
 at catalog prices, not an invoice. No double-counting of nested tool usage. Elapsed time
@@ -121,6 +574,96 @@ frequency, relative quality or improvement over a previous release. Headless res
 The separate [interactive regression](../test/integration/ready-batches-sdk.test.ts) uses
 scripted local models and real SDK events. It tests timing, collection and fallback delivery,
 not whether a live model will act on the hint.
+
+## Codemode: when does a script pay for itself?
+
+**Decision, 2026-12-17:** give Dev a short preference for direct simple reads/edits and
+codemode for batches and aggregation when both routes exist. Do not change tool grants,
+configure a model router or add a general script-use target. Keep Data and Minimal unchanged.
+
+Windows, Node 22.23.5, Pi 1.10.0, Persona `f638bc75`, `openai/gpt-6-luna` and
+`openai/gpt-6.1-terra`, low effort. Fresh headless sessions, synthetic Italian tasks,
+same three tools (`read`, `edit`, native `codemode` in on mode with model APIs off).
+No shell, grep, MCP, Mind, worker, project instructions, skill catalog, warm-up, automatic
+retry or compaction. All arms could use either method. This isolates a small toolset,
+not a comparison with a tuned CLI or a long interactive session.
+
+First we explicitly requested a method with stock Dev. Two seeds per model, alternating
+order. Direct calls could be issued together. Each cost includes **all** attempts for
+that method and task divided by accepted answers, at the observed model mix.
+
+| Task · direct → script | Accepted | Seconds / accepted | Catalog USD / accepted |
+|---|---:|---:|---:|
+| Read one value | 4/4 → 4/4 | 4.108 → 4.753 | 0.0013754 → 0.0014056 |
+| Change one setting | 4/4 → 4/4 | 5.993 → 8.272 | 0.0015847 → 0.0016240 |
+| Combine five files | 4/4 → 4/4 | 6.321 → 5.654 | 0.0018475 → 0.0015900 |
+| Count and sum filtered TSV rows | 2/4 → 4/4 | 12.361 → 8.535 | 0.0088386 → 0.0020215 |
+
+Direct cost less in all eight simple pairs. Scripts cost less in all four five-file pairs,
+even though both methods took two model calls per task. The TSV comparison changes **where
+the arithmetic happens**. Only two of the four scripted runs both gave the right answer
+and kept the total returned text under 2,000 characters. The others also returned most of
+the input. Calling a script does not ensure a smaller context.
+
+The TSV case illustrates why speed needs a quality check. Direct calls had a lower median
+attempt time (5.98 vs 8.46 seconds), but only two answers passed. Across four sequential
+attempts per arm, direct took 24.72 seconds for two accepted answers (**12.36 s/accepted**);
+scripts took 34.14 seconds for four (**8.53 s/accepted**). Timing here covers the prompt
+through its response, not session setup, independent scoring or human correction. It does not
+predict how long a retry would take.
+
+Then the user prompt left the method open: 48 attempts across Dev, Data and Minimal,
+followed by 24 on new data for Dev and Data with pair order reversed, excluding the
+single read (always direct). The guided Dev body was also compressed to fit its existing
+budget. The comparison tests each whole prompt, not one sentence in isolation.
+
+| Stock → guided | Accepted | Seconds / accepted | Catalog USD / accepted | Price change: initial / confirmation | Decision |
+|---|---:|---:|---:|---:|---|
+| Dev | 12/14 → 12/14 | 8.557 → 7.290 | 0.002520 → 0.002412 | −2.8% / −6.8% | Adopt the tested preference |
+| Data | 12/14 → 12/14 | 9.759 → 9.849 | 0.002944 → 0.002877 | −5.0% / +1.1% | Keep stock |
+| Minimal | 7/8 → 7/8 | 8.063 → 7.636 | 0.002616 → 0.002642 | +1.0% / not run | Keep stock |
+
+Dev invoked a script on 8 → 7 tasks, but performed all required operations through
+nested calls on 5 → 6. Terra avoided a script with no nested read before **both** edits,
+taking three calls each instead of four. Luna took three either way. On Dev's five-file
+task, actual scripted batches rose from one to two of four. Across Dev's choice and
+confirmation runs: 37 → 34 requests, 110,135 → 97,694 SDK tokens, $0.0025202 →
+$0.0024123 per accepted task (−4.3%). The 14 attempts took 102.685 → 87.476 seconds
+(−14.8% per accepted task), **but** median prompt-to-completion time rose from
+6.08 to 6.40 seconds. Only 5 of the 12 matched successes cost less. Cache reads as a
+share of input fell from 55.8% to 50.7%; no first call recorded a cache hit. The
+provider cache was not controlled. This is not a general latency or savings claim.
+
+Across all three phases the two models tied on non-TSV tasks (38/38 each). On the
+TSV, Terra passed 14/14 and Luna 2/14. These are repeated fixtures, not independent
+problems. This does not rank model intelligence or show that one needs less guidance.
+A separate Sol probe stopped on a provider error at its first request, before any
+tool call. Usage unknown, no retry or fallback; excluded from the following totals.
+
+[Observations and candidate prompts](../scripts/lib/codemode-study.json): 104 completed
+attempts, 92 accepted, 265 model calls, 770,725 SDK tokens and $0.22931227 at catalog
+prices, not a bill. The [offline accounting check](../test/unit/codemode-study.test.ts)
+checks pairing, totals and prices against the records. It does not rerun inference or
+independently grade the original answers or edits.
+
+### Does Dev switch back after repeated scripts?
+
+A separate check primed eight sessions with three scripted codemode calls each, including
+a stored helper. A local faux provider supplied those warm-ups. Then Luna or Terra handled
+three new requests in order: one lookup, one edit, five files. No method was specified.
+Same two Dev bodies, two fresh seeds, opposite order between seeds. Native `grep`, `ls`,
+`find` and `code_outline` were also available. Counts exclude the scripted warm-ups.
+
+| Dev | Accepted | Seconds / accepted | Catalog USD / accepted | Simple scripts | Five-file batches | Calls | Tokens |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Stock | 12/12 | 6.680 | 0.001021 | 1/8 | 2/4 | 26 | 91,771 |
+| Guided | 12/12 | 5.947 | 0.001063 | 0/8 | 2/4 | 27 | 95,773 |
+
+The guided version avoided one wrapper on Luna but took an extra read before one Terra edit.
+The timed turns took 80.156 → 71.358 seconds but cost **4.1% more** ($0.012254 → $0.012761).
+Both versions already switched back in most cases.
+Neither reused the stored helper. This short test did not reproduce a long session dominated
+by one tool. Keep the guidance advisory and do not infer savings from fewer scripts.
 
 ## Adaptive harness screen
 
@@ -352,6 +895,85 @@ combinations with the 16 notes rotated through every starting position, the curr
 notes 12 times, the stable anchor 64, the stale anchor zero and an explicit current goal 64; the stable
 anchor also selected 119 similar but irrelevant notes among 256 slots. These are small, repeated
 comparisons, not a general accuracy or savings estimate.
+
+## Operator handoff
+
+**Decision (2026-12-17):** keep [`/handoff`](REFERENCE.md#handoff-to-a-fresh-session)
+explicit and reviewed. Pi 1.10.0's [example](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/examples/extensions/handoff.ts)
+demonstrates linked replacement with an unsent draft. [Context Mode's design](https://github.com/mksglu/context-mode/blob/a8e3eb4361268077faa012fc8a9ccd7dd789f2d9/docs/architecture/adr/0009-compaction-and-memory.md)
+budgets state from a session journal. We use a bounded selection from Pi's own projection
+instead of adding another store, continuous hooks or automatic recovery. No comparative
+performance claim about either product.
+
+**Selection check.** Move one exception containing a literal ticket id through 16 positions
+among 80 user messages, followed by a generic request to resume. On the development fixture
+(roughly 520 characters per distractor), recent text plus the last request retained the
+exception in 11/16 positions. Reserving earlier user turns and exact focus terms retained
+it in 16/16 within the same 32,000-unit ceiling. The regression in
+`test/unit/core/handoff.test.ts` also covers a short confirmation after many assistant updates.
+This measures inclusion, not understanding. A synonym or an omitted passage can miss
+the selection entirely.
+
+**Long-session coverage.** A bare handoff used to ask only for the latest unfinished task in
+under 200 words. A long-session operator reported that it lost the reasoning behind earlier
+work. We removed both instructions. A synthetic summary with 16 labelled phases followed by
+120 request/reply pairs reproduced the selection loss. The previous selector retained 3 phase,
+9 request and 10 reply labels (31,992 UTF-16 units). At the same 32,000-unit ceiling the new
+selector retained 4, 34 and 37. With the larger budget it retained 16, 120 and 120 respectively
+(127,919 units). The test checks timeline coverage, not that every message survived
+in full or that a model used each label. More input may cost more. No quality, speed or cost
+improvement is inferred without testing continuation on real tasks.
+
+**Transfer check.** `test/integration/interactive-tui.test.ts` uses real Pi terminal dialogs
+with a scripted provider. It checks confirmation, one tool-free request, usage on the source,
+context edits after compaction, cancellation, an edited unsent draft, a new linked session and
+reopening the original. The first full run exposed a single-listener test host losing its
+shutdown handler. Handoff cancellation now runs through the existing activation teardown.
+An operator report of visible `> ##` in the editor reproduced with a scripted heading. The
+plain-text regression checks the actual preview and the separation of notes from the goal.
+The copy test drives the native editor with long text and pasted Unicode, substitutes a clipboard
+that fails once, and checks retry, edits and cancellation without a second model call. It does
+not verify the OS clipboard or a remote terminal's OSC 52 support.
+The live diagnostic below predates this wording change; it does not grade the new prompt.
+
+**Separate window (2026-12-17).** Replaced a multi-window prototype with one reviewed
+`/handoff` destination. The local TUI regression first reproduced a manually selected model reverting to the startup
+default and a restricted persona losing its restrictions when persistence was off. The corrected
+handoff keeps the selection and leaves an ordinary new session unchanged. The external test
+substitutes the desktop launcher, parses the resulting Pi
+arguments and opens another Pi runtime in a different temporary workspace. It checks a draft and
+an approved submission, literal edited text, the model pin, the original session and real Exocom
+membership without a foreign write claim. This tests neither a physical terminal nor how reliably
+a live model interprets a request. Ordinary chat has no added launcher tool.
+
+**Live diagnostic.** Pi 1.10.0, `openai/gpt-6.1-terra`, isolated synthetic Italian
+conversation, no tools. The first preflight stopped before dispatch. Once authorized, the
+command generated notes from a projected summary, an exception, 70 unrelated user turns and
+a revision change. The harness simulated the dialogs and submitted the unchanged draft alone
+to a separate model request. The check required the exact revision, sealed copy count and
+verification decision. The live test does not qualify the physical terminal.
+
+| Development step | Exact answer | Requests | Tokens | Elapsed (s) | Catalog USD |
+|---|---|---:|---:|---:|---:|
+| KIT-382, recent matching turns | No | 2 | 7,939 | 17.554 | 0.008571 |
+| TULIP, rarer terms first | No | 2 | 8,347 | 13.820 | 0.009143 |
+| Inspect another TULIP draft only | Not scored | 1 | 8,072 | 11.083 | 0.001636 |
+| TULIP, current goal last, scoped recheck | Yes | 2 | 8,424 | 17.033 | 0.002060 |
+
+In KIT-382, “sulla” selected unrelated messages and the exception was absent from the input.
+Ranking matches by how few user messages contain a term restored it in an offline replay.
+TULIP added a correction from seven to nine copies. Both facts reached generation but the
+first answer failed. A separate draft preserved them; this does not establish what the
+failed draft contained. The final prompt separates historical notes from the current goal
+and calls for rechecking before changes or verification claims. The response was
+`r52|9|RICONTROLLARE`, not a pass inherited from r41. One success in three scored
+development attempts, not evidence that the order alone fixed it.
+
+All seven requests used 32,782 tokens, estimated $0.021410 including misses and diagnosis.
+The three timed pairs plus the diagnostic request took 59.49 s, excluding setup, human
+review and development. The last two generations each read 7,680 cached tokens. No
+demonstrated advantage in quality, time or cost over `/compact` or `/new`. The historical
+experiment below used a different, task-specific filter.
 
 ## Handoff stress test
 

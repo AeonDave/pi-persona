@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { isComposingCall, PENDING_CALL_FRAME_MS, PENDING_CALL_FRAMES, PENDING_CALL_QUIET_MS, renderPendingCall } from "../../../src/ui/pending-call.ts";
 
 const theme = { fg: (name: string, text: string) => `<${name}>${text}</${name}>`, bold: (text: string) => `**${text}**` };
@@ -65,32 +64,51 @@ test("(a) a live composing call keeps spinning while its arguments change, then 
 	}
 });
 
-test("(b) a restored row without a result settles on its full card within the quiet period", async (t) => {
-	// Node 22's mock interval ignores cancellation from inside its callback. Advance only the clock.
-	t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
+test("only a sustained live preparation shows elapsed time, not worker progress or private arguments", t => {
+	t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000 });
+	const state = {};
+	const line = (task: string) => renderPendingCall("delegate", plain, {
+		state, args: { task }, isPartial: true, argsComplete: false, executionStarted: false,
+	})?.render(40).join("\n").trim();
+	assert.match(line("private")!, /preparing…$/);
+	for (let seconds = 1; seconds <= 11; seconds++) {
+		t.mock.timers.tick(1000);
+		const text = line(`private ${seconds}`)!;
+		assert.doesNotMatch(text, /private|running|\n/);
+		if (seconds < 3) assert.match(text, /preparing…$/);
+		else assert.ok(text.endsWith(`preparing… ${seconds}s`), text);
+	}
+	t.mock.timers.tick(PENDING_CALL_QUIET_MS);
+	assert.equal(line("private 11"), undefined);
+	t.mock.timers.tick(60_000);
+	assert.match(line("new activity")!, /preparing…$/, "do not count idle time as current preparation");
+});
+
+test("(b) a restored row without a result settles on its full card within the quiet period", (t) => {
+	t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000 });
 	const state = {};
 	let invalidations = 0;
 	const args = { action: "wait", work_key: "review" };
 	// Exactly what Pi's restore loop hands a row saved without its result.
 	const context = { args, isPartial: true, argsComplete: false, executionStarted: false, state, invalidate: () => { invalidations++; } };
 	assert.ok(renderPendingCall("exocom wait", plain, context), "indistinguishable from composing at first");
-	t.mock.timers.tick(PENDING_CALL_QUIET_MS);
-	await delay(PENDING_CALL_FRAME_MS * 2);
+	t.mock.timers.setTime(1_000 + PENDING_CALL_QUIET_MS);
+	t.mock.timers.tick(PENDING_CALL_FRAME_MS * 2);
 	assert.equal(invalidations, 1, "the quiet tick invalidates the restored row");
 	assert.equal(renderPendingCall("exocom wait", plain, context), undefined, "after the quiet period it renders its normal card");
-	await delay(PENDING_CALL_FRAME_MS * 2);
+	t.mock.timers.tick(PENDING_CALL_FRAME_MS * 2);
 	assert.equal(invalidations, 1, "the timer stopped: no further invalidations");
 	assert.equal(renderPendingCall("exocom wait", plain, { ...context, args: { ...args } }), undefined, "a re-render with equal arguments stays settled");
 });
 
-test("(c) a discarded row stops requesting renders after the quiet period", async (t) => {
-	t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
+test("(c) a discarded row stops requesting renders after the quiet period", (t) => {
+	t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000 });
 	let invalidations = 0;
 	// Rendered once, then dropped from the transcript: nothing ever renders it again.
 	assert.ok(renderPendingCall("flow", plain, { args: { name: "build" }, isPartial: true, argsComplete: false, executionStarted: false, state: {}, invalidate: () => { invalidations++; } }));
-	t.mock.timers.tick(PENDING_CALL_QUIET_MS);
-	await delay(PENDING_CALL_FRAME_MS * 2);
+	t.mock.timers.setTime(1_000 + PENDING_CALL_QUIET_MS);
+	t.mock.timers.tick(PENDING_CALL_FRAME_MS * 2);
 	assert.equal(invalidations, 1, "one final invalidation at the quiet period");
-	await delay(PENDING_CALL_FRAME_MS * 2);
+	t.mock.timers.tick(PENDING_CALL_FRAME_MS * 2);
 	assert.equal(invalidations, 1, "no invalidations after the quiet period");
 });

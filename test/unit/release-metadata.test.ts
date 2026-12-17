@@ -27,6 +27,19 @@ test("release metadata stays aligned", () => {
 		"the latest numbered changelog entry must link to the current release");
 });
 
+test("Node minimum, development types and CI agree on the supported major", () => {
+	const read = (file: string) => readFileSync(new URL(file, root), "utf8");
+	const pkg = JSON.parse(read("package.json"));
+	const lock = JSON.parse(read("package-lock.json")).packages;
+	assert.equal(pkg.engines.node, ">=26.0.0");
+	assert.equal(lock[""].engines.node, pkg.engines.node);
+	const major = pkg.engines.node.slice(2).split(".")[0];
+	assert.equal(read(".node-version").trim(), major);
+	assert.match(read(".github/workflows/test.yml"), /^\s*node-version-file: \.node-version\s*$/m);
+	assert.equal(pkg.devDependencies["@types/node"].split(".")[0], `^${major}`);
+	assert.equal(lock["node_modules/@types/node"].version.split(".")[0], major);
+});
+
 test("Pi supplies host packages through peer dependencies without runtime copies", () => {
 	const pkg = JSON.parse(readFileSync(new URL("package.json", root), "utf8")) as {
 		peerDependencies: Record<string, string>;

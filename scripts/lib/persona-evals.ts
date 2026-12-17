@@ -66,13 +66,57 @@ export interface Outcome {
 	estimatedUsd: number | null;
 }
 
+export interface TimedOutcome extends Outcome {
+	durationMs: number | null;
+}
+
+function measured(value: number | null): value is number {
+	return value !== null && Number.isFinite(value) && value >= 0;
+}
+
 export function summarize(trials: readonly Outcome[]) {
 	const counts = { accepted: 0, rejected: 0, errors: 0 };
 	let estimatedUsd: number | null = 0;
 	for (const trial of trials) {
 		counts[trial.status === "error" ? "errors" : trial.status]++;
-		estimatedUsd = estimatedUsd === null || trial.estimatedUsd === null ? null : estimatedUsd + trial.estimatedUsd;
+		estimatedUsd = estimatedUsd !== null && measured(trial.estimatedUsd) ? estimatedUsd + trial.estimatedUsd : null;
 	}
+	if (!measured(estimatedUsd)) estimatedUsd = null;
 	return { ...counts, estimatedUsd, usdPerCorrectAccepted: estimatedUsd !== null && counts.accepted > 0
 		? estimatedUsd / counts.accepted : null };
+}
+
+/** Compare only matched accepted trials on speed and cost; errors are not quality outcomes. */
+export function compareOutcomes(pairs: readonly { baseline?: TimedOutcome; candidate?: TimedOutcome }[]) {
+	function arm(trials: readonly TimedOutcome[]) {
+		const summary = { ...summarize(trials), attempted: trials.length };
+		const times = trials.map(trial => trial.durationMs);
+		if (!times.every(measured)) return { ...summary, totalMs: null, msPerAccepted: null, medianMs: null };
+		times.sort((a, b) => a - b);
+		const sum = times.reduce((a, b) => a + b, 0);
+		const totalMs = measured(sum) ? sum : null;
+		const medianMs = times.length ? times[Math.floor((times.length - 1) / 2)]! / 2 + times[Math.floor(times.length / 2)]! / 2 : null;
+		const msPerAccepted = totalMs !== null && summary.accepted ? totalMs / summary.accepted : null;
+		return { ...summary, totalMs, msPerAccepted, medianMs };
+	}
+	const paired = { bothAccepted: 0, bothRejected: 0, gains: 0, regressions: 0, errors: 0,
+		faster: 0, slower: 0, sameTime: 0, missingTime: 0, cheaper: 0, dearer: 0, sameCost: 0, unknownCost: 0 };
+	let unmatched = 0;
+	for (const { baseline, candidate } of pairs) {
+		if (!baseline || !candidate) { unmatched++; continue; }
+		if (baseline.status === "error" || candidate.status === "error") { paired.errors++; continue; }
+		if (baseline.status === "rejected" && candidate.status === "rejected") { paired.bothRejected++; continue; }
+		if (baseline.status === "rejected") { paired.gains++; continue; }
+		if (candidate.status === "rejected") { paired.regressions++; continue; }
+		paired.bothAccepted++;
+		if (!measured(baseline.durationMs) || !measured(candidate.durationMs)) paired.missingTime++;
+		else if (candidate.durationMs < baseline.durationMs) paired.faster++;
+		else if (candidate.durationMs > baseline.durationMs) paired.slower++;
+		else paired.sameTime++;
+		if (!measured(baseline.estimatedUsd) || !measured(candidate.estimatedUsd)) paired.unknownCost++;
+		else if (candidate.estimatedUsd < baseline.estimatedUsd) paired.cheaper++;
+		else if (candidate.estimatedUsd > baseline.estimatedUsd) paired.dearer++;
+		else paired.sameCost++;
+	}
+	return { baseline: arm(pairs.flatMap(pair => pair.baseline ?? [])), candidate: arm(pairs.flatMap(pair => pair.candidate ?? [])), paired, unmatched };
 }

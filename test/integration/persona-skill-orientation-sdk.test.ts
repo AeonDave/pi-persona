@@ -8,12 +8,14 @@ import { Type } from "typebox";
 import piPersona from "../../src/extension.ts";
 import { tempDir } from "../setup/temp-dir.ts";
 
-for (const source of ["native", "resolver", "empty"] as const) {
-	test(`supervisor skill orientation reaches the provider with ${source} discovery and leaves custom wakes unpatched`, { timeout: 30_000 }, async () => {
+for (const source of ["native", "resolver", "empty"] as const) for (const delegate of [false, true]) {
+	test(`supervisor skill orientation reaches the provider with ${source} discovery, delegate=${delegate}, and leaves custom wakes unpatched`, { timeout: 30_000 }, async () => {
 		const dir = tempDir("pi-persona-skill-orientation-");
 		const agentsDir = join(dir, ".pi", "agents");
 		await mkdir(agentsDir, { recursive: true });
-		await writeFile(join(agentsDir, "editor.md"), "---\nname: editor\npersona: true\ntools:\n  deny: [delegate]\n---\nEdit technical prose.");
+		const deny = delegate ? "" : "tools:\n  deny: [delegate]\n";
+		await writeFile(join(agentsDir, "editor.md"), `---\nname: editor\npersona: true\n${deny}---\nEdit technical prose.`);
+		await writeFile(join(agentsDir, "operator.md"), "---\nname: operator\ndescription: General bounded task executor.\n---\nExecute one bounded task.");
 		if (source === "native") {
 			const skillDir = join(dir, "skills", "plain-language");
 			await mkdir(skillDir, { recursive: true });
@@ -46,7 +48,7 @@ for (const source of ["native", "resolver", "empty"] as const) {
 			}],
 		});
 		await loader.reload();
-		const { session } = await createAgentSession({ cwd: dir, agentDir: dir, model: faux.models[0]!, modelRuntime: runtime, settingsManager: settings, resourceLoader: loader, sessionManager: SessionManager.inMemory(dir), tools: ["read", ...(source === "resolver" ? ["find_procedure"] : [])] });
+		const { session } = await createAgentSession({ cwd: dir, agentDir: dir, model: faux.models[0]!, modelRuntime: runtime, settingsManager: settings, resourceLoader: loader, sessionManager: SessionManager.inMemory(dir), tools: ["read", ...(delegate ? ["delegate"] : []), ...(source === "resolver" ? ["find_procedure"] : [])] });
 		const orientation = /first substantive user request/i;
 		try {
 			await session.bindExtensions({ mode: "rpc" });
@@ -58,11 +60,22 @@ for (const source of ["native", "resolver", "empty"] as const) {
 			const request = requests[1]!;
 			assert.match(request, /Edit technical prose/);
 			assert.match(request, orientation);
-			assert.match(request, /before substantive work or delegation/i);
-			assert.match(request, /match by description/i);
-			assert.match(request, /new expertise/i);
-			assert.match(request, /reuse .*already loaded/i);
-			assert.match(request, /if none .*continue/i);
+			const skillOrientation = request.match(/On the first substantive user request[\s\S]*?new expertise\./i)?.[0] ?? "";
+			assert.ok(skillOrientation, "orientation is included in the provider-facing system prompt");
+			assert.match(skillOrientation, /before substantive work or delegation/i);
+			assert.match(skillOrientation, /match by description/i);
+			assert.match(skillOrientation, /scope.*deliverable.*project\/version.*exclusions/i);
+			assert.match(skillOrientation, /not name similarity/i);
+			assert.match(skillOrientation, /inspect.*uncertain/i);
+			assert.match(skillOrientation, /new expertise/i);
+			assert.match(skillOrientation, /reuse .*already loaded/i);
+			assert.match(skillOrientation, /explicit.*request/i);
+			assert.match(skillOrientation, /installed mandatory procedures/i);
+			assert.match(skillOrientation, /correct mismatches/i);
+			assert.match(skillOrientation, /if none fit.*continue/i);
+			assert.doesNotMatch(skillOrientation, /skill_search|tool_search|automatic(?:ally)? loader/i);
+			assert.equal(/that worker's `skills` field only to exact installed names/i.test(request), delegate);
+			assert.equal(api.getActiveTools().includes("delegate"), delegate);
 			assert.equal(request.includes("<name>plain-language</name>"), source === "native");
 			assert.equal(api.getActiveTools().includes("find_procedure"), source === "resolver");
 			const settled = new Promise<void>((resolve) => {

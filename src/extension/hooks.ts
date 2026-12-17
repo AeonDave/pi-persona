@@ -8,7 +8,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import type { AgentConfig } from "../agents/agent.ts";
 import { canDelegateTo } from "../core/capabilities.ts";
 import type { PiPersonaConfig } from "../core/config.ts";
-import { HANDOFF_TOOL_NAMES, longWaitSeconds, type DelegationNudge, type PersistenceNudge, type PollGuard } from "../core/nudge.ts";
+import { CodemodeSetup, HANDOFF_TOOL_NAMES, longWaitSeconds, type DelegationNudge, type PersistenceNudge, type PollGuard } from "../core/nudge.ts";
 import type { SeedResult } from "../core/seed.ts";
 import { highestIssuedRun, makeRunsEntry, restoreNotice, RUNS_ENTRY_CUSTOM_TYPE } from "../core/session-runs.ts";
 import { parseNativePersonaDefault } from "../core/settings.ts";
@@ -51,6 +51,8 @@ import { DEFERRED_INPUT_CUSTOM_TYPE } from "../ui/session-cards.ts";
 import type { FailureKind } from "../orchestration/types.ts";
 import type { ExocomInstall } from "../exocom/install.ts";
 import type { SessionIdentity } from "./identity.ts";
+import { pendingHandoff } from "./handoff-window.ts";
+import { handoffSelection } from "./handoff.ts";
 import type { SessionResults } from "./results.ts";
 import type { ResultReceipt } from "../results/retrieval.ts";
 
@@ -168,7 +170,8 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 	// not landed. Pi prepares every call of a batch before any executes, so a same-batch launch + `sleep`
 	// would otherwise see no running child yet. A launch that later fails validation counts until its result lands: accepted.
 	const launching = new Set<string>();
-	const clearInFlight = (): void => { pendingSurrenderRelays.clear(); launching.clear(); };
+	const setup = new CodemodeSetup();
+	const clearInFlight = (): void => { pendingSurrenderRelays.clear(); launching.clear(); setup.clear(); };
 	const { toolAllowed } = h;
 	const hasDelegateTarget = (active?: readonly string[]): boolean => {
 		const caps = h.controller.capabilities;
@@ -237,7 +240,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		// Every start reason rebuilds from THIS session file (all branches, like Pi's footer): a new
 		// session is empty, a resume/restart/fork shows what its own history records. Once per start,
 		// never on a render path; an unreadable history degrades to zero, never to a failed start.
-		let history: readonly unknown[] = [];
+		let history: ReturnType<typeof ctx.sessionManager.getEntries> = [];
 		try { history = ctx.sessionManager?.getEntries() ?? []; } catch { /* zero, not a broken start */ }
 		h.childUsage.restore(history);
 		h.publishPersonaCost();
@@ -272,10 +275,20 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 			else process.stderr.write(`${message}\n`);
 		}
 		const savedDefault = h.config.defaultPersona;
-		const selected = flagPersona || envPersona || nativePersona || savedDefault || h.readRememberedPersona();
+		const external = _event?.reason === "startup" && pendingHandoff(ctx.sessionManager.getSessionId());
+		const local = _event?.reason === "new" && handoffSelection(history);
+		if (local) {
+			if (local.provider !== ctx.model?.provider || local.id !== ctx.model.id) await h.personaHost.setModel(local);
+			if (h.disposed) return;
+			if (local.provider === ctx.model?.provider && local.id === ctx.model.id) h.personaHost.setThinkingLevel(local.thinking);
+		}
+		const selected = local ? local.persona : external ? flagPersona : flagPersona || envPersona || nativePersona || savedDefault || h.readRememberedPersona();
 		const target = selected ? h.personas.find((p) => p.name === selected) : undefined;
-		if (target) await h.controller.activate(target);
-		else {
+		if (target) {
+			// A handoff keeps the selected model and effort instead of applying persona defaults.
+			const { model: _model, thinking: _thinking, ...pinned } = target;
+			await h.controller.activate(external || local ? pinned : target);
+		} else {
 			// A name that doesn't resolve leaves the session with NO persona at all, whichever source it
 			// came from — and silence there reads as "it's active" while nothing is (downstream tooling
 			// keyed on the remembered name, e.g. per-persona memory, then serves a persona that was never
@@ -286,7 +299,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 			// flags — pi validates those.
 			if (selected) {
 				const names = compactNameList(h.personas.map((p) => p.name), 12) || "(none installed — run /persona seed)";
-				const source = flagPersona ? "--persona" : envPersona ? "PI_PERSONA_DEFAULT" : nativePersona ? "Pi setting piPersona.defaultPersona" : savedDefault ? "global default persona" : "remembered persona";
+				const source = local ? "/handoff" : flagPersona ? "--persona" : envPersona ? "PI_PERSONA_DEFAULT" : nativePersona ? "Pi setting piPersona.defaultPersona" : savedDefault ? "global default persona" : "remembered persona";
 				const name = compactInlineText(selected, { maxChars: 160 });
 				const msg = `pi-persona: ${source} "${name}" is not an installed persona. Available: ${names}`;
 				if (ctx.hasUI) ctx.ui.notify(msg, flagPersona ? "error" : "warning");
@@ -413,6 +426,10 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		h.telemetryAskSenders.clear(); // …and no ask attribution leaks into the next session
 		h.lastAgentProjection.clear();
 	});
+
+	// Native nested IDs can be reused across runs; no discovery attribution survives a turn.
+	pi.on("turn_end", () => setup.clear());
+	pi.on("agent_end", () => setup.clear());
 
 	// Pi marks the session idle before emitting agent_settled. A deferred mandatory input owns this
 	// idle window first; its replay starts the next run and the remaining FIFO entries follow one per
@@ -764,6 +781,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		// create an invisible reminder. `parentToolCallId` is the host's explicit marker; `<parent>/<n>`
 		// id shape is never inferred from the id string.
 		if (typeof event.parentToolCallId === "string" && event.parentToolCallId.length > 0) {
+			setup.record(event.parentToolCallId, event.toolCallId, event.toolName, Boolean(event.isError || errorPatch));
 			if (surrender) rememberSurrenderRelay(event.parentToolCallId);
 			// A hand-off that actually landed ends the run even when a script issued it, so the reset is
 			// NOT dropped here. A FAILED one does not reset, and its repair note would be invisible:
@@ -777,7 +795,9 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		const size = text.length;
 		// Active supervision isn't a by-hand streak. Handoffs still reach observe for repair/reset.
 		const skipRoutine = h.controller.activePersona?.delegation?.preferDirect || h.tracker.running().some(run => run.delivery !== "companion");
-		const sweepNote = hasDelegateTarget()
+		const suppressSetupOnlyCodemode = !skipRoutine && !event.isError && !errorPatch && event.toolName === "codemode"
+			&& setup.matches(event.toolCallId, event.details) && isCodemodeRunner(pi, event.toolName);
+		const sweepNote = hasDelegateTarget() && !suppressSetupOnlyCodemode
 			? h.delegationNudge.observe(event.toolName, size, !errorPatch && event.isError !== true, text, skipRoutine)
 			: undefined;
 		if (sweepNote) notes.push(sweepNote);

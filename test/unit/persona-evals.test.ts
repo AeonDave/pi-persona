@@ -7,6 +7,50 @@ import { evaluate, exitCode, parseModel } from "../../scripts/persona-evals.ts";
 
 const [original, revised, incomplete] = CASES;
 
+test("compareOutcomes accounts for all attempts and separates paired quality, time and cost", async () => {
+	const { compareOutcomes } = await import("../../scripts/lib/persona-evals.ts");
+	const row = (status: "accepted" | "rejected" | "error", durationMs: number | null, estimatedUsd: number | null) => ({ status, durationMs, estimatedUsd });
+	const result = compareOutcomes([
+		{ baseline: row("accepted", 10, 2), candidate: row("accepted", 5, 1) },
+		{ baseline: row("accepted", 4, 1), candidate: row("accepted", 8, 2) },
+		{ baseline: row("accepted", 3, 0), candidate: row("accepted", 3, 0) },
+		{ baseline: row("accepted", null, null), candidate: row("accepted", 1, 1) },
+		{ baseline: row("rejected", 2, 1), candidate: row("accepted", 2, 1) },
+		{ baseline: row("accepted", 2, 1), candidate: row("rejected", 2, 1) },
+		{ baseline: row("rejected", 2, 1), candidate: row("rejected", 2, 1) },
+		{ baseline: row("error", 2, 1), candidate: row("accepted", 2, 1) },
+	]);
+	assert.deepEqual(result.paired, { bothAccepted: 4, bothRejected: 1, gains: 1, regressions: 1, errors: 1,
+		faster: 1, slower: 1, sameTime: 1, missingTime: 1, cheaper: 1, dearer: 1, sameCost: 1, unknownCost: 1 });
+	assert.deepEqual(result.baseline, { accepted: 5, rejected: 2, errors: 1, estimatedUsd: null, usdPerCorrectAccepted: null,
+		attempted: 8, totalMs: null, msPerAccepted: null, medianMs: null });
+	assert.deepEqual(result.candidate, { accepted: 6, rejected: 2, errors: 0, estimatedUsd: 8, usdPerCorrectAccepted: 8 / 6,
+		attempted: 8, totalMs: 25, msPerAccepted: 25 / 6, medianMs: 2 });
+});
+
+test("compareOutcomes handles empty, invalid and unsuccessful observations without fabricated metrics", async () => {
+	const { compareOutcomes } = await import("../../scripts/lib/persona-evals.ts");
+	const empty = compareOutcomes([]);
+	assert.equal(empty.baseline.totalMs, 0);
+	assert.equal(empty.baseline.medianMs, null);
+	assert.equal(empty.baseline.msPerAccepted, null);
+	const result = compareOutcomes([
+		{ baseline: { status: "accepted", durationMs: -1, estimatedUsd: NaN }, candidate: { status: "accepted", durationMs: Infinity, estimatedUsd: -1 } },
+		{ baseline: { status: "error", durationMs: 3, estimatedUsd: 1 }, candidate: { status: "error", durationMs: 5, estimatedUsd: 1 } },
+	]);
+	assert.equal(result.baseline.estimatedUsd, null);
+	assert.equal(result.candidate.estimatedUsd, null);
+	assert.equal(result.baseline.totalMs, null);
+	assert.equal(result.candidate.medianMs, null);
+	assert.equal(result.paired.missingTime, 1);
+	assert.equal(result.paired.unknownCost, 1);
+	assert.equal(result.paired.errors, 1);
+	const failed = compareOutcomes([{ baseline: { status: "rejected", durationMs: 10, estimatedUsd: 1 }, candidate: { status: "error", durationMs: 20, estimatedUsd: 1 } }]);
+	assert.equal(failed.baseline.msPerAccepted, null);
+	assert.equal(failed.baseline.medianMs, 10);
+	assert.equal(failed.candidate.totalMs, 20);
+});
+
 test("the scorer accepts the current verdict and citation, not stale evidence or blocked prose", () => {
 	for (const [fixture, answer, expected] of [
 		[original, "  SUPPORTED R1\r\n", "accepted"],
@@ -85,6 +129,10 @@ test("default pilot runs matched no-tool Pi SDK trials and restores the caller's
 	assert.equal(report.mode, "offline-smoke");
 	assert.equal(report.host.pi, "1.10.0");
 	assert.equal(report.suite, "observatory-locker-v1");
+	assert.equal(report.comparison.paired.bothAccepted, 3);
+	assert.equal(report.comparison.paired.unknownCost, 3);
+	assert.ok(report.elapsedMs >= report.trials.reduce((n, r) => n + r.durationMs, 0) - 3);
+	assert.equal(report.comparison.baseline.totalMs, report.trials.filter(r => r.arm === "plain").reduce((n, r) => n + r.durationMs, 0));
 	assert.equal(report.controls.falseAccepts, 0);
 	assert.equal(report.controls.falseRejections, 0);
 	assert.ok(report.controls.rows.some((row: { shouldAccept: boolean }) => row.shouldAccept));
@@ -108,5 +156,7 @@ test("a missing physical model records errors for all pairs without making or gr
 	assert.equal(report.mode, "live");
 	assert.equal(report.trials.length, 6);
 	assert.ok(report.trials.every((trial) => trial.requests === 0 && trial.status === "error" && trial.verdict === undefined));
+	assert.equal(report.comparison.paired.errors, 3);
+	assert.equal(report.comparison.baseline.msPerAccepted, null);
 	assert.deepEqual(report.arms.plain, { accepted: 0, rejected: 0, errors: 3, estimatedUsd: 0, usdPerCorrectAccepted: null });
 });

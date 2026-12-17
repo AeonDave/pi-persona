@@ -291,6 +291,38 @@ and control contracts; merging them into a universal task engine would hide thos
   Those modules must not import the factory. The broker host (`SupervisorBroker`) is constructed
   before `installHooks`, so shutdown never reads it before initialisation.
 
+## Explicit session handoff
+
+[`/handoff`](REFERENCE.md#handoff-to-a-fresh-session) is a TUI command, not a tool, worker,
+Mind operation or alternative compactor. `extension/handoff.ts` takes the native
+`buildSessionProjection()`, never the raw archive. `core/handoff.ts` selects bounded text
+and indents plain-text reference notes separately from an explicit goal. Without a goal, keep
+knowledge across workstreams. Under pressure, protect summary and correction excerpts and sample
+user messages and replies across the timeline. No external index, background capture or extra
+request on normal turns. Treat generated notes as untrusted history. The review reuses Pi's
+`ExtensionEditorComponent`. Its `app.message.copy` action copies the live expanded editor text,
+never the visible rows, original draft or transcript. Copying neither submits nor closes the dialog.
+
+The operator confirms a single tool-free request via the selected model's registry.
+Record returned usage with Pi's `appendUsage` on the same source leaf (including if the
+preview is later dismissed). Cancellation can leave no usage to record. Never charge a
+different branch for a stale response. Recheck source, idle state, model and pending work
+after asynchronous steps. The Git hint is an optional local observation, not verification.
+The approved text crosses native `newSession` with parent tracking as plain editor text:
+only the replacement context touches its UI. Pi creates the new runtime before `setup`. That
+callback records just the persona name, provider, model ID and effort in a native custom entry.
+Only `session_start` with reason `new` applies this selection through the new host. Do not copy
+transcripts, credentials or grants, write preferences, or reapply the selection on reload or resume.
+The destination resolves its own definitions. If the requested model or effort is unavailable,
+warn instead of silently claiming it transferred. No automatic submission on this path.
+
+A goal can request one independent external Pi, leaving the source open. The same generation
+and editable review apply. A generated request to start work can offer a submit option, never
+select it. An existing directory may be selected. Preserve Pi's profile independently of Persona's
+storage override. Disable inherited Exocom defaults in the destination process; only an approved
+join uses the current scope. Do not change the source or its preferences. The reviewed prompt travels through a
+short-lived, one-use local file under the user profile, never argv. Launch is not task confirmation.
+
 ## The two engines
 
 Both backends sit behind the `StrategyEngine` seam (`run(spec, onProgress?, signal?, onSteerable?) →
@@ -602,7 +634,8 @@ source. No active legacy writer remains. Explicit public environment values reta
 internal child/bus guards are not preferences. Definitions, credentials and native Pi settings remain
 with their existing owners.
 
-Initial persona selection runs at `session_start`, after persona discovery. Nonblank `--persona`
+Except for a [reviewed handoff](#explicit-session-handoff), initial persona selection runs
+at `session_start` after discovery in this order. Nonblank `--persona`
 and activation-time `PI_PERSONA_DEFAULT` take priority over the effective native
 `piPersona.defaultPersona` from `pi.getSettings()`. Persona then checks the profile's resolved
 `preferences.defaultPersona` and, with persistence enabled, `lastPersona`. Pi resolves project trust
@@ -821,6 +854,12 @@ selection preserves Pi's native skills catalog. Skill selection changes prompt c
 tool grants and capability checks remain separate. The handoff is worker-local, so concurrent legs
 can load different selections without sharing body state. pi-skill-optimizer preserves an explicit
 skills section, including catalog-shaped examples within it, and keeps granted on-demand loading.
+
+A required skill in the structured field is not a request for the closest spelling. The
+supervisor chooses from descriptions and project evidence. The architect, operator, research,
+reviewer and scout seeds no longer suggest a nearest-name fallback for prose references.
+Missing required guidance is a gap to report. Relevance is a model decision, not an extra
+runtime gate, external retrieval engine or exemption from checking the result.
 
 ## Time awareness — one rule, three granularities
 
@@ -1635,7 +1674,18 @@ a persona directive lives at the TOP of the prompt and its pull decays as recent
     It mirrors the checkpoint into a durable, expandable
     `pi-persona-nudge` custom entry for the operator. The entry is TUI-only (no duplicate model
     context or turn) and guarantees visibility even when a built-in/custom tool renderer suppresses
-    result `content`. Direct work while a supervisor-owned background run is live does not count toward another routine reminder. Companion maintenance and standalone scripts do not qualify as delegation. A successful hand-off resets the streak; a failed one keeps it and returns the
+    result `content`. Direct work while a supervisor-owned background run is live does not count
+    toward another routine reminder. Direct catalog discovery (`skill_search`, `models`,
+    `tool_search`, `optimizer_tool_search`) and supervision calls neither add to nor reset
+    the streak. This is a name-based presentation rule, not a permission or tool grant.
+    `CodemodeSetup` exempts an outer native codemode result from routine credit only when
+    its successful, nonempty `details.calls` exactly match the setup/supervision results
+    observed with that explicit parent ID. Unknown, mixed, deeper or failed calls keep
+    ordinary accounting. The bounded map stores only IDs and names (512 observations;
+    overflow disables the exemption until reset). It clears on turn or agent end and
+    session teardown. No script parsing or changes to surrender/error delivery.
+    Companion maintenance and standalone scripts do not qualify as delegation.
+    A successful hand-off resets the streak; a failed one keeps it and returns the
     same visible re-dispatch checkpoint.
   - `flow` is a hand-off beside `delegate`/`council`: a successful flow resets the by-hand streak and a
     failed one gets no re-dispatch checkpoint (its failure text is self-describing).

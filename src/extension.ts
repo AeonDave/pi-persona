@@ -167,6 +167,8 @@ import { renderTimerFire, TimerScheduler, type TimerEntry } from "./core/timer.t
 import { AgentOverlay, type SavedWorkerRow } from "./ui/agent-overlay.ts";
 import { compareExport, describeComparison } from "./engine/export-freshness.ts";
 import { registerAgentCommand, type AgentMessageTarget } from "./extension/agent-command.ts";
+import { registerHandoff } from "./extension/handoff.ts";
+import type { terminal } from "./extension/handoff-window.ts";
 import { inspectorFrame } from "./ui/inspector-frame.ts";
 import { windowOverlayOptions } from "./ui/window-chrome.ts";
 import { type AgentNode, type AgentNodePatch, type AgentTreeChange, AgentTree, type AgentNodeStatus, backgroundCounts, deriveWaitingNodeIds, formatBackgroundStatus, isQueuedMarker, isNonAgentNode, PERSONA_BACKGROUND_STATUS_KEY, progressPatch } from "./ui/agent-tree.ts";
@@ -299,6 +301,9 @@ export type { EngineFactories } from "./extension/engine.ts";
  *  next one if the caller dies mid-way. */
 export interface PiPersonaOptions {
 	engineFactories?: EngineFactories;
+	/** Isolated SDK tests substitute a terminal, never the consent path. */
+	handoffTerminal?: typeof terminal;
+	handoffCopy?: (text: string) => Promise<void>;
 	/** Activation-local test seam for exact seeded-default migrations. */
 	seedMigration?: SeedMigrationOptions;
 	/** Activation-local argv seam for Pi's boolean `--exocom=<code>` compatibility parser. */
@@ -2231,6 +2236,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		set disposed(value) {
 			disposed = value;
 			if (value) {
+				cancelHandoff();
 				controller.cancelTransitions();
 				cancelAgentWidgetRender();
 				widgetClock.stop();
@@ -2304,6 +2310,16 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		thresholdPercent: config.idleCompactionThresholdPercent,
 		canCompact: () => !hasPendingSessionWork(),
 		onReleased: () => kickNotifications(hookHost, exocom),
+	});
+	const cancelHandoff = registerHandoff(pi, {
+		persona: () => controller.activePersona?.name ?? "",
+		personas: () => personas.map(p => p.name),
+		models: configuredModels,
+		scope: () => exocom.plane ? exocom.scope?.scopeCode : undefined,
+		...(options.handoffTerminal ? { terminal: options.handoffTerminal } : {}),
+		...(options.handoffCopy ? { copy: options.handoffCopy } : {}),
+		busy: () => hasPendingSessionWork() || timerScheduler.size > 0 || monitors.list().length > 0 || scripts.list().length > 0,
+		canUseWorkspace: ctx => ctx.isProjectTrusted() && toolAllowed("read") && toolAllowed("bash"),
 	});
 	installHooks(pi, hookHost, exocom);
 	const readyReports = createReadyReports(tracker);

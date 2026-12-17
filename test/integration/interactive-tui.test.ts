@@ -14,7 +14,8 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { getCapabilities, resetCapabilitiesCache, type Terminal } from "@earendil-works/pi-tui";
 import { PNG } from "pngjs";
-import piPersona from "../../src/extension.ts";
+import piPersona, { type PiPersonaOptions } from "../../src/extension.ts";
+import { parsePiCliArgs } from "../../src/extension/pi-cli-args.ts";
 
 // Keep Pi's managed binaries and model discovery offline. CI provisions rg and fd separately.
 process.env.PI_OFFLINE = "1";
@@ -136,7 +137,7 @@ function controlledWorker() {
 	};
 }
 
-async function fixture(t: TestContext, workers: Record<string, ReturnType<typeof controlledWorker>> = {}, extensions: ExtensionFactory[] = []) {
+async function fixture(t: TestContext, workers: Record<string, ReturnType<typeof controlledWorker>> = {}, extensions: ExtensionFactory[] = [], options: PiPersonaOptions = {}) {
 	const root = await mkdtemp(join(tmpdir(), "pi-persona-interactive-"));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const cwd = join(root, "workspace");
@@ -146,15 +147,17 @@ async function fixture(t: TestContext, workers: Record<string, ReturnType<typeof
 	await mkdir(agentDir);
 	const faux = fauxProvider({
 		provider: "persona-tui-test",
-		models: [{ id: "supervisor", input: ["text", "image"] }, ...Object.keys(workers).map((id) => ({ id }))],
+		models: [{ id: "supervisor", input: ["text", "image"] }, { id: "selected", reasoning: true }, ...Object.keys(workers).map((id) => ({ id }))],
 	});
 	const modelRuntime = await ModelRuntime.create({
 		authPath: join(agentDir, "synthetic-auth.json"), modelsPath: null,
 		modelsStorePath: join(agentDir, "synthetic-models.json"), refreshOnCreate: false, allowModelNetwork: false,
 	});
+	const requests: { model: Model<string>; context: TranscriptContext; maxTokens: number | undefined }[] = [];
 	modelRuntime.registerNativeProvider({
 		...faux.provider,
 		streamSimple(model, context, options) {
+			requests.push({ model, context, maxTokens: options?.maxTokens });
 			return workers[model.id]?.open(model) ?? faux.provider.streamSimple(model, context, options);
 		},
 	});
@@ -171,8 +174,9 @@ async function fixture(t: TestContext, workers: Record<string, ReturnType<typeof
 		const runtime = await createAgentSessionRuntime(async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
 			const services = await createAgentSessionServices({
 				cwd, agentDir, modelRuntime, settingsManager,
+				...(options.handoffTerminal || process.argv.includes("/handoff") ? { extensionFlagValues: parsePiCliArgs(process.argv).unknownFlags } : {}),
 				resourceLoaderOptions: {
-					extensionFactories: [piPersona, ...extensions], noExtensions: true, noSkills: true,
+					extensionFactories: [pi => piPersona(pi, options), ...extensions], noExtensions: true, noSkills: true,
 					noContextFiles: true, noPromptTemplates: true, noThemes: true,
 				},
 			});
@@ -189,7 +193,7 @@ async function fixture(t: TestContext, workers: Record<string, ReturnType<typeof
 		}
 		try { await mode.init(); }
 		catch (error) { await close(); throw error; }
-		return { close, session: runtime.session, terminal };
+		return { close, newSession: () => runtime.newSession(), get session() { return runtime.session; }, terminal };
 	}
 
 	async function installSupervisor() {
@@ -201,7 +205,7 @@ async function fixture(t: TestContext, workers: Record<string, ReturnType<typeof
 		]);
 	}
 
-	return { cwd, faux, installSupervisor, open, sessionDir };
+	return { cwd, faux, installSupervisor, open, requests, sessionDir };
 }
 
 function herdr(t: TestContext) {
@@ -356,6 +360,236 @@ function launch(workers: readonly string[]) {
 	const args = workers.length === 1 ? task(workers[0]!) : { tasks: workers.map(task) };
 	return fauxAssistantMessage(fauxToolCall("delegate", args, { id: "launch-workers" }), { stopReason: "toolUse" });
 }
+
+test("/handoff uses the existing Pi CLI for one independent session and leaves normal chat alone", { timeout: 30_000 }, async t => {
+	const original = process.argv;
+	const launches: string[][] = [];
+	const source = await fixture(t, {}, [], { handoffTerminal: async (_cwd, args) => { launches.push(args); } });
+	const target = await fixture(t, { alternate: controlledWorker() });
+	await source.installSupervisor();
+	await target.installSupervisor();
+	await writeFile(join(target.cwd, ".pi", "agents", "tui-probe.md"),
+		"---\nname: tui-probe\npersona: true\nmodel: persona-tui-test/alternate\nthinking: high\n---\nReview the current source only.\n");
+	const proposal = { goal: "Review fixture C", notes: "Only evidence C @private.md ; $HOME 標題",
+		persona: "tui-probe", workspace: target.cwd, exocom: true };
+	source.faux.setResponses([fauxAssistantMessage("Source history"), fauxAssistantMessage(JSON.stringify(proposal)),
+		fauxAssistantMessage(JSON.stringify({ ...proposal, run: true }))]);
+	process.argv = [...original.slice(0, 2), "--exocom", "--no-mcp"];
+	const parent = await source.open();
+	try {
+		const id = parent.session.sessionManager.getSessionId();
+		assert.ok(!parent.session.getAllTools().some(t => t.name === "open_pi"));
+		assert.ok(parent.session.getActiveToolNames().includes("exocom_answer"));
+		await parent.session.prompt("Check fixture C without touching B.");
+		for (const run of [false, true]) {
+			process.argv = [...original.slice(0, 2), "--exocom", "--no-mcp"];
+			const request = parent.session.prompt("/handoff Apri un Pi separato con tui-probe per C, collegato con Exocom. Non pubblicare." + (run ? " Inizia subito." : ""));
+			await parent.terminal.waitFor(/Generate handoff/);
+			parent.terminal.press(key.enter);
+			await parent.terminal.waitFor(/Review handoff/);
+			parent.terminal.press("\x01", ..."EDITED ", key.enter);
+			await parent.terminal.waitFor(/Open separate Pi/);
+			assert.match(parent.terminal.text, /tui-probe/);
+			assert.match(parent.terminal.text, /persona-tui-test\/supervisor/);
+			assert.match(parent.terminal.text, /Non pubblicare/);
+			assert.match(parent.terminal.text, run ? /Submit now/ : /Unsent draft/);
+			assert.equal(launches.length, Number(run));
+			if (run) parent.terminal.press("\x1b[B"); // Deliberately select submission, never the default.
+			parent.terminal.press(key.enter);
+			await deadline(request, "external handoff");
+			assert.equal(parent.session.sessionManager.getSessionId(), id);
+			assert.equal(launches.length, Number(run) + 1);
+			process.argv = [...original.slice(0, 2), ...launches.at(-1)!];
+			const parsed = parsePiCliArgs(process.argv);
+			assert.deepEqual(parsed.messages, ["/handoff"]);
+			assert.equal(parsed.noMcp, true);
+			assert.equal(parsed.model, "persona-tui-test/supervisor");
+			assert.equal(parsed.unknownFlags.get("persona"), "tui-probe");
+			assert.doesNotMatch(JSON.stringify(process.argv), /private.md|EDITED|evidence C/);
+			target.faux.setResponses([fauxAssistantMessage("WINDOW ANSWER")]);
+			const child = await target.open(SessionManager.create(target.cwd, target.sessionDir, { id: parsed.sessionId! }));
+			try {
+				assert.equal(target.requests.length, 0, "no submission during startup");
+				await child.session.prompt(parsed.messages[0]!);
+				assert.ok(child.session.getActiveToolNames().includes("exocom_answer"));
+				assert.ok(!child.session.getActiveToolNames().includes("exocom_claim"));
+				assert.equal(child.session.model?.id, "supervisor");
+				if (run) {
+					await child.terminal.waitFor(/WINDOW ANSWER/);
+					assert.equal(target.requests.length, 1);
+					const input = JSON.stringify(target.requests[0]!.context.messages);
+					assert.match(input, /EDITED/);
+					assert.ok(input.includes(proposal.notes));
+					assert.doesNotMatch(input, /Apri un Pi separato/);
+				} else {
+					await child.terminal.waitFor(/Review fixture C/);
+					assert.equal(target.requests.length, 0);
+				}
+			} finally { await child.close(); }
+		}
+		assert.equal(source.requests.length, 3, "one generation per handoff");
+	} finally { process.argv = original; await parent.close(); }
+});
+
+test("/handoff confirms, previews an editable summary and opens an unsent draft in a linked session", { timeout: 30_000 }, async (t) => {
+	const { cwd, faux, open, requests, sessionDir } = await fixture(t);
+	faux.setResponses([
+		fauxAssistantMessage("ORIGINAL ANSWER: keep the blue fixture."),
+		fauxAssistantMessage("## Come continuare\n\nGENERATED HANDOFF: continue the blue fixture."),
+	]);
+	const h = await open();
+	try {
+		await h.session.prompt("ORIGINAL REQUEST: inspect the blue fixture.");
+		await h.terminal.waitFor(/ORIGINAL ANSWER/);
+		const source = h.session.sessionManager.getSessionFile();
+		const sourceId = h.session.sessionManager.getSessionId();
+		assert.ok(source);
+		assert.equal(requests.length, 1);
+
+		const handoff = h.session.prompt("/handoff finish the blue fixture");
+		await h.terminal.waitFor(/Generate handoff/);
+		assert.equal(requests.length, 1, "no summary request before confirmation");
+		assert.equal(h.session.sessionManager.getSessionId(), sourceId);
+		h.terminal.press(key.enter); // native Yes
+		await h.terminal.waitFor(/Review handoff/);
+		await h.terminal.waitFor(/GENERATED HANDOFF/);
+		assert.match(h.terminal.text, /Come continuare/);
+		assert.doesNotMatch(h.terminal.text, /## Come continuare|> GENERATED HANDOFF/);
+		assert.equal(requests.length, 2, "exactly one summary request");
+		const summary = requests[1]!;
+		assert.equal(summary.model.provider, "persona-tui-test");
+		assert.equal(summary.model.id, "supervisor");
+		assert.ok(summary.context.messages.every(m => m.role !== "system" || !m.toolsAdded?.length), "summary request has no tools");
+		assert.ok(summary.maxTokens !== undefined && summary.maxTokens > 0 && summary.maxTokens < summary.model.maxTokens, "summary output has an explicit bound");
+		const input = JSON.stringify(summary.context);
+		assert.match(input, /ORIGINAL REQUEST/);
+		assert.match(input, /ORIGINAL ANSWER/);
+		assert.match(input, /finish the blue fixture/);
+		assert.equal(h.session.sessionManager.getSessionId(), sourceId, "preview precedes session change");
+
+		h.terminal.press("\x01", ..."EDITED BY OPERATOR: ", key.enter);
+		await deadline(handoff, "handoff session replacement");
+		await h.terminal.waitFor(frame => frame.includes("EDITED BY OPERATOR:") && !frame.includes("Review handoff"));
+		assert.notEqual(h.session.sessionManager.getSessionId(), sourceId);
+		assert.equal(h.session.sessionManager.getCwd(), cwd);
+		assert.equal(h.session.sessionManager.getHeader()?.parentSession, source);
+		assert.equal(h.session.sessionManager.getBranch().filter(e => e.type === "message").length, 0, "draft is not sent as a conversation message");
+		assert.equal(requests.length, 2, "opening the new session does not call the model");
+		const recovered = SessionManager.open(source, sessionDir);
+		assert.equal(recovered.getBranch().filter(e => e.type === "usage" && e.kind === "handoff" && e.model === "supervisor").length, 1);
+		const original = JSON.stringify(recovered.getBranch());
+		assert.match(original, /ORIGINAL REQUEST/);
+		assert.match(original, /ORIGINAL ANSWER/);
+	} finally { await h.close(); }
+});
+
+test("a local /handoff keeps a manually selected model and effort without changing ordinary /new", { timeout: 30_000 }, async t => {
+	const { cwd, faux, open, requests } = await fixture(t);
+	const saved = process.env.PI_PERSONA_PERSIST;
+	process.env.PI_PERSONA_PERSIST = "off";
+	t.after(() => { if (saved === undefined) delete process.env.PI_PERSONA_PERSIST; else process.env.PI_PERSONA_PERSIST = saved; });
+	await mkdir(join(cwd, ".pi", "agents"), { recursive: true });
+	await writeFile(join(cwd, ".pi", "agents", "limited.md"),
+		"---\nname: limited\npersona: true\ntools:\n  deny: [write]\n---\nRead only this fixture.\n");
+	faux.setResponses([fauxAssistantMessage("Source answer"), fauxAssistantMessage("Check the current revision.")]);
+	const h = await open();
+	try {
+		const initial = h.session.model!.id;
+		await h.session.prompt("/persona limited");
+		assert.ok(!h.session.getActiveToolNames().includes("write"));
+		await h.session.setModel(faux.getModel("selected")!);
+		h.session.setThinkingLevel("high");
+		assert.equal(h.session.thinkingLevel, "high");
+		await h.session.prompt("Only check the revision.");
+		const handoff = h.session.prompt("/handoff");
+		await h.terminal.waitFor(/Generate handoff/);
+		h.terminal.press(key.enter);
+		await h.terminal.waitFor(/Review handoff/);
+		h.terminal.press(key.enter);
+		await deadline(handoff, "local handoff after a manual model switch");
+		assert.equal(requests[1]!.model.id, "selected");
+		assert.equal(h.session.model?.id, "selected", "do not fall back to the startup model");
+		assert.equal(h.session.thinkingLevel, "high");
+		assert.equal(h.session.messages.length, 0);
+		assert.ok(!h.session.getActiveToolNames().includes("write"), "keep the active persona's restrictions");
+		assert.equal(requests.length, 2);
+		await h.newSession();
+		assert.equal(h.session.model?.id, initial);
+		assert.ok(h.session.getActiveToolNames().includes("write"), "ordinary new sessions still use startup settings");
+	} finally { await h.close(); }
+});
+
+test("handoff review copies the full edited draft including off-screen and pasted text, without submitting", { timeout: 30_000 }, async t => {
+	const copies: string[] = [];
+	const { cwd, faux, open, requests, sessionDir } = await fixture(t, {}, [], {
+		handoffCopy: async text => { copies.push(text); if (copies.length === 1) throw new Error("clipboard unavailable"); },
+	});
+	const manager = SessionManager.create(cwd, sessionDir);
+	manager.appendMessage({ role: "user", content: "Keep the whole migration history.", timestamp: Date.now() });
+	const notes = "FIRST DECISION\n" + "Motivo della scelta e prova su r17.\n".repeat(400) + "LAST DECISION";
+	faux.setResponses([fauxAssistantMessage(notes)]);
+	const h = await open(manager);
+	try {
+		const request = h.session.prompt("/handoff");
+		await h.terminal.waitFor(/Generate handoff/);
+		h.terminal.press(key.enter);
+		await h.terminal.waitFor(/Review handoff/);
+		assert.match(h.terminal.text, /ctrl\+x.*copy all/i);
+		assert.ok(requests[0]!.maxTokens! > 3072);
+		const paste = "r18: corretto 🚲\n".repeat(25);
+		h.terminal.press(`\x1b[200~${paste}\x1b[201~`, "\x18");
+		await h.terminal.waitFor(/Copy failed/);
+		assert.equal(h.session.sessionManager, manager);
+		h.terminal.press(..."EDITED", "\x18");
+		await h.terminal.waitFor(/Copied/);
+		assert.equal(copies.length, 2);
+		assert.ok(copies[1]!.includes(paste));
+		assert.match(copies[1]!, /FIRST DECISION[\s\S]*LAST DECISION/);
+		assert.ok(copies[1]!.includes("EDITED"));
+		assert.doesNotMatch(copies[1]!, /\[paste #|Continue only|Review handoff/);
+		assert.equal(h.session.sessionManager, manager);
+		assert.equal(requests.length, 1);
+		h.terminal.press(key.escape);
+		await deadline(request, "cancelling after copy");
+		assert.equal(h.session.sessionManager, manager);
+	} finally { await h.close(); }
+});
+
+test("/handoff respects native context edits after compaction and Esc never replaces the source", { timeout: 30_000 }, async (t) => {
+	const { cwd, faux, open, requests, sessionDir } = await fixture(t);
+	const manager = SessionManager.create(cwd, sessionDir);
+	const user = (content: string) => manager.appendMessage({ role: "user", content, timestamp: Date.now() });
+	user("ARCHIVED TEXT");
+	const kept = user("REDACTED TEXT");
+	manager.appendCompaction("Native summary.\n\n<read-files>\nHUGE INVENTORY\n</read-files>", kept, 45_000);
+	manager.appendContextEdit(kept, { content: "Replacement text." });
+	manager.appendCustomEntry("codemode-store", { key: "PRIVATE HELPER" });
+	manager.appendCustomMessageEntry("pi-persona", "PRIVATE FOLLOW-UP", false);
+	user("Keep the blue fixture.");
+	faux.setResponses([fauxAssistantMessage("Review me.")]);
+	const h = await open(manager);
+	try {
+		const cancelled = h.session.prompt("/handoff");
+		await h.terminal.waitFor(/Generate handoff/);
+		h.terminal.press(key.escape);
+		await deadline(cancelled, "cancelling handoff before generation");
+		assert.equal(requests.length, 0);
+		assert.equal(h.session.sessionManager, manager);
+		await h.terminal.waitFor(frame => !frame.includes("Generate handoff"));
+		const preview = h.session.prompt("/handoff");
+		await h.terminal.waitFor(/Generate handoff/);
+		h.terminal.press(key.enter);
+		await h.terminal.waitFor(/Review handoff/);
+		h.terminal.press(key.escape);
+		await deadline(preview, "cancelling the handoff preview");
+		assert.equal(h.session.sessionManager, manager);
+		assert.equal(requests.length, 1);
+		const input = JSON.stringify(requests[0]!.context);
+		assert.match(input, /Native summary.*Replacement text.*Keep the blue fixture/);
+		assert.doesNotMatch(input, /ARCHIVED TEXT|REDACTED TEXT|HUGE INVENTORY|PRIVATE HELPER|PRIVATE FOLLOW-UP/);
+		assert.equal(manager.getBranch().filter(e => e.type === "usage" && e.kind === "handoff").length, 1);
+	} finally { await h.close(); }
+});
 
 test("F9 worker chat follows keyboard navigation while the worker streams", { timeout: 30_000 }, async (t) => {
 	const worker = controlledWorker();

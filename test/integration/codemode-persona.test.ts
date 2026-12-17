@@ -39,6 +39,7 @@ import {
 	type ToolDefinition,
 	type ToolResultEvent,
 } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import piPersona from "../../src/extension.ts";
 import { commitLedgerEvent, loadLedger } from "../../src/exocom/ledger.ts";
 import { endpoint, ledgerPath, workspaceHash } from "../../src/exocom/paths.ts";
@@ -517,6 +518,133 @@ test("native codemode only: model changes patch their sections, elapsed time nev
 		assert.equal(head(clockStep).sections?.persona_delegation, first.sections?.persona_delegation);
 		assert.equal(patches(withoutModels).at(-1)?.sections?.persona_model_candidates, null, "revoking model discovery removes the candidate section");
 		assert.doesNotMatch(getSystemMessageText(head(withoutModels)), /<persona_model_candidates>|Use `models`/);
+	} finally {
+		await h?.dispose();
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test("native codemode: repeated catalog-only nested calls do not earn routine nudge credit", { timeout: 90_000 }, async () => {
+	const root = await mkdtemp(join(tmpdir(), "pi-persona-codemode-catalog-"));
+	const { cwd, agentDir } = await scaffold(root);
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
+	let h: Harness | undefined;
+	try {
+		await writeFile(join(cwd, ".pi", "agents", "native-probe.md"), "---\nname: native-probe\nlabel: Native Probe\npersona: true\n---\nNative codemode probe supervisor.\n");
+		const catalogTool: ToolDefinition = {
+			name: "skill_search",
+			label: "Skill Search",
+			description: "Search installed skills.",
+			parameters: Type.Object({ query: Type.String() }),
+			execute: async () => ({ content: [{ type: "text", text: "catalog ".repeat(250) }], details: undefined }),
+		};
+		h = await harness({
+			persona: "native-probe", tools: ["codemode", "delegate", "read", "skill_search"], cwd, agentDir, customTools: [catalogTool],
+		});
+		const { session, setResponses, results, nudges, notifications } = h;
+		assert.ok(notifications.includes("persona: Native Probe active"), `persona activation is real: ${JSON.stringify(notifications)}`);
+		assert.ok(session.getActiveToolNames().includes("delegate"), "the temp persona can act on a delegation reminder");
+		const script = 'const result = await tools.skill_search({ query: "skill setup" }); text(result);';
+		const delivered: string[] = [];
+		setResponses([
+			...(["cm-catalog-1", "cm-catalog-2", "cm-catalog-3"] as const).map((id) => (context: { messages: readonly Contentish[] }) => {
+				delivered.push(lastToolResultText(context.messages));
+				return fauxAssistantMessage(fauxToolCall("codemode", { code: script }, { id }), { stopReason: "toolUse" });
+			}),
+			(context) => {
+				delivered.push(lastToolResultText(context.messages));
+				return fauxAssistantMessage("done");
+			},
+		]);
+		await session.prompt("Use codemode to discover the installed skill catalog.");
+
+		const nested = results.filter((result) => result.parentToolCallId !== undefined);
+		assert.equal(nested.length, 3, "Pi emits one real nested result per catalog call");
+		assert.deepEqual(nested.map(({ toolName, parentToolCallId }) => [toolName, parentToolCallId]), [
+			["skill_search", "cm-catalog-1"], ["skill_search", "cm-catalog-2"], ["skill_search", "cm-catalog-3"],
+		]);
+		const outer = results.filter((result) => result.toolName === "codemode");
+		assert.equal(outer.length, 3);
+		assert.ok(outer.every((result) => result.chars >= 2_000 && result.chars < 40_000), "each outer discovery result is substantive but not a single-dump trigger");
+		assert.ok(nested.every((result) => !result.isError), "catalog lookup completed without errors");
+		assert.ok(outer.every((result) => !result.isError), "the codemode wrappers completed without errors");
+		assert.equal(nudges.length, 0, `catalog-only nested calls are setup, not a hands-on streak: ${JSON.stringify(nudges)}`);
+		assert.equal(delivered.length, 4);
+		assert.doesNotMatch(delivered[3] ?? "", new RegExp(CHECKPOINT), "the last catalog result carries no routine checkpoint");
+
+		const stepPath = join(cwd, "step.txt");
+		await writeFile(stepPath, "S".repeat(1_999));
+		const runOneCodemodeTurn = async (id: string, code: string, prompt: string): Promise<void> => {
+			setResponses([
+				fauxAssistantMessage(fauxToolCall("codemode", { code }, { id }), { stopReason: "toolUse" }),
+				fauxAssistantMessage("done"),
+			]);
+			await session.prompt(prompt);
+		};
+		const mixedScript = [
+			'const catalog = await tools.skill_search({ query: "skill setup" });',
+			`const source = await tools.read({ path: ${JSON.stringify(stepPath)} });`,
+			"text(catalog + source);",
+		].join("\n");
+		await runOneCodemodeTurn("cm-mixed", mixedScript, "Use codemode for catalog lookup and source inspection.");
+		await runOneCodemodeTurn("cm-compute-1", 'text("computed ".repeat(250));', "Run a codemode-only computation.");
+		await runOneCodemodeTurn("cm-compute-2", 'text("computed ".repeat(250));', "Run another codemode-only computation.");
+
+		assert.deepEqual(results.filter((result) => result.parentToolCallId === "cm-mixed").map(({ toolName }) => toolName), ["skill_search", "read"]);
+		assert.equal(nudges.length, 1, "mixed tool work and plain computation still advance the supervisor's streak");
+		assert.match(nudges[0] ?? "", /3 substantive direct tool calls/);
+		assert.equal(results.find((result) => result.toolCallId === "cm-mixed")?.nudgesBefore, 0);
+		assert.equal(results.find((result) => result.toolCallId === "cm-compute-1")?.nudgesBefore, 0);
+		assert.equal(results.find((result) => result.toolCallId === "cm-compute-2")?.nudgesBefore, 1);
+	} finally {
+		await h?.dispose();
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test("native codemode: nested discovery failures remain actionable and are not setup-exempt", { timeout: 90_000 }, async () => {
+	const root = await mkdtemp(join(tmpdir(), "pi-persona-codemode-catalog-error-"));
+	const { cwd, agentDir } = await scaffold(root);
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
+	let h: Harness | undefined;
+	try {
+		await writeFile(join(cwd, ".pi", "agents", "native-probe.md"), "---\nname: native-probe\nlabel: Native Probe\npersona: true\n---\nNative codemode probe supervisor.\n");
+		const catalogTool: ToolDefinition = {
+			name: "skill_search",
+			label: "Skill Search",
+			description: "Search installed skills.",
+			parameters: Type.Object({ query: Type.String() }),
+			execute: async () => ({
+				content: [{ type: "text", text: "catalog unavailable" }], details: undefined, isError: true,
+			}),
+		};
+		h = await harness({
+			persona: "native-probe", tools: ["codemode", "delegate", "skill_search"], cwd, agentDir, customTools: [catalogTool],
+		});
+		const { session, setResponses, results, nudges } = h;
+		const script = 'try { await tools.skill_search({ query: "skill setup" }); } catch { text("lookup failed ".repeat(250)); }';
+		setResponses([
+			...(["cm-error-1", "cm-error-2", "cm-error-3"] as const).map((id) =>
+				fauxAssistantMessage(fauxToolCall("codemode", { code: script }, { id }), { stopReason: "toolUse" }),
+			),
+			fauxAssistantMessage("done"),
+		]);
+		await session.prompt("Use codemode to discover the installed skill catalog.");
+
+		const nested = results.filter((result) => result.parentToolCallId !== undefined);
+		assert.equal(nested.length, 3);
+		assert.ok(nested.every((result) => result.toolName === "skill_search" && result.isError), "Pi reports every failed nested tool result with its parent ID");
+		const outer = results.filter((result) => result.toolName === "codemode");
+		assert.equal(outer.length, 3);
+		assert.ok(outer.every((result) => !result.isError && result.chars >= 2_000), "the script catches the setup error and returns substantive visible output");
+		assert.equal(nudges.length, 1, "a failed nested discovery must not suppress the ordinary reminder");
+		assert.match(nudges[0] ?? "", /3 substantive direct tool calls/);
 	} finally {
 		await h?.dispose();
 		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;

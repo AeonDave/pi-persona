@@ -254,8 +254,8 @@ export interface DelegateToolDeps extends WorkspaceSource {
 
 export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): void {
 	// ── delegate tool (opportunistic L0) ────────────────────────────────────────
-	// A worker field means the same in `tasks[]` as at the top level, so the model reads each description
-	// once: the top-level copy carries it, and the `tasks` description says the entries share it.
+	// A worker field means the same in `tasks[]` as at the top level, so keep its description there once;
+	// the `tasks` description tells the model that entries share those worker-field meanings.
 	const told = <T extends object>(schema: T, description: string): T => ({ ...schema, description });
 	const ThinkingSchema = StringEnum(THINKING_LEVELS);
 	const SkillsSchema = Type.Array(Type.String());
@@ -277,8 +277,8 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 	}));
 	const ModelSchema = Type.Optional(Type.String({ description: "provider/id, or a loose name ('sonnet') resolved on your provider; an ambiguous one returns candidates. Omit to keep the saved or agent default. Never change provider or billing route unless the user asked." }));
 	const DelegateTaskItem = Type.Object({
-		agent: Type.String({ description: "Agent for this worker" }),
-		task: Type.String({ description: "Self-contained packet: objective, scope, success signal, non-goals" }),
+		agent: Type.String(),
+		task: Type.String(),
 		brief: Type.Optional(BriefSchema),
 		name: Type.Optional(Type.String()),
 		skills: Type.Optional(SkillsSchema),
@@ -296,7 +296,7 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 	const DelegateParams = Type.Object({
 		resume: Type.Optional(Type.String({ description: "Latest run id of a completed worker: continues its saved conversation as a new run, configuration and provider pinned (a change needs a fresh worker; a live, failed or cancelled worker cannot resume). Pass only resume, task and an optional brief. `intercom conversations` lists them." })),
 		agent: Type.Optional(Type.String({ description: 'Agent for one worker. No fitting agent: "operator", shaped with `role` and `skills`' })),
-		task: Type.Optional(Type.String({ description: "Task for that worker, self-contained" })),
+		task: Type.Optional(Type.String({ description: "Self-contained packet: objective, scope, success signal, non-goals" })),
 		brief: Type.Optional(Type.Object({
 			objective: Type.String({ description: "Verifiable objective and success signal" }),
 			scopeRoe: Type.String({ description: "In-scope targets plus hard scope/authorization boundaries" }),
@@ -318,7 +318,7 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 		verification: Type.Optional(told(VerificationSchema, "Foreground shell check on actual worktree edits, not a patch in the reply (default deadline 120000 ms). Needs isolation worktree, and bash for supervisor and worker. A failed check fails the run and keeps recovery files; no retry. Never start background services.")),
 		outputContract: Type.Optional(Type.String({ description: "Installed output contract (built-in: default). " + OUTPUT_CONTRACT_HINT })),
 		tasks: Type.Optional(Type.Array(DelegateTaskItem, {
-			description: `Independent workers for one batch (at most ${d.RUN_LIMITS.maxChildren}; split larger ones). Each entry carries its own agent, task and any required brief, and inherits nothing from the top level. Its other fields are the top-level fields of the same names, applied to that worker only.`,
+			description: `Independent workers for one batch (at most ${d.RUN_LIMITS.maxChildren}; split larger batches). Each entry supplies its own agent, task and any required brief; no top-level values are inherited. Worker fields use the top-level descriptions and apply only to that entry.`,
 		})),
 		concurrency: Type.Optional(
 			Type.Integer({ minimum: 1, description: `Workers of this batch running at once (at most ${d.RUN_LIMITS.maxConcurrency}, the default)` }),

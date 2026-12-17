@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { buildDelegationBrief, buildExocomBrief, END_TURN_NOTE, renderModelCandidates, RUNTIME_CONTEXT_GUIDANCE } from "../../../src/core/brief.ts";
+import { buildDelegationBrief, buildExocomBrief, END_TURN_NOTE, PERSONA_SKILL_ORIENTATION, renderModelCandidates, RUNTIME_CONTEXT_GUIDANCE } from "../../../src/core/brief.ts";
 import { CALL_SIGN_PROMPT } from "../../../src/core/naming.ts";
 import { getStrategy } from "../../../src/orchestration/strategy.ts";
 
@@ -125,13 +125,42 @@ test("a hand-off changes depth with the outstanding evidence, not the number of 
 	}
 });
 
+test("skill orientation selects by task fit, honors required procedures, and allows no fit", () => {
+	assert.match(PERSONA_SKILL_ORIENTATION, /first substantive user request.*before substantive work or delegation/i);
+	assert.ok(PERSONA_SKILL_ORIENTATION.length < 500, "replace, don't stack, discovery guidance");
+	assert.match(PERSONA_SKILL_ORIENTATION, /catalog|resolver/i);
+	assert.match(PERSONA_SKILL_ORIENTATION, /load only.*fit/i);
+	assert.match(PERSONA_SKILL_ORIENTATION, /match by description/i);
+	assert.match(PERSONA_SKILL_ORIENTATION, /scope.*deliverable.*project\/version.*exclusions/i);
+	assert.match(PERSONA_SKILL_ORIENTATION, /not name similarity/i);
+	assert.match(PERSONA_SKILL_ORIENTATION, /inspect.*uncertain/i);
+	assert.match(PERSONA_SKILL_ORIENTATION, /reuse.*already loaded/i);
+	assert.match(PERSONA_SKILL_ORIENTATION, /explicit.*request/i);
+	assert.match(PERSONA_SKILL_ORIENTATION, /installed mandatory procedures/i);
+	assert.match(PERSONA_SKILL_ORIENTATION, /correct mismatches/i);
+	assert.match(PERSONA_SKILL_ORIENTATION, /if none fit or can be loaded.*continue/i);
+	assert.doesNotMatch(PERSONA_SKILL_ORIENTATION, /skill_search|tool_search|automatic(?:ally)? loader/i);
+});
+
+test("worker skill handoff uses exact task-fit names and can omit a non-fit", () => {
+	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: true, background: true }) ?? "";
+	const line = brief.split("\n").find((part) => part.includes("that worker's `skills` field")) ?? "";
+	assert.ok(line);
+	assert.match(line, /only to exact installed names/i);
+	assert.match(line, /worker.*deliverable/i);
+	assert.doesNotMatch(line, /installed mandatory procedures/i, "keep common selection rules in the runtime section once");
+	assert.match(line, /omit if none fit/i);
+	assert.doesNotMatch(line, /skill_search|tool_search|automatic(?:ally)? loader/i);
+	assert.ok(line.length < 155, `keep worker guidance concise (${line.length} characters)`);
+});
+
 test("a direct-first persona keeps the hand-off contract without the early delegation default", () => {
 	const base = { agents: AGENTS, teams: {}, standing: true, background: true, preferDirect: true };
 	const brief = buildDelegationBrief({ ...base, requireBrief: true }) ?? "";
 	assert.match(brief, /work directly by default/i);
 	assert.match(brief, /single: agent \+ task \+ a complete brief/i);
 	assert.ok(brief.includes(END_TURN_NOTE));
-	assert.match(brief, /that worker's `skills` field.*confirmed installed names/i);
+	assert.match(brief, /that worker's `skills` field.*exact installed names.*deliverable/i);
 	assert.doesNotMatch(brief, /Default to an early hand-off|Fan independent legs out|Convene `council` by problem class/);
 	assert.doesNotMatch(buildDelegationBrief({ ...base, agents: [] }) ?? "", /hand work off as a reflex/);
 });

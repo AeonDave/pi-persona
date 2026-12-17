@@ -94,7 +94,7 @@
     }
   },
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=26.0.0"
   },
   "overrides": {
     "@earendil-works/pi-coding-agent@1.10.0": {
@@ -107,7 +107,7 @@
     "@earendil-works/pi-ai": "1.10.0",
     "@earendil-works/pi-coding-agent": "1.10.0",
     "@earendil-works/pi-tui": "1.10.0",
-    "@types/node": "^22.20.8",
+    "@types/node": "^26.6.12",
     "@types/pngjs": "6.0.5",
     "fast-check": "^4.10.2",
     "tsx": "^4.23.16",

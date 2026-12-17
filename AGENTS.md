@@ -7,8 +7,21 @@ the orchestration layer in depth: [`docs/STRATEGIES.md`](docs/STRATEGIES.md).
 The package also exposes `src/project-instructions.ts` as an independent Pi entry for nested
 workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#nested-project-instructions).
 
+## How to judge improvements
+
+For research, analysis and changes, prefer the **simplest path to a verified user outcome**.
+Define success and unacceptable errors first. Start with a direct baseline. Add a step, setting or
+new abstraction only for a demonstrated need. Reuse Pi's existing behavior where it fits.
+Compare quality and reliability, end-to-end time to a usable result, and total cost including
+failures, retries, verification and human rework. A more expensive approach
+can be the right choice if it solves the problem better or sooner within the user's constraints.
+Lower spend or fewer tokens alone do not prove improvement. For comparisons, follow the
+[outcome evaluation protocol](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#outcome-evaluation-protocol)
+in the development checkout (`docs/EVALS.md`).
+
 ## Commands
 
+- Use Node 26 (`.node-version`) and `npm ci` for a clean install from the lockfile.
 - Typecheck (must stay clean): `npm run typecheck`  (`tsc --noEmit`, strict)
 - All tests: `npm test` · unit only: `npm run test:unit`
 - Settings SDK smoke (isolated profile, no provider/network requests):
@@ -23,7 +36,10 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
 - Native search integration tests need real `rg` and `fd` binaries on `PATH`. CI prepares them with
   `node test/setup/prepare-native-tools.mjs` before offline execution; the helper uses Pi's downloader
   in an isolated directory and appends its bin path to `GITHUB_PATH` (use a temporary path file locally).
-- `npm run evals` - development checkout only; offline unless `--model <provider/id>`, which makes real model calls and spends tokens; see `docs/EVALS.md`.
+- `npm run evals` (no tools), `npm run evals -- --workflows` (matched temporary projects)
+  and `npm run evals -- --challenges` (linked sources, skill choice, critical review)
+  are checkout only. Offline unless `--model <provider/id>` requests billable inference.
+  See `docs/EVALS.md` for scoring boundaries, paired regressions and time/cost accounting.
 - Live end-to-end (REAL model calls, spends tokens): `npm run drive -- --persona <name> --model <provider/id> "<prompt>"`
   - `drive.ts` exits non-zero and prints `[persona] ...` when the requested persona is not installed.
   - Control ops: `LIVE_MODEL=<provider/id> node --import tsx scripts/control-test.mjs` (STEER/STOP)
@@ -55,13 +71,15 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   and compatibility-only aliases with their replacement. Update every caller, fixture and document
   in the same change. A completed feature must not leave temporary scaffolding or cleanup debt.
   Keep a path only when it serves the current host/runtime or a demonstrated current data contract.
-  Node.js must be ≥ 22.19 to match that host. Keep the npm
-  `files` allowlist explicit for docs/artwork, inspect `npm pack --dry-run`, and never publish drafts.
+  Persona requires Node.js ≥ 26.0.0. This floor is intentionally newer than Pi's own.
+  Keep the npm `files` allowlist explicit for docs/artwork, inspect `npm pack --dry-run`,
+  and never publish drafts.
 - Supply-chain controls: pin every GitHub Action to a verified full commit SHA; keep top-level
   token permissions read-only, grant write permissions only to the reporting job that needs them,
   and disable persisted checkout credentials. Dependabot proposes updates; it does not auto-merge.
   Keep the four Pi development packages in one update group so their APIs stay aligned.
-  Match `@types/node` to the oldest supported Node major, including in CI; upgrade them together.
+  Use `.node-version` for local development and CI. Match its major and `@types/node` to
+  the oldest Node version supported by Persona; upgrade them together.
   Keep security overrides scoped to the affected development dependency and version; remove them
   when upgrading Pi if the new dependency graph no longer needs them.
   Run the full dependency audit (including development dependencies), tests and typecheck after
@@ -165,7 +183,9 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   delegation that failed twice is vetoed before it spawns).
 - Dynamic sub-agents: `delegate` shapes an on-the-fly specialist with `role` (extra system prompt,
   appended to the agent's own) + selected `skills` (loaded into the native worker skills section;
-  missing or model-disabled names fail closed). Skills do not grant tools; runtime capabilities stay
+  missing or model-disabled names fail closed). Match descriptions and exclusions to the
+  worker's deliverable, project and version; don't substitute a similar name. A search hit,
+  loaded instructions and correct application are separate evidence. Skills do not grant tools; runtime capabilities stay
   the gate. Empty/omitted selections preserve Pi's native catalog.
   `delegate` has NO `sync`/`async` parameter and `intercom` has NO `wait`: interactive sessions
   (`ctx.hasUI`, TUI and RPC) ALWAYS run `delegate` in the background (each result an idle-gated
@@ -276,6 +296,16 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   One lease protects each transcript until the engine proves the writer quiescent. A successful
   worktree delegate retains the exact verified worktree and pinned base for follow-up; strategies
   keep their existing cleanup. Never substitute a missing worktree with the supervisor's cwd.
+- `/handoff [goal]` is an explicit terminal command, separate from compaction and Mind.
+  Use Pi's edited projection and source-session usage accounting. With no goal, preserve decisions,
+  evidence and unfinished work across phases, not just the latest task. Review uses Pi's editor;
+  its copy action takes the entire current draft without submitting. Never copy a raw branch,
+  switch with active work, or submit a local draft automatically. Keep the current persona, provider,
+  model and effort on local handoff only, not ordinary `/new` or `/resume`. A goal can request one
+  independent external Pi, leaving the source open. Review the draft and destination; submission
+  requires an explicit operator choice. Keep prompts out of argv. Reuse an active Exocom group
+  only when requested.
+  See [explicit session handoff](docs/ARCHITECTURE.md#explicit-session-handoff).
 - Native Pi compaction arms a request-local supervisor snapshot of bounded run status/receipt
   metadata and pending ask IDs (`core/supervisor-continuity.ts`, `extension/supervisor-continuity.ts`).
   It adds no history entry, card or wake, and stays until the first successful response on that branch.
@@ -299,7 +329,10 @@ workspace guidance. See [its loading and grant contract](docs/REFERENCE.md#neste
   checkpoint as a durable, expandable `pi-persona-nudge` TUI-only entry for the operator. It is never
   hidden/context-only: tool renderers may suppress their own `content`, but cannot suppress the
   separate card. This is runtime reinforcement in recent context, where a top-of-prompt persona
-  directive has decayed. Pure state machine (`DelegationNudge`); gated to
+  directive has decayed. Catalog discovery is setup, not hands-on execution; keep that
+  distinction at the outer tool boundary. Only exempt a native codemode result when Pi's
+  explicit parent IDs and completed call list agree on successful setup-only calls.
+  Never infer this from script text or IDs. Pure state machine (`DelegationNudge`); gated to
   personas holding the `delegate` tool. A routine hand-off reminder also needs a reachable target and a
   persona that does not prefer direct work. Sub-agents run in separate sessions so the hook only sees the
   supervisor. Its counterweight is **`PersistenceNudge`** — a leg that comes back `[BLOCKED]`/`FLAG:
@@ -516,7 +549,8 @@ live workers. Model edits apply to future runs through the existing participant 
 `/persona reload` refreshes definitions. Pi owns native settings and compaction.
 Initial persona selection runs at `session_start` in order: nonblank `--persona`, nonblank activation
 `PI_PERSONA_DEFAULT`, effective native `piPersona.defaultPersona`, Persona profile
-`preferences.defaultPersona`, and `lastPersona` when persistence is enabled. Read the native key
+`preferences.defaultPersona`, and `lastPersona` when persistence is enabled. A reviewed handoff
+uses the selection described above instead of ordinary startup defaults. Read the native key
 through `pi.getSettings()` so Pi owns the project trust decision and the user/project merge. Startup
 selection does not persist; explicit selection gestures use the existing persistence path.
 Idle-compaction code is deliberately retained at the user's request behind a hard host-qualification

@@ -33,6 +33,48 @@ test("one big read is NOT a sweep — volume alone never fires (grep-first, not 
 	assert.equal(n.observe("read", 50_000), undefined, "a lone big read is reading-budget, not delegation");
 });
 
+test("codemode setup credit needs a complete, successful native snapshot and explicit parent IDs", async () => {
+	const { CodemodeSetup } = await import("../../../src/core/nudge.ts");
+	const setup = new CodemodeSetup();
+	const row = { id: "inner", name: "skill_search", status: "ok" };
+	const details = { calls: [row] };
+	const record = () => setup.record("outer", "inner", "skill_search", false);
+	assert.equal(setup.matches("outer", details), false, "metadata alone cannot establish provenance");
+	record();
+	assert.equal(setup.matches("outer", details), true);
+	assert.equal(setup.matches("wrong", details), false);
+	assert.equal(setup.matches("outer", { calls: [] }), false);
+	assert.equal(setup.matches("outer", { calls: [{ ...row, status: "error" }] }), false);
+	assert.equal(setup.matches("outer", { calls: [row, { name: "models.classify", status: "ok" }] }), false);
+	assert.equal(setup.matches("outer", { calls: [{ ...row, id: "outer/1" }] }), false);
+	setup.record("inner", "nested", "read", false);
+	assert.equal(setup.matches("outer", details), false, "do not hide deeper work");
+	setup.clear();
+	assert.equal(setup.matches("outer", details), false, "cannot reuse an earlier turn's evidence");
+	setup.record("outer", "inner", "skill_search", true);
+	assert.equal(setup.matches("outer", details), false);
+	setup.clear();
+	record();
+	setup.record("outer", "second", "read", false);
+	assert.equal(setup.matches("outer", details), false, "a partial snapshot is insufficient");
+	for (let i = 0; i < 1024; i++) setup.record("other", String(i), "models", false);
+	assert.equal(setup.matches("outer", details), false);
+	setup.clear();
+	record();
+	assert.equal(setup.matches("outer", details), true);
+});
+
+test("catalog discovery is setup: no sweep credit, no dump reminder, no reset", () => {
+	for (const name of ["skill_search", "models", "tool_search", "optimizer_tool_search"]) {
+		const n = new DelegationNudge();
+		assert.equal(n.observe("read", 1500), undefined);
+		assert.equal(n.observe(name, 50_000), undefined, name);
+		assert.equal(n.observe(name, 2000), undefined, name);
+		assert.equal(n.observe("grep", 1500), undefined);
+		assert.ok(n.observe("read", 1500), "the three real reads still trigger a checkpoint");
+	}
+});
+
 test("trivial commands (orchestration glue) don't advance the run", () => {
 	const n = mk();
 	for (let i = 0; i < 12; i++) assert.equal(n.observe("bash", 5), undefined); // size 5 < minStepChars 10

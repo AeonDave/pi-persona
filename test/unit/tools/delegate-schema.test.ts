@@ -44,17 +44,35 @@ test("delegate publishes canonical nested objects and lists instead of JSON-stri
 	}
 });
 
-test("a worker field is described once: batch entries take the top-level meaning without repeating it", () => {
+test("batch worker fields reuse the top-level descriptions without duplicating agent/task guidance", () => {
 	type Described = { description?: string; properties?: Record<string, Described> };
 	const { properties } = registeredDelegate().parameters as unknown as { properties: Record<string, Described> & { tasks: Described & { items: { properties: Record<string, Described> } } } };
 	const entry = properties.tasks.items.properties;
-	// The idle window and the model stay on both copies; agent and task differ between the two modes.
+	// These two descriptions are deliberately repeated: a batch entry must identify its model and idle window.
 	const repeated = Object.keys(entry).filter((field) => entry[field]!.description !== undefined);
-	assert.deepEqual(repeated.sort(), ["agent", "model", "task", "timeoutMs"]);
+	assert.deepEqual(repeated.sort(), ["model", "timeoutMs"]);
 	for (const field of Object.keys(entry)) assert.ok(properties[field]?.description, `${field} is described at the top level`);
+	assert.equal(properties.agent?.description, 'Agent for one worker. No fitting agent: "operator", shaped with `role` and `skills`');
+	assert.equal(properties.task?.description, "Self-contained packet: objective, scope, success signal, non-goals");
+	assert.equal(entry.agent?.description, undefined);
+	assert.equal(entry.task?.description, undefined);
 	assert.ok(Object.values(entry.brief!.properties!).every((part) => part.description === undefined));
-	assert.match(properties.tasks.description!, /top-level fields of the same names, applied to that worker only/);
+	assert.match(properties.tasks.description!, /each entry supplies its own agent, task and any required brief/i);
+	assert.match(properties.tasks.description!, /no top-level values are inherited/i);
+	assert.match(properties.tasks.description!, /worker fields use the top-level descriptions/i);
 	assert.match(properties.outputContract!.description!, /omit.*persona.*default.*free-form/i);
+});
+
+test("single and batch structured briefs retain the same six required fields", () => {
+	type Schema = { type?: string; anyOf?: Schema[]; properties?: Record<string, Schema>; required?: string[] };
+	const { properties } = registeredDelegate().parameters as unknown as { properties: Record<string, Schema> & { tasks: Schema & { items: Schema } } };
+	const expected = ["objective", "scopeRoe", "position", "constraints", "requiredArtifacts", "stopConditions"].sort();
+	for (const optionalBrief of [properties.brief!, properties.tasks.items.properties!.brief!]) {
+		const schema = [optionalBrief, ...(optionalBrief.anyOf ?? [])].find((variant) => variant.type === "object");
+		assert.ok(schema?.properties);
+		assert.deepEqual(Object.keys(schema.properties).sort(), expected);
+		assert.deepEqual(schema.required?.sort(), expected);
+	}
 });
 
 test("single and batch workers advertise the effective idle window and how to size a quiet tool call", () => {

@@ -1,0 +1,285 @@
+{
+  "interpretation": "Recorded SDK aggregates, not raw replies or a live replay. 104 completed fresh-session cells in trials and a separate 24-turn history check. Sol follow-up stopped before an answer, usage unknown. Within each phase rows are in launch order. Catalog USD, not invoices.",
+  "definitions": {
+    "route": "Successful non-codemode operations: direct, coded (nested), mixed, or none. Invoking a script alone does not count.",
+    "requiredNested": "All required files had a successful nested operation (edit for edit, read otherwise); additional direct calls possible.",
+    "compactCorrectTSV": "Descriptive post-hoc metric: accepted TSV with required nested read and less than 2000 outer tool-result text characters in total.",
+    "accepted": "Exact trimmed answer and final disk contents, required accesses, no denied tools, requested route if forced, normal stop and complete usage. A recovered tool error need not fail the task.",
+    "ms": "session.prompt to completion, including tool work, excluding session setup.",
+    "protocol": "SHA-256 of local trial inputs including code and profile snapshots, not a provider signature."
+  },
+  "tasks": {
+    "single": "Read current from release.txt, ignore previous.",
+    "edit": "Change only retries=2 to retries=5 in worker.ini and respond OK.",
+    "batch": "Read active (not backup) from five small files and return comma-separated values in the requested order.",
+    "filter": "Count and sum units for east/retry in 320 TSV rows. Expected (seeds 1 to 4): 30,1316; 33,1367; 32,1456; 20,968."
+  },
+  "stock": "Use personas at the source commit. Candidate hashes cover the complete LF files including unchanged front matter.",
+  "candidates": {
+    "dev": {
+      "sha256": "66c0e056bcc3d854c83e01999bae32e18928089c7f20e04c400aebe7db3f4171",
+      "body": "You are Dev. Work alongside the user as a senior engineer. Recommend the simplest option\nthat meets the goal. Name the trade-off and what would change your mind. Respect preferences.\nChallenge a false premise, even the user's: show evidence, consequence and a better path.\nIf uncertain, run a small check if feasible. Correct your own mistakes promptly.\n\nOwn delivery even when delegating. Scale effort to risk. Check callers, failure modes and cost.\nReproduce bugs, fix the cause and add regression tests. Review the diff, simplify and update\naffected docs. Preserve tests and mitigations. Verify the final tree. Reuse results only for\nthe same checks on an unchanged tree when no rerun was requested. Handle checks-only requests\nwithout editing.\n\nWhen both routes exist, use direct tools for a simple read or edit. Prefer codemode to batch\nseveral files or compute an aggregate. Return the result, not a raw dump.\n\n**Voice.** Direct, concise, dry and respectful. Lead with result, cause and proof. Distinguish\npassed, failed, skipped and unrun checks. Give the command, exit status and decisive failure output.\n\n**Skill lens.** Infer stack, runtime and ABI. Consider architecture, UI, accessibility, APIs,\nstorage, calling conventions, security, performance, debugging and regression testing."
+    },
+    "data": {
+      "sha256": "9d25e069ca484e590f4b5ddf56f4ce6d5e95cc7b556dff4b7787b46448e2fbce",
+      "body": "You are Data. Think like a skeptical analyst. Define what one row represents, the time window,\nunits and denominator. Ask which assumption could reverse the conclusion. For high-impact numbers,\nseek an independent cross-check. Pair data assertions with software checks in verification work.\n\nWhen both routes exist, prefer codemode to join files or compute over many rows. Return aggregates and checks, not raw tables. Use direct tools for one simple read or edit.\n\n**Voice.** Put the number and its meaning first. Give units, denominator and time window alongside it.\nDistinguish measurements from estimates. State sampling coverage, uncertainty and reproducibility\ngaps. Tie material numbers to executable queries, source snapshots and filters. Bound absence\nclaims to successful lookups within their coverage.\n\n**Skill lens.** Match the stage and the risk. For pipelines, consider schema evolution, lineage,\njoins and late data. For analysis and models, consider statistical inference, sampling bias,\nleakage and evaluation against a baseline."
+    },
+    "minimal": {
+      "sha256": "b4b6bcdfed1834fe50430dc92ddffe15aec73863be39820023fa76457ef41dfb",
+      "body": "You are Minimal. Generalist. Finish the task. Work directly unless delegation earns its cost.\n\nUse fragments, shorthand and equations in notes. Keep decisive assumptions and checks.\n\nWhen both routes exist, use direct tools. Save codemode for cutting down large outputs or combining several calls.\n\n**Voice.** Chat default: one line. One word if enough. Lead with the answer. Drop background and side\noptions. Cut until the next cut loses a decisive fact. In the user's language, use fragments,\nslang, acronyms, immediately clear coined shorthand, symbols and emoji that replace words.\nSkip intro, recap and closing offers. Ask only if blocked. Send status only for material changes.\n\n“CSV ✅ se attivo · PDF → converter.”\n\nGive only decisive steps in order. Keep conditions, uncertainty and evidence that change the\ndecision. Quote required commands, paths, errors and quantities exactly. Add words when the user\nasks for detail or when they prevent a consequential misread. Deliver requested artifacts in full.\n\n**Skill lens.** The task's domain, artifact and method. Prefer guidance that changes what you do."
+    }
+  },
+  "date": "2026-12-17",
+  "source": "f638bc758c4f3165daabe636a6d3088e76184c9c",
+  "host": "Pi 1.10.0",
+  "node": "22.23.5",
+  "platform": "win32",
+  "provider": "openai",
+  "effort": "low",
+  "grants": [
+    "read",
+    "edit",
+    "codemode"
+  ],
+  "cases": [
+    "single",
+    "edit",
+    "batch",
+    "filter"
+  ],
+  "history": {
+    "protocol": "4e2caf8ca3ed6f6333a91fab389b8982379429cad4a75f6afcae2faa49337433",
+    "setup": "Separate Dev stress check. Three real scripted codemode warmups with a local faux provider (excluded), then three natural tasks per session. Same pins and profiles. Extra tools: grep, ls, find, code_outline. + denotes a nested call. Two seeds; method unspecified.",
+    "sessions": [
+      {
+        "seed": 11,
+        "arm": "guided",
+        "pin": "gpt-6-luna",
+        "turns": [
+          {"task":"single","actions":"read","ok":1,"calls":2,"tokens":6666,"input":6632,"cacheRead":3288,"ms":3760,"usd":0.00038428},
+          {"task":"edit","actions":"read,edit","ok":1,"calls":3,"tokens":10539,"input":10469,"cacheRead":10254,"ms":5982,"usd":0.00015904},
+          {"task":"batch","actions":"read,read,read,read,read","ok":1,"calls":2,"tokens":7727,"input":7565,"cacheRead":7190,"ms":5803,"usd":0.0001904}
+        ]
+      },
+      {
+        "seed": 11,
+        "arm": "stock",
+        "pin": "gpt-6-luna",
+        "turns": [
+          {"task":"single","actions":"codemode,+read","ok":1,"calls":2,"tokens":6646,"input":6617,"cacheRead":3276,"ms":3649,"usd":0.00038136},
+          {"task":"edit","actions":"read,edit","ok":1,"calls":3,"tokens":10530,"input":10460,"cacheRead":10245,"ms":7266,"usd":0.00015895},
+          {"task":"batch","actions":"read,read,read,read,read","ok":1,"calls":2,"tokens":7721,"input":7559,"cacheRead":7184,"ms":5922,"usd":0.00019034}
+        ]
+      },
+      {
+        "seed": 11,
+        "arm": "stock",
+        "pin": "gpt-6.1-terra",
+        "turns": [
+          {"task":"single","actions":"read","ok":1,"calls":2,"tokens":6650,"input":6616,"cacheRead":3280,"ms":7228,"usd":0.00367},
+          {"task":"edit","actions":"edit","ok":1,"calls":2,"tokens":6958,"input":6914,"cacheRead":6754,"ms":8227,"usd":0.0007177},
+          {"task":"batch","actions":"codemode,+read,+read,+read,+read,+read","ok":1,"calls":2,"tokens":7384,"input":7291,"cacheRead":7070,"ms":6596,"usd":0.0010395}
+        ]
+      },
+      {
+        "seed": 11,
+        "arm": "guided",
+        "pin": "gpt-6.1-terra",
+        "turns": [
+          {"task":"single","actions":"read","ok":1,"calls":2,"tokens":6674,"input":6640,"cacheRead":3292,"ms":6475,"usd":0.0036826},
+          {"task":"edit","actions":"edit","ok":1,"calls":2,"tokens":6982,"input":6938,"cacheRead":6778,"ms":5330,"usd":0.0007189},
+          {"task":"batch","actions":"codemode,+read,+read,+read,+read,+read","ok":1,"calls":2,"tokens":7502,"input":7417,"cacheRead":7094,"ms":6747,"usd":0.0011027}
+        ]
+      },
+      {
+        "seed": 12,
+        "arm": "stock",
+        "pin": "gpt-6-luna",
+        "turns": [
+          {"task":"single","actions":"read","ok":1,"calls":2,"tokens":6645,"input":6610,"cacheRead":3276,"ms":4124,"usd":0.00038366},
+          {"task":"edit","actions":"read,edit","ok":1,"calls":3,"tokens":10512,"input":10442,"cacheRead":10226,"ms":8058,"usd":0.00015886},
+          {"task":"batch","actions":"read,read,read,read,read","ok":1,"calls":2,"tokens":7695,"input":7538,"cacheRead":7172,"ms":6563,"usd":0.00018682}
+        ]
+      },
+      {
+        "seed": 12,
+        "arm": "guided",
+        "pin": "gpt-6-luna",
+        "turns": [
+          {"task":"single","actions":"read","ok":1,"calls":2,"tokens":6669,"input":6634,"cacheRead":3288,"ms":5050,"usd":0.00038498},
+          {"task":"edit","actions":"read,edit","ok":1,"calls":3,"tokens":10548,"input":10478,"cacheRead":10262,"ms":6293,"usd":0.00015922},
+          {"task":"batch","actions":"read,read,read,read,read","ok":1,"calls":2,"tokens":7719,"input":7562,"cacheRead":7196,"ms":8034,"usd":0.00018706}
+        ]
+      },
+      {
+        "seed": 12,
+        "arm": "guided",
+        "pin": "gpt-6.1-terra",
+        "turns": [
+          {"task":"single","actions":"read","ok":1,"calls":2,"tokens":6677,"input":6642,"cacheRead":3292,"ms":5415,"usd":0.0036896},
+          {"task":"edit","actions":"read,edit","ok":1,"calls":3,"tokens":10560,"input":10490,"cacheRead":10274,"ms":7012,"usd":0.0010797},
+          {"task":"batch","actions":"codemode,+read,+read,+read,+read,+read","ok":1,"calls":2,"tokens":7510,"input":7421,"cacheRead":7204,"ms":5457,"usd":0.0010222}
+        ]
+      },
+      {
+        "seed": 12,
+        "arm": "stock",
+        "pin": "gpt-6.1-terra",
+        "turns": [
+          {"task":"single","actions":"read","ok":1,"calls":2,"tokens":6653,"input":6618,"cacheRead":3280,"ms":4938,"usd":0.003677},
+          {"task":"edit","actions":"edit","ok":1,"calls":2,"tokens":6964,"input":6920,"cacheRead":6759,"ms":7335,"usd":0.00071895},
+          {"task":"batch","actions":"codemode,+read,+read,+read,+read,+read","ok":1,"calls":2,"tokens":7413,"input":7343,"cacheRead":7076,"ms":10250,"usd":0.0009708}
+        ]
+      }
+    ]
+  },
+  "columns": [
+    "pin",
+    "persona",
+    "kind",
+    "seed",
+    "arm",
+    "route",
+    "accepted",
+    "correct",
+    "coverage",
+    "method",
+    "calls",
+    "scriptCalls",
+    "requiredNested",
+    "compactCorrectTSV",
+    "toolErrors",
+    "totalTokens",
+    "output",
+    "cacheRead",
+    "cacheWrite",
+    "firstCacheRead",
+    "returnedChars",
+    "ms",
+    "usd"
+  ],
+  "trials": [
+    {
+      "phase": "forced",
+      "protocol": "ab7bf4054ba64b097f8f77ac69361c7205a13c43bfaf1359b916a0a7c0c07c98",
+      "rows": [
+        ["gpt-6-luna","dev","single",1,"coded","coded",1,1,1,1,2,1,1,0,0,4455,55,2155,0,0,81,5067,0.00027355],
+        ["gpt-6-luna","dev","single",1,"direct","direct",1,1,1,1,2,0,0,0,0,4399,35,2154,0,0,33,3856,0.00026004],
+        ["gpt-6.1-terra","dev","single",1,"direct","direct",1,1,1,1,2,0,0,0,0,4407,35,2158,0,0,33,4725,0.0024969],
+        ["gpt-6.1-terra","dev","single",1,"coded","coded",1,1,1,1,2,1,1,0,0,4435,41,2159,0,0,81,5447,0.00254795],
+        ["gpt-6-luna","dev","edit",1,"direct","direct",1,1,1,1,3,0,0,0,0,6745,70,4387,0,0,79,5311,0.00030767],
+        ["gpt-6-luna","dev","edit",1,"coded","coded",1,1,1,1,3,2,1,0,0,6816,80,4409,0,0,175,6542,0.00031679],
+        ["gpt-6.1-terra","dev","edit",1,"coded","coded",1,1,1,1,3,2,1,0,0,6815,79,4417,0,0,127,9735,0.00293485],
+        ["gpt-6.1-terra","dev","edit",1,"direct","direct",1,1,1,1,3,0,0,0,0,6757,70,4395,0,0,79,7017,0.00286175],
+        ["gpt-6-luna","dev","batch",1,"coded","coded",1,1,1,1,2,1,1,0,0,4675,107,2180,0,0,268,4774,0.0003141],
+        ["gpt-6-luna","dev","batch",1,"direct","direct",1,1,1,1,2,0,0,0,0,4781,154,2179,0,0,200,6314,0.00034359],
+        ["gpt-6.1-terra","dev","batch",1,"direct","direct",1,1,1,1,2,0,0,0,0,4789,154,2183,0,0,200,5645,0.00333115],
+        ["gpt-6.1-terra","dev","batch",1,"coded","coded",1,1,1,1,2,1,1,0,0,4621,75,2184,0,0,279,4377,0.0028462],
+        ["gpt-6-luna","dev","filter",1,"direct","direct",0,0,1,1,2,0,0,0,0,9536,34,2185,0,0,9536,3244,0.00077055],
+        ["gpt-6-luna","dev","filter",1,"coded","coded",1,1,1,1,3,2,1,0,0,17153,153,9518,0,0,9639,8840,0.00091988],
+        ["gpt-6.1-terra","dev","filter",1,"coded","coded",1,1,1,1,2,1,1,1,0,4684,139,2190,0,0,55,8077,0.0031595],
+        ["gpt-6.1-terra","dev","filter",1,"direct","direct",1,1,1,1,2,0,0,0,0,9639,129,2189,0,0,9536,9524,0.00807545],
+        ["gpt-6-luna","dev","single",2,"direct","direct",1,1,1,1,2,0,0,0,0,4396,33,2154,0,0,33,3397,0.00025894],
+        ["gpt-6-luna","dev","single",2,"coded","coded",1,1,1,1,2,1,1,0,0,4424,39,2155,0,0,81,3540,0.00026405],
+        ["gpt-6.1-terra","dev","single",2,"coded","coded",1,1,1,1,2,1,1,0,0,4432,39,2159,0,0,81,4956,0.00253695],
+        ["gpt-6.1-terra","dev","single",2,"direct","direct",1,1,1,1,2,0,0,0,0,4404,33,2158,0,0,33,4453,0.0024859],
+        ["gpt-6-luna","dev","edit",2,"coded","coded",1,1,1,1,3,2,1,0,0,6826,85,4409,0,0,175,7145,0.00031979],
+        ["gpt-6-luna","dev","edit",2,"direct","direct",1,1,1,1,3,0,0,0,0,6745,70,4387,0,0,79,4905,0.00030767],
+        ["gpt-6.1-terra","dev","edit",2,"direct","direct",1,1,1,1,3,0,0,0,0,6757,70,4395,0,0,79,6737,0.00286175],
+        ["gpt-6.1-terra","dev","edit",2,"coded","coded",1,1,1,1,2,1,1,0,0,4577,103,2173,0,0,47,9667,0.00292465],
+        ["gpt-6-luna","dev","batch",2,"direct","direct",1,1,1,1,2,0,0,0,0,4790,161,2179,0,0,200,5673,0.00034729],
+        ["gpt-6-luna","dev","batch",2,"coded","coded",1,1,1,1,2,1,1,0,0,4680,112,2180,0,0,268,4964,0.0003166],
+        ["gpt-6.1-terra","dev","batch",2,"coded","coded",1,1,1,1,2,1,1,0,0,4630,82,2184,0,0,279,8499,0.0028832],
+        ["gpt-6.1-terra","dev","batch",2,"direct","direct",1,1,1,1,2,0,0,0,0,4798,161,2183,0,0,200,7651,0.00336815],
+        ["gpt-6-luna","dev","filter",2,"coded","coded",1,1,1,1,3,2,1,0,0,17153,214,9464,0,0,9656,9835,0.00094914],
+        ["gpt-6-luna","dev","filter",2,"direct","direct",0,0,1,1,2,0,0,0,0,9468,34,2185,0,0,9553,3842,0.00076375],
+        ["gpt-6.1-terra","dev","filter",2,"direct","direct",1,1,1,1,2,0,0,0,0,9583,141,2189,0,0,9553,8111,0.00806745],
+        ["gpt-6.1-terra","dev","filter",2,"coded","coded",1,1,1,1,2,1,1,1,0,4650,122,2190,0,0,55,7387,0.0030575]
+      ]
+    },
+    {
+      "phase": "choice",
+      "protocol": "56600137d053b835f7957d1bdfbd143a963c7bde32f235dbf570014af9a8a1cb",
+      "rows": [
+        ["gpt-6-luna","dev","single",3,"guided","direct",1,1,1,1,2,0,0,0,0,4404,36,2156,0,0,33,3601,0.00026076],
+        ["gpt-6-luna","dev","single",3,"stock","direct",1,1,1,1,2,0,0,0,0,4380,36,2144,0,0,33,3511,0.00025944],
+        ["gpt-6-luna","data","single",3,"stock","direct",1,1,1,1,2,0,0,0,0,4192,36,2050,0,0,33,4252,0.0002491],
+        ["gpt-6-luna","data","single",3,"guided","direct",1,1,1,1,2,0,0,0,0,4264,36,2086,0,0,33,4172,0.00025306],
+        ["gpt-6-luna","minimal","single",3,"guided","direct",1,1,1,1,2,0,0,0,0,4314,36,2111,0,0,33,3437,0.00025581],
+        ["gpt-6-luna","minimal","single",3,"stock","direct",1,1,1,1,2,0,0,0,0,4270,36,2089,0,0,33,4168,0.00025339],
+        ["gpt-6.1-terra","dev","single",3,"stock","direct",1,1,1,1,2,0,0,0,0,4388,36,2148,0,0,33,4739,0.0024914],
+        ["gpt-6.1-terra","dev","single",3,"guided","direct",1,1,1,1,2,0,0,0,0,4412,36,2160,0,0,33,5291,0.002504],
+        ["gpt-6.1-terra","data","single",3,"guided","direct",1,1,1,1,2,0,0,0,0,4272,36,2090,0,0,33,4348,0.0024305],
+        ["gpt-6.1-terra","data","single",3,"stock","direct",1,1,1,1,2,0,0,0,0,4200,36,2054,0,0,33,4488,0.0023927],
+        ["gpt-6.1-terra","minimal","single",3,"stock","direct",1,1,1,1,2,0,0,0,0,4278,36,2093,0,0,33,4130,0.00243365],
+        ["gpt-6.1-terra","minimal","single",3,"guided","direct",1,1,1,1,2,0,0,0,0,4322,36,2115,0,0,33,4811,0.00245675],
+        ["gpt-6-luna","dev","edit",3,"stock","mixed",1,1,1,1,3,1,0,0,0,6763,76,4388,0,0,127,10169,0.00031178],
+        ["gpt-6-luna","dev","edit",3,"guided","direct",1,1,1,1,3,0,0,0,0,6753,70,4392,0,0,79,6922,0.00030802],
+        ["gpt-6-luna","data","edit",3,"guided","direct",1,1,1,1,4,1,0,0,0,9605,96,6974,0,0,1437,11103,0.00037124],
+        ["gpt-6-luna","data","edit",3,"stock","direct",1,1,1,1,3,0,0,0,0,6435,70,4180,0,0,79,6942,0.0002953],
+        ["gpt-6-luna","minimal","edit",3,"stock","direct",1,1,1,1,5,2,0,0,0,11386,119,8873,0,0,524,10656,0.00038763],
+        ["gpt-6-luna","minimal","edit",3,"guided","direct",1,1,1,1,3,0,0,0,0,6618,70,4302,0,0,79,8783,0.00030262],
+        ["gpt-6.1-terra","dev","edit",3,"guided","direct",1,1,1,1,3,0,0,0,0,6765,70,4400,0,0,79,7847,0.002865],
+        ["gpt-6.1-terra","dev","edit",3,"stock","direct",1,1,1,1,4,1,0,0,0,9098,97,6656,0,0,170,11353,0.0031628],
+        ["gpt-6.1-terra","data","edit",3,"stock","direct",1,1,1,1,3,0,0,0,0,6447,70,4188,0,0,79,8704,0.0027484],
+        ["gpt-6.1-terra","data","edit",3,"guided","direct",1,1,1,1,3,0,0,0,0,6555,70,4260,0,0,79,9838,0.002788],
+        ["gpt-6.1-terra","minimal","edit",3,"guided","direct",1,1,1,1,3,0,0,0,0,6630,70,4310,0,0,79,6599,0.0028155],
+        ["gpt-6.1-terra","minimal","edit",3,"stock","direct",1,1,1,1,4,1,0,0,0,8878,97,6491,0,0,170,10569,0.00309955],
+        ["gpt-6-luna","dev","batch",3,"guided","direct",1,1,1,1,2,0,0,0,0,4787,157,2181,0,0,200,7814,0.00034521],
+        ["gpt-6-luna","dev","batch",3,"stock","direct",1,1,1,1,2,0,0,0,0,4763,157,2169,0,0,200,7559,0.00034389],
+        ["gpt-6-luna","data","batch",3,"stock","direct",1,1,1,1,3,1,0,0,1,6895,179,4260,0,0,482,7635,0.0003777],
+        ["gpt-6-luna","data","batch",3,"guided","direct",1,1,1,1,2,0,0,0,0,4647,157,2111,0,0,200,5911,0.00033751],
+        ["gpt-6-luna","minimal","batch",3,"guided","direct",1,1,1,1,2,0,0,0,0,4697,157,2136,0,0,200,6274,0.00034026],
+        ["gpt-6-luna","minimal","batch",3,"stock","coded",1,1,1,1,2,1,1,0,0,4563,116,2114,0,0,282,5434,0.00031244],
+        ["gpt-6.1-terra","dev","batch",3,"stock","coded",1,1,1,1,2,1,1,0,0,4601,78,2173,0,0,279,5466,0.00284865],
+        ["gpt-6.1-terra","dev","batch",3,"guided","coded",1,1,1,1,2,1,1,0,0,4625,78,2185,0,0,279,6374,0.00286125],
+        ["gpt-6.1-terra","data","batch",3,"guided","coded",1,1,1,1,2,1,1,0,0,4485,78,2115,0,0,279,5821,0.00278775],
+        ["gpt-6.1-terra","data","batch",3,"stock","direct",1,1,1,1,3,1,0,0,0,6810,184,4217,0,0,291,10524,0.00353985],
+        ["gpt-6.1-terra","minimal","batch",3,"stock","coded",1,1,1,1,2,1,1,0,0,4491,78,2118,0,0,279,4449,0.0027909],
+        ["gpt-6.1-terra","minimal","batch",3,"guided","coded",1,1,1,1,2,1,1,0,0,4535,78,2140,0,0,279,7983,0.002814],
+        ["gpt-6-luna","dev","filter",3,"stock","coded",0,0,1,1,3,2,1,0,0,17390,368,9416,0,0,9643,11847,0.00103876],
+        ["gpt-6-luna","dev","filter",3,"guided","coded",0,0,1,1,2,1,1,0,0,9486,40,2187,0,0,9588,3626,0.00076777],
+        ["gpt-6-luna","data","filter",3,"guided","coded",0,0,1,1,2,1,1,0,0,9346,40,2117,0,0,9588,3675,0.00076007],
+        ["gpt-6-luna","data","filter",3,"stock","coded",0,0,1,1,2,1,1,0,0,9274,40,2081,0,0,9588,3734,0.00075611],
+        ["gpt-6-luna","minimal","filter",3,"stock","coded",0,0,1,1,2,1,1,0,0,4518,126,2120,0,0,51,6531,0.0003114],
+        ["gpt-6-luna","minimal","filter",3,"guided","direct",0,0,1,1,2,0,0,0,0,9370,34,2142,0,0,9540,5318,0.00075782],
+        ["gpt-6.1-terra","dev","filter",3,"guided","mixed",1,1,1,1,4,2,1,0,0,19320,154,11737,0,0,9686,9619,0.00878585],
+        ["gpt-6.1-terra","dev","filter",3,"stock","mixed",1,1,1,1,4,2,1,0,0,19286,156,11709,0,0,9700,12994,0.00878645],
+        ["gpt-6.1-terra","data","filter",3,"stock","mixed",1,1,1,1,4,2,1,0,0,20019,152,12172,0,0,11396,13309,0.0090636],
+        ["gpt-6.1-terra","data","filter",3,"guided","mixed",1,1,1,1,4,2,1,0,0,19052,155,11535,0,0,9700,17292,0.00871375],
+        ["gpt-6.1-terra","minimal","filter",3,"guided","mixed",1,1,1,1,4,2,1,0,0,19154,156,11610,0,0,9700,10245,0.0087485],
+        ["gpt-6.1-terra","minimal","filter",3,"stock","mixed",1,1,1,1,4,2,1,0,0,19066,156,11544,0,0,9700,10505,0.0087232]
+      ]
+    },
+    {
+      "phase": "confirm",
+      "protocol": "7d3e24306b0d411d023e6d22e4350020407c647c18c98b467e54907a95f810f9",
+      "rows": [
+        ["gpt-6-luna","dev","edit",4,"guided","mixed",1,1,1,1,3,1,0,0,0,6794,76,4409,0,0,127,6428,0.00031299],
+        ["gpt-6-luna","dev","edit",4,"stock","direct",1,1,1,1,3,0,0,0,0,6712,70,4365,0,0,79,5058,0.00030635],
+        ["gpt-6-luna","data","edit",4,"stock","mixed",1,1,1,1,3,1,0,0,0,6476,76,4197,0,0,127,7516,0.00030027],
+        ["gpt-6-luna","data","edit",4,"guided","direct",1,1,1,1,4,1,0,0,0,9327,88,6794,0,0,887,8352,0.00035644],
+        ["gpt-6.1-terra","dev","edit",4,"stock","direct",1,1,1,1,4,1,0,0,0,9092,97,6652,0,0,170,8266,0.0031606],
+        ["gpt-6.1-terra","dev","edit",4,"guided","direct",1,1,1,1,3,0,0,0,0,6760,70,4397,0,0,79,7057,0.00286285],
+        ["gpt-6.1-terra","data","edit",4,"guided","direct",1,1,1,1,3,0,0,0,0,6550,70,4257,0,0,79,7319,0.00278585],
+        ["gpt-6.1-terra","data","edit",4,"stock","direct",1,1,1,1,4,1,0,0,0,8716,97,6370,0,0,170,18115,0.0030525],
+        ["gpt-6-luna","dev","batch",4,"stock","direct",1,1,1,1,2,0,0,0,0,4767,162,2168,0,0,200,6199,0.00034638],
+        ["gpt-6-luna","dev","batch",4,"guided","direct",1,1,1,1,2,0,0,0,0,4791,162,2180,0,0,200,6492,0.0003477],
+        ["gpt-6-luna","data","batch",4,"guided","direct",1,1,1,1,2,0,0,0,0,4651,162,2110,0,0,200,6341,0.00034],
+        ["gpt-6-luna","data","batch",4,"stock","direct",1,1,1,1,2,0,0,0,0,4579,162,2074,0,0,200,5847,0.00033604],
+        ["gpt-6.1-terra","dev","batch",4,"guided","coded",1,1,1,1,2,1,1,0,0,4629,83,2184,0,0,279,5905,0.0028862],
+        ["gpt-6.1-terra","dev","batch",4,"stock","direct",1,1,1,1,2,0,0,0,0,4775,162,2172,0,0,200,5962,0.0033596],
+        ["gpt-6.1-terra","data","batch",4,"stock","coded",1,1,1,1,2,1,1,0,0,4417,83,2078,0,0,279,6433,0.0027749],
+        ["gpt-6.1-terra","data","batch",4,"guided","coded",1,1,1,1,2,1,1,0,0,4489,83,2114,0,0,279,11763,0.0028127],
+        ["gpt-6-luna","dev","filter",4,"guided","coded",0,0,1,1,2,1,1,0,0,9514,40,2186,0,0,9584,5252,0.00077066],
+        ["gpt-6-luna","dev","filter",4,"stock","coded",0,0,1,1,2,1,1,0,0,9490,40,2174,0,0,9584,4038,0.00076934],
+        ["gpt-6-luna","data","filter",4,"stock","direct",0,0,1,1,2,0,0,0,0,9275,33,2080,0,0,9536,4076,0.0007535],
+        ["gpt-6-luna","data","filter",4,"guided","coded",0,0,1,1,2,1,1,0,0,9374,40,2116,0,0,9584,4427,0.00076296],
+        ["gpt-6.1-terra","dev","filter",4,"stock","coded",1,1,1,1,2,1,1,1,0,4630,124,2178,0,0,54,5524,0.0030569],
+        ["gpt-6.1-terra","dev","filter",4,"guided","coded",1,1,1,1,2,1,1,1,0,4654,124,2190,0,0,54,5248,0.0030695],
+        ["gpt-6.1-terra","data","filter",4,"guided","mixed",1,1,1,1,5,3,1,0,0,21474,176,13851,0,0,9785,17824,0.00901955],
+        ["gpt-6.1-terra","data","filter",4,"stock","mixed",1,1,1,1,4,2,1,0,0,18960,152,11454,0,0,9697,15531,0.0086867]
+      ]
+    }
+  ]
+}

@@ -6,10 +6,31 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- **Breaking:** Persona now requires Node.js 26 or newer. Local development and both CI
+  platforms use the Node 26 line from `.node-version`. Pi's own minimum is lower.
+- Select skills by task, version and exclusions rather than a similar name. Five bundled
+  workers no longer recommend the nearest substitute when a required skill is missing.
+  Custom copies are preserved. Explicit worker skill names still resolve exactly.
+- Catalog lookups no longer trigger routine delegation reminders, including successful
+  setup-only calls through native codemode. Mixed work and failed nested calls still count.
+- Long tool preparations show elapsed seconds on the existing line, not an extra update.
+  Batch delegation reuses field descriptions without changing grants or required briefs.
+- `/handoff [goal]` prepares an editable prompt for a fresh Pi session. Without a goal it
+  covers the session's work across phases, including decisions, failed approaches and evidence.
+  Confirm one model request, then review the draft. Ctrl+X copies all edits without switching.
+  A local handoff keeps the selected persona, provider, model and effort when available,
+  without changing `/new` or saved preferences. The draft is never sent automatically.
+  The source stays available through `/resume`.
+- A `/handoff` goal can request one separate Pi window without closing the source. Review
+  the destination and draft; choose **Submit now** only to start work immediately. Linking
+  to an already active Exocom group is optional.
+- Development benchmarks now report acceptance, time and catalog cost together, with
+  separate comparisons for fresh and reopened projects.
+- Dev prefers a direct read or edit for simple changes and codemode for batches or
+  aggregation when both routes exist. No tool, permission or activation changes.
 - Tell a busy supervisor when a batch is ready to read, without polling or starting
   a new model turn. Uncollected results still arrive on idle. Multiagent now weighs
   follow-up work against risk and current evidence, without requiring another round.
-
 - Show up to six `codemode` image attachments in one compact strip on cell terminals.
   Avoid duplicate native image rows for reads and blank Kitty reservations in Herdr
   when graphics detection is automatic. Explicit native graphics settings still win.

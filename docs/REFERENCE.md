@@ -125,8 +125,9 @@ level. Long model names cannot consume the effort's reserved space. History uses
 selection, not current settings. This launch snapshot is separate from Pi's observed runtime effort
 in F9. While a call's arguments are still streaming, every pi-persona tool card renders one pending
 line (`<tool> ⠋ preparing…`, Pi's Loader frames) and switches to the full card when Pi reports the
-arguments complete. The spinner also needs the arguments to keep changing: after 3 s of unchanged
-arguments it stops and the card renders from the arguments at hand, so a restored call saved
+arguments complete. If preparation stays active for 3 s, the same line shows elapsed seconds
+since that preparation began. This is not a worker runtime, ETA or launch receipt. After 3 s of
+unchanged arguments it stops and the card renders from the arguments at hand, so a restored call saved
 without its result, a discarded row or a stalled stream settles on its normal card.
 
 A parallel `delegate` refusal for missing `writeSet` keeps its short remedy in the collapsed card.
@@ -244,6 +245,10 @@ preferredTools: [grep, code_outline]
 | MAGI, Judge | `council` | Convene the persona's decision panel. |
 
 Use `/doctor` to see the current persona's preferred tools for your platform and which are active.
+This list helps with setup; it does not rank tools for the model. To guide a choice, put a
+specific trade-off in the persona body. For example, prefer a direct read for one value,
+but compute a total over many rows before returning data. Leave the method open where
+the task offers no clear advantage.
 
 When a preferred tool is eligible but inactive in an additions-only `defaultTools` configuration,
 the TUI can suggest its exact `+name` entry at startup or when selecting the persona through
@@ -374,12 +379,23 @@ With Exocom active, `tools.exocom_list({ limit: 8 })` returns a page of peers. R
 present. Scripts that previously parsed the display strings from these two tools can now use
 their fields directly.
 
-Use scripts for independent batches or for filtering large results before returning them to the
-model, not as a wrapper that prints every result in full. `Promise.allSettled()` preserves successful
-siblings when a call rejects; a fulfilled `bash` call still requires checking `exit_code`.
+When both routes are available, Dev prefers a direct tool for a simple read or edit.
+For several files or a large table, use codemode to combine calls or compute an aggregate
+before returning it to the model. A script that prints every result in full may cost more.
+This is advice, not activation: Pi's `codemode` mode and tool grants still decide what is
+available. [Measurements and limits](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#codemode-when-does-a-script-pay-for-itself).
+
+`Promise.allSettled()` preserves successful siblings when a call rejects; a fulfilled
+`bash` call still requires checking `exit_code`.
 Only printed/returned script output reaches the model. Nested results therefore do not contribute
 raw bytes or invisible reminders to pi-persona's context-burn nudges; an actual successful nested
 `delegate`/`council`/`flow` still resets the hand-off streak.
+Direct catalog lookups (`models`, `tool_search`, `skill_search`, `optimizer_tool_search`
+when installed) neither count as hands-on work nor reset it. A successful native codemode
+result gets the same exemption if its observed calls are exclusively catalog or supervision
+operations and match Pi's completed call list. Computation alone, mixed work, failures or
+incomplete evidence stay on the normal path. Persona never interprets script text to decide
+this; it cannot tell what extra computation occurred around a catalog lookup.
 
 Pi identifies calls made through codemode's `ctx.executeTool` with `parentToolCallId`. If a nested
 delegation report is relayed with `[BLOCKED]` or `FLAG: UNKNOWN`, only the outer model-visible result
@@ -927,7 +943,8 @@ as `.pi/agents` on its own does not trigger a prompt. In that case Pi can consid
 trusted, and a workspace definition with the same name as a globally selected persona can take
 precedence. Use `--no-approve` to exclude the workspace catalog for a run.
 
-Pi Persona checks these sources in order.
+For ordinary startup, Persona checks these sources in order. A [handoff](#handoff-to-a-fresh-session)
+uses its reviewed selection for the new session instead.
 
 1. A nonblank `--persona <name>`.
 2. A nonblank `PI_PERSONA_DEFAULT` from the activation environment.
@@ -950,6 +967,80 @@ immediately. Automatic selection never writes `lastPersona`. With persistence en
 switch updates the remembered name and a configured default still takes precedence at startup.
 Set `persist` to `false` in `/persona-settings` to keep manual switches session-local. The selected
 persona uses its usual tool grants and model settings.
+
+### Handoff to a fresh session
+
+Use `/compact` to stay in the same conversation, `/new` to start empty, or **`/handoff [goal]`**
+to carry one reviewed prompt into a new session. For example:
+
+```text
+/handoff Recheck the KIT-382 exception against r18. Do not publish.
+```
+
+1. In a saved terminal session, finish pending work first. Check F9 for workers, timers,
+   monitors and scripts. Pending messages, questions or active work can block the switch.
+2. Confirm one potentially billable request to the displayed session model. No tools,
+   provider fallback or separate worker. With no goal, the model chooses the length and
+   structure needed to carry work across phases. It should preserve the reasons for decisions,
+   completed investigations, failures, corrections, evidence and open questions. An explicit
+   goal narrows the scope. There is no word target.
+3. Review the plain-text notes. Correct missing constraints and stale evidence; remove anything
+   private. **Ctrl+X** (Pi's `app.message.copy` binding) copies the entire current draft,
+   including off-screen edits and expanded pastes. It does not submit or close the review.
+   The title shows your configured shortcut. Esc cancels; you can copy and then cancel.
+   **Submitting the local preview opens the new session, not a model turn.**
+4. Check the draft and send it yourself when ready. A local handoff keeps the active persona,
+   provider, model and effort when available, even if remembering the last persona is off.
+   If Pi cannot restore the selection, check the warning before submitting. The draft stays
+   in the editor, not in message history. Use `/resume` for the original session. Cancelling
+   the review does not undo the generation request.
+
+The source is Pi's active branch projection, including context edits, not the raw session archive.
+Short histories keep all eligible text. Longer ones can use up to 128,000 UTF-16 units of excerpts,
+reduced for smaller model windows, plus instructions and an optional goal (2,000 units). The dialog
+shows the request text size before generation. More history can cost more. The selector protects the
+compaction summary, recent user turns and up to three earlier matches for goal terms, then samples
+requests and replies across the timeline. Excerpts can omit details; compaction may already have
+lost others. The command skips Pi's automatic file inventories and does not
+copy raw tool calls, results, thinking, images, system or extension messages. **This isn't
+secret detection**: dialogue and summaries can themselves quote sensitive material. Decline
+the first confirmation if the selected provider should not receive those excerpts.
+
+In a trusted project with active `read` and `bash` grants, a local Git status observation
+adds branch, revision and change counts to the preview **after** generation. No file list or
+diff. Renames count as separate paths, untracked directories can count as one, submodules are
+excluded, and unavailable status is unknown. Recheck before relying on it. The draft must fit
+32,000 units and cannot begin with a slash or shell command. Generation is bounded by the model
+and at most 8,192 output tokens. No previous authorization transfers.
+
+The new session loads its own tools, permissions and project instructions. The handoff does
+not copy session notes, worker conversations, live handles, codemode storage or transcripts. Mind is optional; its persistent
+facts may still apply. This command neither reads nor writes Mind's saved handoffs.
+If another extension registers the same command, resolve the collision before using it.
+
+### Independent Pi windows
+
+A goal can request one separate Pi while keeping the source open:
+
+> /handoff Focus on issue KIT-382. Open a separate Pi with Dev, openai/gpt-6-luna high.
+
+The same single generation request and editable review apply. The model interprets your goal.
+Check the proposed task against the original request, especially constraints like “do not publish”.
+Confirm the persona, provider/model, effort and directory. Omitted choices inherit this session's
+values. If you ask it to start work, **Unsent draft** is still the default. Choose **Submit now**
+to start a new, potentially billable turn. Cancel if the proposed task or destination is wrong.
+
+To share the current [Exocom](COLLABORATION.md) group, ask to join it explicitly. The source
+must already be connected. You can name another existing directory, including a worktree you
+prepared yourself. In the same directory, both sessions see uncommitted changes. This command
+does not create a branch, copy files or supervise the new Pi as a worker.
+
+Use a trusted source with `read` and `bash`, and a configured Pi profile rather than one-off CLI
+resources. The launcher looks for WezTerm or Windows Terminal on Windows, GNOME Terminal or
+WezTerm on Linux, and WezTerm on macOS. The reviewed prompt goes in a one-use file under
+`<agentDir>/persona`, not on the command line. It expires after two minutes; a crash can leave
+an expired file. Check the destination window: a terminal launch does not confirm execution.
+A mismatch in persona, model, effort or requested Exocom group leaves an unsent draft instead.
 
 ### Unified pi-persona settings
 
@@ -1276,6 +1367,13 @@ for a fit before substantive work. This uses the discovery tools available in th
 persona with mandatory pre-turn orchestration starts its declared run before the supervisor sees
 the request. Set worker skills explicitly when that workflow requires a specific installed skill.
 
+Two cases differ. A missing or model-disabled name in `delegate.skills` fails before provider
+use. If optional guidance is mentioned only in the task text, the worker can inspect what fits;
+it should not silently substitute a similarly named procedure. Compare the intended deliverable,
+project version and exclusions, and report a missing requirement. A selected skill's instructions
+are already in the worker's prompt. Skill Optimizer, when installed, owns catalog search;
+Persona does not rewrite the ranking, require its installation or grant tools through a skill.
+
 When `requireBrief` is enabled, it also applies to read-only scouts. Single-worker calls put the
 brief alongside `agent` and `task`; parallel calls put a complete brief inside **each** `tasks[]`
 entry. A top-level brief is not inherited by the batch, and prose in `task` does not replace these
@@ -1482,7 +1580,7 @@ and F9. Expand the failure card for the original diagnostic.
 
 **Commands** — `/persona [name|off|list|reload|seed|restore|models [council-persona]]` ·
 `/persona-settings [show]` · `/models [query]` · `/orchestrate <task>` ·
-`/peek [id]` · `/exocom` · `/doctor`.
+`/peek [id]` · [`/handoff [goal]`](#handoff-to-a-fresh-session) · `/exocom` · `/doctor`.
 
 `/persona off` deactivates the current persona. After an update, use `/persona seed` to install
 missing defaults. If a copy fails, check `/doctor` for the affected paths and retry after fixing
@@ -1556,10 +1654,16 @@ longer selects an active persistence path. The canonical store is always
 
 ## Development
 
-```bash
-npm install
-npm run typecheck   # strict tsc --noEmit
-npm test            # node --test
+Use Node 26 (`.node-version`, also used by Windows and Ubuntu CI) and Pi 1.10.0.
+The Node minimum applies to this checkout, not retroactively to published releases.
+Native search integration tests require `rg` and `fd` on PATH. See the
+[contributor commands](../AGENTS.md#commands) for provisioning and isolated checks.
+
+```sh
+npm ci
+npm audit --audit-level=low
+npm run typecheck
+npm test
 ```
 
 The architecture contract is [`ARCHITECTURE.md`](./ARCHITECTURE.md), orchestration behavior is

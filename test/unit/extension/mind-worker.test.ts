@@ -267,20 +267,20 @@ test("a deadline that fired first stays failed when the tracker is force-settled
 test("the deadline timer is cleared after a normal completion and after a forced settlement", async () => {
 	for (const how of ["completion", "forced"] as const) {
 		mock.timers.enable({ apis: ["setTimeout"] });
-		const armed = new Set<unknown>();
-		const realSet = globalThis.setTimeout, realClear = globalThis.clearTimeout;
-		globalThis.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => { const handle = (realSet as (...a: unknown[]) => unknown)(fn, ms, ...rest); if (ms === MIND_WORKER_MAX_MS) armed.add(handle); return handle; }) as typeof setTimeout;
-		globalThis.clearTimeout = ((handle?: unknown) => { armed.delete(handle); return (realClear as (h: unknown) => void)(handle); }) as typeof clearTimeout;
+		const set = mock.method(globalThis, "setTimeout");
+		const clear = mock.method(globalThis, "clearTimeout");
+		const armed = () => set.mock.calls.filter(call => call.arguments[1] === MIND_WORKER_MAX_MS &&
+			!clear.mock.calls.some(cancel => cancel.arguments[0] === call.result)).length;
 		try {
 			const h = harness(); const response = h.request(); assert.equal(response?.ok, true); if (!response?.ok) return;
 			await h.waitAttempt(1);
-			assert.equal(armed.size, 1, "the deadline is armed while the worker runs");
+			assert.equal(armed(), 1, "the deadline is armed while the worker runs");
 			if (how === "completion") { h.release(1); await response.completion; } else { h.tracker.forceSettle(response.runId, "session ended"); await response.completion; }
-			assert.equal(armed.size, 0, `no deadline timer stays armed after ${how}`);
+			assert.equal(armed(), 0, `no deadline timer stays armed after ${how}`);
 			mock.timers.tick(MIND_WORKER_MAX_MS);
 			assert.equal(h.signal()?.aborted, false, "advancing past the deadline aborts nothing");
 			h.release(1);
-		} finally { globalThis.setTimeout = realSet; globalThis.clearTimeout = realClear; mock.timers.reset(); }
+		} finally { set.mock.restore(); clear.mock.restore(); mock.timers.reset(); }
 	}
 });
 
