@@ -6,6 +6,10 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+## [3.0.0](https://github.com/AeonDave/pi-persona/releases/tag/v3.0.0) - 2026-12-22
+
+- **Breaking:** Persona now requires Node.js 26 or newer. Local development and both CI
+  platforms use the Node 26 line from `.node-version`. Pi's own minimum is lower.
 - Ordinary delegates now cache their first turn and make room automatically, oldest first.
   Cache pressure no longer interrupts the operator with transcript quota warnings. Use
   `retain: true` to request a save. Successful resumes, worktrees and previously saved
@@ -15,8 +19,8 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   ownership and retained worktrees safe.
 - Clean up after sessions deleted in Pi: their worker storage goes after seven quiet days.
   Prompts, handoff drafts and empty worktree directories stranded by a killed process go
-  after one day, and Exocom scopes nobody joined after seven. `/doctor` lists isolated worktrees still on disk; Persona never deletes
-  unapplied work on its own.
+  after one day, and Exocom scopes nobody joined after seven. `/doctor` lists isolated
+  worktrees still on disk; Persona never deletes unapplied work on its own.
 - `intercom conversations` no longer lists expired workers whose transcript is already gone.
   An isolated delegate that never started releases its transcript slot immediately.
 - A crash can no longer block continuation with an ownerless lock on filesystems without hard
@@ -24,8 +28,6 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   through a path alias is no longer read; those conversations expired weeks ago.
 - Target Pi 1.11.0. Nested project instructions follow its file paths: a leading `@` and
   Unicode spaces are part of the name, so `@types/` and `types/` have separate guidance.
-- **Breaking:** Persona now requires Node.js 26 or newer. Local development and both CI
-  platforms use the Node 26 line from `.node-version`. Pi's own minimum is lower.
 - Select skills by task, version and exclusions rather than a similar name. Five bundled
   workers no longer recommend the nearest substitute when a required skill is missing.
   Custom copies are preserved. Explicit worker skill names still resolve exactly.

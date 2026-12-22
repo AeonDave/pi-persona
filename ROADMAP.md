@@ -6,7 +6,7 @@ release approval. See the [changelog](CHANGELOG.md) for what changed.
 
 ## Release qualification
 
-- Call out the Node 26 minimum in the next major release. Check the release revision
+- Check the release revision
   on Windows and Ubuntu, including cancellation during isolated verification. The
   Windows suite skips two process-signal cases; the Ubuntu suite must run both.
 - Run the live wake and package qualification steps in [AGENTS.md](AGENTS.md) on the

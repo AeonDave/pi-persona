@@ -1694,7 +1694,7 @@ longer selects an active persistence path. The canonical store is always
 ## Development
 
 Use Node 26 (`.node-version`, also used by Windows and Ubuntu CI) and Pi 1.11.0.
-The Node minimum applies to this checkout, not retroactively to published releases.
+The Node minimum applies from 3.0.0; earlier releases accept Node.js 22.19.
 Native search integration tests require `rg` and `fd` on PATH. See the
 [contributor commands](../AGENTS.md#commands) for provisioning and isolated checks.
 

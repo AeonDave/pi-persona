@@ -1,8 +1,8 @@
 # pi-persona documentation
 
 Start with [everyday workflows](EXPERIENCE.md) or look up a [command](REFERENCE.md#commands-flags-and-environment).
-These pages describe the checkout. Check the [changelog](../CHANGELOG.md) before relying on
-an unreleased feature such as [`/handoff`](REFERENCE.md#handoff-to-a-fresh-session) in npm 2.0.0.
+These pages describe the checkout. Check the [changelog](../CHANGELOG.md) for what your
+installed version includes.
 
 ## Canonical docs
 

@@ -16,9 +16,7 @@ tests actually covered. Persona works without a memory service or a separate das
 
 ## Quick start
 
-Use **Pi 1.11.0** with a configured model provider. The published
-[2.0.0 release](https://github.com/AeonDave/pi-persona/releases/tag/v2.0.0) requires Node.js ≥ 22.19.
-This [development checkout](#develop) requires **Node.js ≥ 26** and adds [`/handoff`](#handoff).
+Use **Pi 1.11.0** and **Node.js ≥ 26** with a configured model provider.
 
 ```sh
 pi install npm:@aeondave/pi-persona
@@ -65,8 +63,8 @@ the TUI names them once at startup. [Native tools and permissions](docs/REFERENC
 | Option | Command |
 |---|---|
 | Install for this project | `pi install -l npm:@aeondave/pi-persona` |
-| Pin an npm release | `pi install npm:@aeondave/pi-persona@2.0.0` |
-| Pin the Git tag | `pi install git:github.com/AeonDave/pi-persona@v2.0.0` |
+| Pin an npm release | `pi install npm:@aeondave/pi-persona@3.0.0` |
+| Pin the Git tag | `pi install git:github.com/AeonDave/pi-persona@v3.0.0` |
 | Update an unpinned npm install | `pi update npm:@aeondave/pi-persona` |
 
 Restart Pi after updating. Run `/persona seed` to add new personas and workers while keeping
@@ -87,7 +85,7 @@ Git source first, for example `pi remove git:github.com/AeonDave/pi-persona` for
 
 ## Handoff
 
-**Unreleased.** Use `/compact` to stay on the same task, `/new` to start empty, or
+Use `/compact` to stay on the same task, `/new` to start empty, or
 `/handoff` to carry decisions, evidence and open questions across a long session into a fresh
 one. Give it a goal to narrow the context:
 
@@ -111,14 +109,14 @@ choice. [What gets transferred](docs/REFERENCE.md#handoff-to-a-fresh-session)
 ## Quality and benchmarks
 
 **Start with the simplest approach that passes the checks.** On four small project tasks with
-two variants each, the development snapshot passed two more cases than the release.
+two variants each, a snapshot taken before 3.0.0 passed two more cases than 2.0.0.
 The table charges failed attempts to the results that passed.
 
 | Matched project tasks · Terra low | Accepted | Seconds / accepted | Catalog USD / accepted |
 |---|---:|---:|---:|
 | Plain Pi | 7/8 | 12.02 | $0.002717 |
 | Persona 2.0.0 | 6/8 | 13.12 | $0.003159 |
-| Development snapshot | 8/8 | 10.77 | $0.002393 |
+| Snapshot before 3.0.0 | 8/8 | 10.77 | $0.002393 |
 
 Compared with 2.0.0, that is **17.9% less time and 24.2% lower cost per accepted result**.
 Total time and estimated spend actually rose (78.72 → 86.14 s; $0.01896 → $0.01915).
@@ -153,7 +151,7 @@ The recordings use the real Pi interface and scripted model replies.
 | **F9** or `/agents` | Open the live view. Select a worker and press **Enter** to read its chat, then `/` to search. In the live list, press `s` to steer or `x` to stop the selected worker. |
 | Click a card or **Ctrl+O** | Expand prompts, results and diagnostics. Ctrl+O is Pi’s default expand binding. |
 | `/peek` | Show a compact progress summary. |
-| [`/handoff [goal]`](#handoff) (checkout) | Review a focused brief for a fresh session here or in a separate window. |
+| [`/handoff [goal]`](#handoff) | Review a focused brief for a fresh session here or in a separate window. |
 | `/persona-settings` or `/doctor` | Change preferences and model assignments, or diagnose configuration. |
 
 Steering reaches in-process workers during a run. Child-process workers receive it as a queued
@@ -190,8 +188,8 @@ Find a declaration with `code_outline`, then read just its lines in one [codemod
 
 ### Display an image
 
-Use `show_image` for display or `read` for model analysis. The development checkout adds a
-strip of up to six `codemode` images on cell terminals, including Herdr in automatic mode.
+Use `show_image` for display or `read` for model analysis. Cell terminals show
+a strip of up to six `codemode` images, including Herdr in automatic mode.
 [Image modes and native graphics](docs/REFERENCE.md#terminal-image-preview)
 
 </details>
