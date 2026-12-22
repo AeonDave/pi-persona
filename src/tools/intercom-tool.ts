@@ -184,7 +184,7 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 			d.lastCtx = ctx;
 			if (params.action === "conversations") {
 				const rows = d.conversations?.entries(ctx) ?? [];
-				const text = rows.length ? rows.map((r) => `${r.id} · ${sanitizeDisplayLabel(r.label)} · ${r.available ? "ready to continue" : `unavailable: ${sanitizeDisplayLabel(r.reason ?? "unknown", "unknown", 180)}`}`).join("\n") : "No saved worker conversations on this branch.";
+				const text = rows.length ? rows.map((r) => `${r.id} · ${sanitizeDisplayLabel(r.label)} · ${r.available ? `ready to continue${r.cached ? " (cached)" : ""}` : `unavailable: ${sanitizeDisplayLabel(r.reason ?? "unknown", "unknown", 180)}`}`).join("\n") : "No saved worker conversations on this branch.";
 				return { content: [{ type: "text", text }], details: { action: "conversations", count: rows.length }, isError: false };
 			}
 			if (params.action === "forget") {

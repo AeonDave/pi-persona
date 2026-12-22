@@ -1,6 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, existsSync, fstatSync, linkSync, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { lstat, readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { isThinkingLevel } from "../core/types.ts";
 import { parseVerification } from "../core/worktree-verification.ts";
 import { tryFileClaim } from "../io/file-claim.ts";
@@ -27,6 +30,55 @@ const HASH = /^[a-f0-9]{64}$/i;
 const SPEC_KEYS = new Set(["agent", "task", "name", "model", "thinking", "tools", "skills", "role", "outputContract", "isolation", "verification", "mcp", "timeoutMs", "writeSet"]);
 const fail = <T>(code: string, error: string): ConversationResult<T> => ({ ok: false, code, error });
 
+function transcriptKey(name: string): string | undefined {
+	const key = /^(.+)\.(?:jsonl|lock|forgotten)$/.exec(name)?.[1];
+	return key && UUID.test(key) ? key : undefined;
+}
+
+/** The OS can remove a temporary checkout. Never follow or remove a workspace here:
+ * only a positively absent direct child of the current temp root is no longer retained. */
+function retainsWorktree(record: ConversationRecord): boolean {
+	if (!record.worktree) return false;
+	const path = record.worktree.path;
+	if (dirname(path) !== resolve(tmpdir()) || !basename(path).startsWith("pi-persona-wt-")) return true;
+	try { lstatSync(path); return true; }
+	catch (error) { return (error as NodeJS.ErrnoException).code !== "ENOENT"; }
+}
+
+/** Confirm the absence of all orphan keys in one pass under their leases. A worker
+ * key is an ASCII UUID and can straddle two chunks. Never buffer a large parent file. */
+function unmentionedKeys(file: string, keys: string[]): Set<string> {
+	const absent = new Set(keys);
+	const chunkSize = 1024 * 1024, overlap = 36 - 1;
+	const inspect = (chunk: Buffer) => {
+		for (const key of absent) if (chunk.includes(key)) absent.delete(key);
+	};
+	const info = lstatSync(file);
+	if (!info.isFile() || info.nlink !== 1) throw new Error("Unsafe session file");
+	if (info.size <= chunkSize) inspect(readFileSync(file));
+	else {
+		const fd = openSync(file, "r");
+		try {
+			const buffer = Buffer.allocUnsafe(chunkSize + overlap);
+			let offset = 0, carry = 0;
+			while (offset < info.size && absent.size) {
+				const n = readSync(fd, buffer, carry, Math.min(chunkSize, info.size - offset), offset);
+				if (!n) throw new Error("Incomplete session file");
+				const chunk = buffer.subarray(0, carry + n);
+				inspect(chunk);
+				carry = Math.min(overlap, chunk.length);
+				chunk.copy(buffer, 0, chunk.length - carry);
+				offset += n;
+			}
+		} finally { closeSync(fd); }
+	}
+	const after = lstatSync(file);
+	if (info.dev !== after.dev || info.ino !== after.ino || info.size !== after.size || info.mtimeMs !== after.mtimeMs) {
+		throw new Error("Session changed during cleanup");
+	}
+	return absent;
+}
+
 function validRecord(value: unknown, owner: string): value is ConversationRecord {
 	try {
 		if (!value || typeof value !== "object" || Array.isArray(value) || Buffer.byteLength(JSON.stringify(value)) > MAX_METADATA_BYTES) return false;
@@ -44,6 +96,7 @@ function validRecord(value: unknown, owner: string): value is ConversationRecord
 			if (v !== undefined && (!Array.isArray(v) || v.length > 128 || v.some((item) => typeof item !== "string" || item.length > 4096))) return false;
 		}
 		for (const key of ["name", "model", "role", "outputContract"] as const) if (r.spec[key] !== undefined && typeof r.spec[key] !== "string") return false;
+		if (r.cached !== undefined && (r.cached !== true || r.previousRunId !== undefined || r.worktree !== undefined || r.spec.isolation === "worktree")) return false;
 		if (r.spec.thinking !== undefined && !isThinkingLevel(r.spec.thinking)) return false;
 		if (r.spec.isolation !== undefined && r.spec.isolation !== "none" && r.spec.isolation !== "worktree") return false;
 		if (r.spec.verification !== undefined && !parseVerification(r.spec.verification).ok) return false;
@@ -110,8 +163,8 @@ export class ConversationStore {
 		this.sessionFile = storage?.file;
 	}
 
-	/** A non-owning snapshot: no session-history scan, transcript reads, cleanup or claims.
-	 * Admission can free an expired/orphaned transcript and later writers can change this picture. */
+	/** No transcript reads, cleanup or claims. Only consult the index under pressure:
+	 * an idle temporary turn is potential space, not a reservation. */
 	launchWarnings(newLineages: number, resumeKey?: string): string[] {
 		if (newLineages <= 0 && resumeKey === undefined) return [];
 		if (!this.directory) return ["Worker transcripts cannot be saved for continuation without a persistent supervisor session."];
@@ -119,9 +172,16 @@ export class ConversationStore {
 			const directory = lstatSync(this.directory, { throwIfNoEntry: false });
 			if (!directory) return [];
 			if (!directory.isDirectory() || !regularPath(this.directory)) return ["Worker transcript storage directory is unsafe; continuation cannot be saved there."];
-			const { count, bytes } = this.quota();
+			const quota = this.quota();
 			const warnings: string[] = [];
-			const slots = CONVERSATION_MAX_LINEAGES - count;
+			let slots = CONVERSATION_MAX_LINEAGES - quota.count, bytes = quota.bytes;
+			if (slots < newLineages || bytes >= CONVERSATION_MAX_TOTAL_BYTES) {
+				for (const { key } of this.cacheCandidates(quota.files)) {
+					if (this.lockIsBusy(join(this.directory, `${key}.lock`))) continue;
+					slots++;
+					bytes -= quota.files.get(key)!;
+				}
+			}
 			if (newLineages > 0 && slots <= 0) warnings.push("Worker transcript lineage quota is currently full; admission may reclaim unused storage, but new continuations may not be saved.");
 			else if (slots < newLineages && newLineages > 0) warnings.push(`Worker transcript lineage quota has only ${slots} free for ${newLineages} new continuations before admission can reclaim unused storage.`);
 			if (bytes >= CONVERSATION_MAX_TOTAL_BYTES) warnings.push("Worker total transcript byte quota is currently full; continuation may not be saved unless space is freed.");
@@ -143,8 +203,7 @@ export class ConversationStore {
 			if (!guard.ok) return guard;
 			try {
 				this.reclaim();
-				const quota = this.quota();
-				if (quota.count >= CONVERSATION_MAX_LINEAGES || quota.bytes >= CONVERSATION_MAX_TOTAL_BYTES) return fail("quota", "Conversation storage quota exhausted");
+				if (!this.makeRoom("admission")) return fail("quota", "Conversation storage quota exhausted");
 				const key = randomUUID();
 				return this.makeLease(key);
 			} finally { guard.value(); }
@@ -231,6 +290,9 @@ export class ConversationStore {
 				if (branch && branch.get(r.runId) !== r.key) continue;
 				const file = join(this.directory, `${r.key}.jsonl`);
 				const pendingMarker = existsSync(join(this.directory, `${r.key}.forgotten`));
+				// Rotated cache entries remain historical metadata, not unavailable rows
+				// that could crowd an older saved worker out of the bounded listing.
+				if (r.cached && !pendingMarker && !existsSync(file)) continue;
 				if (forgotten.has(r.key) || pendingMarker) {
 					if (existsSync(file) || pendingMarker) out.push({ record: structuredClone(r), available: false, reason: "cleanup-pending" });
 					continue;
@@ -271,7 +333,7 @@ export class ConversationStore {
 				let markerState = existsSync(marker) ? readFileSync(marker, "utf8") : undefined;
 				if (markerState !== undefined && markerState !== "pending" && markerState !== "cleaned") return fail("cleanup", "Conversation cleanup state is invalid");
 				if (!recorded && markerState === undefined) { writeFileSync(marker, "pending", { flag: "wx", mode: 0o600 }); markerState = "pending"; }
-				if (!recorded && markerState !== "cleaned" && selected.worktree) {
+				if (!recorded && markerState !== "cleaned" && retainsWorktree(selected)) {
 					if (!this.deps.removeWorktree) { unlinkSync(marker); return fail("cleanup", "Worktree cleanup is unavailable"); }
 					const cleaned = await this.deps.removeWorktree(structuredClone(selected));
 					if (!cleaned.ok) { unlinkSync(marker); return fail("cleanup", cleaned.error); }
@@ -363,74 +425,151 @@ export class ConversationStore {
 			return { digest: hash.digest("hex"), stat: after };
 		} finally { closeSync(fd); }
 	}
-	/**
-	 * Removes transcripts that can never be resumed: unindexed attempts and expired lineages
-	 * without a retained worktree. Taking the key's lock is the liveness proof, so a live,
-	 * same-process, unknown or malformed owner is skipped. Unreadable history deletes nothing.
-	 * An unindexed key is also kept when the session file on disk mentions it: another Pi process
-	 * on the same session may have committed it after this instance's history was read.
-	 */
-	private reclaim(): void {
-		let latest: Map<string, ConversationRecord>, forgotten: Set<string>;
-		try {
+	/** Read-only discovery for a dedicated maintenance instance. Never create an owner,
+	 * take its admission lock, or hold a lock across an await. Cold projects need no
+	 * history scan unless at least one artifact is old enough for collection. */
+	async sweep(signal: AbortSignal, active: boolean): Promise<void> {
+		if (!this.directory || !this.sessionFile || signal.aborted || !regularPath(this.directory)) return;
+		const cutoff = active ? undefined : Date.now() - CONVERSATION_RETENTION_MS;
+		const keys = new Set<string>();
+		for (const name of await readdir(this.directory)) {
+			if (signal.aborted) return;
+			const key = transcriptKey(name);
+			if (!key) continue;
+			if (cutoff !== undefined) {
+				try { if ((await lstat(join(this.directory, name))).mtimeMs >= cutoff) continue; }
+				catch { continue; }
+			}
+			keys.add(key);
+		}
+		if (!keys.size || !await this.nativeHistory.warm(this.sessionFile, this.deps.sessionId, signal)) return;
+		const all = [...keys];
+		for (let i = 0; i < all.length; i += RECLAIM_SCAN_LIMIT) {
+			if (i) await setImmediate();
+			if (signal.aborted || !regularPath(this.directory)) return;
+			this.reclaim(all.slice(i, i + RECLAIM_SCAN_LIMIT), cutoff);
+		}
+	}
+
+	/** Admission already excludes commits. Maintenance instead rechecks the native
+	 * index after claiming the individual keys. Never infer quiescence from age. */
+	private reclaim(batch?: string[], cutoff?: number): void {
+		const index = () => {
 			const entries = this.entries();
-			latest = new Map(this.records(entries).map((r) => [r.key, r]));
-			forgotten = this.forgotten(entries);
-		} catch { return; }
-		const seen = new Set<string>();
-		const unindexed: { key: string; file: string }[] = [];
-		const held: (() => void)[] = [];
-		const removable = (file: string): boolean => existsSync(file) && regularPath(file) && lstatSync(file).isFile();
+			return { latest: new Map(this.records(entries).map(r => [r.key, r])), forgotten: this.forgotten(entries) };
+		};
+		const held = new Map<string, () => void>();
 		try {
-			for (const name of readdirSync(this.directory!).slice(0, RECLAIM_SCAN_LIMIT)) {
-				const match = /^(.+)\.(?:jsonl|lock)$/.exec(name);
-				const key = match?.[1];
-				if (!key || !UUID.test(key) || seen.has(key)) continue;
-				seen.add(key);
-				const record = latest.get(key);
-				if (record && !(this.expired(record) && !record.worktree)) continue;
-				if (forgotten.has(key) || existsSync(join(this.directory!, `${key}.forgotten`))) continue;
+			const initial = index();
+			if (!existsSync(this.sessionFile!)) return;
+			const keys = batch ?? new Set(readdirSync(this.directory!).slice(0, RECLAIM_SCAN_LIMIT).map(transcriptKey));
+			for (const key of keys) {
+				if (!key) continue;
+				const record = initial.latest.get(key);
+				if (record && !this.expired(record) && !initial.forgotten.has(key) && !existsSync(join(this.directory!, `${key}.forgotten`))) continue;
 				const locked = this.lock(key);
-				if (!locked.ok) continue;
-				const file = join(this.directory!, `${key}.jsonl`);
-				if (record) {
-					try { if (removable(file)) unlinkSync(file); }
-					catch { /* Retained for the next admission. */ }
-					finally { locked.value(); }
-					continue;
-				}
-				held.push(locked.value);
-				unindexed.push({ key, file });
+				if (locked.ok) held.set(key, locked.value);
 			}
-			// One session file read, taken under every unindexed key's lock, confirms them all.
-			const present = unindexed.filter(({ file }) => { try { return removable(file); } catch { return false; } });
-			if (!present.length) return;
-			let session: Buffer;
-			try { session = readFileSync(this.sessionFile!); }
-			catch { return; } // unreadable: fails closed
-			for (const { key, file } of present) {
-				try { if (!session.includes(key)) unlinkSync(file); }
-				catch { /* Retained for the next admission. */ }
+			if (!held.size) return;
+			const { latest, forgotten } = batch ? index() : initial;
+			const unindexed: { key: string; file: string }[] = [];
+			for (const key of held.keys()) {
+				try {
+					const file = join(this.directory!, `${key}.jsonl`);
+					const marker = join(this.directory!, `${key}.forgotten`);
+					const record = latest.get(key);
+					const info = lstatSync(file, { throwIfNoEntry: false });
+					if (info && (!info.isFile() || info.nlink !== 1 || !regularPath(file) || (cutoff !== undefined && info.mtimeMs >= cutoff))) continue;
+					const cleanup = lstatSync(marker, { throwIfNoEntry: false });
+					// Only a completed cleanup or a recorded forget authorizes finishing
+					// an interrupted unlink. A pending worktree decision is never ours.
+					if (cleanup && (!record || !cleanup.isFile() || cleanup.nlink !== 1 || cleanup.size !== 7
+						|| !regularPath(marker) || readFileSync(marker, "utf8") !== "cleaned")) continue;
+					if (record && (forgotten.has(key) || cleanup)) {
+						if (info) unlinkSync(file);
+						// Without a native tombstone, forget still needs this proof on its original branch.
+						if (cleanup && forgotten.has(key)) unlinkSync(marker);
+					} else if (info && record) {
+						if (this.expired(record) && !retainsWorktree(record)) unlinkSync(file);
+					} else if (info && !forgotten.has(key)) unindexed.push({ key, file });
+				} catch { /* Leave an uncertain path for a later pass. */ }
 			}
-		} finally { for (const release of held) release(); }
+			// A stale local manager or an interrupted append can hide a peer's record.
+			if (!unindexed.length) return;
+			const absent = unmentionedKeys(this.sessionFile!, unindexed.map(item => item.key));
+			for (const { key, file } of unindexed) {
+				try { if (absent.has(key)) unlinkSync(file); }
+				catch { /* Retained for the next pass. */ }
+			}
+		} catch { /* Missing or unreadable history cannot authorize deletion. */ }
+		finally { for (const release of held.values()) release(); }
 	}
 	/** Fails closed: a session file that exists but cannot be read counts as mentioning the key. */
 	private sessionFileMentions(key: string): boolean {
-		try { return readFileSync(this.sessionFile!).includes(key); }
+		try { return !unmentionedKeys(this.sessionFile!, [key]).has(key); }
 		catch (error) { return (error as NodeJS.ErrnoException).code !== "ENOENT"; }
 	}
-	private quota(): { count: number; bytes: number } {
+	private quota() {
+		const files = new Map<string, number>();
 		let count = 0, bytes = 0;
 		for (const name of readdirSync(this.directory!)) {
-			if (!/^[0-9a-f-]+\.(?:jsonl|lock)$/i.test(name)) continue;
+			const key = /^([0-9a-f-]+)\.(?:jsonl|lock)$/i.exec(name)?.[1];
+			if (!key) continue;
 			let s;
 			try { s = lstatSync(join(this.directory!, name)); }
 			catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") continue; throw error; }
 			if (s.isSymbolicLink() || !s.isFile()) throw new Error("Unsafe conversation storage entry");
-			if (name.endsWith(".jsonl")) { count++; bytes += s.size; }
-			else if (!existsSync(join(this.directory!, name.replace(/\.lock$/, ".jsonl")))) count++;
+			if (name.endsWith(".jsonl")) { count++; bytes += s.size; files.set(key, s.size); }
+			else if (!existsSync(join(this.directory!, `${key}.jsonl`))) count++;
 		}
-		return { count, bytes };
+		return { count, bytes, files };
+	}
+
+	/** The latest turn across all branches decides. A successful resume is no longer cached. */
+	private cacheCandidates(files: ReadonlyMap<string, number>): ConversationRecord[] {
+		const entries = this.entries();
+		// Pi can allocate a path before its first flush. Local-only metadata cannot
+		// establish that another activation has not promoted this turn.
+		if (!existsSync(this.sessionFile!)) return [];
+		const latest = new Map(this.records(entries).map((r) => [r.key, r]));
+		const forgotten = this.forgotten(entries);
+		return [...latest.values()].filter((r) => r.cached && files.has(r.key) && !forgotten.has(r.key)
+			&& !existsSync(join(this.directory!, `${r.key}.forgotten`)))
+			.sort((a, b) => a.updatedAt - b.updatedAt);
+	}
+
+	/** Caller holds admission, serializing new leases and commits. Never wait for a worker
+	 * lock here: a reader, resume or forget might already own it. Confirm enough intact
+	 * candidates before deleting any, then remeasure since other live files can grow. */
+	private makeRoom(phase: "admission" | "settlement"): boolean {
+		const admitting = phase === "admission";
+		const fits = ({ count, bytes }: { count: number; bytes: number }) => admitting
+			? count < CONVERSATION_MAX_LINEAGES && bytes < CONVERSATION_MAX_TOTAL_BYTES
+			: bytes <= CONVERSATION_MAX_TOTAL_BYTES;
+		const quota = this.quota();
+		if (fits(quota)) return true;
+		const held: { file: string; release: () => void }[] = [];
+		try {
+			for (const record of this.cacheCandidates(quota.files)) {
+				const locked = this.lock(record.key);
+				if (!locked.ok) continue;
+				const file = join(this.directory!, `${record.key}.jsonl`);
+				let intact = false;
+				try {
+					intact = !existsSync(join(this.directory!, `${record.key}.forgotten`)) && this.usableFile(file)
+						&& this.hashFile(file).digest === record.transcriptHash;
+				} catch { /* An unreadable or changing file stays put. */ }
+				if (!intact) { locked.value(); continue; }
+				held.push({ file, release: locked.value });
+				quota.count--;
+				quota.bytes -= quota.files.get(record.key)!;
+				if (fits(quota)) break;
+			}
+			if (!fits(quota)) return false;
+			for (const candidate of held) unlinkSync(candidate.file);
+		} finally { for (const candidate of held) candidate.release(); }
+		// Release first: a lock without a transcript still counts as a slot.
+		return fits(this.quota());
 	}
 	/** Listing is read-only: only a positively identified dead owner is recoverable. */
 	private lockIsBusy(path: string): boolean {
@@ -504,6 +643,12 @@ export class ConversationStore {
 		};
 		const lease: ConversationLease = {
 			key, file,
+			exceedsFileLimit: () => {
+				try {
+					const stat = lstatSync(file);
+					return stat.isFile() && stat.nlink === 1 && stat.size > CONVERSATION_MAX_FILE_BYTES && regularPath(file);
+				} catch { return false; }
+			},
 			setExternalWriter: (externalWriter) => {
 				if (!leaseOwned()) throw new Error("Conversation writer lease is unavailable");
 				// Atomic replacement preserves the launching fence if the supervisor dies
@@ -529,17 +674,19 @@ export class ConversationStore {
 			commit: (fields: ConversationCommit) => {
 				if (released || committed) return fail("lease", "Conversation lease is no longer writable");
 				try {
-					if (!this.usableFile(file)) return fail("unavailable", "Conversation transcript missing or exceeds per-conversation quota");
+					if (!this.usableFile(file)) return lease.exceedsFileLimit()
+						? fail("quota", "Conversation transcript exceeds per-conversation quota")
+						: fail("unavailable", "Conversation transcript missing or unsafe");
 					const record: ConversationRecord = { ...fields, key, owner: this.owner, transcriptHash: this.hashFile(file).digest, updatedAt: this.deps.now?.() ?? Date.now() };
 					if (!validRecord(record, this.owner) || (previous ? record.rootRunId !== previous.rootRunId || record.previousRunId !== previous.runId : record.rootRunId !== record.runId || record.previousRunId !== undefined)) return fail("invalid", "Invalid conversation metadata or lineage");
 					const guard = this.lockWithin("admission", COMMIT_ADMISSION_WAIT_MS);
 					if (!guard.ok) return guard;
 					try {
-						if (this.quota().bytes > CONVERSATION_MAX_TOTAL_BYTES) return fail("quota", "Conversation total storage quota exceeded");
 						const entries = this.entries();
 						const records = this.records(entries);
 						if (records.some((r) => r.runId === record.runId)) return fail("conflict", "Conversation run id already exists");
 						if (previous && records.findLast((r) => r.key === key)?.runId !== previous.runId) return fail("stale", "Conversation changed during the turn");
+						if (!this.makeRoom("settlement")) return fail("quota", "Conversation total storage quota exceeded");
 						attemptedAppend = true;
 						this.deps.append(CONVERSATION_ENTRY, structuredClone(record));
 						committed = true;

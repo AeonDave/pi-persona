@@ -7,6 +7,8 @@ import type { WorkerSession } from "../engine/worker-session.ts";
 
 export type ConversationSpec = Omit<AgentRunSpec, "peers" | "session">;
 export interface ConversationCommit {
+	/** Only a temporary first turn opts in. Absence always protects a saved lineage. */
+	cached?: true;
 	rootRunId: string;
 	runId: string;
 	previousRunId?: string;
@@ -30,6 +32,7 @@ export type ConversationResult<T> = { ok: true; value: T } | { ok: false; code: 
 export interface ConversationLease {
 	readonly key: string;
 	readonly file: string;
+	exceedsFileLimit(): boolean;
 	setExternalWriter: NonNullable<WorkerSession["setExternalWriter"]>;
 	/** Use only after a witnessed first-start rejection and proven writer quiescence. */
 	restoreRejectedResume(): boolean;

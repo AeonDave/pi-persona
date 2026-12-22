@@ -285,14 +285,20 @@ in the development checkout (`docs/EVALS.md`).
   worker JSONL admission/settlement limits are 8 MiB per file, 64 MiB total, 64 lineages and seven
   days of availability. A running writer can cross a byte limit before settlement; do not claim a
   rejected transcript was saved for continuation.
-  Saved unexpired conversations are never evicted; at quota, new delegations still run without
-  continuation storage. Report and continuation quota warnings are independent, read-only
-  preflight advice, never reservations or reasons to deny work. Admission first reclaims transcripts that can never be resumed (stopped,
+  Saved unexpired conversations are never evicted. Only ordinary first turns marked `cached: true`
+  are temporary: rotate them oldest-first under quota pressure after checking locks and digests.
+  Explicit `retain: true`, successful resumes, worktree delegates and unmarked records are protected.
+  Ordinary cache misses at quota run without continuation or transcript quota noise. Report and
+  requested continuation warnings are independent, read-only preflight advice, never reservations
+  or reasons to deny work. Admission first reclaims transcripts that can never be resumed (stopped,
   timed-out, failed or aborted attempts, crash leftovers whose lease owner is dead) and expired
   lineages without a retained worktree; an unindexed transcript goes only when the session file on
   disk does not mention its key. Stopped or timed-out in-process workers run the bounded shutdown
   handshake (one cancelled during session creation waits for its factory within the same bound), so
   their lease releases once quiescence is proven.
+  Session-start and daily maintenance (`conversations/maintenance.ts`) checks this owner,
+  siblings and other profile workspace directories under `sessions/`. Never edit a native parent,
+  delete a worktree or prune an owner directory: it also holds the run-ordinal watermark.
   One lease protects each transcript until the engine proves the writer quiescent. A successful
   worktree delegate retains the exact verified worktree and pinned base for follow-up; strategies
   keep their existing cleanup. Never substitute a missing worktree with the supervisor's cwd.

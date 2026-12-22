@@ -24,7 +24,7 @@ const model = "fixture/reader";
 const ok = { agent: "reader", output: "work completed", ok: true, usage: emptyUsage(), modelUsed: model };
 const limits = { maxConcurrency: 2, maxChildren: 8, timeoutMs: 1_000, budgetTokens: 0 };
 
-function seed(manager: SessionManager, root: string, reports: boolean, transcripts: boolean): void {
+function seed(manager: SessionManager, root: string, reports: boolean, transcripts: number): void {
 	manager.appendMessage({ role: "user", content: "offline storage fixture", timestamp: 1 });
 	manager.appendMessage({ role: "assistant", content: [{ type: "text", text: "offline storage fixture" }], api: "openai-responses", provider: "fixture", model: "reader", stopReason: "stop", timestamp: 2,
 		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } });
@@ -37,7 +37,7 @@ function seed(manager: SessionManager, root: string, reports: boolean, transcrip
 	if (transcripts) {
 		const store = new ConversationStore({ sessionId: manager.getSessionId(), sessionFile: manager.getSessionFile(), entries: () => manager.getEntries(),
 			append: (type, data) => { manager.appendCustomEntry(type, data); } });
-		for (let n = 0; n < CONVERSATION_MAX_LINEAGES; n++) {
+		for (let n = 0; n < transcripts; n++) {
 			const opened = store.create();
 			assert.ok(opened.ok);
 			const { value: lease } = opened;
@@ -75,7 +75,7 @@ function open(manager: SessionManager, root: string, hasUI: boolean) {
 	});
 	const common = { controller: { activePersona: undefined, gate: () => undefined }, runs, agentTree: tree, RUN_LIMITS: limits,
 		lastCtx: undefined, drainBusBlock: () => "", hasAgents: true };
-	registerDelegateTool(pi, { ...common, conversations, agents: [{ name: "reader" }], contractNames: () => [], tracker, stopRegistry,
+	registerDelegateTool(pi, { ...common, conversations, agents: [{ name: "reader" }, { name: "isolated", isolation: "worktree" }], contractNames: () => [], tracker, stopRegistry,
 		config: { ledgerV2: false }, steerRegistry: new Map(), launchThinking: () => undefined, startPeek() {}, publishAgentTool() {},
 		buildEngine: () => ({ async run(spec: AgentRunSpec) {
 			started++;
@@ -88,7 +88,7 @@ function open(manager: SessionManager, root: string, hasUI: boolean) {
 	} as unknown as Parameters<typeof registerCouncilTool>[1]);
 	registerFlowTool(pi, common);
 	return {
-		owner, notifications, started: () => started,
+		owner, notifications, conversations, ctx, started: () => started,
 		call: (name: string, args: object) => tools.get(name)!.execute(name, args, undefined, undefined, ctx),
 		settle: (id: string) => runs.settle([id], undefined),
 	};
@@ -99,10 +99,10 @@ for (const [reports, transcripts] of [[false, false], [true, false], [false, tru
 		const root = mkdtempSync(join(tmpdir(), "persona-storage-preflight-"));
 		try {
 			const initial = SessionManager.create(root, root);
-			seed(initial, root, reports, transcripts);
+			seed(initial, root, reports, transcripts ? CONVERSATION_MAX_LINEAGES : 0);
 			const manager = SessionManager.open(initial.getSessionFile()!);
 			const h = open(manager, root, false);
-			const result = await h.call("delegate", { agent: "reader", task: "complete without blocking" });
+			const result = await h.call("delegate", { agent: "reader", task: "complete without blocking", retain: true });
 			const text = result.content[0].text;
 			const warnings = (result.details.storageWarnings ?? []).join("\n");
 			assert.equal(warnings.length > 0, reports || transcripts);
@@ -127,11 +127,62 @@ for (const [reports, transcripts] of [[false, false], [true, false], [false, tru
 	});
 }
 
+test("automatic delegates run quietly when every slot is protected, including on reopen", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "persona-storage-protected-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const initial = SessionManager.create(root, root);
+	seed(initial, root, false, CONVERSATION_MAX_LINEAGES);
+	const manager = SessionManager.open(initial.getSessionFile()!);
+	const h = open(manager, root, true);
+	t.after(() => h.owner.dispose());
+	const receipt = await h.call("delegate", { agent: "reader", task: "one-off" });
+	assert.deepEqual(h.notifications, []);
+	assert.equal(receipt.details.storageWarnings, undefined);
+	assert.doesNotMatch(receipt.content[0].text, /quota|before launch/i);
+	const run = (await h.settle(receipt.details.runId)).runs[0]!;
+	assert.equal(run.status, "done");
+	assert.equal(run.result?.output, "work completed");
+	assert.notEqual(run.result?.sessionSaved, true);
+	assert.equal(h.conversations.list(h.ctx).length, CONVERSATION_MAX_LINEAGES);
+	assert.equal(run.resultReceipt?.storage, "session-entry", "terminal report is independent");
+});
+
+test("only temporary first turns rotate; resume promotes, retain and worktree isolation protect each batch leg", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "persona-storage-cache-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const initial = SessionManager.create(root, root);
+	seed(initial, root, false, CONVERSATION_MAX_LINEAGES - 5);
+	const manager = SessionManager.open(initial.getSessionFile()!);
+	const h = open(manager, root, false);
+	t.after(() => h.owner.dispose());
+	const task = { agent: "reader", task: "inspect" };
+	const batch = await h.call("delegate", { tasks: [task, { ...task, retain: true }, { ...task, isolation: "worktree" }, { ...task, agent: "isolated" }, task], concurrency: 1 });
+	assert.equal(batch.isError, false, batch.content[0].text);
+	const [first, kept, worktree, inherited, oldest] = batch.details.settledRuns;
+	assert.match(batch.content[0].text, /cached/i);
+	const resumed = await h.call("delegate", { resume: first.id, task: "follow up" });
+	assert.equal(resumed.isError, false, resumed.content[0].text);
+	const next = await h.call("delegate", task);
+	assert.equal(next.isError, false);
+	assert.equal(next.details.storageWarnings, undefined);
+	assert.match(next.content[0].text, /cached/i);
+	const reopened = open(SessionManager.open(manager.getSessionFile()!), root, false);
+	t.after(() => reopened.owner.dispose());
+	const listed = reopened.conversations.list(reopened.ctx);
+	assert.equal(listed.length, CONVERSATION_MAX_LINEAGES);
+	for (const { id } of [kept, worktree, inherited, resumed.details.settledRuns[0], next.details.settledRuns[0]]) {
+		assert.ok(listed.some(record => record.runId === id), id);
+	}
+	assert.ok(!listed.some(record => record.runId === oldest.id));
+	assert.equal((await h.call("delegate", { resume: oldest.id, task: "expired" })).isError, true);
+	assert.equal((await h.call("delegate", { resume: resumed.details.settledRuns[0].id, task: "still protected" })).isError, false);
+});
+
 test("council and flow warn about their archive but not transcript quota", async () => {
 	const root = mkdtempSync(join(tmpdir(), "persona-storage-roots-"));
 	try {
 		const initial = SessionManager.create(root, root);
-		seed(initial, root, true, true);
+		seed(initial, root, true, CONVERSATION_MAX_LINEAGES);
 		const h = open(SessionManager.open(initial.getSessionFile()!), root, true);
 		const council = await h.call("council", { question: "what now?" });
 		assert.equal(council.isError, false);

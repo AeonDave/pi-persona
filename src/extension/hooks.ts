@@ -14,12 +14,13 @@ import { highestIssuedRun, makeRunsEntry, restoreNotice, RUNS_ENTRY_CUSTOM_TYPE 
 import { parseNativePersonaDefault } from "../core/settings.ts";
 import { withCurrentRunHistory } from "./run-history.ts";
 import { nativeRunOrdinals } from "./run-ordinals.ts";
+import { startConversationMaintenance } from "../conversations/maintenance.ts";
 import { appendSupervisorPrompt, applySupervisorPrompt } from "../core/supervisor-prompt.ts";
 import { buildSupervisorPrompt, type DelegationPromptSections } from "./supervisor-prompt.ts";
 import { MANDATORY_HANDOFF_CUSTOM_TYPE, mandatoryHandoff, type MandatoryOutcome } from "./mandatory-handoff.ts";
 import { readClockSnapshot } from "./clock.ts";
 import { buildSessionAnchor } from "../core/time.ts";
-import { type AsyncRun, type AsyncRunTracker, type IdleCoalescingNotifier, type PeekWatcher } from "../engine/async.ts";
+import { drainUntil, type AsyncRun, type AsyncRunTracker, type IdleCoalescingNotifier, type PeekWatcher } from "../engine/async.ts";
 import { settleLegGuard } from "../engine/inproc.ts";
 import { drainEngineRuns } from "./engine.ts";
 import { constrainedTurnAllows } from "../exocom/gate.ts";
@@ -229,6 +230,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 	}
 
 	// ── lifecycle ─────────────────────────────────────────────────────────────
+	let stopConversationMaintenance: ReturnType<typeof startConversationMaintenance> | undefined;
 	pi.on("session_start", async (_event, ctx) => {
 		h.disposed = false;
 		const memoryOwnerReady = h.memoryOwner.start(ctx.sessionManager);
@@ -236,6 +238,8 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		clearInFlight();
 		h.lastCtx = ctx;
 		h.results.activate(ctx);
+		stopConversationMaintenance?.();
+		stopConversationMaintenance = startConversationMaintenance(h.userAgentDir(), ctx.sessionManager);
 		h.delegationNudge.reset(); // a fresh session starts with a clean by-hand run
 		// Every start reason rebuilds from THIS session file (all branches, like Pi's footer): a new
 		// session is empty, a resume/restart/fork shows what its own history records. Once per start,
@@ -365,6 +369,8 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 	});
 
 	pi.on("session_shutdown", async (event, ctx) => {
+		const maintenance = stopConversationMaintenance?.();
+		stopConversationMaintenance = undefined;
 		h.memoryOwner.stop();
 		h.companionActivities.stop(false); // revoke now; the single tree.clear below owns the final repaint
 		clearInFlight();
@@ -396,9 +402,9 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		// with their own result (stopped status, worktree recovery, archive receipt), every engine run
 		// including the untracked /orchestrate and mandated roots, and the in-process leg-guard
 		// holds this extension-factory instance's cancelled session factories may still keep, forced at
-		// the deadline.
+		// the deadline. Aborted transcript maintenance gets the same deadline, not another wait.
 		const deadline = Date.now() + (h.shutdownDrainMs ?? SHUTDOWN_DRAIN_MS);
-		await Promise.all([h.tracker.drain(deadline), drainEngineRuns(h.controller, deadline)]);
+		await Promise.all([h.tracker.drain(deadline), drainEngineRuns(h.controller, deadline), maintenance && drainUntil(maintenance, deadline)]);
 		await settleLegGuard(h.controller, deadline);
 		h.results.dispose(); // revoke frozen owners before forced settlement can archive a run
 		// Closing this activation must settle its tracker entries before another activation can

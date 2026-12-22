@@ -157,13 +157,13 @@ function storeFixture(prefix: string) {
 		entries: () => corrupt ? [...entries, { type: "custom", customType: CONVERSATION_ENTRY, data: { owner: (entries[0] as { data: { owner: string } }).data.owner } }] : entries,
 		append: (customType, data) => { entries.push({ type: "custom", customType, data }); } });
 	let runs = 0;
-	const commit = (worktree?: { path: string; root: string; baseCommit: string }) => {
+	const commit = (worktree?: { path: string; root: string; baseCommit: string }, cached = false) => {
 		const created = store.create();
 		assert.ok(created.ok, created.ok ? "" : created.error);
 		writeFileSync(created.value.file, "saved");
 		const runId = `run-${++runs}`;
 		assert.ok(created.value.commit({ rootRunId: runId, runId, cwd: dir, persona: null, fingerprint: "a".repeat(64),
-			spec: { agent: "scout", task: "inspect" }, model: "provider/model", ...(worktree ? { worktree } : {}) }).ok);
+			spec: { agent: "scout", task: "inspect" }, model: "provider/model", ...(worktree ? { worktree } : {}), ...(cached ? { cached: true as const } : {}) }).ok);
 		created.value.release();
 		return { file: created.value.file, runId };
 	};
@@ -260,6 +260,78 @@ test("launch advisory observes lineage pressure without reclaiming or counting a
 		assert.ok(launched.ok, "writer is still allowed to reclaim and admit a new transcript");
 		launched.value.release();
 		assert.equal(existsSync(dead), false);
+	} finally { h.close(); }
+});
+
+test("pressure rotates only the oldest idle, intact cached first turn, without hiding older saved workers", () => {
+	const h = storeFixture("persona-conversation-rotate-");
+	try {
+		const saved = h.commit();
+		const retained = h.commit({ path: join(h.dir, "worktree"), root: h.dir, baseCommit: "a".repeat(40) });
+		const cache = () => h.commit(undefined, true);
+		const busy = cache(), changed = cache(), pending = cache();
+		const held = h.store.acquire(busy.runId);
+		assert.ok(held.ok);
+		writeFileSync(changed.file, "changed");
+		writeFileSync(pending.file.replace(/\.jsonl$/, ".forgotten"), "pending");
+		const oldest = cache();
+		h.advance(1);
+		const recent = cache();
+		for (let n = 7; n < CONVERSATION_MAX_LINEAGES; n++) h.commit();
+		assert.ok(existsSync(oldest.file), "no rotation until capacity is needed");
+		assert.deepEqual(h.store.launchWarnings(1), [], "a temporary slot is available for a saved worker");
+		assert.ok(existsSync(oldest.file), "preflight does not evict");
+		h.corrupt(true);
+		assert.equal(h.store.create().ok, false);
+		assert.ok(existsSync(oldest.file), "unreadable history deletes nothing");
+		h.corrupt(false);
+		const replacement = h.commit();
+		assert.equal(existsSync(oldest.file), false);
+		for (const kept of [saved, retained, busy, changed, pending, recent, replacement]) assert.ok(existsSync(kept.file), kept.runId);
+		held.value.lease.release();
+		const listed = h.store.listAll().map(({ record }) => record.runId);
+		assert.ok(listed.includes(saved.runId));
+		assert.ok(!listed.includes(oldest.runId));
+		assert.equal(h.store.acquire(oldest.runId).ok, false);
+	} finally { h.close(); }
+});
+
+test("a missing native history never authorizes rotation using only local cache metadata", () => {
+	const h = storeFixture("persona-conversation-missing-parent-");
+	try {
+		const cached = h.commit(undefined, true);
+		const other = h.orphan(JSON.stringify({ pid: process.pid }));
+		truncateSync(other, CONVERSATION_MAX_TOTAL_BYTES - "saved".length);
+		unlinkSync(join(h.dir, "parent"));
+		assert.equal(h.store.create().ok, false);
+		assert.ok(existsSync(cached.file));
+	} finally { h.close(); }
+});
+
+test("byte pressure reclaims only enough cached transcripts at admission and settlement", () => {
+	const h = storeFixture("persona-conversation-rotate-bytes-");
+	try {
+		const cache = () => h.commit(undefined, true);
+		const first = cache(), second = cache(), third = cache(), fourth = cache();
+		const other = h.orphan(JSON.stringify({ pid: process.pid }));
+		truncateSync(other, CONVERSATION_MAX_TOTAL_BYTES - 4 * "saved".length);
+		const opened = h.store.create();
+		assert.ok(opened.ok);
+		assert.equal(existsSync(first.file), false);
+		assert.ok(existsSync(second.file));
+		writeFileSync(opened.value.file, "saved".repeat(3));
+		const id = "run-settlement";
+		const saved = opened.value.commit({ rootRunId: id, runId: id, cwd: h.dir, persona: null, fingerprint: "a".repeat(64),
+			spec: { agent: "reader", task: "keep" }, model: "provider/model" });
+		opened.value.release();
+		assert.ok(saved.ok);
+		assert.equal(existsSync(second.file), false);
+		assert.equal(existsSync(third.file), false);
+		assert.ok(existsSync(fourth.file));
+		assert.ok(existsSync(other));
+		truncateSync(other, CONVERSATION_MAX_TOTAL_BYTES);
+		assert.equal(h.store.create().ok, false);
+		assert.ok(existsSync(fourth.file), "do not flush the cache when rotation cannot make room");
 	} finally { h.close(); }
 });
 

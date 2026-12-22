@@ -13,6 +13,8 @@ import { isPositiveFiniteMs } from "../core/config.ts";
 import { type AgentRunSpec, type InfrastructureFailure, isInfrastructureFailure } from "../orchestration/sdk.ts";
 
 export interface DelegateTask {
+	/** Save the first turn for later instead of using the rolling cache. */
+	retain?: boolean;
 	agent: string;
 	task: string;
 	/** Structured hand-off context. The integration layer may validate this before spawning. */
@@ -216,6 +218,7 @@ function decodedTaskFieldError(bag: Record<string, unknown>, index: number): str
 	if (bag.isolation !== undefined && bag.isolation !== "none" && bag.isolation !== "worktree") {
 		return `delegate: ${label}.isolation must be "none" or "worktree".`;
 	}
+	if (bag.retain !== undefined && typeof bag.retain !== "boolean") return `delegate: ${label}.retain must be a boolean.`;
 	if (bag.mcp !== undefined && typeof bag.mcp !== "boolean") return `delegate: ${label}.mcp must be a boolean.`;
 	if (bag.timeoutMs !== undefined && (typeof bag.timeoutMs !== "number" || !Number.isFinite(bag.timeoutMs))) {
 		return `delegate: ${label}.timeoutMs must be a finite number.`;
@@ -338,6 +341,10 @@ export function coerceDelegateParams(raw: unknown): { ok: true; params: Delegate
 	}
 	const tasks = coerceTaskList(bag.tasks);
 	if (!tasks.ok) return tasks;
+	if (bag.retain !== undefined) {
+		if (typeof bag.retain !== "boolean") return { ok: false, error: "delegate: retain must be a boolean." };
+		if (tasks.value?.length) return { ok: false, error: "delegate: put retain on each tasks[] worker that needs it, not on the batch." };
+	}
 	if (tasks.value?.length && isPositiveFiniteMs(bag.timeoutMs)) {
 		return { ok: false, error: "delegate: for a batch, put the idle window in tasks[].timeoutMs on each worker that needs it. Top-level timeoutMs applies to a single worker." };
 	}

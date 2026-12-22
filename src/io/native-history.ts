@@ -14,8 +14,16 @@ export interface NativeHistoryCursor {
 }
 
 /** Read selected entries through the captured EOF without repairing a peer's file. */
-export function scanNativeCustomEntries(file: string, sessionId: string, customTypes: ReadonlySet<string>,
-	visit: (entry: NativeCustomEntry) => void, cursor?: NativeHistoryCursor): NativeHistoryCursor | undefined {
+export function scanNativeCustomEntries(...args: Parameters<typeof nativeHistoryChunks>): NativeHistoryCursor | undefined {
+	const chunks = nativeHistoryChunks(...args);
+	let result = chunks.next();
+	while (!result.done) result = chunks.next();
+	return result.value;
+}
+
+/** Cold maintenance scans yield between MiB; synchronous append paths drain the same parser. */
+export function* nativeHistoryChunks(file: string, sessionId: string, customTypes: ReadonlySet<string>,
+	visit: (entry: NativeCustomEntry) => void, cursor?: NativeHistoryCursor): Generator<void, NativeHistoryCursor | undefined> {
 	let fd: number;
 	try { fd = openSync(file, constants.O_RDONLY | (process.platform === "win32" ? 0 : constants.O_NONBLOCK)); }
 	catch (error) {
@@ -28,7 +36,7 @@ export function scanNativeCustomEntries(file: string, sessionId: string, customT
 			throw new Error("Native session file identity changed");
 		}
 		const buffer = Buffer.allocUnsafe(64 * 1024);
-		let offset = cursor?.offset ?? 0;
+		let offset = cursor?.offset ?? 0, lastYield = offset;
 		let partial: Buffer[] = [];
 		let checkedOwner = cursor !== undefined;
 		const readLine = (line: string) => {
@@ -65,6 +73,7 @@ export function scanNativeCustomEntries(file: string, sessionId: string, customT
 				end = chunk.indexOf(10, start);
 			}
 			if (start < size) partial.push(Buffer.from(chunk.subarray(start)));
+			if (offset - lastYield >= 1024 * 1024) { lastYield = offset; yield; }
 		}
 		if (!checkedOwner || partial.length > 0) throw new Error("Native session file is incomplete");
 		return { offset, device: stat.dev, inode: stat.ino };

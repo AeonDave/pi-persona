@@ -20,6 +20,7 @@ import { MIND_WORKER_EVENT, type MindWorkerResponse } from "../../src/extension/
 import { MANDATORY_HANDOFF_CUSTOM_TYPE, mandatoryHandoff } from "../../src/extension/mandatory-handoff.ts";
 import { DEFERRED_INPUT_CUSTOM_TYPE } from "../../src/ui/session-cards.ts";
 import { WakeRows } from "../../src/ui/wake-rows.ts";
+import { ConversationStore } from "../../src/conversations/store.ts";
 import type { MonitorEvent, MonitorOutput } from "../../src/core/monitor.ts";
 import piPersona, {
 	announceAsyncRunSettlement,
@@ -484,6 +485,55 @@ function cleanGitRepo(): string {
 	gitAt(cwd, "commit", "-qm", "base");
 	return cwd;
 }
+
+test("a stalled maintenance read cannot outlive the session shutdown wait budget", async (t) => {
+	const cwd = tempDir("persona-worker-drain-");
+	const manager = SessionManager.create(cwd, cwd);
+	manager.appendMessage({ role: "user", content: "start", timestamp: 1 });
+	manager.appendCustomEntry("fixture", {});
+	const m = makeMockPi(manager);
+	const ctx = { ...makeCtx(cwd).ctx, sessionManager: manager };
+	let finish!: () => void;
+	const pending = new Promise<void>(resolve => { finish = resolve; });
+	let observed: AbortSignal | undefined;
+	t.mock.method(ConversationStore.prototype, "sweep", (signal: AbortSignal) => {
+		observed = signal;
+		return pending;
+	});
+	piPersona(m.pi, { shutdownDrainMs: 20 });
+	await m.fire("session_start", undefined, ctx);
+	await waitUntil(() => !!observed, "maintenance read");
+	let timedOut = false;
+	const fallback = setTimeout(() => { timedOut = true; finish(); }, 1500);
+	try {
+		await m.fire("session_shutdown", {}, ctx);
+		assert.equal(observed?.aborted, true);
+		assert.equal(timedOut, false, "deadline should win before a stuck filesystem read");
+	} finally { clearTimeout(fallback); finish(); }
+});
+
+test("session_start cleans expired worker transcripts on reopen without a new delegation", async () => {
+	const cwd = tempDir("persona-worker-reopen-");
+	const original = SessionManager.create(cwd, cwd);
+	original.appendMessage({ role: "user", content: "earlier work", timestamp: 1 });
+	const store = new ConversationStore({ sessionId: original.getSessionId(), sessionFile: original.getSessionFile(), now: () => 1,
+		entries: () => original.getEntries(), append: (type, data) => { original.appendCustomEntry(type, data); } });
+	const created = store.create();
+	assert.ok(created.ok);
+	const lease = created.value;
+	fs.writeFileSync(lease.file, "old worker\n");
+	assert.ok(lease.commit({ runId: "run-1", rootRunId: "run-1", cwd, persona: null, model: "fixture/model",
+		fingerprint: "a".repeat(64), spec: { agent: "scout", task: "inspect" } }).ok);
+	lease.release();
+	const manager = SessionManager.open(original.getSessionFile()!);
+	const m = makeMockPi(manager);
+	piPersona(m.pi);
+	const ctx = { ...makeCtx(cwd).ctx, sessionManager: manager };
+	try {
+		await m.fire("session_start", undefined, ctx);
+		await waitUntil(() => !fs.existsSync(lease.file), "expired worker cleanup");
+	} finally { await m.fire("session_shutdown", {}, ctx); }
+});
 
 test("delegate rejects invalid verification in the whole batch before admitting any worker", async () => {
 	const cwd = tempDir("persona-verification-preflight-");

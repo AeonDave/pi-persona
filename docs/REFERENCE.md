@@ -596,12 +596,13 @@ is never restarted automatically; continuing a saved worker still uses `delegate
 
 ### Data retention and cleanup
 
-Before a delegate launch Persona checks two independent constraints: terminal report
-capacity and worker continuation storage. Council and Flow check their report capacity;
-workers joined by a script do not start a resumable lineage. Resuming a worker can grow a
-transcript without using a new lineage. A warning is advisory, never a reservation, launch
-denial or cleanup action. Admission can reclaim eligible dead/expired writers; concurrent
-activity and the eventual output size can still change what fits.
+Before launch Persona checks terminal report capacity. For a requested save (`retain: true`),
+worktree delegate or resume, it also checks continuation storage. Ordinary first turns use
+a cache: a full cache needs no operator action and produces no transcript quota warning.
+Council and Flow check report capacity; workers joined by a script do not start a resumable
+lineage. Resuming a worker can grow a transcript without using a new lineage. A warning
+is advisory, never a reservation, launch denial or cleanup action. Concurrent activity and
+the eventual output size can still change what fits.
 
 In interactive mode the warning appears before launch. The receipt also carries the
 warning in `details.storageWarnings`, including on a headless return. Check the actual
@@ -614,11 +615,24 @@ Temporary views and saved work have different owners and deletion rules:
 | Data | Limit and cleanup |
 |---|---|
 | Live run state and F9 chats | The async tracker retains 64 settled runs by default (`PI_PERSONA_ASYNC_RETAIN`), evicting collected results first, then older completions. Running workers are not evicted. Each chat has the bounds above. F9 keeps at most eight reader caches; obsolete attempts and abandoned views are released, and closing F9 releases its reader caches. Native `/new`, `/resume` and `/reload` replace the extension runtime. |
-| Saved worker conversations | Admission/settlement limits are 8 MiB per transcript, 64 MiB and 64 lineages per owning session. Seven days limits continuation availability, **not file lifetime**: an expired transcript is reclaimed at the next admission unless it retains a worktree, and counts against quota until then. Use `intercom { action: "conversations" }`, then explicitly `forget` the latest run ID to remove its transcript and retained worktree. See [continuation](#continuing-a-worker-conversation). |
+| Worker conversations | Cached and saved turns share admission/settlement limits of 8 MiB per transcript, 64 MiB and 64 lineages per owning session. Cached first turns can rotate out sooner. Continuation is available for at most seven days from the last saved turn. Expired transcripts are cleaned automatically unless still protected (see below). Use `intercom { action: "conversations" }`, then explicitly `forget` the latest run ID to remove its transcript and retained worktree. See [continuation](#continuing-a-worker-conversation). |
 | Terminal reports | At most 128 entries / 8 MiB of cumulative result payload in the native session. Quota stops additional persistence; it does not rewrite or erase the session's historical entries. `forget` leaves these reports intact. |
 | Monitor and script logs | Each archive admits at most 64 terminal records / 2 MiB per session. Active processes stop on shutdown; historical entries remain in the owning session. See [log retention](MONITORS.md). |
 | Isolated worktrees | Ordinary temporary worktrees are removed after safe export. Continuation and recovery worktrees remain until explicitly discarded, so unapplied changes are not deleted by an age sweep. |
 | Telemetry | On activation, a maintenance pass removes eligible owned telemetry older than 30 days by default. Live or unverifiable writer leases protect their data. See [telemetry retention](TELEMETRY.md). |
+
+**Automatic cleanup.** Persona checks the current session on activation, even if you never
+delegate again. In the background it also checks other sessions in the same directory and
+the default workspace directories under this Pi profile's `sessions/`. The pass repeats
+daily while Pi stays open. It doesn't need the original project to be open. No daemon runs
+while Pi is closed; the next activation catches up. For a separate custom session directory,
+open any session there to include it.
+
+For a closed session, both the last saved turn and the transcript file must be older than
+seven days. A live or uncertain writer, pending cleanup, or a retained worktree prevents
+deletion. A verified missing temporary checkout no longer blocks cleanup. A missing or
+unreadable parent session cannot prove ownership and is **not** permission to delete.
+The pass never edits a supervisor session, report, worktree or run counter.
 
 A fresh unsaved transcript is removed once its writer is known to have stopped. Failed admission
 also releases its temporary lease. When a new worker asks for storage, the store first reclaims
@@ -626,11 +640,13 @@ transcripts that can never be resumed: attempts with no recorded run (stopped, t
 aborted workers, and crash leftovers whose lease owner process is gone) and expired lineages without a
 retained worktree. A lease held by a live process, including this one, is never touched, nor is
 anything when the session history or the session file cannot be read; a transcript with no recorded
-run is removed only if the session file on disk does not mention it; each admission looks at no more than 256 directory entries. Saved
-unexpired conversations are never evicted to make room for new ones. A storage limit can disable
+run is removed only if the session file on disk does not mention it. This sweep looks at up to
+256 directory entries per admission; background maintenance continues through successive batches.
+If more space is needed, Persona removes idle cached turns, oldest
+first. It never evicts unexpired saved conversations. A storage limit can disable
 continuation for a new worker without preventing its task from running.
 Transcript quotas do not include retained worktree contents or native session history, and are
-per owner rather than a global disk quota across all sessions. A reclaimed expired conversation still
+per owner rather than a global disk quota across all sessions. A reclaimed expired saved conversation still
 lists as expired and can be forgotten; an expired one that retains a worktree stays until `forget`.
 
 Removing a native session removes its embedded reports/logs, but does not promise deletion of
@@ -717,8 +733,18 @@ attempts consume usage/child budget; stop, timeout, contract and infrastructure 
 
 ### Continuing a worker conversation
 
-After a delegate completes successfully and its conversation is saved, the result gives a run ID
-for a follow-up. List saved workers with `intercom { action: "conversations" }`, then call:
+Ordinary delegates cache their first turn for a possible follow-up. When space runs low, the
+oldest eligible cached turns go first. If nothing can be freed, the worker still returns its
+report without a continuation. No manual cleanup is needed for routine delegation.
+
+To keep a worker for later, ask the supervisor to save it. The supervisor uses
+`delegate { agent: "scout", task: "…", retain: true }` (in a batch, set `retain` on the individual
+task). A successful resume also promotes a cached worker to saved status. Worktree delegates
+and conversations saved before this cache was introduced are protected automatically.
+These saves still depend on available storage. Fresh workers inside a flow cannot request retention.
+
+The result gives a run ID when continuation is available. List workers with
+`intercom { action: "conversations" }` (temporary turns are marked `cached`), then call:
 
 ```text
 delegate { resume: "run-1", task: "Check the remaining edge case" }
@@ -733,13 +759,13 @@ run ID. When that conversation is still available, restore the matching configur
 that ID. To work under different settings, start a new worker. A changed or unavailable transcript,
 a different owning session or branch, or a failed or cancelled worker turn also prevents continuation.
 
-Saved worker transcripts are native Pi session files alongside the owning supervisor session. They
+Worker transcripts are native Pi session files alongside the owning supervisor session. They
 can contain prompts, tool calls and tool results. Availability is limited to seven days since the
 last saved turn. Storage admission and settlement use limits of 8 MiB per transcript, 64 MiB total
 and 64 worker lineages per session owner; a transcript can exceed a byte limit while a worker is
 running, in which case it cannot be saved for continuation. A fresh, unsaved transcript is removed
 once its writer is known to be stopped. Saved unexpired conversations are never evicted at quota; an
-expired one is reclaimed at the next admission unless it retains a worktree. If a
+expired one is eligible for [automatic cleanup](#data-retention-and-cleanup) unless it retains a worktree. If a
 new conversation cannot be stored, its delegation still runs but cannot be continued from that
 conversation. Sessionless supervisors likewise run new delegates without saved continuation.
 

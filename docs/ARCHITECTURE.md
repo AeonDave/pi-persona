@@ -471,9 +471,11 @@ It never infers a patch from report prose, runs a recorded command, or changes t
 verdict. It reads no other project or worktree by path from the archive.
 
 Before a delegate, council or flow tool launch, the advisory in `tools/background-run.ts`
-uses the current session archive's accounting. Ordinary delegates also check the existing
-conversation directory's lineage and byte limits. This read-only preflight makes no claims,
-does not reclaim storage and cannot veto execution. Strategy and script internals may
+uses the current session archive's accounting. Delegate checks report slots separately from the
+conversation directory's lineage and byte limits. Only requested saves, worktree delegates and
+resumes need transcript quota advice. Under pressure the read-only preflight counts idle cache
+candidates as possible space without reading their transcripts. It makes no claims, does not
+reclaim storage and cannot veto execution. Strategy and script internals may
 produce more reports than known at launch; the writer still decides at settlement.
 
 Every git call is asynchronous so the extension host keeps
@@ -481,7 +483,7 @@ rendering, ticking timers, and serving broker sockets while a large checkout run
 
 ### Continuing a delegate worker
 
-Only a successfully settled, saved `delegate` worker can be continued. `delegate { resume:
+Only successful delegates with an intact saved or cached transcript can continue. `delegate { resume:
 <latestRunId>, task, brief? }` starts a new tracked turn from the worker's native Pi conversation;
 it is not a restart of a running or failed task. The new run retains the assigned alias, agent,
 provider-qualified model, effort and other worker configuration. Current delegate gates, brief
@@ -525,16 +527,51 @@ a byte limit before settlement, whereupon that transcript is not saved as a cont
 uncommitted transcript is removed once its writer is quiescent (a stopped or timed-out in-process
 worker runs the same bounded shutdown handshake first, one cancelled while its session is still being
 created waits for that factory within the same bound, and a settlement after a reload still frees it).
-Saved unexpired conversations are never evicted on quota. Each admission first reclaims, under the
-admission lock and from at most 256 directory entries, the transcripts that can never be resumed: those
+Ordinary first turns are a temporary cache, opted into rotation by `cached: true` on the
+conversation record. The delegate tool uses the per-worker `retain: true` signal for a requested
+save, not guesses from the prompt, alias or tool grants. Explicit saves, worktree isolation
+(including agent defaults), retained worktrees and successful continuations never carry this
+marker. A successful resume therefore promotes a cached turn. Existing records without the
+marker are saved, not retroactively recategorized. Saved unexpired conversations are never
+evicted on quota.
+
+Under the admission lock, each admission first scans up to 256 directory entries to reclaim
+transcripts that can never be resumed: those
 with no recorded run (stopped, timed-out, failed or aborted attempts, and crash leftovers whose lease
 owner is dead; a live, same-process or unknown owner is skipped) and expired lineages without a
 retained worktree. Admission and cleanup check current conversation metadata on disk because another
 Pi activation may have settled a newer turn. An unindexed transcript is deleted only when the
 session file on disk, read under that key's lock, does not mention its key. Unreadable session
-history or an unreadable session file deletes nothing. If a new conversation cannot be admitted,
-the delegation still runs without saved continuation. `intercom conversations` shows this branch's
-availability; explicit `intercom forget
+history or an unreadable session file deletes nothing.
+
+The supervisor starts `conversations/maintenance.ts` at session start and repeats daily with an
+unref'ed timer. Shutdown cancels the pass and waits only to the shared drain deadline.
+It checks the current owner, sibling native
+session files, and the other workspace directories in the active profile's `sessions/`, without
+opening a session in Pi. Custom locations are not tracked outside the currently opened directory.
+The native filename or a bounded header read supplies a candidate ID, never a path. Derive the
+owner again from the canonical file and session ID and verify the header before cleanup. Never follow links below a discovery root, crawl a project, remove an owner
+directory (also home to `run-ordinal`), or modify parent history. Without a readable native
+session or proof of writer quiescence, leave the files alone.
+
+Cold scans prefilter by file age (seven days) and yield while reading native history. The
+current session need not wait for file age to catch up with a restored timestamp. Maintenance
+pages through all eligible keys. It takes only individual lineage locks, not the admission lock,
+and checks the latest native index again under those locks before deleting. A completed
+`forget` interrupted at unlink can finish. Keep the cleaned marker until a native tombstone exists;
+a pending worktree decision stays pending. Never
+delete a checkout automatically. Only a confirmed absent Persona checkout directly beneath
+the current temporary directory stops protecting its expired transcript.
+
+Under slot or total byte pressure, admission (and, for bytes, settlement) can rotate cached
+transcripts, oldest first. Under the admission lock, check the latest owner-wide record, skip
+pending cleanup, and take each candidate's lineage lock without waiting. Verify the file and
+settled digest. Hold enough eligible candidates to cover the deficit before deleting any,
+release their locks and remeasure. Rotation deletes only temporary transcript files, never
+worktrees, native history or archived reports. Missing cache files no longer appear in listings.
+If there is no room, ordinary work runs without a continuation or transcript quota notice;
+requested saves still report failures. `intercom conversations` shows this branch's
+availability and marks cached workers; explicit `intercom forget
 { to: <latestRunId> }` removes the transcript and any retained worktree, including unapplied changes,
 without deleting archived terminal reports.
 

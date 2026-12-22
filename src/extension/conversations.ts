@@ -104,11 +104,11 @@ export class WorkerConversations {
 		} catch { return undefined; }
 	}
 
-	entries(ctx: ExtensionContext): { id: string; label: string; available: boolean; reason?: string }[] {
+	entries(ctx: ExtensionContext): { id: string; label: string; available: boolean; cached?: true; reason?: string }[] {
 		try {
 			return this.store(ctx).listAll(ctx.sessionManager.getBranch()).map(({ record, available, reason }) => {
 				const invalid = this.valid(ctx, record) ?? reason;
-				return { id: record.runId, label: record.spec.name ?? record.spec.agent, available: available && !invalid, ...(invalid ? { reason: invalid } : {}) };
+				return { id: record.runId, label: record.spec.name ?? record.spec.agent, available: available && !invalid, ...(record.cached ? { cached: true as const } : {}), ...(invalid ? { reason: invalid } : {}) };
 			});
 		} catch { return []; }
 	}
@@ -138,7 +138,7 @@ export class WorkerConversations {
 		finally { pendingLease?.release(); }
 	}
 
-	start(ctx: ExtensionContext, spec: AgentRunSpec, brief?: Partial<DelegationBrief>): ConversationTurn | undefined {
+	start(ctx: ExtensionContext, spec: AgentRunSpec, brief?: Partial<DelegationBrief>, retention: "cache" | "save" = "cache"): ConversationTurn | undefined {
 		const unavailable = (reason: string): ConversationTurn => ({
 			previous: undefined, prepare: (input) => input,
 			settle: (_id, _spec, result) => unretained(result, `Continuation unavailable: ${reason}`), release: () => {},
@@ -147,9 +147,9 @@ export class WorkerConversations {
 		try {
 			if (!ctx.sessionManager.getSessionFile()) return undefined;
 			const created = this.store(ctx).create();
-			if (!created.ok) return unavailable(created.error);
+			if (!created.ok) return retention === "cache" && created.code === "quota" ? undefined : unavailable(created.error);
 			pendingLease = created.value;
-			const turn = this.turn(ctx, created.value, spec, brief);
+			const turn = this.turn(ctx, created.value, spec, brief, retention);
 			pendingLease = undefined;
 			return turn;
 		} catch (error) { return unavailable(String(error)); } // persistence must not prevent an ordinary new delegation
@@ -164,7 +164,8 @@ export class WorkerConversations {
 		return undefined;
 	}
 
-	private turn(ctx: ExtensionContext, lease: ConversationLease, original: AgentRunSpec, brief?: Partial<DelegationBrief>, previous?: ConversationRecord): ConversationTurn {
+	private turn(ctx: ExtensionContext, lease: ConversationLease, original: AgentRunSpec, brief: Partial<DelegationBrief> | undefined, source: "cache" | "save" | ConversationRecord): ConversationTurn {
+		const previous = typeof source === "string" ? undefined : source;
 		const fingerprint = this.deps.fingerprint(original);
 		const persona = this.deps.persona();
 		const sessionId = ctx.sessionManager.getSessionId();
@@ -197,18 +198,25 @@ export class WorkerConversations {
 				}
 				const current = this.deps.currentContext();
 				if (!result.ok || result.worktreeRecovery) return result;
+				const cached = source === "cache" && !result.sessionWorktree && spec.isolation !== "worktree";
+				// Both engines reject an oversized file before commit. Do not mask other failures.
+				if (cached && quiescent && !result.sessionSaved && lease.exceedsFileLimit()) return result;
 				if (!result.sessionSaved || !result.modelUsed) return unretained(result, "The worker completed, but its conversation could not be retained for continuation.");
 				if (current?.sessionManager.getSessionId() !== sessionId || current.sessionManager.getSessionFile() !== sessionFile) return unretained(result, "Supervisor session changed before the worker conversation could be retained.");
 				if (!inOriginalBranch(current)) return unretained(result, "Supervisor branch changed before the worker conversation could be retained.");
 				const { session: _session, peers: _peers, ...savedSpec } = spec;
 				const saved = lease.commit({
+					...(cached ? { cached: true } : {}),
 					rootRunId: previous?.rootRunId ?? id, runId: id, ...(previous ? { previousRunId: previous.runId } : {}),
 					cwd: ctx.cwd, persona, fingerprint, spec: savedSpec, ...(brief ? { brief } : {}), model: result.modelUsed,
 					...(result.thinkingRequested ? { thinking: result.thinkingRequested } : {}),
 					...(result.sessionWorktree ? { worktree: result.sessionWorktree } : {}),
 				});
-				if (!saved.ok) return unretained(result, `Worker conversation could not be retained: ${saved.error}`);
-				return { ...result, output: `${result.output}\n\n[pi-persona] Continue this worker with delegate { resume: "${id}", task: "<follow-up>" }.` };
+				if (!saved.ok) {
+					if (cached && saved.code === "quota") return { ...result, sessionSaved: false };
+					return unretained(result, `Worker conversation could not be retained: ${saved.error}`);
+				}
+				return { ...result, output: `${result.output}\n\n[pi-persona] Continue this worker${cached ? " while cached" : ""} with delegate { resume: "${id}", task: "<follow-up>" }.` };
 			},
 			release: () => { if (!admitted || quiescent) lease.release(); },
 		};

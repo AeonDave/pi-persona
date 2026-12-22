@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { SessionManager, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { CONVERSATION_MAX_FILE_BYTES } from "../../src/conversations/store.ts";
 import { WorkerConversations } from "../../src/extension/conversations.ts";
 import type { AgentRunSpec } from "../../src/orchestration/sdk.ts";
 import type { AgentResult } from "../../src/orchestration/types.ts";
@@ -70,12 +71,33 @@ test("a policy exception after resume acquisition releases the saved conversatio
 	} finally { h.close(); }
 });
 
+test("oversized automatic transcripts are silent cache misses, but requested saves and other errors stay visible", () => {
+	const h = fixture();
+	try {
+		for (const retention of ["cache", "save"] as const) {
+			for (const size of [0, CONVERSATION_MAX_FILE_BYTES + 1]) {
+				const turn = h.runtime.start(h.ctx, h.spec, h.brief, retention)!;
+				const prepared = turn.prepare(h.spec);
+				const file = prepared.session!.file;
+				writeFileSync(file, "");
+				truncateSync(file, size);
+				const receipt = turn.settle("run-1", prepared, { ...h.result, sessionSaved: false, sessionQuiescent: true });
+				turn.release();
+				assert.equal(receipt.sessionSaved, false);
+				if (retention === "cache" && size > 0) assert.equal(receipt.output, h.result.output);
+				else assert.match(receipt.output, /could not be retained/);
+				assert.equal(existsSync(file), false);
+			}
+		}
+	} finally { h.close(); }
+});
+
 test("continuation retains worker identity, configuration and provider while preserving prior report", () => {
 	const h = fixture();
 	try {
 		const { receipt, file } = h.start();
 		assert.match(receipt.output, /resume: "run-1"/);
-		assert.deepEqual(h.runtime.entries(h.ctx), [{ id: "run-1", label: "atlas", available: true }]);
+		assert.deepEqual(h.runtime.entries(h.ctx), [{ id: "run-1", label: "atlas", available: true, cached: true }]);
 		const resumed = h.runtime.resume(h.ctx, { resume: "run-1", task: "check again" });
 		assert.ok(resumed.ok);
 		assert.deepEqual(resumed.value.params.brief, h.brief);
@@ -87,6 +109,7 @@ test("continuation retains worker identity, configuration and provider while pre
 		const report = resumed.value.turn.settle("run-2", second, { ...h.result, output: "second report" });
 		resumed.value.turn.release();
 		assert.match(report.output, /run-2/);
+		assert.deepEqual(h.runtime.entries(h.ctx), [{ id: "run-2", label: "atlas", available: true }]);
 		assert.match(receipt.output, /first report/);
 		assert.doesNotMatch(receipt.output, /second report/);
 		assert.equal(h.runtime.resume(h.ctx, { resume: "run-1", task: "again" }).ok, false);
@@ -260,7 +283,7 @@ test("intercom exposes ready and busy conversations and forgets the selected con
 		const pi = { registerTool: (definition: typeof tool) => { tool = definition; } } as unknown as ExtensionAPI;
 		registerIntercomTool(pi, { conversations: h.runtime } as IntercomToolDeps);
 		const call = (action: string, to?: string) => tool.execute("call", { action, ...(to ? { to } : {}) }, undefined, undefined, h.ctx);
-		assert.match((await call("conversations")).content[0]!.text, /run-1.*atlas.*ready to continue/);
+		assert.match((await call("conversations")).content[0]!.text, /run-1.*atlas.*ready to continue \(cached\)/);
 		const resumed = h.runtime.resume(h.ctx, { resume: "run-1", task: "continue" });
 		assert.ok(resumed.ok);
 		assert.match((await call("conversations")).content[0]!.text, /run-1.*unavailable/);

@@ -97,6 +97,17 @@ test("a batch reports a misplaced positive idle override before launching with t
 	assert.equal(specOf(tasks![1]!).timeoutMs, undefined);
 });
 
+test("retention is a per-worker supervisor choice, not engine configuration", () => {
+	const worker = { agent: "operator", task: "Check", retain: true };
+	const tool = registeredDelegate();
+	assert.equal(validated(tool, worker).retain, true);
+	assert.equal(validated(tool, { tasks: [worker] }).tasks![0]!.retain, true);
+	assert.equal("retain" in specOf(worker), false);
+	assert.equal(coerceDelegateParams({ tasks: [worker], retain: true }).ok, false);
+	assert.equal(coerceDelegateParams({ ...worker, retain: "yes" }).ok, false);
+	assert.equal(coerceDelegateParams({ tasks: [{ ...worker, retain: 19 }] }).ok, false);
+});
+
 test("verification survives native and encoded single/batch calls and is copied into the run spec", () => {
 	const tool = registeredDelegate();
 	const verification = { command: "npm test", timeoutMs: 60_000 };

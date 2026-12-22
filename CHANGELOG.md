@@ -6,6 +6,13 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- Ordinary delegates now cache their first turn and make room automatically, oldest first.
+  Cache pressure no longer interrupts the operator with transcript quota warnings. Use
+  `retain: true` to request a save. Successful resumes, worktrees and previously saved
+  conversations stay protected. Terminal report storage is unchanged.
+- Clean expired worker transcripts on session start and daily while Pi is running, including
+  closed sessions in other projects under the same Pi profile. Keep active writers, uncertain
+  ownership and retained worktrees safe.
 - **Breaking:** Persona now requires Node.js 26 or newer. Local development and both CI
   platforms use the Node 26 line from `.node-version`. Pi's own minimum is lower.
 - Select skills by task, version and exclusions rather than a similar name. Five bundled

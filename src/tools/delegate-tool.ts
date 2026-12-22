@@ -23,7 +23,8 @@ import { toolUsageField } from "../ui/usage.ts";
 import { admitFlowRuns, flowOf, flowRunResult, type FlowResultDetails, type FlowScope } from "../flow/scope.ts";
 import { expandDetailHint, failureDetails, isInline, sanitizeLabel } from "../extension/shared.ts";
 import {
-	DelegationLedger, type DelegateParams as DelegateCall, type PlannedLeg, keyInputOf, nameFor,
+	DelegationLedger, type DelegateParams as DelegateCall,
+	type DelegateTask, type PlannedLeg, keyInputOf, nameFor,
 	shortModel, shouldRecordDelegationOutcome, specOf, unknownAgentError, unknownContractError, OUTPUT_CONTRACT_HINT,
 	validateDelegationBrief, coerceDelegateParams, prepareDelegateArguments,
 } from "./delegate.ts";
@@ -279,6 +280,7 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 	const DelegateTaskItem = Type.Object({
 		agent: Type.String(),
 		task: Type.String(),
+		retain: Type.Optional(Type.Boolean()),
 		brief: Type.Optional(BriefSchema),
 		name: Type.Optional(Type.String()),
 		skills: Type.Optional(SkillsSchema),
@@ -297,6 +299,7 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 		resume: Type.Optional(Type.String({ description: "Latest run id of a completed worker: continues its saved conversation as a new run, configuration and provider pinned (a change needs a fresh worker; a live, failed or cancelled worker cannot resume). Pass only resume, task and an optional brief. `intercom conversations` lists them." })),
 		agent: Type.Optional(Type.String({ description: 'Agent for one worker. No fitting agent: "operator", shaped with `role` and `skills`' })),
 		task: Type.Optional(Type.String({ description: "Self-contained packet: objective, scope, success signal, non-goals" })),
+		retain: Type.Optional(Type.Boolean({ description: "Set true when the user asks to save this worker (up to 7 days). Otherwise first turns are cached until space is needed. Successful resumes and worktrees are saved automatically. Not for flow." })),
 		brief: Type.Optional(Type.Object({
 			objective: Type.String({ description: "Verifiable objective and success signal" }),
 			scopeRoe: Type.String({ description: "In-scope targets plus hard scope/authorization boundaries" }),
@@ -387,6 +390,11 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 		d.agentTree.remove(batchRowId(batch));
 	});
 
+	function retention(task: DelegateTask): "save" | "cache" {
+		const isolation = task.isolation ?? d.agents.find((agent) => agent.name === task.agent)?.isolation;
+		return task.retain || isolation === "worktree" ? "save" : "cache";
+	}
+
 	// Single and batch launches share one classification, identity and receipt.
 	// Keep the raw task for the retry ledger; specOf also appends the structured brief.
 	function launchAsyncRun(
@@ -420,7 +428,7 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 					if (ac.signal.aborted) throw new DOMException("Agent aborted", "AbortError");
 					d.tracker.markAdmitted(runId);
 					// A script fan-out must not fill the continuation store.
-					if (!turn && !flow) turn = d.conversations?.start(ctx, runSpec, brief);
+					if (!turn && !flow) turn = d.conversations?.start(ctx, runSpec, brief, retention(leg.task));
 					const engine = d.buildEngine(
 						undefined,
 						(snap) => {
@@ -584,13 +592,16 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 				const veto = ledger.vet(tasks.map(keyInputOf));
 				if (veto) return refused(veto);
 				// A flow's whole request must fit. Refused calls never consume its budget.
+				if (flow && tasks.some(task => task.retain)) return refused("delegate: flow workers cannot retain conversations.");
 				const overBudget = flow && admitFlowRuns(flow, tasks.length);
 				if (overBudget) return refused(overBudget);
 
 				// Check each store once per call, before reserving run IDs or starting the engine.
-				// Resuming can grow a transcript without taking a lineage; nested workers save none.
-				const advisory = storageAdvisory(ctx, d.runs, admitted.length, flow ? undefined
-					: d.conversations?.launchWarnings(ctx, continuation ? 0 : admitted.length, continuation?.previous));
+				// Only requested saves and resumes need transcript quota advice. An ordinary
+				// cache miss is not an operator action; terminal report advice is independent.
+				const saves = continuation || flow ? 0 : admitted.filter(leg => retention(leg.task) === "save").length;
+				const advisory = storageAdvisory(ctx, d.runs, admitted.length, saves || continuation
+					? d.conversations?.launchWarnings(ctx, saves, continuation?.previous) : undefined);
 				if (plan.batch) {
 					const launch = d.tracker.reserveBatch(admitted.length);
 					const dropped = tasks.length - admitted.length;
