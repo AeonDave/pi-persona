@@ -625,14 +625,27 @@ Temporary views and saved work have different owners and deletion rules:
 delegate again. In the background it also checks other sessions in the same directory and
 the default workspace directories under this Pi profile's `sessions/`. The pass repeats
 daily while Pi stays open. It doesn't need the original project to be open. No daemon runs
-while Pi is closed; the next activation catches up. For a separate custom session directory,
-open any session there to include it.
+while Pi is closed; the next activation catches up. A custom session directory is
+checked whenever you open a session there.
 
 For a closed session, both the last saved turn and the transcript file must be older than
 seven days. A live or uncertain writer, pending cleanup, or a retained worktree prevents
-deletion. A verified missing temporary checkout no longer blocks cleanup. A missing or
-unreadable parent session cannot prove ownership and is **not** permission to delete.
-The pass never edits a supervisor session, report, worktree or run counter.
+deletion. A verified missing temporary checkout no longer blocks cleanup. An unreadable
+parent session cannot prove ownership and is **not** permission to delete.
+The pass never edits a supervisor session, report or worktree.
+
+**Deleted sessions.** Pi removes only the session file. Persona removes the worker storage
+it leaves behind, run counter included, once nothing in it has changed for seven days. Until
+then a session restored from the trash finds its workers. Persona first identifies every
+session file in that directory; if one cannot be read, it leaves all unmatched storage there
+alone. An active or uncertain writer or an unfamiliar file also stops the deletion. A transcript
+whose isolated worktree still exists stays, without the other files beside it.
+
+**Killed processes.** After one day the pass also removes handoff drafts nobody opened,
+child prompts whose supervisor process is dead and empty worktree directories. An Exocom
+scope that no Pi has joined for seven days goes too; its join code keeps working. An isolated worktree can outlive a crash with no
+conversation pointing to it. `/doctor` lists those in the current temporary directory so you
+can review their edits and remove them with Git.
 
 A fresh unsaved transcript is removed once its writer is known to have stopped. Failed admission
 also releases its temporary lease. When a new worker asks for storage, the store first reclaims
@@ -646,12 +659,12 @@ If more space is needed, Persona removes idle cached turns, oldest
 first. It never evicts unexpired saved conversations. A storage limit can disable
 continuation for a new worker without preventing its task from running.
 Transcript quotas do not include retained worktree contents or native session history, and are
-per owner rather than a global disk quota across all sessions. A reclaimed expired saved conversation still
-lists as expired and can be forgotten; an expired one that retains a worktree stays until `forget`.
+per owner rather than a global disk quota across all sessions. A reclaimed expired conversation no longer
+appears in the list; an expired one that retains a worktree stays until `forget`.
 
-Removing a native session removes its embedded reports/logs, but does not promise deletion of
-separate worker transcripts, retained worktrees, exports or backups. Review and discard saved
-conversations before removing their owning session. There is no command that purges all of these
+Removing a native session removes its embedded reports/logs at once and its worker transcripts
+after seven quiet days, but not retained worktrees, exports or backups. To delete a transcript
+immediately, `forget` it before removing the session. There is no command that purges all of these
 different data owners together.
 
 ### Supervising running sub-agents — the `intercom` plane
@@ -1629,7 +1642,7 @@ build retries. A connected broker child's status shows `⇄ <handle>`; if that c
 status flips to `⇄ offline` and a fresh ask on it fails fast instead of hanging.
 
 `/doctor` also reports the installed host's version against this extension's floor: `pi: <version>
-(requires ≥ 1.10.0)`, with a trailing `— BELOW FLOOR` marker once an installed version fails the
+(requires ≥ 1.11.0)`, with a trailing `— BELOW FLOOR` marker once an installed version fails the
 check (`src/core/pi-compat.ts`). `pi: unknown` means the host's own `package.json` could not be
 resolved (a non-standard install layout) — not a failed check.
 
@@ -1680,7 +1693,7 @@ longer selects an active persistence path. The canonical store is always
 
 ## Development
 
-Use Node 26 (`.node-version`, also used by Windows and Ubuntu CI) and Pi 1.10.0.
+Use Node 26 (`.node-version`, also used by Windows and Ubuntu CI) and Pi 1.11.0.
 The Node minimum applies to this checkout, not retroactively to published releases.
 Native search integration tests require `rg` and `fd` on PATH. See the
 [contributor commands](../AGENTS.md#commands) for provisioning and isolated checks.

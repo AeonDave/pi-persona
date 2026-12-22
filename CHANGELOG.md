@@ -13,6 +13,17 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 - Clean expired worker transcripts on session start and daily while Pi is running, including
   closed sessions in other projects under the same Pi profile. Keep active writers, uncertain
   ownership and retained worktrees safe.
+- Clean up after sessions deleted in Pi: their worker storage goes after seven quiet days.
+  Prompts, handoff drafts and empty worktree directories stranded by a killed process go
+  after one day, and Exocom scopes nobody joined after seven. `/doctor` lists isolated worktrees still on disk; Persona never deletes
+  unapplied work on its own.
+- `intercom conversations` no longer lists expired workers whose transcript is already gone.
+  An isolated delegate that never started releases its transcript slot immediately.
+- A crash can no longer block continuation with an ownerless lock on filesystems without hard
+  links, or make a conversation impossible to forget. Worker storage from before 1.20.1 opened
+  through a path alias is no longer read; those conversations expired weeks ago.
+- Target Pi 1.11.0. Nested project instructions follow its file paths: a leading `@` and
+  Unicode spaces are part of the name, so `@types/` and `types/` have separate guidance.
 - **Breaking:** Persona now requires Node.js 26 or newer. Local development and both CI
   platforms use the Node 26 line from `.node-version`. Pi's own minimum is lower.
 - Select skills by task, version and exclusions rather than a similar name. Five bundled

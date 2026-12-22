@@ -154,7 +154,8 @@ export default function projectInstructions(pi: ExtensionAPI): void {
 		if (!mutates && (toolName !== "read" || !isInstructionName(input.path))) return;
 		if (!nativeTool(pi, toolName)) return;
 		try {
-			const target = resolveTarget(workspace.cwd, workspace.root, input.path);
+			const use = toolName === "write" ? "create" : "existing";
+			const target = resolveTarget(workspace.cwd, workspace.root, input.path, use);
 			if (!target) return;
 			const files = scope(dirname(target));
 			if (!mutates) {
@@ -165,7 +166,7 @@ export default function projectInstructions(pi: ExtensionAPI): void {
 			// A regular instruction file can itself need repair, including an oversized one. Its ancestors
 			// and any different, higher-priority file in the same directory still govern that edit.
 			const selected = files.at(-1);
-			if (selected?.key === pathKey(target) && addressesRegularInstruction(workspace.cwd, input.path)) files.pop();
+			if (selected?.key === pathKey(target) && addressesRegularInstruction(workspace.cwd, input.path, use)) files.pop();
 			for (const file of files) awaited.add(file.key);
 			activeLimit = Math.max(activeLimit, awaited.size);
 			const scheduled = files.map(schedule);

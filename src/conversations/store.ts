@@ -23,6 +23,7 @@ export const CONVERSATION_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_METADATA_BYTES = 64 * 1024;
 const RECLAIM_SCAN_LIMIT = 256;
 const COMMIT_ADMISSION_WAIT_MS = 1000;
+const EMPTY_LOCK_MS = 60_000;
 const lockWait = new Int32Array(new SharedArrayBuffer(4));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const RUN = /^run-[a-z0-9-]{1,80}$/i;
@@ -30,19 +31,38 @@ const HASH = /^[a-f0-9]{64}$/i;
 const SPEC_KEYS = new Set(["agent", "task", "name", "model", "thinking", "tools", "skills", "role", "outputContract", "isolation", "verification", "mcp", "timeoutMs", "writeSet"]);
 const fail = <T>(code: string, error: string): ConversationResult<T> => ({ ok: false, code, error });
 
-function transcriptKey(name: string): string | undefined {
+export function transcriptKey(name: string): string | undefined {
 	const key = /^(.+)\.(?:jsonl|lock|forgotten)$/.exec(name)?.[1];
 	return key && UUID.test(key) ? key : undefined;
 }
 
 /** The OS can remove a temporary checkout. Never follow or remove a workspace here:
- * only a positively absent direct child of the current temp root is no longer retained. */
-function retainsWorktree(record: ConversationRecord): boolean {
-	if (!record.worktree) return false;
-	const path = record.worktree.path;
-	if (dirname(path) !== resolve(tmpdir()) || !basename(path).startsWith("pi-persona-wt-")) return true;
+ * only a positively absent direct child of the current temp root is no longer retained.
+ * A worker reports its own cwd, which can be the temp root's real path. */
+export function retainsCheckout(path: string): boolean {
+	const roots = [resolve(tmpdir())];
+	try { roots.push(realpathSync.native(tmpdir())); } catch { /* an absent root proves nothing */ }
+	if (!roots.includes(dirname(path)) || !basename(path).startsWith("pi-persona-wt-")) return true;
 	try { lstatSync(path); return true; }
 	catch (error) { return (error as NodeJS.ErrnoException).code !== "ENOENT"; }
+}
+
+function retainsWorktree(record: ConversationRecord): boolean {
+	return record.worktree !== undefined && retainsCheckout(record.worktree.path);
+}
+
+/** Only a positively identified dead owner is recoverable. */
+export function lockState(path: string): "absent" | "busy" | "stale" {
+	try {
+		const info = lstatSync(path);
+		if (!info.isFile() || info.isSymbolicLink() || info.size > 1024) return "busy";
+		// Without hard links a lock is briefly empty while its owner is written. Later, that writer crashed.
+		if (info.size === 0) return Date.now() - info.mtimeMs > EMPTY_LOCK_MS ? "stale" : "busy";
+		const data = JSON.parse(readFileSync(path, "utf8")) as { pid?: number; externalWriter?: unknown };
+		if (processState(data.pid ?? 0) !== "dead") return "busy";
+		if (data.externalWriter === undefined) return "stale";
+		return typeof data.externalWriter === "number" && processState(data.externalWriter) === "dead" ? "stale" : "busy";
+	} catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT" ? "absent" : "busy"; }
 }
 
 /** Confirm the absence of all orphan keys in one pass under their leases. A worker
@@ -129,24 +149,6 @@ function publishLock(path: string, record: string): void {
 	} finally { closeSync(fd); }
 }
 
-/** A previously saved transcript can belong to the spelling originally opened by Pi.
- * Derive that one candidate from this file and session ID, so a fork cannot select a
- * source directory through an inherited record. New sessions use canonical storage. */
-function conversationStorage(deps: ConversationStoreDeps) {
-	const canonical = nativeSessionStorage(deps.sessionFile, deps.sessionId);
-	if (!canonical || !deps.sessionFile) return canonical;
-	const original = resolve(deps.sessionFile);
-	if (original === canonical.file || !existsSync(canonical.file)) return canonical;
-	const owner = createHash("sha256").update(`${realpathSync(original)}\0${deps.sessionId}`).digest("hex");
-	const directory = join(dirname(original), "persona-workers", owner);
-	if (directory === canonical.directory || !existsSync(directory) || !regularPath(directory) || !lstatSync(directory).isDirectory()) return canonical;
-	const retained = readdirSync(directory, { withFileTypes: true }).some((entry) => {
-		const key = /^(.+)\.(?:jsonl|forgotten)$/.exec(entry.name)?.[1];
-		return entry.isFile() && key !== undefined && UUID.test(key);
-	});
-	return retained ? { file: canonical.file, owner, directory } : canonical;
-}
-
 /** Session-owned transcript index. Paths are derived from opaque keys, never from callers. */
 export class ConversationStore {
 	private readonly deps: ConversationStoreDeps;
@@ -157,7 +159,7 @@ export class ConversationStore {
 	constructor(deps: ConversationStoreDeps) {
 		this.deps = { ...deps };
 		this.nativeHistory = deps.nativeHistory ?? new ConversationHistory();
-		const storage = conversationStorage(deps);
+		const storage = nativeSessionStorage(deps.sessionFile, deps.sessionId);
 		this.owner = storage?.owner ?? "";
 		this.directory = storage?.directory;
 		this.sessionFile = storage?.file;
@@ -177,7 +179,7 @@ export class ConversationStore {
 			let slots = CONVERSATION_MAX_LINEAGES - quota.count, bytes = quota.bytes;
 			if (slots < newLineages || bytes >= CONVERSATION_MAX_TOTAL_BYTES) {
 				for (const { key } of this.cacheCandidates(quota.files)) {
-					if (this.lockIsBusy(join(this.directory, `${key}.lock`))) continue;
+					if (lockState(join(this.directory, `${key}.lock`)) === "busy") continue;
 					slots++;
 					bytes -= quota.files.get(key)!;
 				}
@@ -290,15 +292,15 @@ export class ConversationStore {
 				if (branch && branch.get(r.runId) !== r.key) continue;
 				const file = join(this.directory, `${r.key}.jsonl`);
 				const pendingMarker = existsSync(join(this.directory, `${r.key}.forgotten`));
-				// Rotated cache entries remain historical metadata, not unavailable rows
+				// Rotated and expired turns remain historical metadata, not unavailable rows
 				// that could crowd an older saved worker out of the bounded listing.
-				if (r.cached && !pendingMarker && !existsSync(file)) continue;
+				if ((r.cached || this.expired(r)) && !pendingMarker && !existsSync(file) && !retainsWorktree(r)) continue;
 				if (forgotten.has(r.key) || pendingMarker) {
 					if (existsSync(file) || pendingMarker) out.push({ record: structuredClone(r), available: false, reason: "cleanup-pending" });
 					continue;
 				}
 				let reason: string | undefined;
-				if (this.lockIsBusy(join(this.directory, `${r.key}.lock`))) reason = "busy";
+				if (lockState(join(this.directory, `${r.key}.lock`)) === "busy") reason = "busy";
 				else if (this.expired(r)) reason = "expired";
 				else {
 					try { if (!this.usableFile(file) || (verifyDigest && this.hashFile(file).digest !== r.transcriptHash)) reason = "transcript-unavailable"; }
@@ -331,7 +333,7 @@ export class ConversationStore {
 				if (this.records(current).findLast((r) => r.key === selected.key)?.runId !== runId) return fail("stale", "Conversation changed during admission");
 				const recorded = this.forgotten(current).has(selected.key);
 				let markerState = existsSync(marker) ? readFileSync(marker, "utf8") : undefined;
-				if (markerState !== undefined && markerState !== "pending" && markerState !== "cleaned") return fail("cleanup", "Conversation cleanup state is invalid");
+				// Any state but "cleaned", a torn write included, repeats the verified worktree cleanup.
 				if (!recorded && markerState === undefined) { writeFileSync(marker, "pending", { flag: "wx", mode: 0o600 }); markerState = "pending"; }
 				if (!recorded && markerState !== "cleaned" && retainsWorktree(selected)) {
 					if (!this.deps.removeWorktree) { unlinkSync(marker); return fail("cleanup", "Worktree cleanup is unavailable"); }
@@ -571,21 +573,6 @@ export class ConversationStore {
 		// Release first: a lock without a transcript still counts as a slot.
 		return fits(this.quota());
 	}
-	/** Listing is read-only: only a positively identified dead owner is recoverable. */
-	private lockIsBusy(path: string): boolean {
-		return this.lockState(path) === "busy";
-	}
-
-	private lockState(path: string): "absent" | "busy" | "stale" {
-		try {
-			const info = lstatSync(path);
-			if (!info.isFile() || info.isSymbolicLink() || info.size > 1024) return "busy";
-			const data = JSON.parse(readFileSync(path, "utf8")) as { pid?: number; externalWriter?: unknown };
-			if (processState(data.pid ?? 0) !== "dead") return "busy";
-			if (data.externalWriter === undefined) return "stale";
-			return typeof data.externalWriter === "number" && processState(data.externalWriter) === "dead" ? "stale" : "busy";
-		} catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT" ? "absent" : "busy"; }
-	}
 	private lock(name: string, token = randomUUID()): ConversationResult<() => void> {
 		const path = join(this.directory!, `${name}.lock`);
 		for (let attempt = 0; attempt < 2; attempt++) {
@@ -595,7 +582,7 @@ export class ConversationStore {
 			} catch (e) {
 				if ((e as NodeJS.ErrnoException).code !== "EEXIST") return fail("storage", String(e));
 				try {
-					const state = this.lockState(path);
+					const state = lockState(path);
 					if (state === "absent") continue;
 					if (state === "busy") return fail("busy", "Conversation is already in use");
 					const reclaim = tryFileClaim(this.directory!, `${name}.reclaim`);
@@ -603,7 +590,7 @@ export class ConversationStore {
 					try {
 						// Only the claimant may unlink a dead owner. Recheck once the claim
 						// is ours, since another claimant may already have replaced it.
-						if (this.lockState(path) === "stale") unlinkSync(path);
+						if (lockState(path) === "stale") unlinkSync(path);
 					} finally { reclaim(); }
 				} catch { return fail("busy", "Conversation lock cannot be verified"); }
 			}

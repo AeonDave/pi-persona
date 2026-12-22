@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import fs, { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import fs, { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { CONVERSATION_ENTRY, ConversationStore } from "../../src/conversations/store.ts";
+import { ConversationStore } from "../../src/conversations/store.ts";
 import { withCurrentRunHistory } from "../../src/extension/run-history.ts";
 import { nativeRunOrdinals } from "../../src/extension/run-ordinals.ts";
 import { NativeAppendBudget } from "../../src/io/native-append-budget.ts";
@@ -66,40 +65,34 @@ test("multiply linked session files cannot reserve independent IDs or spend the 
 	assert.equal(nativeRunOrdinals(file, first.getSessionId())!(1, 1), 1);
 });
 
-test("a session reopened with its original spelling retains an existing worker transcript while a fork or copy cannot claim it", async () => {
-	const { root, sessions } = sessionPaths();
+test("a session opened through an alias shares its workers and their locks, while a fork or copy cannot claim them", async () => {
+	const { root, sessions, alias } = sessionPaths();
 	const file = join(sessions, "SavedSession.jsonl");
 	const initial = SessionManager.open(file, sessions, root);
 	initial.appendMessage({ role: "user", content: "start", timestamp: 1 });
-	// On POSIX exercise the previous layout for a file symlink located in another directory.
-	const originalPath = process.platform === "win32" ? join(sessions, "savedsession.jsonl") : join(root, "resume.jsonl");
-	if (process.platform !== "win32") symlinkSync(file, originalPath);
-	const manager = SessionManager.open(originalPath);
-	const owner = createHash("sha256").update(`${realpathSync(originalPath)}\0${manager.getSessionId()}`).digest("hex");
-	const dir = join(dirname(originalPath), "persona-workers", owner);
-	mkdirSync(dir, { recursive: true });
 	const store = (m: SessionManager) => new ConversationStore({
 		sessionFile: m.getSessionFile(), sessionId: m.getSessionId(), entries: () => m.getEntries(),
 		append: (type, data) => { m.appendCustomEntry(type, data); },
 	});
-	const fresh = store(manager).create();
-	assert.ok(fresh.ok);
-	assert.equal(dirname(fresh.value.file), nativeSessionStorage(originalPath, manager.getSessionId())?.directory);
-	fresh.value.release();
-	const key = randomUUID();
-	const transcript = join(dir, `${key}.jsonl`);
+	const created = store(initial).create();
+	assert.ok(created.ok);
+	const transcript = created.value.file;
 	writeFileSync(transcript, "worker\n");
-	manager.appendCustomEntry(CONVERSATION_ENTRY, {
-		owner, key, rootRunId: "run-1", runId: "run-1", cwd: root, persona: null, model: "provider/model",
-		fingerprint: "a".repeat(64), transcriptHash: createHash("sha256").update("worker\n").digest("hex"),
-		updatedAt: Date.now(), spec: { agent: "scout", task: "inspect" },
-	});
-	const saved = store(manager);
-	assert.equal(saved.list()[0]?.runId, "run-1");
-	const acquired = saved.acquire("run-1", manager.getBranch());
-	assert.ok(acquired.ok);
-	assert.equal(realpathSync.native(acquired.value.lease.file), realpathSync.native(transcript));
-	acquired.value.lease.release();
+	assert.ok(created.value.commit({ rootRunId: "run-1", runId: "run-1", cwd: root, persona: null, model: "provider/model",
+		fingerprint: "a".repeat(64), spec: { agent: "scout", task: "inspect" } }).ok);
+	created.value.release();
+	const paths = [join(alias, process.platform === "win32" ? "savedsession.jsonl" : "SavedSession.jsonl")];
+	if (process.platform !== "win32") {
+		paths.push(join(root, "resume.jsonl"));
+		symlinkSync(file, paths[1]!);
+	}
+	for (const path of paths) {
+		const reopened = SessionManager.open(path);
+		const acquired = store(reopened).acquire("run-1", reopened.getBranch());
+		assert.ok(acquired.ok);
+		assert.equal((await store(initial).forget("run-1")).ok, false, "one session has one lock, whatever path opened it");
+		acquired.value.lease.release();
+	}
 	const copy = join(sessions, "copy.jsonl");
 	copyFileSync(file, copy);
 	for (const other of [SessionManager.open(copy), SessionManager.forkFrom(file, root, sessions)]) {

@@ -47,6 +47,13 @@ test("worktree conversations retain and reuse exactly the isolated checkout, whi
 		} }) }, makeBrokerDeps: () => undefined, userAgentDir: () => temp, childPiSettingsEnv: () => ({}), runLimits: { timeoutMs: 1000 } as never, bus: {} as never, supervisorHandle: "s" });
 		const engine = createBuildEngine(deps)(undefined, undefined, { providerFallback: false });
 		const file = join(temp, "session.jsonl");
+		const unborn = join(temp, "unborn");
+		await git("init", "--quiet", unborn);
+		const unstarted = await createBuildEngine(() => ({ ...deps(), lastCtx: { ...ctx!, cwd: unborn } as typeof ctx }))(undefined, undefined, { providerFallback: false })
+			.run({ agent: "a", task: "first", isolation: "worktree", session: { file, resume: false } });
+		assert.match(unstarted.error ?? "", /could not create git worktree/);
+		assert.equal(unstarted.sessionQuiescent, true, "no worker started, so its transcript lease can be released");
+		assert.deepEqual(children, []);
 		const first = await engine.run({ agent: "a", task: "first", isolation: "worktree", session: { file, resume: false } });
 		assert.equal(first.ok, true, first.error);
 		assert.ok(first.sessionWorktree);

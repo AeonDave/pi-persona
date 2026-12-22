@@ -163,7 +163,7 @@ These are the guardrails a contributor must not violate. They are enforced in co
 
 ## Module layout
 
-The supported host is the latest stable Pi (currently 1.10.0). Runtime code uses its public APIs
+The supported host is the latest stable Pi (currently 1.11.0). Runtime code uses its public APIs
 directly; obsolete host facades, ignored SDK options and compatibility-only aliases are removed
 with their callers. Genuine host failures remain explicit rather than fabricating session identity
 or model availability. One-way user-data migrations and retained-history readers are separate data
@@ -510,10 +510,9 @@ successful run ID can then be used again once its configuration matches. Earlier
 without this check and transcripts containing other changes retain their existing integrity checks.
 
 `conversations/store.ts` owns a separate native JSONL transcript beneath the persistent supervisor
-session's directory and records branch-scoped lineage metadata in the parent session. New storage
-uses the canonical session path, including its on-disk casing on Windows. If opening a session by
-its original path spelling identifies an existing transcript directory containing saved files, that
-spelling continues to use that directory for listing, continuation, quotas and cleanup. Opening a
+session's directory and records branch-scoped lineage metadata in the parent session. Storage
+uses the canonical session path, including its on-disk casing on Windows, so every alias of a
+session shares one directory and its locks. Opening a
 fork or a copy derives its own directory from its path and session ID. The exact
 latest run ID selects the next turn; old IDs cannot fork an already-continued worker. One lease
 serializes access until the writer is known quiescent, including after cancellation or a forced UI
@@ -550,9 +549,20 @@ It checks the current owner, sibling native
 session files, and the other workspace directories in the active profile's `sessions/`, without
 opening a session in Pi. Custom locations are not tracked outside the currently opened directory.
 The native filename or a bounded header read supplies a candidate ID, never a path. Derive the
-owner again from the canonical file and session ID and verify the header before cleanup. Never follow links below a discovery root, crawl a project, remove an owner
-directory (also home to `run-ordinal`), or modify parent history. Without a readable native
-session or proof of writer quiescence, leave the files alone.
+owner again from the canonical file and session ID and verify the header before cleanup. Never follow links below a discovery root, crawl a project
+or modify parent history. Without proof of writer quiescence, leave the files alone.
+
+Pi deletes a session by unlinking its file, with no event. An owner directory (also home to
+`run-ordinal`) is named by a hash, so its parent cannot be read back from it. After the
+per-session pass, each workspace directory is checked from the other side: read the header
+of every file that could be a parent, whatever its name, and stop if a `.jsonl` file cannot be
+identified. An owner that none of them produces is removed only when the directory and all its
+files are older than the retention period, every name is one Persona writes, and every lock's
+owner is dead. Seven days is what makes this safe without recording when the parent vanished:
+by then its conversations could not be resumed even if the parent came back. A transcript whose
+own header names an existing isolated checkout stays, as evidence for recovery; the other files go. Files are
+unlinked one by one and the directory with a non-recursive `rmdir`, so anything added
+meanwhile survives.
 
 Cold scans prefilter by file age (seven days) and yield while reading native history. The
 current session need not wait for file age to catch up with a restored timestamp. Maintenance
@@ -568,7 +578,7 @@ transcripts, oldest first. Under the admission lock, check the latest owner-wide
 pending cleanup, and take each candidate's lineage lock without waiting. Verify the file and
 settled digest. Hold enough eligible candidates to cover the deficit before deleting any,
 release their locks and remeasure. Rotation deletes only temporary transcript files, never
-worktrees, native history or archived reports. Missing cache files no longer appear in listings.
+worktrees, native history or archived reports. Missing cache files and reclaimed expired turns no longer appear in listings.
 If there is no room, ordinary work runs without a continuation or transcript quota notice;
 requested saves still report failures. `intercom conversations` shows this branch's
 availability and marks cached workers; explicit `intercom forget
@@ -722,7 +732,7 @@ attempt consumes its episode even on cancellation, failure or an above-threshold
 idle scheduler adds no summary prompt or Mind memory write.
 
 Reopening gate. The block is a reproduced host defect, not a missing threshold. On Pi 1.4.0 through
-1.10.0, an overlapping manual `session.compact()` aborts an owned `ctx.compact()`: the first operation
+1.11.0, an overlapping manual `session.compact()` aborts an owned `ctx.compact()`: the first operation
 clears the shared controller, so the second operation's failure handler dereferences an absent signal
 ("Cannot read properties of undefined (reading 'signal')", two `compaction_start` events, one
 `compaction_end`). A public `{ cancel: true }` hook veto cannot prevent it. The tested correction keeps
@@ -1799,7 +1809,7 @@ User-facing contract: [REFERENCE.md#flows](REFERENCE.md#flows).
   a flow earns its place, beside the council methods). A decision for the operator goes between two flows.
 - **Trust**: the returned value reaches the supervisor fenced and bounded like any completion; a worker's
   text reaches the script unfenced. Calling `ctx.executeTool` after the launching call returned works on
-  Pi 1.10.0 but is not promised by Pi's documentation: `test/integration/flow-script-sdk.test.ts` is the
+  Pi 1.11.0 but is not promised by Pi's documentation: `test/integration/flow-script-sdk.test.ts` is the
   guard at every host upgrade.
 
 ## Discovery & seeding

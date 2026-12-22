@@ -73,7 +73,10 @@ async function fixture() {
 		return { agent: "a", ok: workerOk, output: workerOutput, usage: emptyUsage(), sessionQuiescent: quiescent, ...(spec.session ? { sessionSaved: workerOk } : {}), ...(workerOk ? {} : { failureKind, modelUsed: "p/m", error: "worker failed" }) };
 	} }) }, makeBrokerDeps: () => undefined, userAgentDir: () => temp, childPiSettingsEnv: () => ({}), runLimits: { timeoutMs: 1000 } as never, bus: {} as never, supervisorHandle: "s", canVerify: () => allowed });
 	return { repo, temp, dirs, agents, engine: createBuildEngine(deps)(undefined, undefined, { providerFallback: false }), setAllowed: (v: boolean) => { allowed = v; }, setOutput: (value: string) => { workerOutput = value; }, setWorker: (ok: boolean, quiet = true, kind: "provider" | "timeout" | "abort" = "provider") => { workerOk = ok; quiescent = quiet; failureKind = kind; }, afterWorker: (fn: () => void | Promise<void>) => { afterWorker = fn; }, cleanup: async () => {
-		for (const dir of dirs) if (existsSync(dir)) await defaultGitExec(["-C", repo, "worktree", "remove", "--force", dir]);
+		for (const dir of dirs) if (existsSync(dir)) {
+			await defaultGitExec(["-C", repo, "worktree", "remove", "--force", dir]);
+			await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); // a killed command can briefly hold it on Windows
+		}
 		await rm(temp, { recursive: true, force: true });
 	} };
 }

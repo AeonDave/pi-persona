@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, parse } from "node:path";
 import { test, type TestContext } from "node:test";
-import { instructionsFor, resolveTarget } from "../../../src/project-instructions/files.ts";
+import { addressesRegularInstruction, instructionsFor, resolveTarget } from "../../../src/project-instructions/files.ts";
 
 function tempDirectory(t: TestContext): string {
 	const directory = mkdtempSync(join(tmpdir(), "persona-instruction-scope-"));
@@ -75,4 +75,43 @@ test("missing tails cannot hide an escaping or unresolved directory link", (t) =
 	symlinkSync(target, broken, type);
 	rmdirSync(target);
 	assert.throws(() => resolveTarget(root, root, join("broken", "missing", "target.ts")), /unresolved symbolic link/);
+});
+
+test("a leading @ and Unicode spaces are part of the path Pi writes", (t) => {
+	const root = tempDirectory(t);
+	mkdirSync(join(root, "types"));
+	for (const name of [join("@types", "global.d.ts"), "会議　メモ.md", "a\u00A0b.md"]) {
+		assert.equal(resolveTarget(root, root, name, "create"), join(root, name));
+		assert.equal(resolveTarget(root, root, name), join(root, name), "a path that names nothing stays as written");
+	}
+	mkdirSync(join(root, "@types"));
+	writeFileSync(join(root, "@types", "AGENTS.md"), "Type rules");
+	assert.equal(resolveTarget(root, root, "@types/AGENTS.md"), join(root, "@types", "AGENTS.md"));
+	assert.ok(addressesRegularInstruction(root, "@types/AGENTS.md"));
+});
+
+test("tools that need an existing entry find Pi's other spellings; write never does", (t) => {
+	const root = tempDirectory(t);
+	const spaced = join(root, "my docs"), curly = join(root, "l’avviso");
+	for (const directory of [spaced, curly]) {
+		mkdirSync(directory);
+		writeFileSync(join(directory, "note.md"), "text");
+	}
+	assert.equal(resolveTarget(root, root, "my\u00A0docs/note.md"), join(spaced, "note.md"));
+	assert.equal(resolveTarget(root, root, "l'avviso/note.md"), join(curly, "note.md"));
+	assert.equal(resolveTarget(root, root, "my\u00A0docs/note.md", "create"), join(root, "my\u00A0docs", "note.md"));
+	const literal = join(root, "my\u00A0docs");
+	mkdirSync(literal);
+	writeFileSync(join(literal, "note.md"), "text");
+	assert.equal(resolveTarget(root, root, "my\u00A0docs/note.md"), join(literal, "note.md"), "an entry named as written wins");
+});
+
+test("a rooted path without a drive belongs to the process's drive, as in Pi", (t) => {
+	const root = tempDirectory(t);
+	const previous = process.cwd();
+	process.chdir(root);
+	try {
+		const rooted = join(root, "widget.ts").slice(parse(root).root.length - 1);
+		assert.equal(resolveTarget(process.platform === "win32" ? "Q:\\elsewhere" : "/elsewhere", root, rooted, "create"), join(root, "widget.ts"));
+	} finally { process.chdir(previous); }
 });

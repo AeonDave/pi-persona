@@ -123,6 +123,29 @@ test("a scoped write waits for a whole authorized read and a model request", asy
 	assert.equal(JSON.stringify(requests[3]).split(rootRule).length - 1, 1);
 });
 
+test("the gate governs the directory Pi writes: @ and Unicode spaces are part of the name", async (t) => {
+	const { cwd, requests, promptWith } = await fixture(t);
+	await mkdir(join(cwd, "@scoped"));
+	await writeFile(join(cwd, "@scoped", "AGENTS.md"), localRule);
+	await mkdir(join(cwd, "my nested"));
+	await writeFile(join(cwd, "my nested", "AGENTS.md"), localRule);
+	await writeFile(join(cwd, "my nested", "widget.ts"), "original");
+	const spaced = "my\u00A0nested/widget.ts";
+	await promptWith(
+		write("@nested/widget.ts", "elsewhere"),
+		write("@scoped/widget.ts", "scoped"),
+		call("edit", { path: spaced, edits: [{ oldText: "original", newText: "changed" }] }, "found"),
+		write(spaced, "created"),
+	);
+	const last = requests.at(-1)!;
+	assert.equal(result(last, "elsewhere").error, false, "nested/AGENTS.md does not govern @nested");
+	assert.equal(await readFile(join(cwd, "@nested", "widget.ts"), "utf8"), "updated");
+	assert.match(result(last, "scoped").text, /read.*@scoped.*AGENTS\.md/i);
+	assert.match(result(last, "found").text, /read.*my nested.*AGENTS\.md/i, "edit finds the plain-space entry");
+	assert.equal(result(last, "created").error, false, "write creates the name as given");
+	assert.equal(await readFile(join(cwd, "my nested", "widget.ts"), "utf8"), "original");
+});
+
 test("real codemode cannot edit in the request that first reads discarded guidance", async (t) => {
 	const { cwd, manager, requests, promptWith, session } = await fixture(t, { codemode: true });
 	await promptWith(call("codemode", { code: [

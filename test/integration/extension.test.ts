@@ -2861,6 +2861,13 @@ test("activation folds a legacy pi-persona storage root into the persona data di
 		await m.cmd("doctor", "", ctx);
 		assert.match(notes.join("\n"), /data root migration: moved 1/i);
 		assert.match(notes.join("\n"), /^git: (git version |UNUSABLE)/m, "doctor reports whether git works for this process");
+		const checkout = fs.mkdtempSync(path.join(os.tmpdir(), "pi-persona-wt-"));
+		try {
+			notes.length = 0;
+			await m.cmd("doctor", "", ctx);
+			assert.ok(notes.join("\n").split("\n").some((line) => /^isolated worktrees on disk \(\d+\)/.test(line)));
+			assert.ok(notes.join("\n").includes(checkout), "a checkout no conversation points to stays discoverable");
+		} finally { fs.rmdirSync(checkout); }
 	} finally {
 		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
 		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;

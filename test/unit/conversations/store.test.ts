@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
 import type { PathLike } from "node:fs";
-import { existsSync, mkdtempSync, readdirSync, rmSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -463,7 +463,8 @@ test("admission reclaims an expired transcript without a worktree and keeps a wo
 		admitted.value.release();
 		assert.equal(existsSync(plain.file), false);
 		assert.equal(existsSync(retained.file), true);
-		assert.deepEqual(h.store.listAll().map((item) => item.reason), ["expired", "expired"]);
+		assert.deepEqual(h.store.listAll().map((item) => [item.record.runId, item.reason]), [[retained.runId, "expired"]],
+			"nothing is left of the reclaimed one to resume or forget");
 		assert.equal((await h.store.forget(plain.runId)).ok, true);
 	} finally { h.close(); }
 });
@@ -705,5 +706,30 @@ test("a crash while writing a lock's owner record never leaves an ownerless lock
 		const created = h.store.create();
 		assert.ok(created.ok, created.ok ? "" : `${created.code}: ${created.error}`);
 		created.value.release();
+	} finally { h.close(); }
+});
+
+test("an ownerless lock from a crash without hard links blocks only while its writer could still be publishing it", () => {
+	const h = storeFixture("persona-conversation-empty-lock-");
+	try {
+		const saved = h.commit();
+		const lock = join(dirname(saved.file), "admission.lock");
+		writeFileSync(lock, "");
+		assert.equal(h.store.create().ok, false);
+		utimesSync(lock, Date.now() / 1000 - 120, Date.now() / 1000 - 120);
+		const created = h.store.create();
+		assert.ok(created.ok, created.ok ? "" : created.error);
+		created.value.release();
+	} finally { h.close(); }
+});
+
+test("an explicit forget can be retried after a crash truncated its marker", async () => {
+	const h = storeFixture("persona-conversation-torn-marker-");
+	try {
+		const saved = h.commit();
+		writeFileSync(saved.file.replace(/\.jsonl$/, ".forgotten"), "");
+		assert.equal((await h.store.forget(saved.runId)).ok, true);
+		assert.equal(existsSync(saved.file), false);
+		assert.deepEqual(h.store.listAll(), []);
 	} finally { h.close(); }
 });

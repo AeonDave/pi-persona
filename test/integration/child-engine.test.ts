@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { MAX_TIMER_DELAY_MS } from "../../src/core/config.ts";
@@ -44,6 +47,21 @@ test("runChildAgent passes model/tool allow+deny flags through to the child", as
 	assert.ok(seen.includes("--tools") && seen.includes("read,grep,edit"));
 	assert.ok(seen.includes("--exclude-tools") && seen.includes("edit"));
 	assert.ok(seen.includes("--no-session"));
+});
+
+test("a child's prompt directory names its supervisor, so cleanup can tell a stranded one, and goes on exit", async () => {
+	let file = "";
+	const r = await runChildAgent({ task: "x", systemPrompt: "Role text" }, undefined, {
+		resolveInvocation: (args) => {
+			file = args[args.indexOf("--append-system-prompt") + 1]!;
+			assert.equal(readFileSync(file, "utf8"), "Role text");
+			return resolveFake(args);
+		},
+	});
+	assert.equal(r.ok, true);
+	assert.equal(dirname(dirname(file)), tmpdir());
+	assert.match(basename(dirname(file)), new RegExp(`^pi-persona-prompt-${process.pid}-[A-Za-z0-9]{6}$`));
+	assert.equal(existsSync(dirname(file)), false);
 });
 
 test("runChildAgent forwards the supervisor's context-file and native MCP opt-outs", async (t) => {

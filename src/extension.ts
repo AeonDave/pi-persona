@@ -124,7 +124,7 @@ import { registerFlowTool } from "./tools/flow.ts";
 import { registerModelsTool } from "./tools/models.ts";
 import { type AsyncRun, AsyncRunTracker, boundCompletionSurface, buildCheckIn, buildPeekDigest, buildRetentionOverflowNote, IdleCoalescingNotifier, PeekWatcher, renderCompletion, runDisplayName, STALL_FLAG_MS } from "./engine/async.ts";
 import { emptyUsage, type ToolEvent } from "./engine/stream.ts";
-import { defaultGitExec, gitDoctorLine } from "./engine/worktree.ts";
+import { defaultGitExec, gitDoctorLine, worktreesDoctorLine } from "./engine/worktree.ts";
 import { brokerEndpoint } from "./bus/broker/paths.ts";
 import { InProcessBus } from "./bus/inproc.ts";
 import { loadContracts, loadDefinitions, loadPresets, loadTeams, type LoadResult, type ScopedDir } from "./loader.ts";
@@ -2158,6 +2158,8 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		if (summary) lines.push(summary);
 		if (advisory) lines.push(advisory);
 		if (gitProbeLine) lines.push(gitProbeLine);
+		const worktrees = worktreesDoctorLine();
+		if (worktrees) lines.push(worktrees);
 		if (seedMigration.migrated.length > 0) {
 			lines.push(`seed migration: upgraded ${seedMigration.migrated.join(", ")} (exact known-pristine defaults only)`);
 		}

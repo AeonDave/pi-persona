@@ -47,7 +47,7 @@ in the development checkout (`docs/EVALS.md`).
     `LIVE_MODEL=<provider/id> npm run smoke:wake` — RPC session, 3-leg `delegate` fan-out, asserts ONE
     wake carrying all results and no peek/timer/sleep polling before it. Run it before a release.
   - Models must be **provider-qualified**, e.g. `claude-pro-max-native/claude-opus-4-8` or `.../claude-haiku-4-5`.
-- Before a release, run `node scripts/qualify-package.mjs --host 1.10.0` on the final commit.
+- Before a release, run `node scripts/qualify-package.mjs --host 1.11.0` on the final commit.
   A successful run prints the tested tarball and its `SHA256SUMS`. Use that exact tarball for npm
   and attach both files to the GitHub release before marking it published. The read-only
   Release assets workflow downloads and verifies the pair. If an attachment was missing, rerun
@@ -65,7 +65,7 @@ in the development checkout (`docs/EVALS.md`).
   `@earendil-works/pi-*`; never bundle copies.
 - npm publishes as `@aeondave/pi-persona`. Pi supplies the four `@earendil-works/pi-*` packages
   and `typebox`: keep them as `peerDependencies: "*"` with development-only copies, never runtime
-  dependencies. Target the latest stable Pi only (currently 1.10.0, aligned with `MIN_PI_VERSION`,
+  dependencies. Target the latest stable Pi only (currently 1.11.0, aligned with `MIN_PI_VERSION`,
   the four development pins and README); do not maintain historical-host compatibility branches.
   **No legacy or deferred cleanup:** remove dead code, obsolete options, superseded implementations
   and compatibility-only aliases with their replacement. Update every caller, fixture and document
@@ -297,8 +297,12 @@ in the development checkout (`docs/EVALS.md`).
   handshake (one cancelled during session creation waits for its factory within the same bound), so
   their lease releases once quiescence is proven.
   Session-start and daily maintenance (`conversations/maintenance.ts`) checks this owner,
-  siblings and other profile workspace directories under `sessions/`. Never edit a native parent,
-  delete a worktree or prune an owner directory: it also holds the run-ordinal watermark.
+  siblings and other profile workspace directories under `sessions/`. Never edit a native parent
+  or delete a worktree. An owner directory also holds the run-ordinal watermark: prune it only when
+  every possible parent beside it was identified and none owns it, everything in it is seven days
+  quiet, and no lease or existing checkout needs it. The same pass removes day-old child prompts,
+  unopened handoff drafts and empty worktree directories, and Exocom scopes unused for seven days.
+  `/doctor` lists isolated checkouts still on disk.
   One lease protects each transcript until the engine proves the writer quiescent. A successful
   worktree delegate retains the exact verified worktree and pinned base for follow-up; strategies
   keep their existing cleanup. Never substitute a missing worktree with the supervisor's cwd.
@@ -538,7 +542,7 @@ in the development checkout (`docs/EVALS.md`).
   `.pi-persona-seeded`). Release prep: add the previous tag's digest
   to `LEGACY_SEEDED_DEFAULTS` for every changed persona/agent (the guard test in `seed.test.ts` prints the row).
   F8 and `/doctor` point to `/persona seed` when no personas are installed. Contracts/presets/teams keep a builtin layer (they aren't personas).
-- `scripts/` — `drive.ts` (headless `pi -p` log) + `drive-status.ts` (its pure exit-code/status projection), `control-test.mjs`, `live-suite.mjs` (every strategy/mode against a real model), `exocom-smoke.mjs` (real socket/pipe round-trip, chat + semantic ask; run via `npm run smoke:exocom`). `persona-evals.ts` and `second-review.ts` run the offline evals (`npm run evals`). `demo/` records the README GIFs: the real Pi TUI in a pseudo-terminal with scripted model replies (`record.mjs` → `render.mjs`; scenarios in `demo/scenarios/`, recorder dependencies live outside the repository — see the `record.mjs` header); `demo/svg.mjs` renders `assets/workflow.svg` to `assets/workflow.png`. `test/` — unit + integration.
+- `scripts/` — `drive.ts` (headless `pi -p` log) + `drive-status.ts` (its pure exit-code/status projection), `control-test.mjs`, `live-suite.mjs` (every strategy/mode against a real model), `exocom-smoke.mjs` (real socket/pipe round-trip, chat + semantic ask; run via `npm run smoke:exocom`). `qualify-host.mjs <installed pi-coding-agent root>` checks the source against an installed host offline; `exocom-collaboration-smoke.mjs` runs two real-provider sessions and needs `LIVE_MODEL`. `persona-evals.ts` and `second-review.ts` run the offline evals (`npm run evals`). `demo/` records the README GIFs: the real Pi TUI in a pseudo-terminal with scripted model replies (`record.mjs` → `render.mjs`; scenarios in `demo/scenarios/`, recorder dependencies live outside the repository — see the `record.mjs` header); `demo/svg.mjs` renders `assets/workflow.svg` to `assets/workflow.png`. `test/` — unit + integration.
 
 ## Adding a new X (data-driven — usually no core change)
 

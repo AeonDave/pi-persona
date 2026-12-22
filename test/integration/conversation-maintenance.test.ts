@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import fs, { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -8,7 +8,7 @@ import { test, type TestContext } from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { CONVERSATION_RETENTION_MS, ConversationStore } from "../../src/conversations/store.ts";
 import type { ConversationCommit } from "../../src/conversations/types.ts";
-import { startConversationMaintenance, sweepConversations } from "../../src/conversations/maintenance.ts";
+import { startConversationMaintenance, sweepConversations, sweepLeftovers } from "../../src/conversations/maintenance.ts";
 
 function fixture(t: TestContext) {
 	const agent = mkdtempSync(join(tmpdir(), "persona-maintenance-"));
@@ -36,7 +36,15 @@ function fixture(t: TestContext) {
 		}
 		return { file, manager, store, save, recent: () => { now = Date.now(); } };
 	}
-	return { agent, old, owner };
+	/** Pi's session picker only unlinks the parent. Age everything it leaves behind. */
+	function abandon(file: string, transcript: string) {
+		unlinkSync(file);
+		const dir = dirname(transcript);
+		for (const name of readdirSync(dir)) utimesSync(join(dir, name), old / 1000, old / 1000);
+		utimesSync(dir, old / 1000, old / 1000);
+		return dir;
+	}
+	return { agent, old, owner, abandon };
 }
 
 test("a different project reaps old closed sessions, not their parent, ordinal, retained worktree or recent workers", async (t) => {
@@ -86,13 +94,11 @@ test("concurrent sweeps skip busy, uncertain, linked and unprovable owners, and 
 	writeFileSync(pending.replace(/\.jsonl$/, ".forgotten"), "pending");
 	const corrupt = h.owner("truncated"), unsafe = corrupt.save();
 	writeFileSync(corrupt.file, "{", { flag: "a" });
-	const missing = h.owner("missing"), orphan = missing.save();
-	unlinkSync(missing.file);
 	const elsewhere = h.owner("other", join(h.agent, "other")), external = elsewhere.save();
 	symlinkSync(dirname(elsewhere.file), join(h.agent, "sessions", "--linked--"), "junction");
 	const ok = h.owner("eligible").save();
 	await Promise.all([sweepConversations(h.agent), sweepConversations(h.agent)]);
-	for (const path of [busy, live, linked, pending, unsafe, orphan, external]) assert.ok(existsSync(path), path);
+	for (const path of [busy, live, linked, pending, unsafe, external]) assert.ok(existsSync(path), path);
 	assert.equal(existsSync(ok), false);
 	acquired.value.lease.release();
 	await sweepConversations(h.agent);
@@ -216,4 +222,121 @@ test("a vanished owned temporary worktree no longer strands an expired transcrip
 	assert.equal(existsSync(discard), false);
 	await sweepConversations(h.agent);
 	assert.equal(existsSync(expired), false);
+});
+
+test("a deleted session's worker storage goes after seven quiet days, watermark and crash debris included", async (t) => {
+	const h = fixture(t);
+	const gone = h.owner("gone"), transcript = gone.save();
+	gone.save({ cached: true });
+	const sibling = h.owner("sibling", dirname(gone.file)), kept = sibling.save();
+	const dir = dirname(transcript);
+	for (const name of ["run-ordinal", `run-ordinal-${randomUUID()}.tmp`, `${randomUUID()}.lock.${randomUUID()}.tmp`, `admission.lock.${randomUUID()}.tmp`, `run-ordinal.claim-2147483647-${randomUUID()}`, `${randomUUID()}.reclaim.claim-2147483647-${randomUUID()}`, `admission.reclaim.claim-2147483647-${randomUUID()}`]) writeFileSync(join(dir, name), "1\n");
+	writeFileSync(join(dir, "admission.lock"), JSON.stringify({ pid: 2147483647 }));
+	writeFileSync(join(dirname(kept), "run-ordinal"), "7\n");
+	h.abandon(gone.file, transcript);
+	await sweepConversations(h.agent);
+	assert.equal(existsSync(dir), false);
+	assert.equal(readFileSync(join(dirname(kept), "run-ordinal"), "utf8"), "7\n", "an old session that still exists keeps its counter");
+});
+
+test("an unmatched owner stays while it is recent, in use, foreign or its parent cannot be ruled out", async (t) => {
+	const h = fixture(t);
+	const opening = join(h.agent, "sessions", "--opening--", "persona-workers", "e".repeat(64));
+	mkdirSync(opening, { recursive: true });
+	const orphan = (name: string, change: (dir: string, transcript: string) => void = () => {}) => {
+		const owner = h.owner(name), transcript = owner.save();
+		change(dirname(transcript), transcript);
+		h.abandon(owner.file, transcript);
+		return transcript;
+	};
+	const recentFile = orphan("recent-file"), recentDirectory = orphan("recent-directory");
+	const now = Date.now() / 1000;
+	utimesSync(recentFile, now, now);
+	utimesSync(dirname(recentDirectory), now, now);
+	const live = orphan("live", (_dir, file) => writeFileSync(file.replace(/\.jsonl$/, ".lock"), JSON.stringify({ pid: process.pid })));
+	const launching = orphan("launching", (_dir, file) => writeFileSync(file.replace(/\.jsonl$/, ".lock"), JSON.stringify({ pid: 2147483647, externalWriter: "launching" })));
+	const foreign = orphan("foreign", (dir) => writeFileSync(join(dir, "notes.txt"), "mine"));
+	const backup = orphan("backup", (dir) => writeFileSync(join(dir, "transcript-backup.tmp"), "mine"));
+	const nested = orphan("nested", (dir) => mkdirSync(join(dir, "folder")));
+	// Any unreadable sibling could be this owner's renamed or damaged parent.
+	const damaged = orphan("damaged", (dir) => writeFileSync(join(dir, "..", "..", "damaged.jsonl"), "{"));
+	const tree = mkdtempSync(join(tmpdir(), "pi-persona-wt-"));
+	t.after(() => rmSync(tree, { recursive: true, force: true }));
+	const isolated = orphan("isolated", (_dir, file) => writeFileSync(file, JSON.stringify({ type: "session", id: "w", cwd: tree }) + "\n"));
+	await sweepConversations(h.agent);
+	for (const path of [opening, recentFile, recentDirectory, live, launching, foreign, backup, nested, damaged, isolated]) assert.ok(existsSync(path), path);
+	rmSync(tree, { recursive: true });
+	utimesSync(dirname(isolated), h.old / 1000, h.old / 1000);
+	await sweepConversations(h.agent);
+	assert.equal(existsSync(dirname(isolated)), false, "nothing is left to recover once the checkout is gone");
+});
+
+test("a session under any file name still owns its workers", async (t) => {
+	const h = fixture(t);
+	const a = h.owner("named");
+	const plain = join(dirname(a.file), "my-session");
+	copyFileSync(a.file, plain);
+	writeFileSync(plain, "\n" + readFileSync(plain, "utf8")); // Pi skips blank lines
+	const manager = SessionManager.open(plain);
+	const store = new ConversationStore({ sessionFile: plain, sessionId: manager.getSessionId(), now: () => h.old,
+		entries: () => manager.getEntries(), append: (type, data) => { manager.appendCustomEntry(type, data); } });
+	const created = store.create();
+	assert.ok(created.ok);
+	created.value.release();
+	const workers = join(dirname(a.file), "persona-workers");
+	const dir = join(workers, readdirSync(workers)[0]!);
+	writeFileSync(join(dir, "run-ordinal"), "3\n");
+	for (const path of [join(dir, "run-ordinal"), dir]) utimesSync(path, h.old / 1000, h.old / 1000);
+	await sweepConversations(h.agent);
+	assert.ok(existsSync(join(dir, "run-ordinal")));
+});
+
+test("prompts and handoff drafts stranded by a killed process are removed after a day, nothing else", async (t) => {
+	const h = fixture(t);
+	const persona = join(h.agent, "persona");
+	mkdirSync(persona);
+	const old = Date.now() / 1000 - 25 * 60 * 60;
+	const file = (path: string, at = old) => { writeFileSync(path, "text"); utimesSync(path, at, at); return path; };
+	const draft = file(join(persona, `handoff-${"a".repeat(64)}.json`));
+	const fresh = file(join(persona, `handoff-${"b".repeat(64)}.json`), Date.now() / 1000);
+	const settings = file(join(persona, "settings.json"));
+	const temp = (names: string[], pid = 2147483647, at = old) => {
+		const dir = mkdtempSync(join(tmpdir(), `pi-persona-prompt-${pid}-`));
+		t.after(() => rmSync(dir, { recursive: true, force: true }));
+		for (const name of names) file(join(dir, name), at);
+		utimesSync(dir, at, at);
+		return dir;
+	};
+	const prompt = temp(["prompt.md"]), recent = temp(["prompt.md"], undefined, Date.now() / 1000);
+	const waiting = temp(["prompt.md"], process.pid), other = temp(["prompt.md", "work.txt"]);
+	const mine = join(tmpdir(), "pi-persona-" + randomUUID().slice(0, 6));
+	mkdirSync(mine);
+	t.after(() => rmSync(mine, { recursive: true, force: true }));
+	file(join(mine, "prompt.md"));
+	utimesSync(mine, old, old);
+	const scope = (name: string, heartbeat: number) => {
+		const root = join(persona, "exocom", name);
+		mkdirSync(join(root, "agents"), { recursive: true });
+		mkdirSync(join(root, "artifacts", "received"), { recursive: true });
+		file(join(root, "ledger.jsonl"), h.old / 1000);
+		file(join(root, "artifacts", "received", `${randomUUID()}.txt`), h.old / 1000);
+		file(join(root, "agents", "peer.json"), heartbeat);
+		for (const path of ["artifacts/received", "artifacts", "agents", "."]) utimesSync(join(root, path), h.old / 1000, h.old / 1000);
+		return root;
+	};
+	const closed = scope("c".repeat(24), h.old / 1000), active = scope("d".repeat(24), Date.now() / 1000);
+	const codes = scope("codes", h.old / 1000);
+	const checkout = (at: number, content?: string) => {
+		const dir = mkdtempSync(join(tmpdir(), "pi-persona-wt-"));
+		t.after(() => rmSync(dir, { recursive: true, force: true }));
+		if (content) writeFileSync(join(dir, content), "unapplied");
+		utimesSync(dir, at, at);
+		return dir;
+	};
+	// Windows can refuse to remove a checkout's directory while a killed process still holds it.
+	const emptied = checkout(old), starting = checkout(Date.now() / 1000), edited = checkout(old, "edit.txt");
+	await sweepLeftovers(h.agent);
+	assert.deepEqual([draft, prompt, emptied, closed].map((path) => existsSync(path)), [false, false, false, false]);
+	for (const path of [join(active, "ledger.jsonl"), join(codes, "ledger.jsonl"), starting, join(edited, "edit.txt")]) assert.ok(existsSync(path), path);
+	for (const path of [fresh, settings, ...[recent, waiting, other, mine].map((dir) => join(dir, "prompt.md"))]) assert.ok(existsSync(path), path);
 });

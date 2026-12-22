@@ -16,7 +16,7 @@ tests actually covered. Persona works without a memory service or a separate das
 
 ## Quick start
 
-Use **Pi 1.10.0** with a configured model provider. The published
+Use **Pi 1.11.0** with a configured model provider. The published
 [2.0.0 release](https://github.com/AeonDave/pi-persona/releases/tag/v2.0.0) requires Node.js ≥ 22.19.
 This [development checkout](#develop) requires **Node.js ≥ 26** and adds [`/handoff`](#handoff).
 

@@ -13,6 +13,7 @@
 
 import { isUtf8 } from "node:buffer";
 import { execFile } from "node:child_process";
+import { readdirSync } from "node:fs";
 import { lstat, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -69,6 +70,15 @@ export function gitDoctorLine(result: GitResult): string {
 	return result.code === 0
 		? `git: ${result.stdout.trim() || "available"}`
 		: `git: UNUSABLE (${gitFailureCause(result)}) — worktree isolation, compete and change reports need a working git`;
+}
+
+/** The `/doctor` line for isolated checkouts still on disk. A crash can leave one that no saved
+ *  conversation names, and only the operator can decide that its edits are disposable. */
+export function worktreesDoctorLine(): string | undefined {
+	try {
+		const paths = readdirSync(tmpdir()).filter((name) => name.startsWith("pi-persona-wt-")).map((name) => join(tmpdir(), name));
+		return paths.length ? `isolated worktrees on disk (${paths.length}): ${paths.join(", ")} — running or retained workers can own them; after reviewing one, run git worktree remove --force <path> in its repository` : undefined;
+	} catch { return undefined; }
 }
 
 /** The preflight gate for an isolated coding leg. Isolation is a safety boundary: a missing

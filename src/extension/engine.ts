@@ -399,7 +399,7 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 								return { ...isolatedWorktreeFailure(spec, notice), output: notice, worktreeRecovery: recovery, sessionSaved: false, sessionQuiescent: false };
 							}
 							const failure = isolatedWorktreeFailure(spec, err instanceof Error ? err.message : String(err));
-							return err instanceof WorktreeRetainedError ? { ...failure, output: err.message, worktreeRecovery: err.recovery } : failure;
+							return err instanceof WorktreeRetainedError ? { ...failure, output: err.message, worktreeRecovery: err.recovery } : beforeStart(failure);
 						}
 					}
 					// Pi's native MCP connects on session_start. A real pi -p binds extensions and

@@ -157,8 +157,11 @@ export function killProcessTree(pid: number): void {
 	}
 }
 
+/** Followed by the supervisor's PID, so maintenance removes only what a dead one left behind. */
+export const CHILD_PROMPT_PREFIX = "pi-persona-prompt-";
+
 async function writeTempPrompt(content: string): Promise<{ path: string; cleanup: () => void }> {
-	const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "pi-persona-"));
+	const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), `${CHILD_PROMPT_PREFIX}${process.pid}-`));
 	const file = path.join(dir, "prompt.md");
 	const cleanup = () => {
 		try {

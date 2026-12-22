@@ -127,7 +127,7 @@ test("default pilot runs matched no-tool Pi SDK trials and restores the caller's
 	assert.equal(exitCode(report), 0, JSON.stringify(report));
 	assert.equal(fetch.mock.callCount(), 0);
 	assert.equal(report.mode, "offline-smoke");
-	assert.equal(report.host.pi, "1.10.0");
+	assert.equal(report.host.pi, "1.11.0");
 	assert.equal(report.suite, "observatory-locker-v1");
 	assert.equal(report.comparison.paired.bothAccepted, 3);
 	assert.equal(report.comparison.paired.unknownCost, 3);

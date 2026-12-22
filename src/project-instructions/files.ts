@@ -58,11 +58,14 @@ export function displayPath(root: string, path: string): string {
 	return JSON.stringify(relative(root, path).split(sep).join("/") || ".");
 }
 
-// Pi's tool path resolver is internal. Mirror its input normalization (prefix, tilde, file URL,
-// Windows shell drive) so those spellings select Pi's target. Other aliases that the real path
-// does not map back into the workspace, such as a Windows loopback share, are not gated.
-function toolPath(cwd: string, raw: string): string {
-	let path = raw.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ").replace(/^@/, "");
+/** `write` creates the path as given; the other file tools look an entry up. */
+export type PathUse = "create" | "existing";
+
+// Pi's tool path resolver is internal. Mirror its input normalization (tilde, file URL, Windows
+// shell drive) so those spellings select Pi's target. Other aliases that the real path does not
+// map back into the workspace, such as a Windows loopback share, are not gated.
+function placed(cwd: string, raw: string): string {
+	let path = raw;
 	if (process.platform === "win32" && !path.includes("\\")) {
 		const shellDrive = /^\/(?:mnt\/|cygdrive\/)?([a-z])(?:\/(.*))?$/i.exec(path);
 		if (shellDrive) path = `${shellDrive[1]}:\\${shellDrive[2] ?? ""}`;
@@ -70,11 +73,29 @@ function toolPath(cwd: string, raw: string): string {
 	if (path === "~") path = homedir();
 	else if (path.startsWith("~/") || (process.platform === "win32" && path.startsWith("~\\"))) path = join(homedir(), path.slice(2));
 	if (path.startsWith("file://")) path = fileURLToPath(path);
-	return resolve(cwd, path);
+	return isAbsolute(path) ? resolve(path) : resolve(cwd, path); // a rooted Windows path takes the process's drive
 }
 
 function isMissing(error: unknown): boolean {
 	return (error as NodeJS.ErrnoException).code === "ENOENT";
+}
+
+/** The spellings Pi tries after the path as written: macOS file names, then plain spaces. */
+function spellings(raw: string): string[] {
+	const path = raw.startsWith("file://") ? fileURLToPath(raw) : raw;
+	return [path, path.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ")].flatMap((given) => {
+		const decomposed = given.normalize("NFD");
+		return [given, given.replace(/ (AM|PM)\./gi, "\u202F$1."), decomposed, given.replace(/'/g, "\u2019"), decomposed.replace(/'/g, "\u2019")];
+	});
+}
+
+function toolPath(cwd: string, raw: string, use: PathUse): string {
+	const written = placed(cwd, raw);
+	if (use === "create") return written;
+	return [...new Set([written, ...spellings(raw).map((path) => placed(cwd, path))])].find((path) => {
+		try { lstatSync(path); return true; }
+		catch (error) { return !isMissing(error); }
+	}) ?? written;
 }
 
 function physicalPath(path: string): string {
@@ -97,8 +118,8 @@ function physicalPath(path: string): string {
 	}
 }
 
-export function resolveTarget(cwd: string, root: string, raw: string): string | undefined {
-	const path = toolPath(cwd, raw);
+export function resolveTarget(cwd: string, root: string, raw: string, use: PathUse = "existing"): string | undefined {
+	const path = toolPath(cwd, raw, use);
 	const addressedInside = isWithin(cwd, path) || isWithin(root, path);
 	let resolved: string;
 	try {
@@ -136,8 +157,8 @@ export function isInstructionName(path: string): boolean {
 }
 
 /** A leaf symlink can resolve to a regular instruction file but is not itself one. */
-export function addressesRegularInstruction(cwd: string, raw: string): boolean {
-	const path = toolPath(cwd, raw);
+export function addressesRegularInstruction(cwd: string, raw: string, use: PathUse = "existing"): boolean {
+	const path = toolPath(cwd, raw, use);
 	return isInstructionName(path) && lstatSync(path).isFile();
 }
 
