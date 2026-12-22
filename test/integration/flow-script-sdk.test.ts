@@ -250,6 +250,20 @@ test("a headless flow blocks and returns the script's value inline", { timeout: 
 	});
 });
 
+test("args reach the script as an object, also from a model that writes them as text", { timeout: 90_000 }, async () => {
+	await withHarness("headless", async (h) => {
+		const flow = "return `${typeof args}: ${args.areas.join('+')} ${args.rounds}`;";
+		for (const args of [{ areas: ["core", "ui"], rounds: 2 }, '{"areas":["core","ui"],"rounds":2}']) {
+			h.reply({ flow, args }, "Done.");
+			await h.session.prompt("Run it.");
+			assert.match(lastText(h.requests.at(-1)!), /object: core\+ui 2/, JSON.stringify(args));
+		}
+		h.reply({ flow, args: "core and ui" }, "Done.");
+		await h.session.prompt("Run it.");
+		assert.match(lastText(h.requests.at(-1)!), /args: expected object, got string/, "text that is no object is refused before the script starts");
+	});
+});
+
 test("a failed, blocked or unknown tool is a value, a script cannot start a flow, and a script error fails the flow", { timeout: 90_000 }, async () => {
 	await withHarness("headless", async (h) => {
 		const script = [

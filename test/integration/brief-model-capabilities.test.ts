@@ -21,6 +21,7 @@ function makeMockPi(initialActive: string[]) {
 		registerTool: (definition: { name: string }) => { tools[definition.name] = definition; },
 		events: createEventBus(),
 		registerToolRenderer() {},
+		registerMarkdownTransformer() {},
 		registerMessageRenderer: () => {},
 		registerEntryRenderer: () => {},
 		appendEntry: () => {},

@@ -1,4 +1,6 @@
 /** Bounded pixel helpers and display policy: no host imports, filesystem, or decoding. */
+import type { TerminalGlyphs } from "./terminal-glyphs.ts";
+
 export interface RgbaImage {
 	width: number;
 	height: number;
@@ -81,13 +83,16 @@ function validate(image: RgbaImage): void {
 	}
 }
 
-/** Fit within bounds, never upscale. Average covered pixels in premultiplied-alpha space. */
+/** Fit within bounds, never upscale. */
 export function resizeRgba(image: RgbaImage, maxWidth: number, maxHeight: number): RgbaImage {
 	validate(image);
 	if (!Number.isSafeInteger(maxWidth) || !Number.isSafeInteger(maxHeight) || maxWidth < 1 || maxHeight < 1) throw new Error("Invalid image bounds");
 	const scale = Math.min(1, maxWidth / image.width, maxHeight / image.height);
-	const width = Math.max(1, Math.floor(image.width * scale));
-	const height = Math.max(1, Math.floor(image.height * scale));
+	return sampleRgba(image, Math.max(1, Math.floor(image.width * scale)), Math.max(1, Math.floor(image.height * scale)));
+}
+
+/** Sample an exact grid, averaging covered pixels in premultiplied-alpha space. */
+function sampleRgba(image: RgbaImage, width: number, height: number): RgbaImage {
 	if (width === image.width && height === image.height) return { width, height, data: image.data.slice() };
 	const data = new Uint8Array(width * height * 4);
 	for (let y = 0; y < height; y++) {
@@ -119,15 +124,16 @@ export function resizeRgba(image: RgbaImage, maxWidth: number, maxHeight: number
 	return { width, height, data };
 }
 
-type Rgb = readonly [number, number, number];
-function luminance([r, g, b]: Rgb): number {
+export type Rgb = readonly [number, number, number];
+export function luminance([r, g, b]: Rgb): number {
 	return r * 0.2126 + g * 0.7152 + b * 0.0722;
 }
 const PALETTE: readonly Rgb[] = [
 	[0, 0, 0], [128, 0, 0], [0, 128, 0], [128, 128, 0], [0, 0, 128], [128, 0, 128], [0, 128, 128], [192, 192, 192],
 	[128, 128, 128], [255, 0, 0], [0, 255, 0], [255, 255, 0], [0, 0, 255], [255, 0, 255], [0, 255, 255], [255, 255, 255],
 ];
-function ansi(rgb: Rgb, background: boolean, color: PreviewColor): string {
+/** Select a color in the terminal's own depth; empty without color. */
+export function ansi(rgb: Rgb, background: boolean, color: PreviewColor): string {
 	const [r, g, b] = rgb;
 	if (color === "truecolor") return `\x1b[${background ? 48 : 38};2;${r};${g};${b}m`;
 	if (color === "256") return `\x1b[${background ? 48 : 38};5;${16 + 36 * Math.round(r / 255 * 5) + 6 * Math.round(g / 255 * 5) + Math.round(b / 255 * 5)}m`;
@@ -140,13 +146,41 @@ function ansi(rgb: Rgb, background: boolean, color: PreviewColor): string {
 	return `\x1b[${(background ? (best < 8 ? 40 : 100) : (best < 8 ? 30 : 90)) + best % 8}m`;
 }
 
-export function renderImageCells(image: RgbaImage, options: { width: number; height: number; color: PreviewColor; unicode: boolean; background: Rgb }): string[] {
+/** Foreground subpixels by bit (top left, top right, bottom left, bottom right). Complements only swap the colours. */
+const QUADRANTS = [[3, "▀"], [5, "▌"], [6, "▞"], [1, "▘"], [2, "▝"], [4, "▖"], [8, "▗"]] as const;
+
+/** Two-colour split of one cell's four subpixels with the least squared colour error. */
+function quadrant(pixels: readonly Rgb[]): { glyph: string; front: Rgb; back: Rgb } {
+	let best = { glyph: "▀", front: pixels[0]!, back: pixels[0]! }, bestScore = -1;
+	for (const [mask, glyph] of QUADRANTS) {
+		const front = [0, 0, 0], back = [0, 0, 0];
+		let count = 0;
+		for (let i = 0; i < 4; i++) {
+			const inFront = (mask >> i) & 1, sum = inFront ? front : back;
+			count += inFront;
+			for (let c = 0; c < 3; c++) sum[c]! += pixels[i]![c]!;
+		}
+		// Least error is the largest sum²/n; times 12 it stays an integer, so ties are exact and the first wins.
+		let score = 0;
+		for (let c = 0; c < 3; c++) score += front[c]! ** 2 * (12 / count) + back[c]! ** 2 * (12 / (4 - count));
+		if (score <= bestScore) continue;
+		const mean = (sum: number[], n: number): Rgb => [Math.round(sum[0]! / n), Math.round(sum[1]! / n), Math.round(sum[2]! / n)];
+		best = { glyph, front: mean(front, count), back: mean(back, 4 - count) };
+		bestScore = score;
+	}
+	return best;
+}
+
+export function renderImageCells(image: RgbaImage, options: { width: number; height: number; color: PreviewColor; glyphs: TerminalGlyphs; background: Rgb }): string[] {
 	validate(image);
 	const width = Math.floor(options.width), height = Math.floor(options.height);
 	if (width < 1 || height < 1) return [];
-	const useBlocks = options.unicode && options.color !== "none";
+	const useBlocks = options.glyphs !== "ascii" && options.color !== "none";
+	const quadrants = useBlocks && options.glyphs === "full";
 	const invertAscii = luminance(options.background) >= 128;
-	const sampled = resizeRgba(image, width, height * 2);
+	const fitted = resizeRgba(image, width, height * 2);
+	// Quadrants sample twice as finely across the same cells, so the image keeps its size on screen.
+	const sampled = quadrants ? sampleRgba(image, fitted.width * 2, Math.ceil(fitted.height / 2) * 2) : fitted;
 	const pixel = (x: number, y: number): Rgb => {
 		const i = (Math.min(y, sampled.height - 1) * sampled.width + x) * 4;
 		const a = sampled.data[i + 3]! / 255;
@@ -155,8 +189,15 @@ export function renderImageCells(image: RgbaImage, options: { width: number; hei
 	};
 	const rows: string[] = [];
 	for (let y = 0; y < sampled.height; y += 2) {
-		let line = "";
-		for (let x = 0; x < sampled.width; x++) {
+		let line = "", painted = "";
+		for (let x = 0; x < sampled.width; x += quadrants ? 2 : 1) {
+			if (quadrants) {
+				const { glyph, front, back } = quadrant([pixel(x, y), pixel(x + 1, y), pixel(x, y + 1), pixel(x + 1, y + 1)]);
+				const paint = ansi(front, false, options.color) + ansi(back, true, options.color);
+				line += paint === painted ? glyph : paint + glyph;
+				painted = paint;
+				continue;
+			}
 			const top = pixel(x, y), bottom = pixel(x, y + 1);
 			if (useBlocks) line += `${ansi(top, false, options.color)}${ansi(bottom, true, options.color)}▀`;
 			else {

@@ -81,7 +81,7 @@ test("show_image renders and expands through Pi's real native tool shell", async
   const collapsed=component.render(40);
   const text=stripVTControlCharacters(collapsed.join("\n"));
   assert.doesNotMatch(text,/show_image|sample\.png|preview|ctrl\+o|File:|Source:|Mode:/i,"success displays only the image");
-  assert.equal(collapsed.length,9,"only Pi's native separator and eight image rows remain");
+  assert.equal(collapsed.length,13,"only Pi's native separator and twelve image rows remain");
   assert.ok(collapsed.slice(1).every(line=>/^ +@+$/.test(line)),"the image is horizontally centered without a card");
   assert.ok(collapsed.every(line=>stripVTControlCharacters(line).length<=40));
   const y=collapsed.length-2;
@@ -137,7 +137,7 @@ test("auto show_image renders saved color pixels in Herdr without an outer graph
 		const component = new ToolExecutionComponent("show_image", "preview", { path: "sample.png" }, { showImages: true }, tool, { requestRender() {} } as unknown as TUI, dir);
 		component.updateResult(JSON.parse(JSON.stringify(result)));
 		const rows = component.render(80);
-		assert.equal(rows.filter(line => line.includes("▀")).length, 8);
+		assert.equal(rows.filter(line => line.includes("▀")).length, 12);
 		assert.match(rows.join(""), /\x1b\[38;2;255;208;0m/);
 		assert.doesNotMatch(rows.join(""), /\x1b_G|\x1b\]1337;File=/);
 		selected = "kitty";

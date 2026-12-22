@@ -113,6 +113,7 @@ function makeMockPi(storage?: SessionManager, messageSent?: (message: unknown) =
 			tools[def.name] = def;
 		},
 		registerToolRenderer: (resolver: ToolRendererResolver) => toolRenderers.push(resolver),
+		registerMarkdownTransformer: () => {},
 		registerMessageRenderer: (customType: string, renderer: AnyFn) => {
 			messageRenderers[customType] = renderer;
 		},

@@ -6,6 +6,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { buildExocomBrief, PERSONA_SKILL_ORIENTATION, RUNTIME_CONTEXT_GUIDANCE } from "../core/brief.ts";
 import { EVIDENCE_GUIDANCE } from "../core/evidence.ts";
+import { VIZ_GUIDE } from "../core/viz/guide.ts";
 import { personaPrompt, type SupervisorPrompt } from "../core/supervisor-prompt.ts";
 import type { ExocomInstall } from "../exocom/install.ts";
 import type { DisplayPeer } from "../exocom/plane.ts";
@@ -39,6 +40,8 @@ export function buildSupervisorPrompt(source: SupervisorPromptSource, ctx: Exten
 		sections: {
 			persona,
 			persona_runtime: runtime.join("\n\n"),
+			// Only the interactive terminal draws; elsewhere the blocks would be noise.
+			persona_visuals: ctx.mode === "tui" ? VIZ_GUIDE : undefined,
 			persona_clock: anchor,
 			...(source.toolAllowed("delegate") ? source.delegationSections(ctx) : {}),
 			...exocomSections(source, ctx),

@@ -174,6 +174,12 @@ in the development checkout (`docs/EVALS.md`).
   allowlists/exclusions and explicit `defaultTools` remain authoritative; in-process legs add native
   names only for an absent grant. Pi may fetch `rg`/`fd` on first use when absent.
 - `code_outline` is one bounded, lazily loaded WASM AST backend, not per-language tools. `src/tools/code-outline-parser.ts` owns package-entry resource resolution, grammar loading and parser/tree disposal; `src/core/code-outline.ts` is a pure AST extractor and has no filesystem or runtime parser imports. It supports JS/JSX, TS/TSX, Python, Go, Rust, C-family and C# source; C-family uses the C++ grammar and is not strict-C/compiler validation. Syntax errors and unsupported extensions fail closed; no type-checking, compilation, .NET decompilation, source cache or project index.
+- `viz` blocks (charts, arrays, bit layouts) are drawn by one Markdown transformer, never by a tool. `src/core/viz/`
+  parses and computes, `src/ui/viz/` draws, `src/image/plot-raster.ts` supplies native lines. Pi already draws
+  tables, LaTeX and Mermaid: do not duplicate them. Refuse a block that could show wrong numbers. Every row
+  must fit the width. `src/core/viz/guide.ts` rides in every interactive request: keep it near 250 tokens and
+  check a change with real models, on questions that never ask for a drawing and on some that need none. `src/core/terminal-glyphs.ts` alone decides what a terminal can show.
+  See [architecture](docs/ARCHITECTURE.md) and [the format](docs/REFERENCE.md#charts-and-data-structures).
 - `show_image` is a supervisor-only, call-time-gated display tool. `src/image/local-image.ts` bounds local file reads and normalizes through Pi's converter; `src/image/png.ts` must retain the Node zlib output bound before pngjs decoding. Preview pixels belong to the terminal renderer, not model-facing tool content; use `read` for model image analysis. Formats are local PNG/JPEG/GIF/WebP, first frame only, with strict input/pixel/frame limits; see `docs/REFERENCE.md#terminal-image-preview`.
 - Three disjoint comm planes: **EngineEvent** (runtime) / **Bus Msg** (semantic, `src/bus`) /
   **ProgressView** (derived UI, never a source of truth). Capabilities are enforced at call time via

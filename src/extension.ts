@@ -56,6 +56,7 @@ import { makeCodeOutlineTool } from "./tools/code-outline.ts";
 import { makeShowImageTool } from "./tools/show-image.ts";
 import { makeAttachmentRenderer } from "./ui/attachment-preview.ts";
 import { useHerdrImageCells } from "./ui/image-preview.ts";
+import { installViz } from "./extension/viz.ts";
 import { installIdleCompaction } from "./extension/idle-compaction.ts";
 import { installActivityIngress, installCompanionPresence } from "./extension/companion.ts";
 import { installCardFrameProvider } from "./extension/card-frame.ts";
@@ -1160,6 +1161,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	});
 	pi.on("session_shutdown", () => { releaseImageCells?.(); releaseImageCells = undefined; });
 	pi.registerToolRenderer(makeAttachmentRenderer(configuredProtocol));
+	installViz(pi, configuredProtocol);
 
 	// The semantic comm plane (guardrails §4.2/§4.9): the in-process bus carries a child's
 	// `contact_supervisor` messages to the supervisor (handle "supervisor"). Distinct from

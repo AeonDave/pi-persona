@@ -140,17 +140,17 @@ test("codemode composes the installed renderer with a bounded strip, retaining i
 	await settled;
 	const compact = initial.render(80);
 	assert.equal(compact[0], "original body");
-	assert.equal(compact.filter(line => line.includes("@")).length, 8);
+	assert.equal(compact.filter(line => line.includes("@")).length, 12);
 	assert.equal(compact.at(-1)!.match(/@+/g)?.length, 6);
 	assert.match(compact.join("\n"), /6 of 7/);
 	const large = render(input, { expanded: true, isPartial: false }, theme, { ...ctx, expanded: true, lastComponent: initial });
 	assert.deepEqual(previous, [undefined, marker]);
-	assert.ok(large.render(120).filter(line => line.includes("@")).length > 8);
+	assert.ok(large.render(120).filter(line => line.includes("@")).length > 12);
 	for (const width of [1, 2, 5, 6, 12, 31, 120]) {
 		for (const component of [initial, large]) {
 			const rows = component.render(width).slice(1);
 			assert.ok(rows.every(row => visibleWidth(row) <= width), `fits ${width} columns`);
-			assert.ok(rows.length <= (component === initial ? 9 : 41));
+			assert.ok(rows.length <= (component === initial ? 13 : 57));
 		}
 	}
 	await setImmediate();

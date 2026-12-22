@@ -44,6 +44,7 @@ function makeMockPi() {
 		on: (ev: string, h: AnyFn) => { hooks[ev] = h; },
 		registerTool: (def: { name: string }) => { tools[def.name] = def; },
 		registerToolRenderer() {},
+		registerMarkdownTransformer() {},
 		registerMessageRenderer: () => {},
 		registerEntryRenderer: () => {},
 		appendEntry: () => {},

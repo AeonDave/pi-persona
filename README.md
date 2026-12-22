@@ -186,6 +186,23 @@ send the other a review request. [Cross-workspace setup](docs/COLLABORATION.md)
 Find a declaration with `code_outline`, then read just its lines in one [codemode call](docs/REFERENCE.md#native-codemode).
 [Languages](docs/REFERENCE.md#multilanguage-code-outline) · [Nested AGENTS.md](docs/REFERENCE.md#nested-project-instructions) · [Structured findings](docs/REFERENCE.md#structured-results)
 
+### See data, not just text
+
+Ask for a chart, a function plot, a distribution or a step of an algorithm. The model writes a
+few lines and Persona draws them in the conversation:
+
+````markdown
+```viz
+line Damped oscillation
+signal = exp(-x/5) * sin(3x)
+envelope = exp(-x/5)
+x = 0..12
+```
+````
+
+Lines are real graphics in Kitty, Ghostty, WezTerm and iTerm2, and characters elsewhere.
+[Kinds, examples and limits](docs/REFERENCE.md#charts-and-data-structures)
+
 ### Display an image
 
 Use `show_image` for display or `read` for model analysis. Cell terminals show

@@ -24,6 +24,7 @@ function makeMockPi() {
 		registerTool: () => {},
 		events: createEventBus(),
 		registerToolRenderer() {},
+		registerMarkdownTransformer() {},
 		registerMessageRenderer: () => {},
 		registerEntryRenderer: () => {},
 		appendEntry: () => {},

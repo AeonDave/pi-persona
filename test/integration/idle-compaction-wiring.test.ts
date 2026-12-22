@@ -34,6 +34,7 @@ async function fixture(option: "env" | "saved" | "off") {
 		on(name: string, handler: Hook) { const list = hooks.get(name) ?? []; list.push(handler); hooks.set(name, list); return () => {}; },
 		registerTool(tool: { name: string; execute: Hook }) { tools.set(tool.name, tool); },
 		registerToolRenderer() {},
+		registerMarkdownTransformer() {},
 		registerMessageRenderer() {}, registerEntryRenderer() {}, registerShortcut() {}, registerCommand() {},
 		registerFlag(name: string, options: { default?: unknown }) { flags.set(name, options.default); },
 		getFlag: (name: string) => flags.get(name),

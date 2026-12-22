@@ -173,6 +173,27 @@ The `code_outline` boundary follows the same direction: `src/tools/code-outline.
 
 `show_image` keeps path admission in `src/image/local-image.ts`; it shares regular-file reads, cancellation and byte caps with `code_outline` through `src/io/read-bounded-file.ts`. Header parsing, preview resizing and presentation remain separate. Pi's public `convertToPng` handles JPEG/GIF/WebP, while `pngjs@7` decodes the normalized PNG. It has no runtime dependencies; because its interlaced decoder inflates internally without a byte ceiling, `src/image/png.ts` first validates the zlib stream against the calculated scanline budget with Node's bounded inflater, then checks decoded dimensions and RGBA size. Keep that guard if changing the decoder. The dependency is pinned, with a maintenance tradeoff: one npm maintainer and a release dating to 2023. The host converter has no cancellation parameter; cancelled results are discarded when it returns.
 
+`viz` blocks are Markdown, not a tool: a tool would add its schema to every request and a round trip
+to every drawing. `extension/viz.ts` registers one Markdown transformer. It is display only, so the
+transcript and the model keep the source.
+
+- `core/viz/` is pure: `spec.ts` reads a block, `formula.ts` parses arithmetic, `scale.ts` owns axes and
+  statistics, `guide.ts` is the prompt text. The parser accepts the notations models mix, but refuses a
+  block it could draw wrong.
+- `ui/viz/` draws rows of text. Line and scatter charts draw on a `Plot`: cells in `plot.ts`, or pixels in
+  `image/plot-raster.ts`, used only while the terminal shows images. A new kind is one drawing function
+  in the `DRAW` table of `render.ts` and one line in the guide.
+- `ui/viz/markdown.ts` finds closed fences, picks the terminal's best style and caches the 64 latest
+  drawings. A message without a block returns after one search. Pi reads the transformer's rows as inline
+  code with hard breaks, like its own Mermaid.
+
+Each native row is its own image, one cell high. Axis labels share the row as text, and Pi can scroll, crop
+or redraw it like any other line. Cached drawings keep their image ids, so Pi can reuse an image it has already sent.
+Pi writes image rows without its left padding; the transformer adds it.
+
+`core/terminal-glyphs.ts` is the one place that decides which characters a terminal can show, for charts and
+image cells alike. Do not add another check of `TERM`, the locale or the platform.
+
 The supervisor decorates Pi's `read` and `codemode` result renderers for terminals that need
 image cells. Nested reads have no terminal rows. On first paint, `ui/attachment-preview.ts`
 decodes the outer result's attachments (one read, up to six codemode images) with the same
@@ -819,6 +840,7 @@ Pi owns the model identity and updates it when the session switches models.
 |---|---|---|
 | `persona` | an `append` persona's body | the persona changes |
 | `persona_runtime` | runtime-context rule, evidence rule, skill orientation, session-wake guidance | persona or grants change |
+| `persona_visuals` | the `viz` format, only in the interactive terminal | never within a session |
 | `persona_clock` | the session anchor ([time awareness](#time-awareness--one-rule-three-granularities)) | the session start or its validity changes |
 | `persona_delegation` | allowed workers, teams whose full roster is available, and delegation guidance | roster, persona or grants change |
 | `persona_exocom` | the Exocom peer brief (peers in name order) | peers or Exocom grants change |

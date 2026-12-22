@@ -13,6 +13,7 @@ import type { SystemPromptMode } from "./types.ts";
 export const SUPERVISOR_SECTIONS = [
 	"persona",
 	"persona_runtime",
+	"persona_visuals",
 	"persona_clock",
 	"persona_delegation",
 	"persona_exocom",

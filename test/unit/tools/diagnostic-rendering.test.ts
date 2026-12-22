@@ -161,4 +161,10 @@ test("flow: the script is the hidden launch request, and a failure leads with it
 	const failure = { content: [{ type: "text" as const, text: 'flow failed: "Error: gave up (line 2)"' }], details: { error: "Error: gave up (line 2)" } };
 	assert.match(text(render(flow, failure, false, true, undefined, args)), /^failed · Error: gave up \(line 2\)\n.*expand.*$/);
 	assert.ok(text(render(flow, failure, true, true, undefined, args)).includes(args.script));
+	const withArgs = { ...args, args: { areas: ["core\u001b[2J", "ui"], rounds: 2 } };
+	const request = render(flow, receipt, true, false, undefined, withArgs).render(100).join("\n");
+	assert.match(text(render(flow, receipt, true, false, undefined, withArgs)), /Args:\n\{[\s\S]*"areas"[\s\S]*"rounds": 2[\s\S]*Script:/, "the operator sees what the script started with");
+	assert.ok(!request.includes("\u001b[2J"));
+	assert.doesNotMatch(open, /Args:/, "nothing to show without args");
+	assert.doesNotMatch(text(render(flow, receipt, false, false, undefined, withArgs)), /areas/, "collapsed, the hint stands for the whole request");
 });

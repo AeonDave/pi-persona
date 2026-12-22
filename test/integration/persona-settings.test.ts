@@ -43,6 +43,7 @@ function boot(t: TestContext, prepare?: (dir: string, file: string) => void) {
 		registerCommand: (name: string, def: { handler: Handler }) => commands.set(name, def),
 		registerTool: (def: { name: string }) => tools.set(def.name, def),
 		registerToolRenderer() {},
+		registerMarkdownTransformer() {},
 		registerMessageRenderer: () => {}, registerEntryRenderer: () => {}, appendEntry: () => {},
 		registerShortcut: (key: unknown) => shortcuts.push(key),
 		registerFlag: (name: string, def: { default?: boolean | string }) => flags.set(name, def.default ?? false),

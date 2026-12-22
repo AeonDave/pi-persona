@@ -299,6 +299,72 @@ Supported filename families are JavaScript (`.js`, `.jsx`, `.mjs`, `.cjs`), Type
 
 The tool is available to the enabled supervisor subject to call-time persona permissions. Only the bundled read-only `scout`, `reviewer`, and `architect` agent allowlists include it by default; custom explicit allowlists and exclusions are not widened.
 
+### Charts and data structures
+
+In the interactive terminal, Persona draws fenced `viz` blocks in answers, in your own messages
+and in expanded summaries. You don't have to ask: a short guide in the system prompt (about 250
+tokens) teaches the format and tells the model to draw where a picture explains better than words.
+The model decides. There is no tool call, and only the source
+stays in the session and in the model's context.
+
+The first line is the kind and the title. Data follows as CSV with a header row; the first column
+is x or the label.
+
+| Kind | Data | Notes |
+|---|---|---|
+| `line`, `scatter` | `x, series, series…` | up to 8 series; x can be numbers, ISO dates or labels (`scatter` needs numbers) |
+| `bar` | `label, series…` | negative values grow to the left of a shared zero line |
+| `hist` | raw numbers | bins are chosen automatically; shows n, mean, median and standard deviation |
+| `box` | `group, raw numbers…` | whiskers reach 1.5 times the box, circles are outliers; start group names with a letter |
+| `heat` | a labelled matrix | values around zero use a two-sided color scale |
+| `array` | `2, 5, 8, 12` | `lo: 0, hi: 3` adds pointers, `dim: 0..1` marks ruled-out cells; `name: 1, 2` adds rows |
+| `bits` | `name, width, value` | up to 64 bits as one register, high bit first; longer layouts as rows of 32 bits, or 16 or 8 on narrow terminals |
+
+`line` and `scatter` also accept these lines, with or without data:
+
+- `y = sin(x)/x` or `model = 2x + 1`: a formula in x. It supports `+ - * / ^`, parentheses, `pi`, `e`,
+  and the usual functions, such as `sin`, `exp`, `ln`, `log10`, `sqrt`, `abs`, `min` and `max`.
+  `log` is the natural logarithm. Formulas are parsed as arithmetic, never run as code.
+- `x = -2pi..2pi` or `y = 0..100`: an axis range. `y = log` or `y = 1..1e6 log`: a logarithmic axis.
+- `fit`, in `scatter`: the least-squares line of the first series.
+
+````markdown
+```viz
+array Binary search for 23
+2, 5, 8, 12, 16, 23, 38
+lo: 4, mid: 5, hi: 6
+dim: 0..3
+```
+````
+
+Pi itself draws Markdown tables, LaTeX and Mermaid. Use a Mermaid flowchart for graphs, trees,
+B+ trees, linked lists and pointers from stack to heap. Persona does not duplicate them.
+
+| Terminal | Line and scatter | Everything else |
+|---|---|---|
+| Kitty, Ghostty, WezTerm, Warp, iTerm2 | native graphics | blocks and box characters |
+| Windows Terminal, macOS Terminal, VS Code, most Linux terminals, tmux | Braille dots | blocks and box characters |
+| Linux console, old Windows console | half blocks | the characters their fonts include |
+| `NO_COLOR`, `TERM=dumb` or no UTF-8 | ASCII | ASCII |
+
+Native graphics follow the same rules as image previews: `terminal.showImages` turns them off, and
+Herdr uses characters unless you select a protocol. Changing `terminal.showImages` applies to charts
+already on screen after a resize. Your messages and blocks inside lists always use characters.
+
+A chart is at most 84 columns wide and needs 30. Longer charts show the first 40 bars or rows, or 20
+boxes, and say how many are missing. A formula that grows far beyond the rest of its curve is cut,
+with a note. One that oscillates faster than the chart can show is refused: narrow the x range. A
+spike narrower than a sixtieth of a character column can be missed. Times without a zone are read as
+UTC, and times without a date may pass midnight once. A block is limited to 64 KiB. When a block
+cannot be drawn as written, for example because a value is not a number or the header is missing and
+unclear, Persona keeps its source and adds the reason.
+
+Write numbers as `1200` or `12.5`. They may carry a currency sign, `%`, or an attached `k`, `M` or
+`B`; other units belong in the title. A dot is always the decimal mark, so `47.994` is about 48.
+Where commas do not separate the columns, `12,5` is a decimal and `1,200` a thousand. A comma that
+looks like part of a number is refused. The label ends at the first comma. In plain CSV without
+spaces, such as `1,200,980`, every comma separates.
+
 ### Terminal image preview
 
 `show_image({ path, mode? })` displays one local image to the user. `path` may be absolute or
@@ -312,8 +378,9 @@ can hide the preview.
 A successful preview shows only the image, centered horizontally. Click it or use Pi's tool
 expansion key (Ctrl+O by default) to switch between compact and enlarged views. Loading and errors
 remain visible. Downsampling averages the covered pixels with alpha weighting to preserve thin
-features without color bleeding from transparent pixels. Plain ASCII adapts its brightness ramp
-to light or dark themes.
+features without color bleeding from transparent pixels. Each color cell shows two by two pixels;
+the Linux console and the old Windows console show one by two. Plain ASCII adapts its brightness
+ramp to light or dark themes.
 
 Inside Herdr, `auto` uses terminal cells because Herdr advertises Kitty graphics to Pi even when
 the outer terminal cannot display them. For a pane with working Kitty support, set
@@ -329,7 +396,7 @@ controls both previews. Use `show_image` to display an image again or select a s
 
 Inside `codemode`, use `image(await tools.read({ path: "page.png" }))`. The nested read has
 no separate terminal row. On cell terminals the outer result shows up to six attachments
-in order, in one strip up to eight rows high. Expand the tool row for up to two rows of
+in order, in one strip up to 12 rows high. Expand the tool row for up to two rows of
 three larger previews. Narrow panes or extra attachments get an omission count. This limit
 only affects the preview. Pi keeps the saved paths, text and original model-facing attachments.
 
@@ -347,7 +414,7 @@ Input is limited to 8 MiB, 16 million source pixels and 16,384 pixels per axis. 
 accepts at most 4,096 chunks and 256 palette entries. Animated GIF/WebP inspection is limited to
 256 frames and 16 million aggregate canvas pixels (canvas width × height × frame count). The display
 payload is resized to at most 640×480 for native graphics, with a 160×160 RGBA thumbnail for text
-rendering; the compact image shows up to 8 rows and the enlarged image up to 20, both at 60 columns.
+rendering; the compact image shows up to 12 rows and the enlarged image up to 28, both up to 80 columns wide.
 These are bounded previews rather than full-resolution image viewing.
 
 ### Native codemode
@@ -1528,7 +1595,7 @@ refused (a missing `brief`, for example) reads as an empty result.
 | `await tools.<name>(args)` | Calls a tool the persona can call, with the same arguments, hooks and permission checks as a call from the model. Resolves to `{ ok, output, data }`; a failed or blocked call is `ok: false`, never an exception. `data` is the parsed value when `output` is JSON. |
 | `tools.delegate`, `tools.council` | Wait for their workers. `output` is the worker's own answer, with `runId`, and `error` and `failureKind` on failure. `results` has one entry per `delegate` task at any count, and one for a whole `council`. Every delegation rule applies, including required briefs and write ownership. |
 | `log(text)` | Shows a progress line on the flow's row. |
-| `args` | The `args` value of the `flow` call. |
+| `args` | The JSON object passed as `args` in the `flow` call, `undefined` when omitted or `null`. Any other value is refused before the script starts. |
 | `return value` | The flow's report. The supervisor receives it quoted as untrusted worker output; the full body stays in the result archive. |
 
 Use `Promise.all` for parallel calls. The script runs in a sandbox with no files, network, timers

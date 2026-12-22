@@ -40,7 +40,7 @@ test("attachment cells share show_image rendering in color and ASCII at both hei
    const attachment=createCellImagePreview(raster,{theme,expanded,mode:"auto"});
    const local=createImagePreview(image,{theme,showImages:true,expanded,mode:"ansi"});
    const rows=attachment.render(30);
-   assert.equal(rows.length,expanded?20:8);
+   assert.equal(rows.length,expanded?28:12);
    assert.match(rows.join(""),/▀/);
    assert.deepEqual(rows,local.render(30));
    process.env.NO_COLOR="";
@@ -99,7 +99,7 @@ test("native Kitty and iTerm2 previews center their actual image reservation", (
    const component=createImagePreview(data,{theme,showImages:true,expanded:false,mode:"auto"});
    for(const width of [1,2,5,30,80]) {
     const rows=component.render(width);
-    const columns=Math.min(Math.max(1,width-2),8);
+    const columns=Math.min(Math.max(1,width-2),12);
     const placement=rows.find(line=>line.includes(protocol==="kitty"?"\x1b_G":"\x1b]1337;File="))!;
     assert.ok(placement.startsWith(" ".repeat(Math.floor((width-columns)/2))+"\x1b"),`${protocol} width ${width}`);
     assert.equal(rows.length,columns,"host row accounting is preserved");
@@ -125,9 +125,9 @@ test("native cell-dimension changes invalidate the host image at the same width"
   setCapabilities({images:"kitty",trueColor:true,hyperlinks:false});
   setCellDimensions({widthPx:9,heightPx:18});
   const component=createImagePreview(data,{theme,showImages:true,expanded:false,mode:"auto"});
-  assert.match(component.render(80)[0]!,/^ {36}\x1b_G[^;]*,c=8,r=8/);
+  assert.match(component.render(80)[0]!,/^ {34}\x1b_G[^;]*,c=12,r=12/);
   setCellDimensions({widthPx:9,heightPx:9});
-  assert.match(component.render(80)[0]!,/^ {38}\x1b_G[^;]*,c=4,r=8/);
+  assert.match(component.render(80)[0]!,/^ {37}\x1b_G[^;]*,c=6,r=12/);
  } finally {
   setCellDimensions(previousCells);
   for(const key of keys) {if(saved[key]===undefined) delete process.env[key]; else process.env[key]=saved[key];}
@@ -228,4 +228,27 @@ test("native column reservation matches the host geometry it mirrors", () => {
     assert.equal(nativeImageColumns({width,height},maxColumns,maxRows,cell,optimize),
      calculateImageCellSize({widthPx:width,heightPx:height},maxColumns,maxRows,cell,optimize).columns,
      JSON.stringify({cell,width,height,maxColumns,maxRows,optimize}));
+});
+
+test("cell previews pick quadrants, half blocks or ASCII from the terminal", () => {
+	const saved = { LC_ALL: process.env.LC_ALL, NO_COLOR: process.env.NO_COLOR, TERM: process.env.TERM };
+	try {
+		process.env.LC_ALL = "C.UTF-8"; process.env.TERM = "xterm"; delete process.env.NO_COLOR;
+		setCapabilities({ images: null, trueColor: true, hyperlinks: false });
+		// Left half red, right half blue: one cell holds the whole edge.
+		const image = { width: 2, height: 2, data: Uint8Array.from([255,0,0,255, 0,0,255,255, 255,0,0,255, 0,0,255,255]) };
+		const context = { theme, expanded: false, mode: "auto" as "auto" | "ascii" };
+		const preview = createCellImagePreview(image, context);
+		assert.match(preview.render(1)[0]!, /▌/);
+		// Same width and colour depth: the cache must still notice the smaller glyph set.
+		process.env.TERM = "linux";
+		assert.match(preview.render(1)[0]!, /38;2;128;0;128m.*▀/);
+		process.env.TERM = "xterm";
+		assert.match(preview.render(1)[0]!, /▌/);
+		context.mode = "ascii";
+		assert.match(preview.render(1)[0]!, /^[ -~]$/);
+	} finally {
+		for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+		resetCapabilitiesCache();
+	}
 });

@@ -6,6 +6,7 @@ import {
 	boundedBase64ByteLength, nativeImageColumns, renderImageCells, useNativeImagePreview,
 	type ImagePreviewData, type ImagePreviewMode, type PreviewColor, type RgbaImage,
 } from "../core/image-preview.ts";
+import { terminalGlyphs, type TerminalGlyphs } from "../core/terminal-glyphs.ts";
 
 interface CellImagePreviewContext { theme: Theme; expanded: boolean; mode: ImagePreviewMode }
 export interface ImagePreviewContext extends CellImagePreviewContext { showImages: boolean }
@@ -40,25 +41,22 @@ export function useHerdrImageCells(readSetting: ConfiguredImageProtocol): (() =>
 	};
 }
 
-const PREVIEW_COLUMNS = 60;
+const PREVIEW_COLUMNS = 80;
 
 function previewHeight(expanded: boolean): number {
-	return expanded ? 20 : 8;
+	return expanded ? 28 : 12;
 }
 
 function terminalPreviewStyle(mode: ImagePreviewMode) {
 	const caps = getCapabilities();
-	const term = (process.env.TERM ?? "").toLowerCase();
-	const locale = (process.env.LC_ALL ?? process.env.LC_CTYPE ?? process.env.LANG ?? "").toLowerCase();
-	const noColor = process.env.NO_COLOR !== undefined || term === "dumb";
-	const unicode = !noColor && (!locale || /utf-?8/.test(locale)) && mode !== "ascii";
+	const glyphs: TerminalGlyphs = mode === "ascii" ? "ascii" : terminalGlyphs(process.env, process.platform);
 	let color: PreviewColor = "none";
-	if (unicode) color = caps.trueColor ? "truecolor" : term.includes("256color") ? "256" : "16";
-	return { caps, unicode, color };
+	if (glyphs !== "ascii") color = caps.trueColor ? "truecolor" : process.env.TERM?.toLowerCase().includes("256color") ? "256" : "16";
+	return { caps, glyphs, color };
 }
 
 function createCellPreview(raster: RgbaImage, context: CellImagePreviewContext) {
-	let previous: { width: number; height: number; mode: ImagePreviewMode; appearance: Theme["appearance"]; color: PreviewColor; rows: string[] } | undefined;
+	let previous: { width: number; height: number; mode: ImagePreviewMode; appearance: Theme["appearance"]; color: PreviewColor; glyphs: TerminalGlyphs; rows: string[] } | undefined;
 	return {
 		invalidate() { previous = undefined; },
 		render(width: number, style?: ReturnType<typeof terminalPreviewStyle>) {
@@ -66,22 +64,22 @@ function createCellPreview(raster: RgbaImage, context: CellImagePreviewContext) 
 			const { mode, theme } = context;
 			const height = previewHeight(context.expanded);
 			const { appearance } = theme;
-			const { color, unicode } = style ?? terminalPreviewStyle(mode);
+			const { color, glyphs } = style ?? terminalPreviewStyle(mode);
 			if (previous && previous.width === width && previous.height === height && previous.mode === mode
-				&& previous.appearance === appearance && previous.color === color) {
+				&& previous.appearance === appearance && previous.color === color && previous.glyphs === glyphs) {
 				return previous.rows;
 			}
 			const cells = renderImageCells(raster, {
 				width: Math.min(width, PREVIEW_COLUMNS),
 				height,
 				color,
-				unicode,
+				glyphs,
 				background: appearance === "light" ? [255, 255, 255] : [0, 0, 0],
 			});
 			const columns = cells.reduce((maximum, line) => Math.max(maximum, visibleWidth(line)), 0);
 			const padding = " ".repeat(Math.max(0, Math.floor((width - columns) / 2)));
 			const rows = cells.map(line => padding + line);
-			previous = { width, height, mode, appearance, color, rows };
+			previous = { width, height, mode, appearance, color, glyphs, rows };
 			return rows;
 		},
 	};
@@ -131,9 +129,9 @@ export function createImagePreview(data: ImagePreviewData, context: ImagePreview
 			if (width <= 0) return [];
 			if (!context.showImages) return ["Image previews disabled".slice(0, width)];
 			const style = terminalPreviewStyle(context.mode);
-			const { caps, unicode } = style;
+			const { caps, glyphs } = style;
 			if (caps.images !== previousProtocol) { native.invalidate(); previousProtocol = caps.images; }
-			if (context.mode === "auto" && unicode && useNativeImagePreview(caps.images, process.env.TERM_PROGRAM, configured ?? process.env.PI_IMAGE_PROTOCOL)) {
+			if (context.mode === "auto" && glyphs !== "ascii" && useNativeImagePreview(caps.images, process.env.TERM_PROGRAM, configured ?? process.env.PI_IMAGE_PROTOCOL)) {
 				const cells = getCellDimensions();
 				if (cells.widthPx !== previousCellWidth || cells.heightPx !== previousCellHeight) {
 					native.invalidate(); previousCellWidth = cells.widthPx; previousCellHeight = cells.heightPx;

@@ -43,8 +43,19 @@ export interface FlowToolDeps {
 
 interface FlowParams {
 	script: string;
-	args?: unknown;
+	args?: Record<string, unknown>;
 	name?: string;
+}
+
+/** Some models write an object parameter as JSON text. Pi checks whatever this returns against the schema. */
+function decodeArgs(raw: unknown): unknown {
+	const params = raw as { args?: unknown } | null;
+	if (typeof params?.args !== "string") return raw;
+	try {
+		return { ...params, args: JSON.parse(params.args) };
+	} catch {
+		return raw;
+	}
 }
 
 /** `tools.<name>(args)` for the script; on the script's first line, so its line numbers are the script's. */
@@ -163,9 +174,11 @@ export function registerFlowTool(pi: ExtensionAPI, d: FlowToolDeps): void {
 		},
 		parameters: Type.Object({
 			script: Type.String({ description: "The body of an async JavaScript function" }),
-			args: Type.Optional(Type.Unknown({ description: "Any JSON value; the script reads it as `args`" })),
+			// Typed: without a type a model may send text, and Pi would pass it on.
+			args: Type.Optional(Type.Record(Type.String(), Type.Unknown(), { description: "A JSON object; the script reads it as `args`" })),
 			name: Type.Optional(Type.String({ description: "A few words naming this flow on its status row" })),
 		}),
+		prepareArguments: (raw) => decodeArgs(raw) as FlowParams,
 		// Resolve pending namespaces at the actual call, including names computed by the script.
 		reachesTools: () => [],
 		async execute(callId, params: FlowParams, signal, _onUpdate, ctx) {
@@ -211,9 +224,11 @@ export function registerFlowTool(pi: ExtensionAPI, d: FlowToolDeps): void {
 			const details = (result.details ?? {}) as { runId?: string; error?: string };
 			const first = result.content[0];
 			const full = sanitizeTerminalText(first?.type === "text" ? first.text : "(no output)");
-			// The script is the launch request: hidden while collapsed, so the card then says how to read it.
+			// Script and args are the launch request: hidden while collapsed, so the card then says how to read them.
 			const script = typeof context?.args?.script === "string" ? sanitizeTerminalText(context.args.script) : undefined;
-			const request = theme.fg("dim", script === undefined ? "" : `\n\nScript:\n${script}`);
+			const args = context?.args?.args;
+			const input = args === undefined ? "" : `\n\nArgs:\n${sanitizeTerminalText(typeof args === "string" ? args : JSON.stringify(args, null, 2))}`;
+			const request = theme.fg("dim", script === undefined ? "" : `${input}\n\nScript:\n${script}`);
 			const hint = (needed: boolean): string => (needed ? `\n${theme.fg("dim", expandDetailHint(context))}` : "");
 			if (context?.isError ?? result.isError) {
 				// The call line above already says "flow"; the heading carries the outcome and its cause.

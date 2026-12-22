@@ -137,7 +137,7 @@ function controlledWorker() {
 	};
 }
 
-async function fixture(t: TestContext, workers: Record<string, ReturnType<typeof controlledWorker>> = {}, extensions: ExtensionFactory[] = [], options: PiPersonaOptions = {}) {
+async function fixture(t: TestContext, workers: Record<string, ReturnType<typeof controlledWorker>> = {}, extensions: ExtensionFactory[] = [], options: PiPersonaOptions = {}, earlier: ExtensionFactory[] = []) {
 	const root = await mkdtemp(join(tmpdir(), "pi-persona-interactive-"));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const cwd = join(root, "workspace");
@@ -176,7 +176,7 @@ async function fixture(t: TestContext, workers: Record<string, ReturnType<typeof
 				cwd, agentDir, modelRuntime, settingsManager,
 				...(options.handoffTerminal || process.argv.includes("/handoff") ? { extensionFlagValues: parsePiCliArgs(process.argv).unknownFlags } : {}),
 				resourceLoaderOptions: {
-					extensionFactories: [pi => piPersona(pi, options), ...extensions], noExtensions: true, noSkills: true,
+					extensionFactories: [...earlier, pi => piPersona(pi, options), ...extensions], noExtensions: true, noSkills: true,
 					noContextFiles: true, noPromptTemplates: true, noThemes: true,
 				},
 			});
@@ -193,7 +193,7 @@ async function fixture(t: TestContext, workers: Record<string, ReturnType<typeof
 		}
 		try { await mode.init(); }
 		catch (error) { await close(); throw error; }
-		return { close, newSession: () => runtime.newSession(), get session() { return runtime.session; }, terminal };
+		return { close, newSession: () => runtime.newSession(), switchSession: (path: string) => runtime.switchSession(path), get session() { return runtime.session; }, terminal };
 	}
 
 	async function installSupervisor() {
@@ -319,7 +319,7 @@ test("Herdr codemode displays six read attachments as one strip without extra Ki
 		assert.equal(terminal.kittyPlacement, false, "Pi should not emit Kitty placements for the attachments");
 		await terminal.waitFor(frame => colors.every(color => frame.includes(color)), true);
 		const rows = terminal.ansi.split("\n").filter(line => colors.some(color => line.includes(color)));
-		assert.equal(rows.length, 8, "one compact row of six portraits");
+		assert.equal(rows.length, 12, "one compact row of six portraits");
 		assert.ok(rows.every(row => colors.every((color, i) => row.indexOf(color) > (i ? row.indexOf(colors[i - 1]!) : -1))));
 		assert.match(terminal.text, /page23\.png/);
 		assert.match(terminal.text, /Image saved to/);
@@ -710,4 +710,43 @@ test("parallel delegate workers render one completion summary and trigger one in
 		await launchTurn?.catch(() => {});
 		await h.close();
 	}
+});
+
+test("a viz block is drawn live, on reopen and with native graphics, while the model keeps the source", async (t) => {
+	// Another extension that starts slowly gives Pi time to draw before this one is bound.
+	const slow: ExtensionFactory = (pi) => { pi.on("session_start", () => new Promise<void>((resolve) => { setTimeout(resolve, 250); })); };
+	const { faux, open, requests, sessionDir } = await fixture(t, {}, [], {}, [slow]);
+	const saved = process.env.TERM_PROGRAM;
+	process.env.TERM_PROGRAM = "persona-test";
+	t.after(() => { if (saved === undefined) delete process.env.TERM_PROGRAM; else process.env.TERM_PROGRAM = saved; });
+	const block = "```viz\nline Revenue\nmonth, 2025, 2026\nJan, 12, 15\nFeb, 14, 19\nMar, 13, 22\n```";
+	faux.setResponses([fauxAssistantMessage(`Sales rose.\n${block}\nThat is all.`), fauxAssistantMessage("Noted.")]);
+	const axis = /^ *20 ┤.*$/m;
+	const first = await open();
+	const path = first.session.sessionManager.getSessionFile();
+	try {
+		await first.session.prompt("Show the sales.");
+		await first.terminal.waitFor(/Revenue {3}━ 2025 {2}━ 2026/);
+		await first.terminal.waitFor(/Jan .*Feb .*Mar/);
+		assert.match(first.terminal.text, /20 ┤.*[\u2801-\u28ff]/);
+		assert.doesNotMatch(first.terminal.text, /```viz|month, 2025/);
+		assert.equal(first.terminal.kittyPlacement, false);
+		await first.session.prompt("Thanks.");
+		const context = JSON.stringify(requests.at(-1)!.context.messages);
+		assert.match(context, /<persona_visuals>/);
+		assert.ok(context.includes(JSON.stringify(block).slice(1, -1)), "history holds the few lines the model wrote, not the drawing");
+	} finally { await first.close(); }
+
+	const reopened = await open(SessionManager.open(path!, sessionDir), { images: "kitty" });
+	try {
+		await reopened.terminal.waitFor(axis);
+		await reopened.terminal.waitFor((frame) => /20[^\n]*┤[^\n]*\x1b_Ga=[Tp][^;\n]*c=\d+,r=1/.test(frame), true);
+		assert.doesNotMatch(reopened.terminal.text, /[\u2801-\u28ff]/, "no characters under the images");
+		await reopened.terminal.waitFor(/That is all\./);
+		// Pi draws a session it switches to before it binds the extensions to it.
+		await reopened.newSession();
+		await reopened.terminal.waitFor((frame) => !axis.test(frame));
+		await reopened.switchSession(path!);
+		await reopened.terminal.waitFor((frame) => /\x1b\[38;[^\n]*20[^\n]*┤[^\n]*\x1b_Ga=[Tp][^;\n]*c=\d+,r=1/.test(frame), true);
+	} finally { await reopened.close(); }
 });
