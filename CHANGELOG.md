@@ -6,14 +6,17 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+## [3.1.0](https://github.com/AeonDave/pi-persona/releases/tag/v3.1.0) - 2026-12-23
+
 - Charts and data structures in the conversation, without having to ask. Where a picture explains
-  better than words, the model writes a short `viz` block and Persona draws it: line, scatter, bar, histogram, box plot, heat map, arrays with pointers and
-  bit layouts. Formulas, trend lines and statistics are computed by Persona, not by the model.
-  Line and scatter plots use native graphics in Kitty, Ghostty, WezTerm and iTerm2, and
-  characters everywhere else on Windows, Linux and macOS. No tool or dependency is added.
+  better than words, the model writes a short `viz` block and Persona draws it: line, scatter,
+  bar, histogram, box plot, heat map, arrays with pointers and bit layouts. Formulas, trend lines
+  and statistics are computed by Persona, not by the model. Line and scatter plots use native
+  graphics in Kitty, Ghostty, WezTerm and iTerm2, and characters everywhere else on Windows, Linux
+  and macOS. No tool or dependency is added.
 - Fix `flow` scripts that use `args`: Claude models sent the object as text, so its fields were
-  missing. A JSON object now arrives as an object either way, and other values are refused before the
-  script starts. The expanded card also shows the `args`.
+  missing. A JSON object now arrives as an object either way, and other values are refused before
+  the script starts. The expanded card also shows the `args`.
 - Sharper image previews on terminals without graphics: twice the horizontal detail in the same
   space. Previews are also larger on every terminal: up to 12 rows, or 28 when expanded, and 80
   columns. An empty locale variable no longer hides a UTF-8 `LANG`.

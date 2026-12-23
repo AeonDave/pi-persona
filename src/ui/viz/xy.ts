@@ -39,7 +39,7 @@ export function drawXY(spec: ChartSpec, style: ChartStyle): string[] {
 		if (isTooFast(points.filter((_, i) => i % FINE === 0), sample, spec.y.log)) throw new Error(`“${name.slice(0, 40)}” changes too fast for this chart; narrow the x range`);
 		const values = points.flatMap((point) => point ? [point[1]] : []), first = values[0];
 		// The rounding noise of a constant, as in sin(x)^2 + cos(x)^2.
-		const flat = first !== undefined && same(least(values)!, most(values)!, 1e-12);
+		const flat = first !== undefined && same(least(values)!, most(values)!);
 		traces.push({ name, dots: false, at, points: flat ? points.map((point) => point && [point[0], first]) : points });
 	}
 

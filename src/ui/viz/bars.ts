@@ -73,7 +73,7 @@ export function drawHistogram(spec: ChartSpec, style: ChartStyle): string[] {
 		return char.repeat(Math.max(1, column - 1)) + (column > 1 ? " " : "");
 	}).join("")));
 	// A single bin is centred on its value, so its edges are not round.
-	const edgeText = (value: number): string => counts.length === 1 ? String(Number(value.toPrecision(12))) : formatNumber(value, step);
+	const edgeText = (value: number): string => counts.length === 1 ? brief(value, step) : formatNumber(value, step);
 	const edges = Array.from({ length: counts.length + 1 }, (_, i) => ({ at: i * column, text: edgeText(Math.abs(start + i * step) < step / 1e6 ? 0 : start + i * step) }));
 	const { n, mean, median, sd } = summary(values);
 	return [
@@ -123,6 +123,7 @@ export function drawHeat(spec: ChartSpec, style: ChartStyle): string[] {
 	const { paint, width, glyphs } = style;
 	const { shown, note } = shorten(spec.rows, MAX_ROWS, style);
 	const values = shown.flatMap((row) => row.values).filter((value) => value !== undefined);
+	if (!values.length) throw new Error("the first rows have no values");
 	const low = Math.min(...values), high = Math.max(...values), limit = Math.max(-low, high);
 	// Values on both sides of zero, such as correlations, need zero in the middle of the colors.
 	const diverging = low < 0 && high > 0;

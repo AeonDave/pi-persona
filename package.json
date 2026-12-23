@@ -1,6 +1,6 @@
 {
   "name": "@aeondave/pi-persona",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": false,
   "type": "module",
   "description": "Supervised multi-agent orchestration for Pi — async workers, live steering, cross-session collaboration, and switchable personas.",
@@ -114,8 +114,8 @@
     "typescript": "^7.0.2"
   },
   "pi": {
-    "image": "https://raw.githubusercontent.com/AeonDave/pi-persona/v3.0.0/assets/banner.png",
-    "video": "https://cdn.jsdelivr.net/gh/AeonDave/pi-persona@v3.0.0/assets/demo.mp4",
+    "image": "https://raw.githubusercontent.com/AeonDave/pi-persona/v3.1.0/assets/banner.png",
+    "video": "https://cdn.jsdelivr.net/gh/AeonDave/pi-persona@v3.1.0/assets/demo.mp4",
     "extensions": [
       "./src/extension.ts",
       "./src/project-instructions.ts"

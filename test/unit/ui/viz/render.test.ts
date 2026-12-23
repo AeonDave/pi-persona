@@ -249,3 +249,17 @@ test("only points exactly on a line have r = 1", () => {
 	const line = Array.from({ length: 60 }, (_, i) => `${i / 10}, ${(i * 0.37 + 0.1).toFixed(2)}`).join("\n");
 	assert.match(draw(`scatter\nx, y\n${line}`).at(-1)!, /r = 1$/);
 });
+
+test("moments in milliseconds keep their last digits in fits, formulas and histogram edges", () => {
+	const height = (rows: string[]): number => rows.filter((row) => /[│┤].*[\u2801-\u28ff]/.test(row)).length;
+	assert.ok(height(draw("scatter Clock\nx, timestamp\n0, 1767225600000\n1, 1767225600001\nfit")) > 6, "the fitted line climbs from the first point to the last");
+	assert.ok(height(draw("line\ny = 1767225600000 + x\nx = 0..1")) > 6);
+	assert.match(draw("hist Events\n1767225600123, 1767225600123").join("\n"), /1767225600122\.5/);
+});
+
+test("a heat map whose shown rows have no values says so", () => {
+	const empty = Array.from({ length: 40 }, (_, i) => `D${i + 1}, NA, NA`).join("\n");
+	for (const width of [30, 80]) for (const glyphs of ["full", "ascii"] as const) {
+		assert.throws(() => draw(`heat\nday, A, B\n${empty}\nD41, 1, 2`, width, glyphs), /first rows have no values/);
+	}
+});
