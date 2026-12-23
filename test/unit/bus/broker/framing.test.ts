@@ -51,7 +51,7 @@ test("malformed JSON payload triggers onError once, not a throw", () => {
 	assert.equal(calls, 1);
 });
 
-test("generated frames survive varied stream chunk boundaries in order", () => {
+test("generated frames survive varied stream chunk boundaries in order", async () => {
 	const value = fc.oneof(
 		fc.integer(),
 		fc.string({ maxLength: 40 }),
@@ -59,7 +59,7 @@ test("generated frames survive varied stream chunk boundaries in order", () => {
 		fc.constant(null),
 		fc.record({ id: fc.string({ maxLength: 20 }), values: fc.array(fc.integer(), { maxLength: 4 }) }),
 	);
-	fc.assert(fc.property(
+	await fc.assert(fc.property(
 		fc.array(value, { minLength: 1, maxLength: 5 }),
 		fc.array(fc.integer({ min: 1, max: 17 }), { minLength: 1, maxLength: 8 }),
 		(expected, widths) => {
@@ -79,8 +79,8 @@ test("generated frames survive varied stream chunk boundaries in order", () => {
 	), { numRuns: 200 });
 });
 
-test("generated malformed frames poison the reader before a following valid frame", () => {
-	fc.assert(fc.property(
+test("generated malformed frames poison the reader before a following valid frame", async () => {
+	await fc.assert(fc.property(
 		fc.uint8Array({ maxLength: 128 }),
 		fc.array(fc.integer({ min: 1, max: 19 }), { minLength: 1, maxLength: 8 }),
 		(noise, widths) => {
