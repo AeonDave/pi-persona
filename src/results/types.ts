@@ -4,7 +4,7 @@ import type { VerificationSummary, WorktreeVerificationResult } from "../core/wo
 
 export const TERMINAL_RESULT_ENTRY = "pi-persona-terminal-result";
 export const RESULT_MAX_ENTRIES = 128;
-/** UTF-8 JSON custom-entry DATA only; the host's JSONL envelope is excluded. */
+/** Recent window in UTF-8 JSON DATA bytes; not a limit on Pi's append-only session file. */
 export const RESULT_MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
 export const RESULT_MAX_RECORD_BYTES = 512 * 1024;
 export const RESULT_MAX_BODY_CHARS = 262_144;
@@ -73,9 +73,9 @@ export interface ResultSummary extends Omit<TerminalResultRecord, "body" | "payl
 }
 
 export interface ResultAccounting {
-	/** Includes unknown/malformed/duplicate history and reserved append attempts. */
+	/** Readable entries in the current window, including memory-only appends. */
 	chargedEntries: number;
-	/** null means the lifetime baseline is unaccountable; persistence is disabled. */
+	/** null means history could not be accounted for and persistence is disabled. */
 	chargedPayloadBytes: number | null;
 }
 
@@ -86,7 +86,7 @@ export interface ArchiveEvidence {
 
 export interface ArchiveFailure extends ArchiveEvidence {
 	ok: false;
-	reason: "invalid" | "unavailable" | "conflict" | "ambiguous" | "corrupt" | "quota" | "busy";
+	reason: "invalid" | "unavailable" | "conflict" | "ambiguous" | "corrupt" | "busy";
 	message: string;
 }
 
@@ -128,8 +128,6 @@ export interface TerminalResultArchiveDeps {
 	entries: () => readonly unknown[];
 	/** Native custom ENTRY, not a model message. May throw after partially committing. */
 	append: (customType: string, data: unknown) => void;
-	/** Authoritative owning-file quota transaction. False means nothing was appended. */
-	commitWithinQuota?: (cost: number, append: () => void) => boolean;
 	persistent: boolean;
 	/** Must return result:<UUID>. The default uses node:crypto.randomUUID(). */
 	makeRef?: () => string;

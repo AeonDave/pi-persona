@@ -169,91 +169,80 @@ test("generated reference collisions never overwrite or retry into an alias", ()
 	assert.equal(h.writes.length, 1);
 });
 
-test("launch advisory reports exhausted count and batch pressure, without writing or reserving", () => {
-	const h = host();
-	for (let i = 0; i < RESULT_MAX_ENTRIES - 1; i++) saved(h.archive.save(input(`preflight-${i}`)));
-	assert.deepEqual(h.archive.launchWarnings(1), []);
-	assert.match(h.archive.launchWarnings(2).join("\n"), /only 1 .*slot.*2/i);
-	assert.equal(h.writes.length, RESULT_MAX_ENTRIES - 1);
-	saved(h.archive.save(input("last-slot")));
-	assert.match(h.archive.launchWarnings(1).join("\n"), /report.*count quota exhausted/i);
-	let reads = 0;
-	const reopened = new TerminalResultArchive({ ...h.deps, entries: () => { reads++; return h.entries; }, append: () => assert.fail("launch must not append") });
-	assert.match(reopened.launchWarnings(1).join("\n"), /report.*count quota exhausted/i);
-	assert.match(reopened.launchWarnings(1).join("\n"), /report.*count quota exhausted/i);
-	assert.equal(reads, 1);
-	assert.equal(h.writes.length, RESULT_MAX_ENTRIES);
-	assert.deepEqual(host().archive.launchWarnings(1), []);
-});
-
-test("launch advisory distinguishes append-only byte exhaustion from payload-size pressure", () => {
-	// Malformed native entries are still charged exact bytes; these fixtures fill only the byte limit.
-	const large = custom("x".repeat(RESULT_MAX_PAYLOAD_BYTES - 1026));
-	const pressure = host([large]);
-	assert.match(pressure.archive.launchWarnings(1).join("\n"), /report.*may not fit.*byte/i);
-	assert.equal(pressure.writes.length, 0);
-	assert.equal(saved(pressure.archive.save(input("small"))).storage, "session-entry");
-	const full = host([large, custom("x".repeat(1022))]);
-	const reopened = new TerminalResultArchive(full.deps);
-	assert.match(reopened.launchWarnings(1).join("\n"), /report.*byte quota exhausted/i);
-	assert.equal(full.writes.length, 0);
-	const denied = reopened.save(input("outside-budget"));
-	assert.ok(!denied.ok && denied.reason === "quota");
-	assert.equal(denied.accounting.chargedPayloadBytes, RESULT_MAX_PAYLOAD_BYTES);
-});
-
-test("count limit is lifetime append quota, unchanged by reads or reopen", () => {
-	const h = host();
-	for (let i = 0; i < RESULT_MAX_ENTRIES; i++) saved(h.archive.save(input(`o-${i}`)));
-	const rejected = h.archive.save(input("too-many"));
-	assert.ok(!rejected.ok && rejected.reason === "quota");
-	assert.equal("ref" in rejected, false);
-	const reopened = new TerminalResultArchive(h.deps);
-	const again = reopened.save(input("still-full"));
-	assert.ok(!again.ok && again.reason === "quota");
-	assert.equal(again.accounting.chargedEntries, RESULT_MAX_ENTRIES);
-	assert.equal(h.writes.length, RESULT_MAX_ENTRIES);
-});
-
-test("UTF8 JSON payload quota uses exact escaping/metadata bytes, never envelope estimates", () => {
-	const h = host();
-	let acceptedBytes = 0;
-	let accepted = 0;
-	for (let i = 0; i < 40; i++) {
-		const receipt = h.archive.save(input(`large-${i}`, "\u0001".repeat(262144)));
-		if (!receipt.ok) {
-			assert.equal(receipt.reason, "quota");
-			assert.equal(receipt.accounting.chargedPayloadBytes, acceptedBytes);
-			break;
-		}
-		accepted++;
-		const last = h.writes.at(-1) as { data: unknown };
-		assert.ok(bytes(last.data) <= RESULT_MAX_RECORD_BYTES);
-		acceptedBytes += bytes(last.data);
-		assert.equal(receipt.accounting.chargedPayloadBytes, acceptedBytes);
-		assert.ok(acceptedBytes <= RESULT_MAX_PAYLOAD_BYTES);
-		assert.equal(receipt.summary.truncated, true);
+function listed(archive: TerminalResultArchive, cursor = 0): string[] {
+	const refs: string[] = [];
+	for (;;) {
+		const page = archive.list({ cursor, limit: 50 });
+		if (!page.ok) assert.fail(page.message);
+		refs.push(...page.results.map(r => r.ref));
+		if (page.nextCursor === undefined) return refs;
+		assert.ok(page.nextCursor > cursor);
+		cursor = page.nextCursor;
 	}
-	assert.ok(accepted > 10 && accepted < 20);
-	assert.equal(h.writes.length, accepted);
+}
+
+test("the newest 128 reports survive repeated rotation and reopen; cursors are absolute", () => {
+	const h = host();
+	const refs: string[] = [];
+	for (let i = 0; i < RESULT_MAX_ENTRIES; i++) refs.push(saved(h.archive.save(input(`r${i}`))).ref);
+	assert.deepEqual(h.archive.launchWarnings(2), []);
+	const first = h.archive.list({ limit: 10 });
+	assert.ok(first.ok && first.nextCursor === 10);
+	for (let i = 128; i < 133; i++) refs.push(saved(h.archive.save(input(`r${i}`))).ref);
+	assert.deepEqual(listed(h.archive, first.nextCursor), refs.slice(10), "no skips as rows leave");
+	for (let i = 133; i < 300; i++) refs.push(saved(h.archive.save(input(`r${i}`))).ref);
+	for (const archive of [h.archive, new TerminalResultArchive(h.deps)]) {
+		assert.deepEqual(archive.launchWarnings(100), []);
+		assert.deepEqual(listed(archive, first.nextCursor), refs.slice(-RESULT_MAX_ENTRIES));
+		const gone = archive.read({ ref: refs[0]! });
+		assert.ok(!gone.ok && gone.reason === "unavailable");
+		assert.match(gone.message, /window/i);
+		assert.equal(archive.save(input("r0")).ok, false, "expired origin cannot be appended twice");
+		const last = saved(archive.save(input("r299")));
+		assert.ok(last.idempotent && last.ref === refs[299]);
+		assert.equal(last.accounting.chargedEntries, RESULT_MAX_ENTRIES);
+	}
+	assert.equal(h.writes.length, 300);
 });
 
-test("unknown, malformed and identical duplicate history all consume count and actual payload bytes", () => {
+test("byte rotation uses exact escaped UTF-8 data, evicts as many as needed and keeps a contiguous suffix", () => {
+	const h = host();
+	const window: { ref: string; cost: number }[] = [];
+	let total = 0;
+	for (let i = 0; i < 42; i++) {
+		const body = i < 39 ? "é".repeat(104000) : "\u0001".repeat(100000);
+		const receipt = saved(h.archive.save(input(`large-${i}`, body)));
+		assert.equal(receipt.summary.truncated, i >= 39);
+		const cost = bytes((h.writes.at(-1) as { data: unknown }).data);
+		assert.ok(cost <= RESULT_MAX_RECORD_BYTES);
+		total += cost;
+		window.push({ ref: receipt.ref, cost });
+		while (total > RESULT_MAX_PAYLOAD_BYTES) total -= window.shift()!.cost;
+		assert.equal(receipt.accounting.chargedPayloadBytes, total);
+		assert.equal(receipt.accounting.chargedEntries, window.length);
+	}
+	assert.ok(window.length < 39);
+	for (const archive of [h.archive, new TerminalResultArchive(h.deps)]) {
+		assert.deepEqual(listed(archive), window.map(r => r.ref));
+		assert.deepEqual(archive.launchWarnings(8), []);
+		assert.ok(archive.read({ ref: window.at(-1)!.ref }).ok);
+	}
+	assert.equal(h.writes.length, 42);
+});
+
+test("unknown, malformed and identical duplicate history do not occupy readable slots", () => {
 	const seed = host();
 	const original = saved(seed.archive.save(input("original")));
 	const record = (seed.writes[0] as { data: unknown }).data;
-	const unknown = { version: 99, body: "unknown" };
-	const malformed = { version: 1, body: "bad" };
-	const history = [custom(record), custom(unknown), custom(malformed), custom(record), { type: "message", data: "ignored" }];
+	const history = [custom(record), custom({ version: 99 }), custom({ version: 1 }), custom(record), { type: "message", data: "ignored" }];
 	const h = host(history);
 	const page = h.archive.read({ ref: original.ref });
 	assert.equal(page.ok, true);
-	assert.equal(page.accounting.chargedEntries, 4);
-	assert.equal(page.accounting.chargedPayloadBytes, 2 * bytes(record) + bytes(unknown) + bytes(malformed));
+	assert.equal(page.accounting.chargedEntries, 1);
+	assert.equal(page.accounting.chargedPayloadBytes, bytes(record));
 	assert.ok(page.warnings.includes("invalid-history"));
 	assert.ok(page.warnings.includes("duplicate-history"));
-	const list = h.archive.list();
-	assert.ok(list.ok && list.results.length === 1);
+	assert.deepEqual(listed(h.archive), [original.ref]);
 	assert.equal(h.writes.length, 0);
 });
 
@@ -296,6 +285,7 @@ test("unaccountable history disables persistence but leaves valid records readab
 test("unreadable entries callback gives memory-only receipts rather than false persistence", () => {
 	const h = host();
 	const archive = new TerminalResultArchive({ ...h.deps, entries: () => { throw new Error("reader closed"); } });
+	assert.match(archive.launchWarnings(1).join(" "), /storage accounting is unavailable/);
 	const result = saved(archive.save(input("local")));
 	assert.equal(result.storage, "memory-only");
 	assert.ok(result.warnings.includes("accounting-unavailable"));
@@ -324,14 +314,18 @@ test("append throw is reported, reserved even on partial commit, and idempotent 
 	assert.ok(page.ok && page.summary.storage === "session-entry");
 });
 
-test("throwing noncommitting append cannot evade lifetime count quota", () => {
+test("uncertain appends rotate in memory without retrying an evicted origin", () => {
 	const h = host();
 	let attempted = 0;
 	const archive = new TerminalResultArchive({ ...h.deps, append: () => { attempted++; throw new Error("offline"); } });
-	for (let i = 0; i < RESULT_MAX_ENTRIES; i++) saved(archive.save(input(`fail-${i}`)));
-	const result = archive.save(input("full"));
-	assert.ok(!result.ok && result.reason === "quota");
-	assert.equal(attempted, RESULT_MAX_ENTRIES);
+	for (let i = 0; i <= RESULT_MAX_ENTRIES; i++) {
+		const receipt = saved(archive.save(input(`fail-${i}`)));
+		assert.equal(receipt.storage, "memory-only");
+		assert.ok(receipt.warnings.includes("append-failed"));
+	}
+	assert.equal(listed(archive).length, RESULT_MAX_ENTRIES);
+	assert.equal(archive.save(input("fail-0")).ok, false);
+	assert.equal(attempted, RESULT_MAX_ENTRIES + 1);
 });
 
 test("no-session storage is explicitly memory-only, bounded, and never invokes append", () => {
@@ -374,42 +368,28 @@ test("listing is bounded, append ordered, stable across appends, and validates c
 	assert.ok(!h.archive.list({ cursor: 10000 }).ok);
 });
 
-test("malformed history alone can exhaust either quota without making valid history unreadable", () => {
+test("malformed history cannot displace valid reports or prevent a new append", () => {
 	const seed = host();
 	const kept = saved(seed.archive.save(input("kept")));
-	for (const junk of [
-		Array.from({ length: RESULT_MAX_ENTRIES }, () => custom({ version: 99 })),
-		[custom({ version: 99, body: "z".repeat(RESULT_MAX_PAYLOAD_BYTES) })],
-	]) {
-		const h = host([...seed.entries, ...junk]);
-		const valid = h.archive.read({ ref: kept.ref });
-		assert.equal(valid.ok, true);
-		const outcome = new TerminalResultArchive({ ...h.deps, makeRef: () => ref(99) }).save(input("not-admitted"));
-		assert.ok(!outcome.ok && outcome.reason === "quota");
-		assert.equal("ref" in outcome, false);
-		assert.equal(h.writes.length, 0);
-	}
+	const h = host([...seed.entries, ...Array.from({ length: RESULT_MAX_ENTRIES }, () => custom({ version: 99 })),
+		custom({ version: 99, body: "z".repeat(RESULT_MAX_PAYLOAD_BYTES) })]);
+	const archive = new TerminalResultArchive({ ...h.deps, makeRef: () => ref(99) });
+	assert.ok(archive.read({ ref: kept.ref }).ok);
+	const next = saved(archive.save(input("new")));
+	assert.deepEqual(listed(archive), [kept.ref, next.ref]);
+	assert.equal(h.writes.length, 1);
 });
 
-test("valid over-count imported history remains queryable without an unbounded body cache", () => {
-	const seed = host();
-	saved(seed.archive.save(input("first")));
-	const record = (seed.writes[0] as { data: Record<string, unknown> }).data;
-	const entries = Array.from({ length: 130 }, (_, i) => custom({ ...record, ref: ref(i + 1), originKey: `imported-${i}` }));
-	const h = host(entries);
-	assert.ok(h.archive.read({ ref: ref(130) }).ok);
-	let cursor = 0;
-	let count = 0;
-	for (;;) {
-		const page = h.archive.list({ cursor, limit: 50 });
-		assert.equal(page.ok, true);
-		if (!page.ok) return;
-		count += page.results.length;
-		if (page.nextCursor === undefined) break;
-		cursor = page.nextCursor;
-	}
-	assert.equal(count, 130);
-	assert.equal(h.writes.length, 0);
+test("a conflicting identity cannot become readable again by rotating away its other occurrence", () => {
+	const h = host();
+	const first = saved(h.archive.save(input("first")));
+	for (let i = 0; i < RESULT_MAX_ENTRIES; i++) saved(h.archive.save(input(`other-${i}`)));
+	const record = (h.entries[0] as { data: object }).data;
+	h.entries.push(custom({ ...record, originKey: "changed" }));
+	const reopened = new TerminalResultArchive(h.deps);
+	const bad = reopened.read({ ref: first.ref });
+	assert.ok(!bad.ok && bad.reason === "ambiguous");
+	assert.ok(!listed(reopened).includes(first.ref));
 });
 
 test("list rejects null rather than treating invalid query values as omitted defaults", () => {
@@ -454,7 +434,7 @@ test("owning history snapshot is hydrated once and no read silently follows anot
 	assert.equal(calls, 1);
 });
 
-test("reentrant history callbacks cannot admit a write before the lifetime baseline is accounted", () => {
+test("reentrant history callbacks cannot admit a write during hydration", () => {
 	const h = host(Array.from({ length: RESULT_MAX_ENTRIES }, () => custom({ version: 99 })));
 	let nested: SaveOutcome | undefined;
 	let archive: TerminalResultArchive;
@@ -464,8 +444,8 @@ test("reentrant history callbacks cannot admit a write before the lifetime basel
 	} });
 	const outer = archive.save(input("outer-after-accounting"));
 	assert.ok(nested && !nested.ok && nested.reason === "busy");
-	assert.ok(!outer.ok && outer.reason === "quota");
-	assert.equal(h.writes.length, 0);
+	assert.equal(saved(outer).storage, "session-entry");
+	assert.equal(h.writes.length, 1);
 });
 
 test("injected append cannot mutate the archived record or reentrantly consume the reservation", () => {

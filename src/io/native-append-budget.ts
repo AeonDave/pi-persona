@@ -3,14 +3,15 @@ import { fileClaimRefusal, waitForFileClaim } from "./file-claim.ts";
 import { scanNativeCustomEntries, type NativeHistoryCursor } from "./native-history.ts";
 import { nativeSessionStorage, regularPath } from "./session-storage.ts";
 
-export interface NativeAppendBudgetOptions {
+export type NativeAppendBudgetOptions = { customType: string; rolling: true } | {
 	customType: string;
 	maxEntries: number;
 	maxBytes: number;
 	cost(data: unknown): number;
-}
+};
 
-/** Exact per-file native entry accounting shared by independently opened Pi supervisors. */
+/** Validate and serialize appends across Pi supervisors. Only fixed-size archives
+ * charge lifetime totals; a rolling archive needs the same owner and tail checks. */
 export class NativeAppendBudget {
 	private readonly sessionFile: string;
 	private readonly sessionId: string;
@@ -26,7 +27,7 @@ export class NativeAppendBudget {
 		this.sessionFile = sessionFile;
 		this.sessionId = sessionId;
 		this.options = options;
-		this.types = new Set([options.customType]);
+		this.types = new Set("rolling" in options ? [] : [options.customType]);
 	}
 
 	/** Account for every entry between the saved cursor and the file's current end. */
@@ -34,6 +35,7 @@ export class NativeAppendBudget {
 		let count = this.count;
 		let bytes = this.bytes;
 		const cursor = scanNativeCustomEntries(file, this.sessionId, this.types, ({ data }) => {
+			if ("rolling" in this.options) return;
 			const size = this.options.cost(data);
 			if (!Number.isSafeInteger(size) || size < 0) throw new Error("Native archive entry size is unavailable");
 			count++;
@@ -65,7 +67,7 @@ export class NativeAppendBudget {
 		try {
 			this.readThroughEnd(storage.file);
 			const { count, bytes } = this;
-			if (count >= this.options.maxEntries || bytes + cost > this.options.maxBytes) return false;
+			if (!("rolling" in this.options) && (count >= this.options.maxEntries || bytes + cost > this.options.maxBytes)) return false;
 			// Publish the cursor only through pre-append EOF. A callback that throws after
 			// writing is accounted for from the physical record on the next transaction.
 			write();

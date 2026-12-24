@@ -86,7 +86,7 @@ const header = (tree: AgentTree) => tree.snapshot().find((node) => node.id.start
 test("storage launch advice reaches the operator before any run and survives in interactive and headless receipts", async () => {
 	const observed: number[] = [];
 	const notices: string[] = [];
-	const warning = "Report quota exhausted";
+	const warning = "Report storage unavailable";
 	const h = harness({ reports(n) { observed.push(n); return [warning]; }, notify(text) {
 		assert.equal(h.tracker.running().length, 0, "notify before tracker launch");
 		notices.push(text);
@@ -94,7 +94,7 @@ test("storage launch advice reaches the operator before any run and survives in 
 	const batch = await h.launch(2);
 	assert.equal(batch.isError, false);
 	assert.deepEqual(batch.details.storageWarnings, [warning]);
-	assert.match(batch.content[0].text, /Before launch: Report quota exhausted/);
+	assert.match(batch.content[0].text, /Before launch: Report storage unavailable/);
 	assert.equal(notices.length, 1);
 	for (const task of ["leg-0", "leg-1"]) await h.settle(task);
 
@@ -104,7 +104,7 @@ test("storage launch advice reaches the operator before any run and survives in 
 	const completed = await single;
 	assert.equal(completed.isError, false);
 	assert.deepEqual(completed.details.storageWarnings, [warning]);
-	assert.match(completed.content[0].text, /Before launch: Report quota exhausted/);
+	assert.match(completed.content[0].text, /Before launch: Report storage unavailable/);
 	assert.deepEqual(observed, [2, 1]);
 	assert.equal(notices.length, 1, "headless advice remains in its receipt, without a UI toast");
 });

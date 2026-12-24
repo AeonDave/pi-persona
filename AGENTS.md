@@ -296,7 +296,9 @@ in the development checkout (`docs/EVALS.md`).
   Explicit `retain: true`, successful resumes, worktree delegates and unmarked records are protected.
   Ordinary cache misses at quota run without continuation or transcript quota noise. Report and
   requested continuation warnings are independent, read-only preflight advice, never reservations
-  or reasons to deny work. Admission first reclaims transcripts that can never be resumed (stopped,
+  or reasons to deny work. Terminal reports use a rolling retrieval window (128 entries / 8 MiB),
+  not a lifetime append quota. Preserve native history for spend and run-id recovery. Reports go
+  with the parent file; never rewrite it or delete worker transcripts to rotate reports. Admission first reclaims transcripts that can never be resumed (stopped,
   timed-out, failed or aborted attempts, crash leftovers whose lease owner is dead) and expired
   lineages without a retained worktree; an unindexed transcript goes only when the session file on
   disk does not mention its key. Stopped or timed-out in-process workers run the bounded shutdown

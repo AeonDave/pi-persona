@@ -75,7 +75,7 @@ export function launchReceipt(kind: LaunchMeta["kind"], id: string, subject: str
 export function storageAdvisory(ctx: ExtensionContext, runs: BackgroundRuns, expectedReports: number, transcriptWarnings: readonly string[] = []) {
 	const storageWarnings = [...transcriptWarnings];
 	try { storageWarnings.unshift(...runs.reportLaunchWarnings?.(ctx, expectedReports) ?? []); }
-	catch { storageWarnings.unshift("Terminal report quota could not be inspected; archiving is not guaranteed."); }
+	catch { storageWarnings.unshift("Terminal report storage could not be inspected; archiving is not guaranteed."); }
 	if (storageWarnings.length > 0 && ctx.hasUI) {
 		try { ctx.ui.notify(`Before launch: ${storageWarnings.join(" ")}`, "warning"); }
 		catch { /* An operator notification must not deny a launch. */ }

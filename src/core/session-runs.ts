@@ -113,7 +113,7 @@ function toolResultRunIds(message: { toolName?: unknown; details?: unknown }): u
  * run id a persisted tool result names ({@link toolResultRunIds}). A fork copies history under a
  * new session id and a crash writes no shutdown entry, so the per-session {@link findStoredRuns}
  * alone would restart the counter and reissue ids the file already holds; the tool results cover a
- * run still in flight at a crash, or whose record the archive quota or an append failure dropped,
+ * run still in flight at a crash, or whose record an append failure dropped,
  * once its launch receipt or settling result is in the file. Continuing past this keeps every id
  * the file names unique for every run created from now on. A run the file never names (no record,
  * no runs entry, no such tool result) can still be reissued. Malformed or out-of-range values are

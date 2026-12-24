@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -32,7 +32,7 @@ function conversation(manager: SessionManager): void {
 		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } });
 }
 
-test("two native archive owners share the owning file's lifetime record quota", () => {
+test("two native archive owners can both append across the old cap, with one rolling view on reopen", () => {
 	const root = mkdtempSync(join(tmpdir(), "persona-terminal-quota-shared-"));
 	try {
 		const initial = SessionManager.create(root, root);
@@ -50,11 +50,54 @@ test("two native archive owners share the owning file's lifetime record quota", 
 		const first = activate(SessionManager.open(file));
 		const second = activate(SessionManager.open(file));
 		assert.equal(first("first", result("the last reserved report")).storage, "session-entry");
-		const refused = second("second", result("over quota"));
-		assert.notEqual(refused.storage, "session-entry");
-		assert.match(refused.warning ?? "", /quota/i);
-		assert.equal(terminalEntries(SessionManager.open(file)).length, RESULT_MAX_ENTRIES);
+		const overflow = second("second", result("newest"));
+		assert.equal(overflow.storage, "session-entry");
+		const reopened = SessionManager.open(file);
+		assert.equal(terminalEntries(reopened).length, RESULT_MAX_ENTRIES + 1);
+		const archive = new SessionResults({ appendEntry: () => assert.fail() }).activate(ctx(reopened));
+		const read = archive.read({ ref: overflow.ref! });
+		assert.ok(read.ok && read.body === "newest");
+		assert.equal(read.accounting.chargedEntries, RESULT_MAX_ENTRIES);
 	} finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("an already full native history accepts new reports without losing its prefix, usage or run ordinals", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "persona-terminal-window-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const initial = SessionManager.create(root, root);
+	conversation(initial);
+	const file = initial.getSessionFile()!;
+	const open = (m: SessionManager) => {
+		const owner = new SessionResults({ appendEntry: (type, data) => { m.appendCustomEntry(type, data); } });
+		owner.activate(ctx(m));
+		return owner;
+	};
+	const fill = (owner: SessionResults, start: number, end: number) => {
+		const capture = owner.bind("tracker");
+		const refs = [];
+		for (let i = start; i <= end; i++) {
+			const id = `run-${i.toString(36)}`;
+			const receipt = capture(id, result(`report ${i}`), { originRunId: id });
+			assert.equal(receipt.storage, "session-entry");
+			refs.push(receipt.ref!);
+		}
+		return refs;
+	};
+	const first = fill(open(initial), 1, RESULT_MAX_ENTRIES);
+	const prefix = readFileSync(file);
+	const resumed = open(SessionManager.open(file));
+	assert.deepEqual(resumed.archive!.launchWarnings(2), []);
+	const more = fill(resumed, RESULT_MAX_ENTRIES + 1, 200);
+	const reloaded = SessionManager.open(file);
+	const archive = open(reloaded).archive!;
+	assert.ok(readFileSync(file).subarray(0, prefix.length).equals(prefix));
+	assert.equal(archive.read({ ref: first[0]! }).ok, false);
+	const last = archive.read({ ref: more.at(-1)! });
+	assert.ok(last.ok && last.body === "report 200");
+	assert.equal(highestIssuedRun(reloaded.getEntries()), 200);
+	const ledger = new ChildUsageLedger();
+	ledger.restore(reloaded.getEntries());
+	assert.equal(ledger.pending().input, 200 * 12);
 });
 
 test("a torn native tail pauses archive writes until Pi repairs the line on open", () => {
@@ -430,7 +473,7 @@ test("interrupted archive capture salvages only strict exact-prefix partial exte
 	owner.dispose();
 });
 
-test("capture is idempotent; errors, partial output, quota and failed append cannot turn work into failure or fake durability", async () => {
+test("capture is idempotent; errors, partial output, rotation and failed append cannot turn work into failure or fake durability", async () => {
 	const manager = SessionManager.inMemory();
 	const owner = new SessionResults({ appendEntry: () => { throw new Error("disk error"); } });
 	owner.activate(ctx(manager));
@@ -442,8 +485,9 @@ test("capture is idempotent; errors, partial output, quota and failed append can
 	assert.equal(capture("one", result("different")).ref, undefined);
 	for (let i = 1; i < RESULT_MAX_ENTRIES; i++) capture(String(i), result("report"));
 	const over = capture("overflow", result("ordinary work succeeded"));
-	assert.equal(over.ref, undefined);
-	assert.match(over.warning!, /quota/);
+	assert.equal(over.storage, "memory-only");
+	assert.ok(over.ref && owner.archive!.read({ ref: over.ref }).ok);
+	assert.equal(owner.archive!.read({ ref: first.ref! }).ok, false);
 	owner.dispose();
 
 	const storage = new SessionResults({ appendEntry: () => { throw new Error("disk error"); } });
@@ -521,7 +565,7 @@ function instance(manager: SessionManager, continueIds: boolean) {
 	const history = manager.getEntries();
 	ledger.restore(history);
 	if (continueIds) tracker.continueFrom(highestIssuedRun(history));
-	// Runs whose terminal record never reaches the file (archive quota, memory-only owner): no owner
+	// Runs whose terminal record never reaches the file (append failure, memory-only owner): no owner
 	// tracks this tracker, and its ids never collide with a recorded one. They sit above the range
 	// `highestIssuedRun` reads back, so the billings naming them never move the recorded counter.
 	const unrecorded = new AsyncRunTracker();

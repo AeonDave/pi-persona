@@ -1374,8 +1374,8 @@ for the supervisor and for explicit retrieval; the default TUI projection is del
   lifetime budget. Restored logs never restore processes. Activation-unique monitor ids avoid historical result collisions. A finite
   lifetime serialized-byte/count budget includes all previous entries of the archive type, even
   unreadable versions. A saved session checks the on-disk count and bytes under a short per-archive
-  claim before appending. This also protects terminal results when two Pi processes resume the same
-  file. After the first scan, accounting reads the newly appended tail. Session-file deletion owns log deletion; ordinary shutdown saves diagnostics,
+  claim before appending. Terminal results share the claim protocol and native owner and tail
+  checks, not the lifetime log quota. After the first scan, accounting reads the newly appended tail. Session-file deletion owns log deletion; ordinary shutdown saves diagnostics,
   not deletes them. Operator-only expandable log entries do not create model context or extra wakes;
   each draws only as the fallback card for a run whose wake is not queued or on the current branch.
 - `src/ui/resource-groups.ts` adds presentation-only Timers/Monitors/Scripts categories without
@@ -1404,12 +1404,18 @@ for the supervisor and for explicit retrieval; the default TUI projection is del
 ownership model to settled agent work: every terminal delegate/council/flow outcome (and each final
 SDK leg result, after any model recovery) is projected — once, idempotently by immutable origin —
 into a versioned session entry with an opaque `result:<UUID>` reference, independent from runtime
-run ids. Budgets: 128 entries, 8 MiB cumulative serialized payload per owning session file, 512 KiB
-per record; bodies cap at 262,144 UTF-16 units with honest truncation metadata. Unknown, malformed
-and duplicate history still consumes quota; unaccountable history disables new persistence instead
-of resetting it. A fork/copy is a new owning file charged only for the entries it actually carries.
-Native appends share an owning-file quota transaction. Each live archive reads subsequent native
-entries from its last verified file offset to charge reports saved by another Pi activation.
+run ids. Each activation exposes a rolling window of the newest reports across all branches of
+one owning session: at most 128 records and 8 MiB of serialized payload. Each record still caps
+at 512 KiB and each body at 262,144 UTF-16 units with explicit truncation metadata. New records
+evict the oldest from retrieval, never from Pi's append-only file. Absolute cursors do not shift;
+a stale cursor resumes at the first remaining record. Expired identities cannot be reused.
+Unknown, malformed or duplicate entries do not spend readable slots; conflicting identities
+are quarantined. Unaccountable history disables persistence, not execution.
+The window starts from the native snapshot and advances on local saves. Reopening includes
+other writers' entries and drops memory-only saves. Forks rebuild from the entries they carry.
+Native appends still check file ownership and the tail under a claim. There is no lifetime
+report count or byte ceiling on disk. Pi retains all entries for usage and run-id recovery and
+deletes them with the session; no report sidecar or session rewrite is involved.
 `storage: "session-entry"` means the host accepted the entry — never an fsync guarantee; memory-only
 retention is labelled as such. Retrieval is read-only: `intercom results` lists, `intercom result
 { ref, offset, limit }` pages (8,000 default / 16,000 max units, surrogate-safe), with no respawn,
@@ -1919,7 +1925,7 @@ end-of-run summary and terminal title only — `persona-background`.
   A new session starts at zero, a fork shows the history it copied, and tree navigation (no
   `session_start`) leaves it unchanged. A run that settles after the session changed is dropped
   (`ledger.session()` token). Still under-counted after a restart: runs whose record was never
-  persisted (archive quota of 128 records, memory-only owner, append failure); untracked roots in
+  persisted (memory-only owner, append failure, or a full archive in an older version); untracked roots in
   sessions written before root records carried an id (no backfill from key suffixes); an untracked
   root whose strategy threw (its record holds no leg usage); a tracked `council` run whose
   strategy threw without an abort (its record holds empty usage while the legs' spend was

@@ -80,7 +80,7 @@ Git source first, for example `pi remove git:github.com/AeonDave/pi-persona` for
 | **Split a job** | Give each [worker](docs/REFERENCE.md#multi-agent-quick-start) its own model, tools and skills. Steer or stop it live. |
 | **Verify a fix** | Run tests in a [Git worktree](docs/REFERENCE.md#verifying-isolated-changes). If the check changes the patch, the report flags it for a recheck, even on exit 0. |
 | **Challenge a draft** | Run a [critic loop](docs/STRATEGIES.md) that tracks open and reopened defects, or compare independent answers in a blind review. |
-| **Pick up tomorrow** | [Resume a saved worker](docs/REFERENCE.md#continuing-a-worker-conversation) or [compare an archived export](docs/REFERENCE.md#check-a-historical-export) with today's checkout. |
+| **Pick up tomorrow** | [Resume a saved worker](docs/REFERENCE.md#continuing-a-worker-conversation) or [compare a recent export](docs/REFERENCE.md#check-a-historical-export) with today's checkout. [Report retention](docs/REFERENCE.md#data-retention-and-cleanup). |
 | **Coordinate work** | Chain dependent steps in a [flow](docs/REFERENCE.md#flows), watch [background jobs](docs/MONITORS.md), or share tasks across sessions with [Exocom](docs/COLLABORATION.md). |
 
 ## Handoff

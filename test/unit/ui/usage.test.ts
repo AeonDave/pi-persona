@@ -188,7 +188,7 @@ test("reconstructChildSpend: a billing that resolves to no record adds nothing a
 	near(pendingOf([...recorded, billing("intercom", 99, { action: "result", runId: "run-8" })]).cost, 1.5);
 	near(pendingOf([...recorded, billing("flow", 99, { resultReceipt: { ref: "result:22222222-2222-4222-8222-222222222222" } })]).cost, 1.5);
 	// A council/flow receipt without a ref (no record was saved) names no run at all.
-	near(pendingOf([...recorded, billing("council", 0.5, { ok: true, resultReceipt: { warning: "Terminal report not archived (quota)." } })]).cost, 1.5);
+	near(pendingOf([...recorded, billing("council", 0.5, { ok: true, resultReceipt: { warning: "Terminal report not archived (invalid)." } })]).cost, 1.5);
 	near(pendingOf([...recorded, billing("council", 0.5, { ok: true })]).cost, 1.5);
 });
 

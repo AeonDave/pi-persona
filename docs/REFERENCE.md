@@ -663,10 +663,10 @@ is never restarted automatically; continuing a saved worker still uses `delegate
 
 ### Data retention and cleanup
 
-Before launch Persona checks terminal report capacity. For a requested save (`retain: true`),
+Before launch Persona checks whether it can read the session's terminal report history. For a requested save (`retain: true`),
 worktree delegate or resume, it also checks continuation storage. Ordinary first turns use
 a cache: a full cache needs no operator action and produces no transcript quota warning.
-Council and Flow check report capacity; workers joined by a script do not start a resumable
+Council and Flow check the same report history; workers joined by a script do not start a resumable
 lineage. Resuming a worker can grow a transcript without using a new lineage. A warning
 is advisory, never a reservation, launch denial or cleanup action. Concurrent activity and
 the eventual output size can still change what fits.
@@ -683,7 +683,7 @@ Temporary views and saved work have different owners and deletion rules:
 |---|---|
 | Live run state and F9 chats | The async tracker retains 64 settled runs by default (`PI_PERSONA_ASYNC_RETAIN`), evicting collected results first, then older completions. Running workers are not evicted. Each chat has the bounds above. F9 keeps at most eight reader caches; obsolete attempts and abandoned views are released, and closing F9 releases its reader caches. Native `/new`, `/resume` and `/reload` replace the extension runtime. |
 | Worker conversations | Cached and saved turns share admission/settlement limits of 8 MiB per transcript, 64 MiB and 64 lineages per owning session. Cached first turns can rotate out sooner. Continuation is available for at most seven days from the last saved turn. Expired transcripts are cleaned automatically unless still protected (see below). Use `intercom { action: "conversations" }`, then explicitly `forget` the latest run ID to remove its transcript and retained worktree. See [continuation](#continuing-a-worker-conversation). |
-| Terminal reports | At most 128 entries / 8 MiB of cumulative result payload in the native session. Quota stops additional persistence; it does not rewrite or erase the session's historical entries. `forget` leaves these reports intact. |
+| Terminal reports | The newest 128 reports or 8 MiB of serialized results, whichever fits first. New results rotate older ones out of `intercom` without a warning. A council can produce several reports. An old reference can expire; save important results separately. `forget` concerns worker conversations, not reports. |
 | Monitor and script logs | Each archive admits at most 64 terminal records / 2 MiB per session. Active processes stop on shutdown; historical entries remain in the owning session. See [log retention](MONITORS.md). |
 | Isolated worktrees | Ordinary temporary worktrees are removed after safe export. Continuation and recovery worktrees remain until explicitly discarded, so unapplied changes are not deleted by an age sweep. |
 | Telemetry | On activation, a maintenance pass removes eligible owned telemetry older than 30 days by default. Live or unverifiable writer leases protect their data. See [telemetry retention](TELEMETRY.md). |
@@ -701,7 +701,9 @@ deletion. A verified missing temporary checkout no longer blocks cleanup. An unr
 parent session cannot prove ownership and is **not** permission to delete.
 The pass never edits a supervisor session, report or worktree.
 
-**Deleted sessions.** Pi removes only the session file. Persona removes the worker storage
+**Deleted sessions.** Reports live in Pi's session file, not in separate files. The window limits
+retrieval, not disk usage: historical entries stay in the file for usage accounting and are
+removed with the session file when you delete it in Pi. Persona removes the worker storage
 it leaves behind, run counter included, once nothing in it has changed for seven days. Until
 then a session restored from the trash finds its workers. Persona first identifies every
 session file in that directory; if one cannot be read, it leaves all unmatched storage there
@@ -743,7 +745,7 @@ a live pending ask on the exact child handle, never inferred from its last activ
 | Surface | Needs | What you get |
 |---|---|---|
 | **Observe and control** | any persona | `peek` inspects async sub-agents; `steer` sends a soft correction; `stop` requests cancellation, and `stop { to: "all" }` cancels every running run, `council` and `flow` included (runs already stopping are skipped, never force-cleared in bulk; a slash or mandated run is stopped at shutdown, not by this). The `f9` overlay provides the same controls (`s`, `x`, `X`). Cancelling a worker does not undo existing changes; an unknown id on `result`, `steer` or `stop` returns a miss text listing the known runs |
-| **Retrieve** | any persona | `result { to }` returns one retained run payload (`offset`/`limit` page a bounded view without collecting it; `collect: true` acknowledges whole-body collection of a live run); `result { ref, offset, limit }` reads a page of a retained terminal result after reload; `results` lists retained terminal results with immutable refs; `message { messageId }` returns one retained bus message. History is bounded to 256 messages and 256,000 body characters, terminal results to 128 entries / 8 MiB per session, and retrieval never starts a worker |
+| **Retrieve** | any persona | `result { to }` returns one retained run payload (`offset`/`limit` page a bounded view without collecting it; `collect: true` acknowledges whole-body collection of a live run); `result { ref, offset, limit }` reads a page of a retained terminal result after reload; `results` lists retained terminal results with immutable refs; `message { messageId }` returns one retained bus message. History is bounded to 256 messages and 256,000 body characters, terminal results to a rolling 128 entries / 8 MiB per session, and retrieval never starts a worker |
 | **Worker conversations** | any persona; continuation still requires delegate permission | `conversations` lists saved workers on this branch and their availability; `forget { to }` explicitly deletes the latest worker conversation and any retained worktree, including unapplied changes. Archived reports remain |
 | **Message bus** | bus allowed; in-process children also require `coaching: true` | broker-connected children and coached in-process children get `contact_supervisor`, subject to explicit empty tool grants and exclusions; progress appears in results, completions and `peek`, while a blocking `decision` wakes the supervisor for `intercom reply` |
 | **Sibling peer comm** | strategy opt-in | `debate` and `pair` members always get one-way `contact_peer`; `map` and `synthesize` add it with `params: { peers: true }` |

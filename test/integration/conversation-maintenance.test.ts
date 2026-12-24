@@ -5,7 +5,10 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { emptyUsage } from "../../src/engine/stream.ts";
+import { SessionResults } from "../../src/extension/results.ts";
+import { RESULT_MAX_ENTRIES } from "../../src/results/types.ts";
 import { CONVERSATION_RETENTION_MS, ConversationStore } from "../../src/conversations/store.ts";
 import type { ConversationCommit } from "../../src/conversations/types.ts";
 import { startConversationMaintenance, sweepConversations, sweepLeftovers } from "../../src/conversations/maintenance.ts";
@@ -222,6 +225,41 @@ test("a vanished owned temporary worktree no longer strands an expired transcrip
 	assert.equal(existsSync(discard), false);
 	await sweepConversations(h.agent);
 	assert.equal(existsSync(expired), false);
+});
+
+test("rotated and recent reports go with their parent; sweeping its workers preserves a sibling session", async (t) => {
+	const h = fixture(t);
+	const gone = h.owner("reports");
+	gone.recent();
+	const transcript = gone.save({ cached: true });
+	const sibling = h.owner("sibling", dirname(gone.file));
+	const files = () => readdirSync(h.agent, { recursive: true }).sort();
+	const before = files();
+	function fill(manager: SessionManager, count: number) {
+		const owner = new SessionResults({ appendEntry: (type, data) => { manager.appendCustomEntry(type, data); } });
+		owner.activate({ sessionManager: manager } as unknown as ExtensionContext);
+		const save = owner.bind("fixture");
+		for (let i = 0; i < count; i++) {
+			const receipt = save(String(i), { agent: "reader", ok: true, output: `fixture-report-${i}`, usage: emptyUsage() });
+			assert.equal(receipt.storage, "session-entry");
+		}
+		owner.dispose();
+	}
+	fill(gone.manager, RESULT_MAX_ENTRIES + 1);
+	fill(sibling.manager, 1);
+	assert.deepEqual(files(), before, "no report files or leftover claims outside the native session");
+	const history = readFileSync(gone.file, "utf8");
+	assert.ok(history.includes("fixture-report-0\""));
+	assert.ok(history.includes(`fixture-report-${RESULT_MAX_ENTRIES}\"`));
+	const kept = readFileSync(sibling.file);
+	await sweepConversations(h.agent, sibling.manager);
+	assert.equal(readFileSync(gone.file, "utf8"), history, "maintenance never rewrites live history");
+	assert.ok(existsSync(transcript));
+	const dir = h.abandon(gone.file, transcript);
+	await sweepConversations(h.agent, sibling.manager);
+	assert.equal(existsSync(gone.file), false);
+	assert.equal(existsSync(dir), false, "orphaned worker storage is still reclaimed after seven quiet days");
+	assert.deepEqual(readFileSync(sibling.file), kept);
 });
 
 test("a deleted session's worker storage goes after seven quiet days, watermark and crash debris included", async (t) => {

@@ -105,15 +105,16 @@ for (const [reports, transcripts] of [[false, false], [true, false], [false, tru
 			const result = await h.call("delegate", { agent: "reader", task: "complete without blocking", retain: true });
 			const text = result.content[0].text;
 			const warnings = (result.details.storageWarnings ?? []).join("\n");
-			assert.equal(warnings.length > 0, reports || transcripts);
-			assert.equal(/report count quota exhausted/i.test(warnings), reports);
+			assert.equal(warnings.length > 0, transcripts);
+			assert.doesNotMatch(warnings, /terminal report/i);
 			assert.equal(/transcript lineage quota is currently full/i.test(warnings), transcripts);
 			assert.equal(result.isError, false);
 			assert.equal(h.started(), 1);
 			assert.match(text, /work completed/);
-			assert.equal(/report not archived.*quota/i.test(text), reports, "settlement reports actual archive outcome");
+			assert.doesNotMatch(text, /report not archived|report count quota/i);
+			assert.match(text, /result:[a-f0-9-]+/);
 			assert.equal(/Continuation unavailable: Conversation storage quota exhausted/i.test(text), transcripts);
-			assert.equal(manager.getEntries().filter(e => e.type === "custom" && e.customType === TERMINAL_RESULT_ENTRY).length, reports ? RESULT_MAX_ENTRIES : 1);
+			assert.equal(manager.getEntries().filter(e => e.type === "custom" && e.customType === TERMINAL_RESULT_ENTRY).length, reports ? RESULT_MAX_ENTRIES + 1 : 1);
 			assert.equal(manager.getEntries().filter(e => e.type === "custom" && e.customType === CONVERSATION_ENTRY).length, transcripts ? CONVERSATION_MAX_LINEAGES : 1);
 			if (transcripts) {
 				const resumed = await h.call("delegate", { resume: "run-saved-0", task: "follow up" });
@@ -178,7 +179,7 @@ test("only temporary first turns rotate; resume promotes, retain and worktree is
 	assert.equal((await h.call("delegate", { resume: resumed.details.settledRuns[0].id, task: "still protected" })).isError, false);
 });
 
-test("council and flow warn about their archive but not transcript quota", async () => {
+test("council and flow rotate full report windows quietly, including headless and failed runs", async () => {
 	const root = mkdtempSync(join(tmpdir(), "persona-storage-roots-"));
 	try {
 		const initial = SessionManager.create(root, root);
@@ -186,18 +187,18 @@ test("council and flow warn about their archive but not transcript quota", async
 		const h = open(SessionManager.open(initial.getSessionFile()!), root, true);
 		const council = await h.call("council", { question: "what now?" });
 		assert.equal(council.isError, false);
-		assert.match(council.content[0].text, /Before launch: Terminal report count quota exhausted/);
+		assert.doesNotMatch(council.content[0].text, /Before launch|quota/i);
 		assert.doesNotMatch(council.content[0].text, /transcript/);
-		assert.equal(h.notifications.length, 1);
+		assert.deepEqual(h.notifications, []);
 		assert.equal((await h.settle(council.details.runId)).runs[0]?.status, "done");
 		const flow = await h.call("flow", { script: "return 17" });
 		assert.equal(flow.isError, false);
-		assert.match(flow.content[0].text, /Before launch: Terminal report count quota exhausted/);
+		assert.doesNotMatch(flow.content[0].text, /Before launch|quota/i);
 		assert.doesNotMatch(flow.content[0].text, /transcript/);
-		assert.equal(h.notifications.length, 2);
+		assert.deepEqual(h.notifications, []);
 		const settled = (await h.settle(flow.details.runId)).runs[0];
 		assert.equal(settled?.result?.output, "17");
-		assert.match(settled?.resultReceipt?.warning ?? "", /quota/i);
+		assert.equal(settled?.resultReceipt?.storage, "session-entry");
 		h.owner.dispose();
 
 		const headless = open(SessionManager.open(initial.getSessionFile()!), root, false);
@@ -206,9 +207,10 @@ test("council and flow warn about their archive but not transcript quota", async
 		assert.equal(ruling.isError, false);
 		assert.equal(failedFlow.isError, true);
 		for (const result of [ruling, failedFlow]) {
-			assert.match(result.content[0].text, /Before launch: Terminal report count quota exhausted/);
-			assert.match(result.content[0].text, /report not archived.*quota/i);
+			assert.doesNotMatch(result.content[0].text, /Before launch|report not archived/i);
+			assert.equal(result.details.storageWarnings, undefined);
 		}
+		assert.equal(failedFlow.details.resultReceipt.storage, "session-entry");
 		assert.equal(headless.notifications.length, 0);
 		headless.owner.dispose();
 	} finally { rmSync(root, { recursive: true, force: true }); }
