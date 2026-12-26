@@ -6,6 +6,8 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+## [3.1.1](https://github.com/AeonDave/pi-persona/releases/tag/v3.1.1) - 2026-12-26
+
 - Long sessions keep accepting worker reports instead of warning on every launch after 128
   results. The latest 128 reports or 8 MiB remain available through `intercom`, including
   after reload. Older entries stay in Pi's session file until you delete the session.

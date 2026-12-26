@@ -63,8 +63,8 @@ the TUI names them once at startup. [Native tools and permissions](docs/REFERENC
 | Option | Command |
 |---|---|
 | Install for this project | `pi install -l npm:@aeondave/pi-persona` |
-| Pin an npm release | `pi install npm:@aeondave/pi-persona@3.1.0` |
-| Pin the Git tag | `pi install git:github.com/AeonDave/pi-persona@v3.1.0` |
+| Pin an npm release | `pi install npm:@aeondave/pi-persona@3.1.1` |
+| Pin the Git tag | `pi install git:github.com/AeonDave/pi-persona@v3.1.1` |
 | Update an unpinned npm install | `pi update npm:@aeondave/pi-persona` |
 
 Restart Pi after updating. Run `/persona seed` to add new personas and workers while keeping
