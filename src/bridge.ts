@@ -41,7 +41,14 @@ export interface InstallBridgeDeps {
 	env?: Env;
 	/** Override for `makeBrokerClient` (tests inject a fake `BrokerClient`). */
 	makeClient?: (deps: MakeBrokerClientDeps) => BrokerClient;
+	/** Override for the parent-process check (tests). */
+	supervisorAlive?: () => boolean;
 }
+
+/** Sockets of a dying process close a moment before the system hands its children to a new parent. Look
+ * often: the worker's next output fails, and Pi then exits without ending the command it was running. */
+const ORPHAN_CHECK_MS = 20;
+const ORPHAN_CHECKS = 50;
 
 /** True iff this process was spawned as a broker-connected child (spec B3/B5). Checked at the
  *  very top of the extension factory — `PI_PERSONA_BUS` unset ⇒ zero behavior change. */
@@ -102,6 +109,8 @@ export function installBridge(pi: ExtensionAPI, ctx: ExtensionContext, deps: Ins
 	const wantsPeers = canUseBus && env.PI_PERSONA_PEERS === "1";
 	const clientDeps: MakeBrokerClientDeps = { endpoint, handle, token };
 	const client = (deps.makeClient ?? makeBrokerClient)(clientDeps);
+	const parent = process.ppid;
+	const supervisorAlive = deps.supervisorAlive ?? (() => process.ppid === parent);
 
 	// Blocking asks are honoured only when the spawning run is async (`PI_PERSONA_ALLOW_BLOCKING`,
 	// set by adapter.ts from the strategy's `allowBlocking`) — a headless delegate/council/flow or a
@@ -181,9 +190,19 @@ export function installBridge(pi: ExtensionAPI, ctx: ExtensionContext, deps: Ins
 
 	// A live connection that drops (host teardown/crash) must not keep reporting "delivered":
 	// flip the bus offline so progress says "dropped" and asks fail fast as "unavailable".
+	// A dead supervisor also ends the work: nobody is left to read it, and its running command would go on.
+	// (Windows ends this process together with the supervisor.)
 	client.onClose(() => {
 		if (ended) return;
 		endConnection();
+		let checks = 0;
+		const watch = setInterval(() => {
+			const orphaned = !supervisorAlive();
+			if (!orphaned && ++checks < ORPHAN_CHECKS) return;
+			clearInterval(watch);
+			if (orphaned) ctx.abort();
+		}, ORPHAN_CHECK_MS);
+		watch.unref();
 		try {
 			ctx.ui.setStatus("persona-bridge", "⇄ offline");
 		} catch {

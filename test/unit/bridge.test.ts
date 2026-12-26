@@ -404,3 +404,23 @@ test("the bridge consumes its credential: the bus token does not stay in the env
 	assert.equal(received?.token, BUS_TOKEN, "the client still got it before it was removed");
 	assert.equal("PI_PERSONA_BUS_TOKEN" in env, false);
 });
+
+test("a worker stops its turn when the supervisor process is gone, not when only the connection drops", (t) => {
+	t.mock.timers.enable({ apis: ["setInterval"] });
+	for (const supervisorAlive of [true, false]) {
+		const pi = makeFakePi();
+		const fake = makeFakeClient();
+		let aborts = 0;
+		installBridge(pi.pi, { ...FAKE_CTX, abort: () => { aborts += 1; } } as unknown as ExtensionContext, {
+			env: { PI_PERSONA_BUS: "/fake", PI_PERSONA_HANDLE: "child", PI_PERSONA_BUS_TOKEN: BUS_TOKEN },
+			makeClient: () => fake.client,
+			supervisorAlive: () => supervisorAlive,
+		});
+		fake.drop();
+		assert.equal(aborts, 0, "the system hands an orphan over a moment after its sockets close");
+		t.mock.timers.tick(50);
+		assert.equal(aborts, supervisorAlive ? 0 : 1, "before the worker's next output fails and ends it without its command");
+		t.mock.timers.tick(5_000);
+		assert.equal(aborts, supervisorAlive ? 0 : 1);
+	}
+});

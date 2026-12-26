@@ -210,7 +210,8 @@ in the development checkout (`docs/EVALS.md`).
   mandated `orchestration:` path stays pre-turn and inline, and `/orchestrate` and that path
   register their own abort under their root row (`visibleRoot`). Every `session_shutdown` (reload included) stops everything: it cancels timers, monitors
   and scripts, aborts every run, waits up to one 12 s deadline for workers to settle with their own
-  results, then force-settles stragglers and closes the broker. Stop-all,
+  results, then force-settles stragglers and closes the broker. A crash skips it: `endTreeWithPi` ends
+  spawned trees, and the next start closes the old telemetry and names what is gone. Stop-all,
   operator-result hand-off, run ids, restore honesty and retention are in
   [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#supervision--the-waiting-model).
   Routine async status is opt-in (`checkInEveryMs=0` by default); ordinary progress stays in live rows/F9.

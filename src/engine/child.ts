@@ -5,7 +5,7 @@
  * folded by the pure `stream.ts` helpers; this file is only process plumbing.
  */
 
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -157,6 +157,32 @@ export function killProcessTree(pid: number): void {
 	}
 }
 
+const ownedTrees = new Map<number, NodeJS.Signals>();
+
+/** An exit listener can only do synchronous work. On Windows, wait for taskkill: once this process is gone the
+ * system ends its children, and their own descendants can no longer be found. */
+function endOwnedTrees(): void {
+	if (process.platform !== "win32") {
+		for (const [pid, signal] of ownedTrees) try { process.kill(-pid, signal); } catch { /* already gone */ }
+		return;
+	}
+	const pids = [...ownedTrees.keys()].flatMap((pid) => ["/PID", String(pid)]);
+	spawnSync("taskkill", ["/F", "/T", ...pids], { stdio: "ignore", timeout: 2000, windowsHide: true });
+}
+
+/** End this process tree with Pi, even when an uncaught exception skips `session_shutdown`. On POSIX a Pi worker
+ * needs SIGTERM: its shell runs in a process group of its own, which only the worker can end. */
+export function endTreeWithPi(proc: ChildProcess, signal: NodeJS.Signals = "SIGKILL"): void {
+	const { pid } = proc;
+	if (pid === undefined) return;
+	if (ownedTrees.size === 0) process.once("exit", endOwnedTrees);
+	ownedTrees.set(pid, signal);
+	proc.once("exit", () => {
+		ownedTrees.delete(pid);
+		if (ownedTrees.size === 0) process.off("exit", endOwnedTrees);
+	});
+}
+
 /** Followed by the supervisor's PID, so maintenance removes only what a dead one left behind. */
 export const CHILD_PROMPT_PREFIX = "pi-persona-prompt-";
 
@@ -279,6 +305,7 @@ export async function runChildAgent(
 				// a user-set PI_PERSONA_DISABLE kill switch (see inproc.ts pushDisableGuard).
 				env: { ...inherited, PI_PERSONA_DISABLE: "1", PI_PERSONA_CHILD: "1", PI_PERSONA_LEG: "1", ...opts.env },
 			});
+			endTreeWithPi(proc, "SIGTERM");
 			if (proc.pid !== undefined) {
 				try { spec.session?.setExternalWriter?.(proc.pid); }
 				catch { /* the durable launching state still excludes an uncertain writer */ }

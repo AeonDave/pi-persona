@@ -126,8 +126,8 @@ a branch that never received the wake, or a wake discarded before delivery. A wa
 the session runs (permission loss, stopping a finished-but-queued run, or a busy-backlog overflow)
 leaves its entry hidden until the transcript is next rebuilt, for example on reload or resume.
 No per-chunk session entries or sidecar files are written. Shutdown/reload stops processes and saves their available diagnostics; resume can read
-the snapshots but never restarts the processes. A hard crash can lose a running job's not-yet-saved
-capture. In a non-persistent session, logs remain in memory only.
+the snapshots but never restarts the processes. A crash loses a running job's not-yet-saved capture.
+The processes end with Pi, unless Pi itself was killed: then one can go on, and the next start says so. In a non-persistent session, logs remain in memory only.
 
 Deleting the owning session file removes its stored logs with it. Reload, ordinary shutdown and
 context compaction are not deletion. Forking/copying a session can copy its historical log entries;

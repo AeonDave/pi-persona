@@ -9,7 +9,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "@earendil-works/pi-coding-agent";
 
-import { killProcessTree } from "../engine/child.ts";
+import { endTreeWithPi, killProcessTree } from "../engine/child.ts";
 import {
 	MONITOR_EXIT_DRAIN_MS,
 	type MonitorCommand,
@@ -120,6 +120,7 @@ export function startMonitorProcess(spec: MonitorSpec, handlers: MonitorProcessH
 		throw error instanceof Error ? error : new Error(String(error));
 	}
 
+	endTreeWithPi(child);
 	child.on("error", (error) => emitError(error));
 	if (spec.stdin !== undefined) {
 		// An executable can close stdin before consuming it. EPIPE is an input lifecycle detail;

@@ -236,7 +236,7 @@ function sanitizeValue(value: unknown, depth = 0): unknown {
 
 /** The last persisted sequence, plus whether the log ends mid-record — a crash between an append's
  *  open and its write leaves the final line unterminated, and the next append fuses onto it. */
-function lastSequence(file: string): { seq: number; needsNewline: boolean } {
+function lastSequence(file: string): { seq: number; needsNewline: boolean; type?: unknown; ts?: unknown } {
 	try {
 		const contents = readFileSync(file, "utf8");
 		const needsNewline = contents.length > 0 && !contents.endsWith("\n");
@@ -245,8 +245,8 @@ function lastSequence(file: string): { seq: number; needsNewline: boolean } {
 			const line = lines[i];
 			if (!line) continue;
 			try {
-				const parsed = JSON.parse(line) as { seq?: unknown };
-				if (Number.isSafeInteger(parsed.seq) && (parsed.seq as number) >= 1) return { seq: parsed.seq as number, needsNewline };
+				const parsed = JSON.parse(line) as { seq?: unknown; type?: unknown; ts?: unknown };
+				if (Number.isSafeInteger(parsed.seq) && (parsed.seq as number) >= 1) return { seq: parsed.seq as number, needsNewline, type: parsed.type, ts: parsed.ts };
 			} catch {
 				/* a torn final line is ignored; scan backwards to the last valid event */
 			}
@@ -495,6 +495,9 @@ export class TelemetryProducer {
 	private retentionSweep: Promise<void> = Promise.resolve();
 	readonly producerId: string;
 	readonly producerVersion: string;
+	/** When the previous run of this session was last seen, if it ended without saying so. The writer lease
+	 * already excludes one that is still alive. */
+	readonly crashedAt: number | undefined;
 
 	constructor(options: TelemetryProducerOptions) {
 		this.options = options;
@@ -545,8 +548,9 @@ export class TelemetryProducer {
 		try {
 			for (const name of readdirSync(dir)) if (artifactPattern.exec(name)?.[1] === fileKey && name.includes(".trim-")) unlinkSync(join(dir, name));
 		} catch { /* best effort cleanup of interrupted compaction scratch files */ }
-		const { seq, needsNewline } = lastSequence(this.filePath);
+		const { seq, needsNewline, type, ts } = lastSequence(this.filePath);
 		this.seq = seq;
+		this.crashedAt = seq > 0 && type !== "instance.stopped" && typeof ts === "number" ? ts : undefined;
 		// Close a torn tail ONCE, before the first append: otherwise the next record is concatenated
 		// onto the partial bytes and BOTH are unreadable, so a consumer replaying the file sees only
 		// a sequence gap — a tool started before the crash stays "running" forever.
@@ -559,6 +563,8 @@ export class TelemetryProducer {
 	start(instance: InstanceDescriptor): void {
 		if (this.instance || this.shutdown) return;
 		this.instance = sanitizeInstance(instance);
+		// Close what a crash left open first, so no consumer keeps its agents and tools running.
+		if (this.crashedAt !== undefined) this.emitEvent("instance.stopped", { reason: "crashed" }, this.crashedAt);
 		this.publish("instance.started", this.instance);
 		const heartbeatMs = this.options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
 		if (heartbeatMs > 0) {
@@ -580,7 +586,7 @@ export class TelemetryProducer {
 		return this.emitEvent(type, payload);
 	}
 
-	private emitEvent<T extends KnownTelemetryEventType>(type: T, payload: TelemetryPayload<T>): TelemetryEvent<T> {
+	private emitEvent<T extends KnownTelemetryEventType>(type: T, payload: TelemetryPayload<T>, ts = this.options.now?.() ?? Date.now()): TelemetryEvent<T> {
 		this.seq += 1;
 		const event = {
 			version: TELEMETRY_VERSION,
@@ -588,7 +594,7 @@ export class TelemetryProducer {
 			producerVersion: this.producerVersion,
 			id: `${this.producerId}:${this.options.sessionId}:${this.seq}`,
 			seq: this.seq,
-			ts: this.options.now?.() ?? Date.now(),
+			ts,
 			sessionId: this.options.sessionId,
 			workspaceId: this.workspaceId,
 			type,

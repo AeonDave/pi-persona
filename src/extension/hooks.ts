@@ -10,7 +10,7 @@ import { canDelegateTo } from "../core/capabilities.ts";
 import type { PiPersonaConfig } from "../core/config.ts";
 import { CodemodeSetup, HANDOFF_TOOL_NAMES, longWaitSeconds, type DelegationNudge, type PersistenceNudge, type PollGuard } from "../core/nudge.ts";
 import type { SeedResult } from "../core/seed.ts";
-import { highestIssuedRun, makeRunsEntry, restoreNotice, RUNS_ENTRY_CUSTOM_TYPE } from "../core/session-runs.ts";
+import { highestIssuedRun, makeRunsEntry, restoreNotice, RUNS_ENTRY_CUSTOM_TYPE, workOpenAtCrash } from "../core/session-runs.ts";
 import { parseNativePersonaDefault } from "../core/settings.ts";
 import { withCurrentRunHistory } from "./run-history.ts";
 import { nativeRunOrdinals } from "./run-ordinals.ts";
@@ -48,7 +48,7 @@ import { isNonAgentNode, type AgentTree, type AgentNode } from "../ui/agent-tree
 import type { ActivityIngress } from "./companion.ts";
 import type { MemoryOwnerControl } from "./memory-owner.ts";
 import { compactInlineText } from "../ui/presentation.ts";
-import { DEFERRED_INPUT_CUSTOM_TYPE } from "../ui/session-cards.ts";
+import { DEFERRED_INPUT_CUSTOM_TYPE, programWakeIds } from "../ui/session-cards.ts";
 import type { FailureKind } from "../orchestration/types.ts";
 import type { ExocomInstall } from "../exocom/install.ts";
 import type { SessionIdentity } from "./identity.ts";
@@ -229,6 +229,22 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		} catch { /* the session start must complete */ }
 	}
 
+	/** A crash skipped `recordLostWork`; the unclosed telemetry says so, and the session file what was open. */
+	function announceCrash(ctx: ExtensionContext): void {
+		try {
+			const manager = ctx.sessionManager;
+			const entries = manager.getEntries();
+			const notice = restoreNotice(workOpenAtCrash(entries, programWakeIds(entries)), true);
+			if (!notice) return;
+			withCurrentRunHistory(manager, (stored) => {
+				pi.sendMessage({ customType: "pi-persona", content: notice, display: true }, { deliverAs: "nextTurn" });
+				// Acknowledged like any loss, without hiding one another window has just recorded.
+				pi.appendEntry(RUNS_ENTRY_CUSTOM_TYPE, makeRunsEntry(manager.getSessionId(), Math.max(h.tracker.issued, stored?.issued ?? 0),
+					stored?.lost ?? { runs: [], timers: 0, monitors: 0, scripts: 0, notifications: 0 }));
+			});
+		} catch { /* the session start must complete */ }
+	}
+
 	// ── lifecycle ─────────────────────────────────────────────────────────────
 	let stopConversationMaintenance: ReturnType<typeof startConversationMaintenance> | undefined;
 	pi.on("session_start", async (_event, ctx) => {
@@ -338,6 +354,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 					},
 				});
 				h.telemetry.start(exocom.currentTelemetryInstance(ctx));
+				if (h.telemetry.crashedAt !== undefined) announceCrash(ctx);
 			} catch (error) {
 				h.telemetry = undefined;
 				const duplicateWriter = error instanceof TelemetryWriterBusy;

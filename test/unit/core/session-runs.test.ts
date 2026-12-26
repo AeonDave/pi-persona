@@ -7,7 +7,9 @@ import {
 	makeRunsEntry,
 	restoreNotice,
 	RUNS_ENTRY_CUSTOM_TYPE,
+	workOpenAtCrash,
 } from "../../../src/core/session-runs.ts";
+import { renderTimerFire } from "../../../src/core/timer.ts";
 
 const entry = (data: unknown) => ({ type: "custom", customType: RUNS_ENTRY_CUSTOM_TYPE, data });
 const lost = (runs: string[] = [], timers = 0, monitors = 0, scripts = 0, notifications = 0) => ({ runs, timers, monitors, scripts, notifications });
@@ -94,23 +96,23 @@ test("restoreNotice is undefined when nothing was lost", () => {
 	assert.equal(restoreNotice(lost()), undefined);
 });
 
-test("restoreNotice names what did not survive, omits zero clauses and ends with the instruction", () => {
+test("restoreNotice names what did not survive, omits zero clauses and says where saved reports are", () => {
 	const all = restoreNotice(lost(["run-3", "run-4"], 1, 1)) ?? "";
 	assert.equal(all,
 		"Session restored. Background work from before the restore did not survive (it lives only in memory): "
 		+ "runs run-3, run-4 (stopped or never reported); 1 timer; 1 monitor. "
-		+ "Runtime workers and live run handles are not restored. Retained terminal reports may still be available via intercom { action:'results' } and result { ref:'result:<UUID>' }; read saved data without restarting work. Do not wait for vanished workers; relaunch unfinished work or re-arm wake sources only when still needed.");
+		+ "It will not wake you. Reports saved before then: intercom { action:'results' }.");
 	assert.equal(all.split("\n").length, 1, "one line");
 
 	const oneRun = restoreNotice(lost(["run-7"])) ?? "";
-	assert.match(oneRun, /: run run-7 \(stopped or never reported\)\. Runtime workers/);
+	assert.match(oneRun, /: run run-7 \(stopped or never reported\)\. It will not wake you/);
 	assert.doesNotMatch(oneRun, /timer|monitor/);
 
 	const timersOnly = restoreNotice(lost([], 2, 0)) ?? "";
-	assert.match(timersOnly, /: 2 timers\. Runtime workers/);
+	assert.match(timersOnly, /: 2 timers\. It will not wake you/);
 	assert.doesNotMatch(timersOnly, /run-|\bruns?\b.*stopped|monitor/);
 
-	assert.match(restoreNotice(lost([], 0, 3)) ?? "", /: 3 monitors\. Runtime workers/);
+	assert.match(restoreNotice(lost([], 0, 3)) ?? "", /: 3 monitors\. It will not wake you/);
 });
 
 test("restoreNotice names at most eight run ids and counts the rest", () => {
@@ -161,4 +163,43 @@ test("highestIssuedRun: run ids named by persisted tool results count, so a run 
 		result("delegate", { runId: "root:4f1c2b9e", runIds: "run-z", runs: [null, { id: 3 }], settledRuns: [{ id: "run-zzzzzzzz" }] }),
 		result("council", null), result("flow", { runId: "async:run-z" }), { type: "message", message: null },
 	]), 0);
+});
+
+test("after a crash the session file itself says what was still open", () => {
+	const result = (toolName: string, details: unknown) => ({ type: "message", message: { role: "toolResult", toolName, details } });
+	const wake = (runs: string[]) => ({ type: "custom_message", customType: "pi-persona", details: { runLabels: runs.map((id) => ({ id, label: id })) } });
+	const log = (id: string, outcome: string) => ({ type: "custom", customType: "pi-persona-script-log", data: { entry: { id }, outcome } });
+	const armed = (id: string) => ({ ok: true, id, expiresAtEpochMs: 9_000 });
+	const open = workOpenAtCrash([
+		result("delegate", { runId: "run-1" }),
+		entry({ version: 1, sessionId: "s1", issued: 1, lost: lost(["run-1"]) }), // an earlier close already accounted for run-1
+		result("delegate", { runIds: ["run-2", "run-3", "run-4"] }), wake(["run-2"]),
+		result("intercom", { action: "result", ok: true, status: "done", runId: "run-3" }),
+		result("council", { runId: "run-5" }), result("flow", { runId: "run-6", settledRuns: [{ id: "run-6" }] }),
+		result("script", armed("script-a-1")), result("script", armed("script-a-2")),
+		log("script-a-1", "exit"), // finished, but the supervisor was busy and never got the wake
+		result("script", { ok: true, id: "script-a-1", outcome: "exit" }), // reading a log arms nothing
+		result("script", armed("script-a-3")), log("script-a-3", "exit"), // delivered
+		result("script", armed("script-a-4")), // delivered, and past the archive's record limit: no log entry
+		result("script", armed("script-a-5")), log("script-a-5", "cancelled"),
+		result("monitor", armed("monitor-a-1")),
+		result("timer", { action: "arm", ok: true, id: "timer-1", fireAtEpochMs: 4_000 }),
+		{ type: "custom_message", customType: "pi-persona", content: renderTimerFire([{ id: "timer-1", label: "check", message: "go", armedAtEpochMs: 1_000, fireAtEpochMs: 4_000 }]) },
+		result("timer", { action: "arm", ok: true, id: "timer-2", fireAtEpochMs: 6_000 }),
+		result("timer", { action: "arm", ok: true, id: "timer-3", fireAtEpochMs: 6_000 }), result("timer", { action: "cancel", ok: true, id: "timer-3" }),
+		null, { type: "message" }, { type: "custom" }, result("delegate", null),
+	], new Set(["script-a-3", "script-a-4"]));
+	assert.deepEqual(open, lost(["run-4", "run-5"], 1, 1, 1, 1));
+	assert.deepEqual(workOpenAtCrash([], new Set()), lost());
+});
+
+test("the notice after a crash states facts and leaves the decision to the model", () => {
+	assert.equal(restoreNotice(lost(), true), undefined, "a crash that lost nothing is not worth a message");
+	assert.equal(restoreNotice(lost(["run-4"], 0, 0, 1), true),
+		"Session restored. Pi had closed unexpectedly. Background work from before the restore did not survive (it lives only in memory): "
+		+ "run run-4 (stopped or never reported); 1 script. It will not wake you. A command started by a worker, script or monitor may have outlived Pi. "
+		+ "Reports saved before then: intercom { action:'results' }.");
+	assert.match(restoreNotice(lost(["run-4"]), true) ?? "", /outlived/, "a worker's own command can survive too");
+	assert.doesNotMatch(restoreNotice(lost([], 1), true) ?? "", /outlived/);
+	assert.doesNotMatch(restoreNotice(lost(["run-4"])) ?? "", /outlived/, "an ordinary close ends every process");
 });

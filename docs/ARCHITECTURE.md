@@ -1708,6 +1708,16 @@ There is no `sync`/`async` switch on `delegate` and no `intercom wait`; the mode
   message, acknowledges it, and continues run ids so they never restart at `run-1` within a session.
   Shutdowns of separate activations merge any pending loss on disk. Restore checks and acknowledges
   the owning file's current notice under the same claim so a stale manager cannot replay it.
+  **After a crash** no shutdown ran. The unclosed telemetry log proves it (its writer lease already excludes
+  a Pi that is still alive), and `workOpenAtCrash` reads what was open from the launch receipts in the
+  session file. The same passive notice follows, once. It states facts and gives the model no orders.
+  Nothing is relaunched. Processes end with Pi: `endTreeWithPi` (`engine/child.ts`) covers an uncaught
+  exception for worker, script and monitor trees. When Pi is killed and runs no code, Windows ends its
+  direct children, while on Linux and macOS the bridge of a worker sees a new parent process and aborts
+  its turn. Any other command (a script, a monitor, the shell of a default in-process worker) can outlive
+  such a kill. The notice says so, and no recorded PID is ever killed later, because the system may have
+  reused it. Work launched from inside `codemode` leaves no receipt in the session file, so the notice
+  cannot name it.
   Every `session_start` (fork and crash recovery included) first continues the counter past the
   highest run id the session file names (`highestIssuedRun`). Before launching, a persistent
   session atomically reserves its run IDs in a per-file watermark shared by every live Pi

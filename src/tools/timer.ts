@@ -67,7 +67,7 @@ export function registerTimerTool(pi: ExtensionAPI, d: TimerToolDeps): void {
 				}
 				const cancelled = d.timerScheduler.cancel(params.id);
 				return cancelled
-					? { content: [{ type: "text", text: `Cancelled ${params.id}.` }], details: { action: "cancel", ok: true }, isError: false }
+					? { content: [{ type: "text", text: `Cancelled ${params.id}.` }], details: { action: "cancel", id: params.id, ok: true }, isError: false }
 					: { content: [{ type: "text", text: `No armed timer with id "${params.id}" (it may have already fired or been cancelled).` }], details: failureDetails({ action: "cancel", ok: false }), isError: true };
 			}
 			// action === "arm"

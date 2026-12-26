@@ -7,7 +7,8 @@
  * `run-1` and collide with the ids already in its history. The shutdown hook records the loss and
  * the id counter in a session entry; the next start reads it back (the session-identity pattern)
  * and tells the supervisor once. Independently, every start continues the counter past the highest
- * run id the file names ({@link highestIssuedRun}), so a fork or a crash cannot reuse those ids.
+ * run id the file names ({@link highestIssuedRun}), so a fork or a crash cannot reuse those ids. A crash
+ * writes no such entry: {@link workOpenAtCrash} reads the loss from the launch receipts instead.
  *
  * Everything read back is untrusted session data, so nothing but run ids matching a strict shape and
  * small counts is ever kept: no free text can reach the model through this entry. Pure — no I/O.
@@ -141,10 +142,61 @@ export function highestIssuedRun(entries: readonly unknown[]): number {
 	return highest;
 }
 
+const PROCESS_LOG = /^pi-persona-(?:monitor|script)-log$/;
+
+/**
+ * What a crashed instance left open. Its shutdown never ran, so the file is the only witness: launches and
+ * armed wakes since the last runs entry, minus what reached the supervisor. `delivered` holds the monitors
+ * and scripts whose final wake it received; one that ended without it is a lost notification.
+ */
+export function workOpenAtCrash(entries: readonly unknown[], delivered: ReadonlySet<string>): LostWork {
+	const runs = new Set<string>();
+	const timers = new Set<string>();
+	const processes = new Map<string, unknown>();
+	const undelivered = new Set<unknown>();
+	const drop = (id: unknown): void => { runs.delete(id as string); };
+	for (const entry of entries) {
+		if (!entry || typeof entry !== "object") continue;
+		const item = entry as { type?: unknown; customType?: unknown; data?: unknown; content?: unknown; details?: unknown; message?: unknown };
+		if (item.type === "custom" && item.customType === RUNS_ENTRY_CUSTOM_TYPE) {
+			for (const open of [runs, timers, processes, undelivered]) open.clear();
+		} else if (item.type === "custom" && PROCESS_LOG.test(String(item.customType))) {
+			const log = item.data as { entry?: unknown; outcome?: unknown } | undefined;
+			const id = idOf(log?.entry) as string;
+			processes.delete(id);
+			if (log?.outcome !== "cancelled" && !delivered.has(id)) undelivered.add(id);
+		} else if (item.type === "custom_message") {
+			idList((item.details as { runLabels?: unknown } | undefined)?.runLabels).map(idOf).forEach(drop);
+			// `renderTimerFire` (core/timer.ts) names each alarm this way.
+			for (const id of timers) if (String(item.content).includes(`(${id}) — due `)) timers.delete(id);
+		} else if (item.type === "message" && item.message && typeof item.message === "object") {
+			const { role, toolName, details } = item.message as { role?: unknown; toolName?: unknown; details?: unknown };
+			if (role !== "toolResult" || !details || typeof details !== "object") continue;
+			const d = details as { action?: unknown; ok?: unknown; id?: unknown; expiresAtEpochMs?: unknown; settledRuns?: unknown };
+			const ids = toolResultRunIds({ toolName, details });
+			if (toolName === "intercom") ids.forEach(drop);
+			else {
+				for (const id of ids) runs.add(id as string);
+				idList(d.settledRuns).map(idOf).forEach(drop);
+			}
+			if (d.ok !== true || typeof d.id !== "string") continue;
+			if (toolName === "timer" && d.action === "cancel") timers.delete(d.id);
+			else if (toolName === "timer" && d.action === "arm") timers.add(d.id);
+			else if ((toolName === "monitor" || toolName === "script") && d.expiresAtEpochMs !== undefined && !delivered.has(d.id)) processes.set(d.id, toolName);
+		}
+	}
+	const started = [...processes.values()];
+	return cleanLost({
+		runs: [...runs], timers: timers.size, notifications: undelivered.size,
+		monitors: started.filter((name) => name === "monitor").length, scripts: started.filter((name) => name === "script").length,
+	});
+}
+
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
-/** The one line the restored supervisor is told, or undefined when nothing was lost. */
-export function restoreNotice(lost: LostWork): string | undefined {
+/** The one line the restored supervisor is told, or undefined when nothing was lost. Facts only: what to do
+ * about them is the model's decision. */
+export function restoreNotice(lost: LostWork, crashed = false): string | undefined {
 	const parts: string[] = [];
 	if (lost.runs.length > 0) {
 		const named = lost.runs.slice(0, MAX_NAMED_IDS).join(", ");
@@ -155,8 +207,8 @@ export function restoreNotice(lost: LostWork): string | undefined {
 	if (lost.monitors > 0) parts.push(plural(lost.monitors, "monitor"));
 	if (lost.scripts > 0) parts.push(plural(lost.scripts, "script"));
 	if (parts.length === 0 && lost.notifications === 0) return undefined;
-	const work = parts.length ? `Background work from before the restore did not survive (it lives only in memory): ${parts.join("; ")}. ` : "";
+	const work = parts.length ? `Background work from before the restore did not survive (it lives only in memory): ${parts.join("; ")}. It will not wake you. ` : "";
+	const orphans = crashed && lost.runs.length + lost.monitors + lost.scripts > 0 ? "A command started by a worker, script or monitor may have outlived Pi. " : "";
 	const notifications = lost.notifications > 0 ? `${plural(lost.notifications, "pending notification")} discarded. Retained script and monitor logs may be available via script { action:'result' } and monitor { action:'result' }. ` : "";
-	return `Session restored. ${work}${notifications}`
-		+ (parts.length ? "Runtime workers and live run handles are not restored. Retained terminal reports may still be available via intercom { action:'results' } and result { ref:'result:<UUID>' }; read saved data without restarting work. Do not wait for vanished workers; relaunch unfinished work or re-arm wake sources only when still needed." : "Read saved data without restarting work.");
+	return `Session restored. ${crashed ? "Pi had closed unexpectedly. " : ""}${work}${orphans}${notifications}Reports saved before then: intercom { action:'results' }.`;
 }

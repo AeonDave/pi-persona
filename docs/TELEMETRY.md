@@ -15,6 +15,9 @@ broadcast receipts are bounded and omitted mappings remain unknown. Do not repla
 `id` with a wire ID, infer a mapping by timestamp/alias, or merge observations from different streams.
 Single delegates publish their terminal progress before tree removal, so a completed worker remains
 `done` in the telemetry instead of being mistaken for a stopped in-flight leg.
+A session that ended without `instance.stopped` crashed. The next start of that session first writes
+`instance.stopped` with reason `crashed`, dated when the old run was last seen, so agents and tools it left
+open are closed before the new `instance.started`.
 Monitor and timer rows of the local agent tree are not agents and are never published: no `agent.*` event carries a `monitor:` or `timer:` id.
 
 A v2 `agent.removed` event for a council root may carry `review: { status, rounds, checks? }`.

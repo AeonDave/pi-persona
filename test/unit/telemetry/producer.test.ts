@@ -79,6 +79,31 @@ test("producer resumes sequence from an existing session log", async () => {
   assert.equal(live[0].id, "pi-persona:s1:8");
 });
 
+test("a run that never said it stopped is closed at the next start, at the time it was last seen", async () => {
+  const root = tempDir("pi-persona-telemetry-crash-");
+  const open = (now: number, live: any[] = []) => new TelemetryProducer({ agentDir: root, cwd: "/work", sessionId: "crash", emit: (event) => live.push(event), heartbeatMs: 0, now: () => now });
+  const first = open(1_000);
+  assert.equal(first.crashedAt, undefined, "a new session has nothing to close");
+  first.start(instance);
+  first.publishAgentAdded({ id: "a1", label: "agent", kind: "subagent", status: "running" });
+  await first.flush();
+  const atCrash = readFileSync(first.filePath, "utf8");
+  await first.stop();
+  writeFileSync(first.filePath, atCrash);
+
+  const live: any[] = [];
+  const resumed = open(90_000, live);
+  assert.equal(resumed.crashedAt, 1_000);
+  resumed.start(instance);
+  await resumed.stop("quit");
+  assert.deepEqual(live.map((event) => [event.type, event.seq, event.ts, event.payload.reason]), [
+    ["instance.stopped", 3, 1_000, "crashed"], ["instance.started", 4, 90_000, undefined], ["instance.stopped", 5, 90_000, "quit"],
+  ]);
+  const third = open(100_000);
+  assert.equal(third.crashedAt, undefined, "an ordinary close leaves nothing to report");
+  await third.stop();
+});
+
 test("producer bounds unsafe display strings and never persists agent output", async () => {
   const root = tempDir("pi-persona-telemetry-bounds-");
   const live: any[] = [];
