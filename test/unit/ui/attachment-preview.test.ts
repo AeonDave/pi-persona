@@ -37,9 +37,13 @@ function draw(input: Parameters<Render>[0], ctx: Context): Component {
 function caps(images: "kitty" | "iterm2" | null) {
 	setCapabilities({ images, trueColor: true, hyperlinks: false });
 }
+// Pi's transcript keeps a row alive and the conversion queue holds it weakly. Here the row, its signal
+// and the waiting test only reference each other: without a root, a collection frees them all and the file hangs.
+const waiting = new Set<Promise<void>>();
 function redrawSignal() {
 	let redraw!: () => void;
 	const settled = new Promise<void>(resolve => { redraw = resolve; });
+	waiting.add(settled);
 	return { settled, redraw };
 }
 
