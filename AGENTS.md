@@ -47,7 +47,7 @@ in the development checkout (`docs/EVALS.md`).
     `LIVE_MODEL=<provider/id> npm run smoke:wake` — RPC session, 3-leg `delegate` fan-out, asserts ONE
     wake carrying all results and no peek/timer/sleep polling before it. Run it before a release.
   - Models must be **provider-qualified**, e.g. `claude-pro-max-native/claude-opus-4-8` or `.../claude-haiku-4-5`.
-- Before a release, run `node scripts/qualify-package.mjs --host 1.11.0` on the final commit.
+- Before a release, run `node scripts/qualify-package.mjs --host 1.12.0` on the final commit.
   A successful run prints the tested tarball and its `SHA256SUMS`. Use that exact tarball for npm
   and attach both files to the GitHub release before marking it published. The read-only
   Release assets workflow downloads and verifies the pair. If an attachment was missing, rerun
@@ -65,7 +65,7 @@ in the development checkout (`docs/EVALS.md`).
   `@earendil-works/pi-*`; never bundle copies.
 - npm publishes as `@aeondave/pi-persona`. Pi supplies the four `@earendil-works/pi-*` packages
   and `typebox`: keep them as `peerDependencies: "*"` with development-only copies, never runtime
-  dependencies. Target the latest stable Pi only (currently 1.11.0, aligned with `MIN_PI_VERSION`,
+  dependencies. Target the latest stable Pi only (currently 1.12.0, aligned with `MIN_PI_VERSION`,
   the four development pins and README); do not maintain historical-host compatibility branches.
   **No legacy or deferred cleanup:** remove dead code, obsolete options, superseded implementations
   and compatibility-only aliases with their replacement. Update every caller, fixture and document

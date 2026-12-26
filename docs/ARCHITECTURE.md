@@ -163,7 +163,7 @@ These are the guardrails a contributor must not violate. They are enforced in co
 
 ## Module layout
 
-The supported host is the latest stable Pi (currently 1.11.0). Runtime code uses its public APIs
+The supported host is the latest stable Pi (currently 1.12.0). Runtime code uses its public APIs
 directly; obsolete host facades, ignored SDK options and compatibility-only aliases are removed
 with their callers. Genuine host failures remain explicit rather than fabricating session identity
 or model availability. One-way user-data migrations and retained-history readers are separate data
@@ -753,7 +753,7 @@ attempt consumes its episode even on cancellation, failure or an above-threshold
 idle scheduler adds no summary prompt or Mind memory write.
 
 Reopening gate. The block is a reproduced host defect, not a missing threshold. On Pi 1.4.0 through
-1.11.0, an overlapping manual `session.compact()` aborts an owned `ctx.compact()`: the first operation
+1.12.0, an overlapping manual `session.compact()` aborts an owned `ctx.compact()`: the first operation
 clears the shared controller, so the second operation's failure handler dereferences an absent signal
 ("Cannot read properties of undefined (reading 'signal')", two `compaction_start` events, one
 `compaction_end`). A public `{ cancel: true }` hook veto cannot prevent it. The tested correction keeps
@@ -1407,7 +1407,7 @@ into a versioned session entry with an opaque `result:<UUID>` reference, indepen
 run ids. Each activation exposes a rolling window of the newest reports across all branches of
 one owning session: at most 128 records and 8 MiB of serialized payload. Each record still caps
 at 512 KiB and each body at 262,144 UTF-16 units with explicit truncation metadata. New records
-evict the oldest from retrieval, never from Pi's append-only file. Absolute cursors do not shift;
+evict the oldest from retrieval, never from Pi's append-only file. Absolute cursors do not shift until a reload;
 a stale cursor resumes at the first remaining record. Expired identities cannot be reused.
 Unknown, malformed or duplicate entries do not spend readable slots; conflicting identities
 are quarantined. Unaccountable history disables persistence, not execution.
@@ -1837,7 +1837,7 @@ User-facing contract: [REFERENCE.md#flows](REFERENCE.md#flows).
   a flow earns its place, beside the council methods). A decision for the operator goes between two flows.
 - **Trust**: the returned value reaches the supervisor fenced and bounded like any completion; a worker's
   text reaches the script unfenced. Calling `ctx.executeTool` after the launching call returned works on
-  Pi 1.11.0 but is not promised by Pi's documentation: `test/integration/flow-script-sdk.test.ts` is the
+  Pi 1.12.0 but is not promised by Pi's documentation: `test/integration/flow-script-sdk.test.ts` is the
   guard at every host upgrade.
 
 ## Discovery & seeding

@@ -122,8 +122,8 @@ ask which answer can be used without editing, and record the reason, corrections
 
 ### Dynamic compaction check
 
-`node scripts/idle-compaction-host-check.mjs` on Windows, Node 26.3.0 and Pi 1.11.0
-exited **1** on 2026-12-22, as on 1.10.0 on 2026-12-17. Two starts, one end, one failure hook; the second public
+`node scripts/idle-compaction-host-check.mjs` on Windows, Node 26.3.0 and Pi 1.12.0
+exited **1** on 2026-12-26, as on 1.11.0 on 2026-12-22 and 1.10.0 on 2026-12-17. Two starts, one end, one failure hook; the second public
 request threw `Cannot read properties of undefined (reading 'signal')`. Zero provider
 and network calls. [Upstream reproduction](https://github.com/earendil-works/pi/issues/7738#issuecomment-7707499111)
 corroborates the failure despite the issue's closed status. `ctx.compact()` exists, but

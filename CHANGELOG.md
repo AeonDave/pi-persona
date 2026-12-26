@@ -9,6 +9,8 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 - Long sessions keep accepting worker reports instead of warning on every launch after 128
   results. The latest 128 reports or 8 MiB remain available through `intercom`, including
   after reload. Older entries stay in Pi's session file until you delete the session.
+- Target Pi 1.12.0. Its `bash` timeout fix applies to workers without a change here, and
+  Pi's patched `semver` replaces our development override.
 
 ## [3.1.0](https://github.com/AeonDave/pi-persona/releases/tag/v3.1.0) - 2026-12-23
 

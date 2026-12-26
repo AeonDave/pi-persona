@@ -16,7 +16,7 @@ tests actually covered. Persona works without a memory service or a separate das
 
 ## Quick start
 
-Use **Pi 1.11.0** and **Node.js ≥ 26** with a configured model provider.
+Use **Pi 1.12.0** and **Node.js ≥ 26** with a configured model provider.
 
 ```sh
 pi install npm:@aeondave/pi-persona

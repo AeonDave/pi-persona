@@ -64,6 +64,6 @@ release approval. See the [changelog](CHANGELOG.md) for what changed.
   records, preserves valid local exceptions and asks about ambiguous intent.
 - **Host gate.** [Native idle compaction](docs/ARCHITECTURE.md#supervisor-continuity-and-the-idle-compaction-gate)
   remains disabled. Overlapping manual compaction can corrupt controller cleanup on Pi
-  1.11.0 ([reproduction](https://github.com/earendil-works/pi/issues/7738#issuecomment-6436968518)).
+  1.12.0 ([reproduction](https://github.com/earendil-works/pi/issues/7738#issuecomment-6436968518)).
   Require a qualified upstream fix and the documented admission checks. No settings bypass
   or parallel compactor.

@@ -1711,7 +1711,7 @@ build retries. A connected broker child's status shows `⇄ <handle>`; if that c
 status flips to `⇄ offline` and a fresh ask on it fails fast instead of hanging.
 
 `/doctor` also reports the installed host's version against this extension's floor: `pi: <version>
-(requires ≥ 1.11.0)`, with a trailing `— BELOW FLOOR` marker once an installed version fails the
+(requires ≥ 1.12.0)`, with a trailing `— BELOW FLOOR` marker once an installed version fails the
 check (`src/core/pi-compat.ts`). `pi: unknown` means the host's own `package.json` could not be
 resolved (a non-standard install layout) — not a failed check.
 
@@ -1762,7 +1762,7 @@ longer selects an active persistence path. The canonical store is always
 
 ## Development
 
-Use Node 26 (`.node-version`, also used by Windows and Ubuntu CI) and Pi 1.11.0.
+Use Node 26 (`.node-version`, also used by Windows and Ubuntu CI) and Pi 1.12.0.
 The Node minimum applies from 3.0.0; earlier releases accept Node.js 22.19.
 Native search integration tests require `rg` and `fd` on PATH. See the
 [contributor commands](../AGENTS.md#commands) for provisioning and isolated checks.
