@@ -1076,6 +1076,64 @@ switch updates the remembered name and a configured default still takes preceden
 Set `persist` to `false` in `/persona-settings` to keep manual switches session-local. The selected
 persona uses its usual tool grants and model settings.
 
+### Target mode
+
+`/target` is an explicit, interactive supervisor command (TUI or RPC). It uses the
+current model, tools, persona and approvals. It does not select a provider, raise the reasoning
+effort or add a judge. It does not register `/goal`. If another extension advertises `/goal`,
+Persona declines to start a target instead of running two loops. Don't combine independent
+continuation schedulers under other names either.
+
+```text
+/target Compare the three candidates and cite one primary source for each.
+/target --extra 2 --check "npm run test:unit" Fix the regression and keep the API stable.
+/target status
+/target pause
+/target resume
+/target clear
+```
+
+Start one objective at a time, from idle. `/target` alone shows the status. Pause or clear
+stops **target continuations**, not the current tool, worker, or a separately requested alarm.
+Use Esc to interrupt the current run or F9 for a worker. Resume is an explicit new request on the
+original model and persona, with a fresh allowance. Clear before replacing an unfinished objective.
+A new input, manual shell command, or persona/model change pauses pursuit. A branch switch,
+reload, new session or shutdown discards it. History stays in the session; there is no automatic
+replay or background work after restart initiated by Target mode.
+
+- `--extra N` permits 0–5 extra decisions to continue (default 1) per start or resume. Zero
+  observes without continuing. It does **not** cap tool steps, tokens, cost, retries or the normal
+  delivery of worker results. Extra requests use the same provider and can incur charges.
+  Use steering for an urgent change of direction. On Pi 1.12.0, a follow-up queued at the
+  final boundary after a terminating tool can arrive **after** another native request on the tool
+  result. That request can cost tokens and use tools even with Target paused and zero extras spent.
+- The objective is at most 4,096 characters. Prefix it with `-- ` to use a reserved word such as
+  `status` literally. The optional check is one literal Bash command of at most 1,024 characters
+  in single or double quotes (use the opposite quote inside). Choose a safe, repeatable check.
+  The command is visible to the model. Never include a secret.
+- For a check, the supervisor must invoke the exact command using **direct native Bash**.
+  Codemode-only or hidden Bash cannot qualify. Prefer a separate final call. Only native
+  `read`, `grep`, `find` and `ls` may run alongside or after it without invalidating the result.
+  A worker report, nested tool, different command or printed exit code cannot verify it.
+- A normal answer stops pursuit once pending workers have reported. No special text is required.
+  **Reported** means an answer arrived without a check, even if it is a question or a blocker.
+  **Passed** means the observed command exited 0 and the run settled with an answer. Neither
+  verdict proves the objective, the adequacy of the tests or the state after external edits.
+  A missing, denied, interrupted or failed check cannot pass. A failure alone never retries.
+- If allowed, the supervisor can call the model-only `target_continue` **alone** instead of
+  answering. It requests a fresh look at unfinished, actionable work. It cannot run commands
+  or grant permissions. It needs budget and a new observation: a distinct successful tool
+  call/result, a new worker report or an initial check exit 1–125. Repeating the same observation
+  or check alone cannot buy another round. A refused or vetoed request can leave the target
+  **paused** with no final answer; inspect the status and resume explicitly if appropriate.
+- **Waiting** means a supervisor worker report is outstanding. Its usual notification wakes
+  the session. Private maintenance, unrelated alarms and peer messages do not keep an answer
+  open. Other session work can still prevent a new start or extra. No timer is created.
+- **Starting** means Pi has not confirmed the prompt yet. In RPC a handled slash command is
+  not a start or completion receipt. If another extension intercepts the prompt or Pi rejects
+  it, status can remain **starting**. Inspect the host error, then pause or clear; nothing
+  is resent automatically. Observe notifications and `agent_settled`. Not for `pi -p`.
+
 ### Handoff to a fresh session
 
 Use `/compact` to stay in the same conversation, `/new` to start empty, or **`/handoff [goal]`**
@@ -1688,7 +1746,7 @@ and F9. Expand the failure card for the original diagnostic.
 
 **Commands** — `/persona [name|off|list|reload|seed|restore|models [council-persona]]` ·
 `/persona-settings [show]` · `/models [query]` · `/orchestrate <task>` ·
-`/peek [id]` · [`/handoff [goal]`](#handoff-to-a-fresh-session) · `/exocom` · `/doctor`.
+`/peek [id]` · [`/target`](#target-mode) · [`/handoff [goal]`](#handoff-to-a-fresh-session) · `/exocom` · `/doctor`.
 
 `/persona off` deactivates the current persona. After an update, use `/persona seed` to install
 missing defaults. If a copy fails, check `/doctor` for the affected paths and retry after fixing

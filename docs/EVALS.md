@@ -48,6 +48,32 @@ command see [operator handoff](#operator-handoff), not the earlier
 [codemode](#codemode-when-does-a-script-pay-for-itself) and its
 [follow-up](#does-dev-switch-back-after-repeated-scripts).
 
+## Target mode: does an extra round help?
+
+On 2026-12-27 the experimental [Target mode](REFERENCE.md#target-mode) ran against ordinary
+Dev in Pi 1.12.0 RPC on Windows. The same Astra 6.3 model at low effort attempted eight synthetic
+configuration tasks twice per arm. Each attempt had a fresh workspace and profile. Order rotated
+by task and reversed on repetition. All arms could read and edit the fixture and invoke its
+fixed checker where allowed. Only default Target offered a model-only reassessment. A preliminary
+SDK availability check failed before inference; the corrected run completed all 48 attempts.
+
+| Dev mode | Original score | Equivalent UTC spellings | Requests | Seconds | Catalog USD |
+|---|---:|---:|---:|---:|---:|
+| Ordinary | 14/16 | 16/16 | 75 | 237.447 | 0.42647 |
+| Target, zero extras | 13/16 | 15/16 | 73 | 236.517 | 0.43058 |
+| Target, one extra | 15/16 | 15/16 | 74 | 228.026 | 0.43884 |
+
+All three solved the six original tasks twice, including exact output and stopping for missing
+input. The two harder tasks explain the difference. The scorer rejected four correct approval
+questions for using `21:45 UTC` rather than `21:45Z`. The second column of scores accepts that
+equivalence post hoc. Two out-of-scope reads on the staged JSON task, one per Target arm, were
+blocked by the exercise guard. Both attempts remain rejected despite correct final files.
+
+**No reassessment was requested.** This does not demonstrate recovery. With equivalent UTC
+spellings, default Target took 15.20 s and $0.02926 per accepted result versus 14.84 s and
+$0.02665 for ordinary Dev, including misses. Prices are SDK estimates, not billed amounts.
+Cache state was uncontrolled. Repeated fixtures do not establish an effect on longer tasks.
+
 ## Post-release comparisons
 
 **What changed after 2.0.0?** These studies use recorded model calls, not elapsed times from

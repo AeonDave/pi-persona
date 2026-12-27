@@ -14,6 +14,18 @@ release approval. See the [changelog](CHANGELOG.md) for what changed.
 - Persona must continue to work without Mind. With Mind loaded, check current-owner
   selection, saved worker continuity and isolation of the internal review worker.
 
+## Target mode: evaluation before expansion
+
+Keep [`/target`](docs/REFERENCE.md#target-mode) experimental. In the 48-attempt Astra comparison
+the revised mode preserved exact answers, but no model requested a reassessment. The apparent
+advantage depended on whether the scorer accepted two equivalent UTC spellings. Prefer ordinary
+Dev for routine work. See the [comparison](docs/EVALS.md#target-mode-does-an-extra-round-help).
+
+Reconsider expansion only with independent longer tasks that show spontaneous recovery without
+unwanted actions, stale evidence or a higher total cost per usable result without compensating
+benefit. Track the host's late follow-up ordering after a terminating tool. No larger allowance,
+mandatory judge or automatic replay on restart.
+
 ## Reopen only on new evidence
 
 - **Verification.** [Command and export status](docs/REFERENCE.md#verifying-isolated-changes)

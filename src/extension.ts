@@ -50,6 +50,7 @@ import { type EngineAdapterBroker } from "./engine/adapter.ts";
 import { SupervisorBroker } from "./extension/broker-host.ts";
 import { configuredModels, createBuildEngine, DEFAULT_ENGINE_FACTORIES, type EngineFactories } from "./extension/engine.ts";
 import { installHooks, kickNotifications, type HookHost } from "./extension/hooks.ts";
+import { installTarget } from "./extension/target.ts";
 import { userAgentDir } from "./extension/agent-dir.ts";
 import { activateNativeTools, resolveToolPreferences } from "./extension/native-tools.ts";
 import { makeCodeOutlineTool } from "./tools/code-outline.ts";
@@ -1129,6 +1130,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			}
 		},
 		setStatus: (text) => {
+			if (!disposed && lastCtx) target.personaChanged(lastCtx);
 			if (!disposed) memoryOwner.changed();
 			try {
 				lastCtx?.ui.setStatus("persona", text === undefined ? undefined : compactInlineText(text, { maxChars: 80 }));
@@ -1202,7 +1204,11 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	const completionNotifier = new IdleCoalescingNotifier<AsyncRun>({
 		...idleDelivery,
 		deliver: createCompletionInboxDelivery({ bus, self: SUPERVISOR,
-			deliver: (message, runs) => sendPersonaFollowUp(pi, message, "pi-persona", buildSettlementDetails(runs)),
+			deliver: (message, runs) => {
+				const details = buildSettlementDetails(runs);
+				target.delivery(details, runs);
+				sendPersonaFollowUp(pi, message, "pi-persona", details);
+			},
 		}),
 		isReady: (run) => tracker.batchSettled(run),
 		render: (runs) => {
@@ -1486,6 +1492,14 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		return broker.adapterDeps(brokerEndpoint(sessionId));
 	}
 
+	const busy = () => hasPendingSessionWork() || timerScheduler.size > 0 || monitors.list().length > 0 || scripts.list().length > 0;
+	const target = installTarget(pi, {
+		busy,
+		toolAllowed,
+		workers: () => [...tracker.running(), ...completionNotifier.peekPending()]
+			.filter(run => !run.delivery && !run.collected).map(run => run.id),
+		persona: () => controller.activePersona?.name,
+	});
 	const identity = installIdentity(pi, {
 		capabilities: () => controller.capabilities,
 		reservedNames: () => [...personas.flatMap((p) => [p.name, p.label]), ...agents.map((a) => a.name)],
@@ -2226,6 +2240,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	}
 
 	const hookHost: HookHost = {
+		target,
 		...(options.shutdownDrainMs !== undefined ? { shutdownDrainMs: options.shutdownDrainMs } : {}),
 		companionActivities,
 		memoryOwner,
@@ -2322,7 +2337,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		scope: () => exocom.plane ? exocom.scope?.scopeCode : undefined,
 		...(options.handoffTerminal ? { terminal: options.handoffTerminal } : {}),
 		...(options.handoffCopy ? { copy: options.handoffCopy } : {}),
-		busy: () => hasPendingSessionWork() || timerScheduler.size > 0 || monitors.list().length > 0 || scripts.list().length > 0,
+		busy,
 		canUseWorkspace: ctx => ctx.isProjectTrusted() && toolAllowed("read") && toolAllowed("bash"),
 	});
 	installHooks(pi, hookHost, exocom);

@@ -728,6 +728,45 @@ standalone operation with no hard runtime dependency on Persona. No collection c
 starts services or wakes a model. Flow's desired port and idle grace apply to the next shared-service
 startup, never to a daemon other sessions are already using. Skill Optimizer is outside this contract.
 
+### Target mode and settlement
+
+[`/target`](REFERENCE.md#target-mode) is a supervisor module, not a second agent loop.
+The supervisor owns the pending-work snapshot: a child report can already be archived while
+Pi's message queue is empty. A generic post-turn scheduler would ask for work ahead of that report.
+`extension/target.ts` does not claim another plugin's `/goal`. Only the exact, single-use
+`sendUserMessage` submission rejoins mandatory orchestration. Pi 1.12 exposes no acknowledgement
+of preflight to the submitting extension: idle is not a rejection. Status is a read; wait for
+`before_agent_start` or explicit intervention. Never retry a submission on a timer.
+
+The public answer carries no control protocol. The optional supervisor signal `target_continue`
+is model-only. Ordinary loadouts hide its declaration; a spent or revoked signal is also removed
+from a reused request projection. No active tool list edits. Its isolated, successful result
+terminates the batch and supplies the runnable tail. At `agent_before_settle`, require that same
+result, current grants and ownership, fresh evidence, budget and no competing work. Do not write
+a checkpoint, run a shell, consult a judge or schedule a wake. Count an extra at `agent_start`;
+a veto consumes none. A later interruption can revoke a proposal. Steering arrives before Pi
+queues the input: let the new input run without pursuit, not as a charged continuation. Only
+non-aborted `agent_settled` confirms a final answer or check.
+
+Pi 1.12.0 can issue a native request on the terminating tool result before a follow-up queued
+by a later boundary handler. This also happens without Persona. Steering is drained first;
+follow-ups are not. Target removes guidance and the signal and counts no extra. Do not abort
+the queued user input, change its priority or rewrite the transcript to suppress native work.
+
+`core/target.ts` distinguishes an answer from a passed command. Match direct native Bash structured
+exit, final result ID and error flag. Only native file reads/searches can coexist with that
+observation. Neither supervisor prose nor a worker result can verify the command. A new round
+discards old exits. Deduplicate up to 256 successful call/result fingerprints per pursuit, never
+the raw contents. This measures novelty, not the value of the work.
+
+A waiting target tracks live or queued supervisor reports, not private Mind or flow-internal
+work. Match IDs in the actual delivery callback and consume that in-memory envelope once at
+`before_agent_start`; never infer a delivery from display metadata. Other custom turns get no
+guidance. Explicit collection elsewhere can exhaust the promised wakes; pause then. Other live
+work can block admission without delaying a terminal answer. The current objective is projected
+per request, including after native compaction. No restored authority, custom compactor or
+Mind/Flow dependency.
+
 ### Supervisor continuity and the idle-compaction gate
 
 Native manual and automatic compaction, including preparation and summary generation, remain Pi-owned.

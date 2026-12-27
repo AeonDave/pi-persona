@@ -83,6 +83,19 @@ Git source first, for example `pi remove git:github.com/AeonDave/pi-persona` for
 | **Pick up tomorrow** | [Resume a saved worker](docs/REFERENCE.md#continuing-a-worker-conversation) or [compare a recent export](docs/REFERENCE.md#check-a-historical-export) with today's checkout. [Report retention](docs/REFERENCE.md#data-retention-and-cleanup). |
 | **Coordinate work** | Chain dependent steps in a [flow](docs/REFERENCE.md#flows), watch [background jobs](docs/MONITORS.md), or share tasks across sessions with [Exocom](docs/COLLABORATION.md). |
 
+## Target mode
+
+Give the supervisor an explicit objective in the current session (experimental, TUI or RPC):
+
+```text
+/target --check "npm test" Fix the failing CSV parser without changing the public API.
+```
+
+Persona records the exit of the exact command if the supervisor runs it. It won't execute
+the command or retry a failure on its own. By default the supervisor can request **one extra
+reassessment** after new evidence. Use `--extra 0` for observation only. No required answer
+suffix and no restart after reload. See [limits, status and controls](docs/REFERENCE.md#target-mode).
+
 ## Handoff
 
 Use `/compact` to stay on the same task, `/new` to start empty, or
@@ -151,6 +164,7 @@ The recordings use the real Pi interface and scripted model replies.
 | **F9** or `/agents` | Open the live view. Select a worker and press **Enter** to read its chat, then `/` to search. In the live list, press `s` to steer or `x` to stop the selected worker. |
 | Click a card or **Ctrl+O** | Expand prompts, results and diagnostics. Ctrl+O is Pi’s default expand binding. |
 | `/peek` | Show a compact progress summary. |
+| [`/target`](#target-mode) | Start a bounded objective or inspect, pause, resume or clear it. |
 | [`/handoff [goal]`](#handoff) | Review a focused brief for a fresh session here or in a separate window. |
 | `/persona-settings` or `/doctor` | Change preferences and model assignments, or diagnose configuration. |
 

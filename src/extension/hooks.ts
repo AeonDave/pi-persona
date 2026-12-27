@@ -52,6 +52,7 @@ import { DEFERRED_INPUT_CUSTOM_TYPE, programWakeIds } from "../ui/session-cards.
 import type { FailureKind } from "../orchestration/types.ts";
 import type { ExocomInstall } from "../exocom/install.ts";
 import type { SessionIdentity } from "./identity.ts";
+import type { installTarget } from "./target.ts";
 import { pendingHandoff } from "./handoff-window.ts";
 import { handoffSelection } from "./handoff.ts";
 import type { SessionResults } from "./results.ts";
@@ -62,6 +63,7 @@ import type { ResultReceipt } from "../results/retrieval.ts";
 export const SHUTDOWN_DRAIN_MS = 12_000;
 
 export interface HookHost {
+	readonly target: ReturnType<typeof installTarget>;
 	readonly companionActivities: ActivityIngress;
 	readonly memoryOwner: MemoryOwnerControl;
 	readonly identity: SessionIdentity;
@@ -943,7 +945,8 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 
 	pi.on("input", async (event, ctx) => {
 		h.lastCtx = ctx;
-		if (event.source === "extension") return undefined;
+		const fromTarget = h.target.input(event, ctx);
+		if (event.source === "extension" && !fromTarget) return undefined;
 		h.pollGuard?.reset(); // a real operator message earns a fresh look
 		const orch = h.controller.activePersona?.orchestration;
 		const task = event.text?.trim();

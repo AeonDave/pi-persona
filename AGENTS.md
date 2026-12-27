@@ -315,6 +315,12 @@ in the development checkout (`docs/EVALS.md`).
   One lease protects each transcript until the engine proves the writer quiescent. A successful
   worktree delegate retains the exact verified worktree and pinned base for follow-up; strategies
   keep their existing cleanup. Never substitute a missing worktree with the supervisor's cwd.
+- `/target` is opt-in and supervisor-only. Keep the continuation decision in `core/target.ts` and
+  the Pi boundary in `extension/target.ts`. Preserve the operator input path, all current grants,
+  and priority for pending worker reports, asks and other wakes. Only a solitary model-only
+  `target_continue` with fresh evidence can request an extra. Never parse answer text, run a shell
+  from the boundary, auto-resume after reload or treat a check as proof of the objective. Confirm
+  outcomes at settlement. See [Target mode](docs/ARCHITECTURE.md#target-mode-and-settlement).
 - `/handoff [goal]` is an explicit terminal command, separate from compaction and Mind.
   Use Pi's edited projection and source-session usage accounting. With no goal, preserve decisions,
   evidence and unfinished work across phases, not just the latest task. Review uses Pi's editor;

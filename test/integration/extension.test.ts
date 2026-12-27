@@ -655,7 +655,7 @@ test("piPersona registers the delegate tool, f8/f9 shortcuts and supervisor comm
 	for (const name of ["read", "codemode"]) {
 		assert.ok(m.toolRenderers.some(resolve => resolve(name, () => native)?.renderResult !== native.renderResult), `${name} attaches the terminal preview renderer`);
 	}
-	assert.deepEqual(m.commandNames().sort(), ["agents", "doctor", "exocom", "handoff", "models", "orchestrate", "peek", "persona", "persona-settings"]);
+	assert.deepEqual(m.commandNames().sort(), ["agents", "doctor", "exocom", "handoff", "models", "orchestrate", "peek", "persona", "persona-settings", "target"]);
 	assert.equal(m.shortcutCount(), 2); // f8 (cycle persona) + f9 (agent overlay)
 });
 
@@ -5516,6 +5516,30 @@ test("mandatory orchestration keeps the existing success hand-off wording for an
 	assert.match(prompt, /produced the result below\. Present and build on it as your answer — do not re-run it/);
 	assert.doesNotMatch(prompt, /FAILED or remained unresolved/);
 	assert.match(prompt, /stubbed/);
+});
+
+test("only /target's operator submission enters mandatory orchestration, not other extension follow-ups", async () => {
+	const cwd = tempDir("pi-persona-target-mandatory-");
+	const folder = path.join(cwd, ".pi", "agents");
+	fs.mkdirSync(folder, { recursive: true });
+	fs.writeFileSync(path.join(folder, "target-mandatory.md"),
+		"---\nname: target-mandatory\npersona: true\norchestration:\n  mode: strategy\n  strategy: pipeline\n  roster: repair\n---\nMandatory target fixture.");
+	const m = makeMockPi();
+	const { ctx } = makeCtx(cwd, { hasUI: true });
+	let prompt: unknown;
+	piPersona({ ...m.pi, getCommands: () => [], sendUserMessage: text => { prompt = text; } }, { engineFactories: captureEngineDeps().factories });
+	await m.fire("session_start", undefined, ctx);
+	try {
+		await m.cmd("persona", "target-mandatory", ctx);
+		await m.cmd("target", "Check my change", ctx);
+		assert.equal(prompt, "Check my change");
+		const input = { type: "input", source: "extension", text: prompt };
+		await m.fire("input", input, ctx);
+		assert.match(orchestrationHandoff(m), /stubbed/);
+		const count = m.sentMessages().length;
+		await m.fire("input", input, ctx);
+		assert.equal(m.sentMessages().length, count, "the exception must be single-use");
+	} finally { await m.fire("session_shutdown", { reason: "quit" }, ctx); }
 });
 
 test("critic-loop exhaustion stays failed across the mandatory-orchestration boundary", async () => {

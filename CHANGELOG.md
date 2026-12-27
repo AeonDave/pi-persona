@@ -6,6 +6,10 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- Add experimental [`/target`](docs/REFERENCE.md#target-mode) in TUI and RPC. Observe an exact
+  Bash check and let the supervisor request a bounded reassessment with `target_continue`.
+  No answer suffix, retry on a failed check alone, extra judge or automatic restart.
+
 - When an error brings Pi down, scripts, monitors and workers in their own process end with it. If Pi is
   killed outright, a command that was running can still finish on its own. A worker in its own process on
   Linux and macOS stops its command in that case too.
