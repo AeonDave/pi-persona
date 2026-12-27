@@ -48,6 +48,139 @@ command see [operator handoff](#operator-handoff), not the earlier
 [codemode](#codemode-when-does-a-script-pay-for-itself) and its
 [follow-up](#does-dev-switch-back-after-repeated-scripts).
 
+## Tool feedback: recovering a partial edit
+
+**2026-12-27 · Windows · Node 26.3.0 · Pi 1.12.0.** We borrowed [Oppi's method](https://github.com/huggingface/oppi):
+look at actual calls, isolate lost evidence and test the smallest change. The comparison is against
+pi-persona `3b494d1b`, **not** stock Pi, Oppi or the operator's uncommitted changes. We didn't
+replace Pi's prompt, shell, process handling or tools.
+
+### What the local logs showed
+
+[The census](../scripts/tool-census.ts) streamed the direct JSONL files in five explicitly selected
+Pi development project directories. 32 files, two invalid records, 9,036 outer results (213 errors)
+and 17,577 nested calls recorded by codemode. This is stored history before 2026-12-27 UTC, not
+just the current branches, one Pi version or one model. No prompts, paths or raw session content
+were exported to the live benchmark. Counts are transcript-order proxies, not inferred intent.
+An outer error is not necessarily a model mistake (a failing test or a stale steering target, for example).
+
+| Tool | Outer results / errors | Nested calls / errors |
+|---|---:|---:|
+| codemode | 4,968 / 78 | — |
+| read | 441 / 5 | 7,555 / 28 |
+| edit / write | 575 / 15 | 2,402 / 24 |
+| bash / powershell | 1,462 / 83 | 5,916 / 699 (+1 cancelled) |
+| delegate / council / flow | 453 / 7 | 19 / 0 |
+| intercom | 306 / 19 | 133 / 0 |
+| script / monitor / timer | 167 / 0 | 38 / 0 |
+| code_outline / show_image | 3 / 1 | 10 / 0 |
+| models / agent_name / exocom_list | 50 / 0 | 7 / 0 |
+| memory / backlog / todo / skill_search | 569 / 5 | 680 / 4 |
+
+- **Recover evidence.** 14 successful codemode scripts mixed successful and failed file mutations.
+  This does not mean all 14 hid the failure. A real SDK regression reproduces the silent case:
+  `Promise.allSettled` can leave only “batch processed”. Now the model gets the affected
+  edit/write positions, never the discarded body. No extra tokens for a clean batch.
+- **Remove repetition.** Of 657 delegation checkpoints (615,725 UTF-16 code units), 324 repeated
+  the action and optional catalog with no observed successful hand-off or compaction between them.
+  Projecting just the 317 matching full two-line forms removes 198,030 characters and the new
+  mutation receipts add 1,834. Net **−196,196 characters**, about **0.53%** of all 36,923,340
+  outer text characters. This estimates text, not API tokens, cache savings or money. The scan
+  cannot replay every persona change, branch switch, extension override or checkpoint reset.
+- **Don't add a tool.** Only 7/407 paired successful direct edits had a same-path read in the
+  next assistant step. That's not evidence for paying for every diff. Pi's codemode already
+  keeps both ends of large output; the 697 codemode results over 12,000 characters are not proof
+  that the middle is disposable. Keep native search, timeouts, argument checks, streamed output,
+  process logs, permission checks and report paging. No shell warning for expected negative probes.
+
+### Live recovery with real files
+
+[Runner](../scripts/lib/feedback-recovery.ts) · [Final trial records](../scripts/lib/feedback-study.json) ·
+[Offline accounting checks](../test/unit/feedback-eval.test.ts)
+
+Each arm starts a fresh SDK session with the bundled Dev profile and identical grants. A local
+scripted first turn runs three real native edits in QuickJS, discarding the settlements. One
+file has a different starting value. The runner checks the actual nested outcomes and the receipt
+in the next provider request. OpenAI then has to locate the missed file and finish the migration.
+Only direct reads/edits of the three named fixtures are allowed after setup. Acceptance requires
+inspection reaching a dispatch before the repair, exactly one edit, a final reread, exact contents
+of all files, no extra files or blocked calls and the right filename. Failure positions: 2, 1, 3, 1.
+Four matched pairs per model, alternating arm order. No human corrections.
+
+| OpenAI low | Accepted | Reads | Model requests | Seconds / accepted | Catalog USD / accepted |
+|---|---:|---:|---:|---:|---:|
+| gpt-6.1-terra before | 4/4 | 16 | 24 | 14.623 | 0.0123434 |
+| gpt-6.1-terra after | 4/4 | 8 | 16 | 9.062 | 0.0087414 |
+| gpt-6-luna before | 4/4 | 17 | 25 | 10.875 | 0.00150683 |
+| gpt-6-luna after | 4/4 | 16 | 24 | 7.246 | 0.00153021 |
+
+On Terra every pair took fewer calls, less time and lower estimated spend. Times ranged
+12.99–16.42 s before, 8.00–10.67 s after. On Luna (6.23–15.33 → 6.80–7.69 s), three pairs
+were faster but only one was cheaper. Total catalog USD rose 1.6% on Luna. Provider cache reads
+varied even with retention requested off (Terra 13,952 → 6,912; Luna 6,912 → 2,304). Trial time
+includes fixture creation, session setup, tools, grading and shutdown. Complete runs took 94.750
+and 72.490 s including shared workspace overhead. Limit: eight model dispatches per arm, 1,024
+output tokens each, 90 s inference window, no retries. This is **one recovery pattern** with a
+forced initial fault, not the frequency of such faults or a general coding speedup.
+
+### Receipt-only control and accounting
+
+[Replay](../scripts/lib/feedback-eval.ts) sends only synthetic task and receipt text in a single
+user message. No tools, no real sessions. Four variants each of hidden failure, reported failure,
+explicit success and worker selection from two successive checkpoints (two worker questions repeated).
+Order alternates. The old checkpoint is reproduced by forgetting hints before every observation.
+A grounded `UNKNOWN` on a hidden baseline is correct caution but **not a resolved file**.
+Even a lucky filename guess without evidence fails. Exact matches only; 256 output tokens,
+60 seconds per request, low effort, no retries.
+
+| Completed replay | Grounded / 16 | Resolved / 16 | Unknown / wrong | Seconds, all trials | Catalog USD |
+|---|---:|---:|---:|---:|---:|
+| Terra | 16 → 16 | 12 → 16 | 4 / 0 → 0 / 0 | 30.193 → 31.922 | 0.002760 → 0.002788 |
+| Luna | 11 → 12 | 7 → 12 | 5 / 4 → 1 / 3 | 11.838 → 30.635 | 0.000276 → 0.0004173 |
+
+Both models located all four hidden failures with the receipt. Neither lost a previously
+resolved pair. Luna still missed three checkpoint questions and abstained on one unchanged
+clean control (exit 2); Terra exited 0. The repeated-checkpoint prompt fell from 311 to 245
+input tokens, but each failed batch cost 34 more. The replay's mix produced **2,320 → 2,328**
+input tokens per model; Luna also spent more output tokens. Don't assume a shorter reminder
+makes an entire task cheaper.
+
+Other attempts, kept separate rather than silently dropped:
+
+- Two-variant pilot before adding explicit one-based numbering and totals: Terra 6/8 → 7/8
+  (one wrong hidden answer); Luna 3/8 → 6/8. Both exited 2. A preliminary real-file run,
+  before requiring dispatch between inspection and repair, accepted all eight pairs across
+  the two models (Terra reads 16 → 8, Luna 17 → 14).
+- Two Terra runs stopped on execution/usage errors (exit 1): receipt replay after 14 calls
+  (61.051 s, $0.002103 known), recovery after 14 calls (66.458 s, $0.0250748 known).
+  Fresh complete runs are above. Across **all** screens and pilots: 298 model dispatches,
+  609.639 seconds of summed run durations, $0.22867146 known catalog subtotal. Two requests
+  lack usable accounting; total spend is unknown. This excludes development, review and manual
+  setup, and is not a bill. Trials in each run are sequential; timings across runs are not
+  the operator's elapsed development time.
+
+### Reproduce
+
+From the checkout after `npm ci`. The census reads only immediate JSONL files, prints fixed
+aggregate bins, and does not discover a profile. Pass folders, not files. Use pre-change logs
+for the counterfactual. Raw logs may be sensitive; keep them local.
+
+```sh
+node --import tsx scripts/tool-census.ts --before 2026-12-27 -- /absolute/session-dir /another/dir
+npm run evals -- --feedback
+# Use a fresh directory under this checkout so both extensions resolve the same Pi dependencies.
+base=$(mktemp -d ./node_modules/.feedback-base-XXXXXX)
+git archive 3b494d1b src agents personas presets teams.yaml package.json contracts | tar -x -C "$base"
+npm run evals -- --feedback-recovery "$base"
+```
+
+The recovery runner **executes the baseline extension**. Use only a trusted checkout. Both evals
+default to scripted responses (wiring only). Append `--model openai/gpt-6.1-terra` or
+`--model openai/gpt-6-luna` to an eval command for billable inference. If needed, append
+`--auth-file /absolute/path/to/auth.json`; Pi may refresh this file. No automatic provider
+fallback. Exit 1 means incomplete / invalid; exit 2 means a candidate replay miss or a rejected
+repair in either arm. Offline checks don't establish live performance.
+
 ## Post-release comparisons
 
 **What changed after 2.0.0?** These studies use recorded model calls, not elapsed times from

@@ -1756,6 +1756,9 @@ a persona directive lives at the TOP of the prompt and its pull decays as recent
     (`Trigger` / `Scope` / `Action` and a `Model candidates` line for the session provider) to
     that command's result. The action names up to four eligible targets in order of first mention
     in the persona, then configured verifiers, explicit council members and finally registry order.
+    Within one streak, a repeat with identical rendered roster and model hints keeps the
+    trigger, scope, action and local-work exception but omits both lists. A change to either
+    refreshes both. Compaction and tree navigation forget the hints without resetting backoff.
     It mirrors the checkpoint into a durable, expandable
     `pi-persona-nudge` custom entry for the operator. The entry is TUI-only (no duplicate model
     context or turn) and guarantees visibility even when a built-in/custom tool renderer suppresses
@@ -1769,6 +1772,9 @@ a persona directive lives at the TOP of the prompt and its pull decays as recent
     ordinary accounting. The bounded map stores only IDs and names (512 observations;
     overflow disables the exemption until reset). It clears on turn or agent end and
     session teardown. No script parsing or changes to surrender/error delivery.
+    Independent of nudges, `core/codemode-feedback.ts` projects failed/cancelled edit and write
+    ordinals from a successful native runner's final call snapshot onto its outer receipt.
+    No tool arguments, errors or paths are relayed; inner results and script status stay intact.
     Companion maintenance and standalone scripts do not qualify as delegation.
     A successful hand-off resets the streak; a failed one keeps it and returns the
     same visible re-dispatch checkpoint.

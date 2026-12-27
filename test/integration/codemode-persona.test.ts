@@ -358,6 +358,50 @@ test("Exocom keeps a session out of the peer pool when its host tool selection e
 	}
 });
 
+test("native codemode: a fulfilled script cannot hide a rejected edit; clean and failed scripts keep Pi's receipts", { timeout: 90_000 }, async () => {
+	const root = await mkdtemp(join(tmpdir(), "pi-persona-codemode-edit-"));
+	const { cwd, agentDir } = await scaffold(root);
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
+	let h: Harness | undefined;
+	try {
+		await writeFile(join(cwd, ".pi", "agents", "native-probe.md"), "---\nname: native-probe\npersona: true\n---\nCheck the edits.\n");
+		await writeFile(join(cwd, "first.txt"), "old");
+		await writeFile(join(cwd, "second.txt"), "different");
+		h = await harness({ persona: "native-probe", tools: ["edit", "codemode"], cwd, agentDir, builtinCodemode: true });
+		const edit = (file: string, before: string) => `tools.edit({path:"${file}.txt",edits:[{oldText:"${before}",newText:"new"}]})`;
+		const first = edit("first", "old"), stale = edit("second", "PRIVATE_STALE_NEEDLE");
+		const scripts = [
+			`await Promise.allSettled([${first}, ${stale}]); return "batch processed";`,
+			`return await ${edit("second", "different")};`,
+			`return await ${stale};`,
+		];
+		const received: string[] = [];
+		h.setResponses([...scripts.map((code, index) => (context: { messages: readonly Contentish[] }) => {
+			if (index) received.push(lastToolResultText(context.messages));
+			return fauxAssistantMessage(fauxToolCall("codemode", { code }, { id: `batch-${index}` }), { stopReason: "toolUse" });
+		}), (context) => {
+			received.push(lastToolResultText(context.messages));
+			return fauxAssistantMessage("done");
+		}]);
+		await h.session.prompt("Apply the batch and check the receipts.");
+		assert.deepEqual(h.results.filter(r => r.toolName === "edit").map(r => r.isError).sort(), [false, false, true, true]);
+		assert.deepEqual(h.results.filter(r => r.toolName === "codemode").map(r => r.isError), [false, false, true]);
+		assert.match(received[0]!, /batch processed/);
+		assert.match(received[0]!, /edit\/write.*#2 edit error/);
+		assert.doesNotMatch(received[0]!, /PRIVATE_STALE_NEEDLE|second\.txt/);
+		assert.match(received[1]!, /Successfully replaced/);
+		assert.match(received[2]!, /Script error:/);
+		for (const text of received.slice(1)) assert.doesNotMatch(text, /\[pi-persona\] edit\/write/);
+		assert.deepEqual(h.nudges, [], "a status receipt is not a delegation reminder");
+	} finally {
+		await h?.dispose();
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
 test("native codemode harness joins extension shutdown before deleting its temporary profile", async () => {
 	const root = await mkdtemp(join(tmpdir(), "pi-persona-codemode-shutdown-"));
 	const { cwd, agentDir } = await scaffold(root);

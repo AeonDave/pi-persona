@@ -6,6 +6,10 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- A successful codemode script now reports failed or cancelled edit/write positions even
+  when it discards the results. Clean batches and nested tool values stay unchanged.
+- Repeated delegation reminders no longer reprint unchanged worker and model lists.
+
 - When an error brings Pi down, scripts, monitors and workers in their own process end with it. If Pi is
   killed outright, a command that was running can still finish on its own. A worker in its own process on
   Linux and macOS stops its command in that case too.

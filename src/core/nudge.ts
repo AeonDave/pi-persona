@@ -134,22 +134,24 @@ function renderVisibleCheckpoint(title: string, lines: readonly string[]): strin
  * not all burn is delegable: work bound to one interactive session a sub-agent can't inherit
  * (a live shell, a specific tunnel) stays with you — then the fix is to keep it lean, not to hand off.
  */
-function renderNudge(reason: "dump" | "sweep", run: number, burn: number, size: number, hints: NudgeHints = {}): string {
+function renderNudge(reason: "dump" | "sweep", run: number, burn: number, size: number, hints: NudgeHints, repeat: boolean): string {
 	const signal =
 		reason === "dump"
 			? [`Trigger: one direct tool result · ~${toK(size)}k estimated output tokens.`, `Scope: ~${toK(burn)}k in the current direct-work streak.`]
 			: [`Trigger: ${run} substantive direct tool calls · ~${toK(burn)}k estimated output tokens.`, "Scope: since the last successful hand-off."];
-	// With a roster the action says TO WHOM (and to size the leg's model); without one it stays generic.
-	const action = hints.roster
-		? `Action: hand remaining independent breadth to a leg — ${hints.roster} — choose a known compatible model from your provider or inherit yours, then supervise.`
-		: "Action: delegate independent work; repair weak hand-offs, then re-dispatch.";
+	let action = "Action: delegate independent work; repair weak hand-offs, then re-dispatch.";
+	if (repeat) action = REPEATED_ACTION;
+	else if (hints.roster) action = `Action: hand remaining independent breadth to a leg — ${hints.roster} — choose a known compatible model from your provider or inherit yours, then supervise.`;
 	return renderVisibleCheckpoint("delegation checkpoint", [
 		...signal,
 		action,
-		...(hints.models ? [`Model candidates (your provider; account support may vary): ${hints.models}`] : []),
+		...(!repeat && hints.models ? [`Model candidates (your provider; account support may vary): ${hints.models}`] : []),
 		"Keep local: quick checks or coupled/session-bound work; keep it lean and grep-first.",
 	]);
 }
+
+/** Stable copy shared with the checkout-only historical size projection. */
+export const REPEATED_ACTION = "Action: delegate independent work using the current roster and provider, then supervise.";
 
 /** Longest roster / model list carried on a checkpoint line — one bounded line, never a paragraph. */
 const HINT_CLIP = 320;
@@ -258,14 +260,21 @@ export class DelegationNudge {
 	private failedHandoffRepeats = 0;
 	private readonly t: NudgeThresholds;
 	private readonly opts: NudgeOptions;
+	private previousHints: NudgeHints | undefined;
 
 	constructor(thresholds: NudgeThresholds = DEFAULT_NUDGE_THRESHOLDS, opts: NudgeOptions = {}) {
 		this.t = thresholds;
 		this.opts = opts;
 	}
 
+	/** The earlier checkpoint may no longer be in context. Keep the streak and backoff. */
+	forgetHints(): void {
+		this.previousHints = undefined;
+	}
+
 	/** Clear the run — call on a new session or persona switch. */
 	reset(): void {
+		this.forgetHints();
 		this.run = 0;
 		this.burn = 0;
 		this.lastNudgeRun = 0;
@@ -328,10 +337,11 @@ export class DelegationNudge {
 		if (!single && !sweep) return undefined;
 		this.lastNudgeRun = this.run;
 		this.nudges += 1;
-		return renderNudge(sweep ? "sweep" : "dump", this.run, this.burn, size, {
-			roster: hint(this.opts.roster),
-			models: hint(this.opts.models),
-		});
+		const hints = { roster: hint(this.opts.roster), models: hint(this.opts.models) };
+		const repeat = Boolean(hints.roster || hints.models) && this.previousHints?.roster === hints.roster
+			&& this.previousHints?.models === hints.models;
+		this.previousHints = hints;
+		return renderNudge(sweep ? "sweep" : "dump", this.run, this.burn, size, hints, repeat);
 	}
 }
 

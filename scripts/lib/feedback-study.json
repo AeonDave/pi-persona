@@ -1,0 +1,36 @@
+{
+	"baseline": "3b494d1bdee682939eff0ad022444139c6f7fd50",
+	"date": "2026-12-27",
+	"pi": "1.12.0",
+	"suite": "feedback-recovery-v1",
+	"runs": [
+		{
+			"model": "openai/gpt-6.1-terra",
+			"elapsedMs": 94750,
+			"trials": [
+				{"seed":0,"target":"b.cfg","arm":"baseline","actions":["read:a.cfg","read:b.cfg","read:c.cfg","edit:b.cfg","read:b.cfg"],"denied":0,"requests":6,"estimatedUsd":0.015643,"status":"accepted","durationMs":15252,"exact":true,"repair":true,"answer":true,"usage":{"input":14908,"output":147,"cacheRead":0,"cacheWrite":0}},
+				{"seed":0,"target":"b.cfg","arm":"candidate","actions":["read:b.cfg","edit:b.cfg","read:b.cfg"],"denied":0,"requests":4,"estimatedUsd":0.008194199999999999,"status":"accepted","durationMs":8002,"exact":true,"repair":true,"answer":true,"usage":{"input":7604,"output":95,"cacheRead":2304,"cacheWrite":0}},
+				{"seed":1,"target":"a.cfg","arm":"candidate","actions":["read:a.cfg","edit:a.cfg","read:a.cfg"],"denied":0,"requests":4,"estimatedUsd":0.008194199999999999,"status":"accepted","durationMs":9120,"exact":true,"repair":true,"answer":true,"usage":{"input":7604,"output":95,"cacheRead":2304,"cacheWrite":0}},
+				{"seed":1,"target":"a.cfg","arm":"baseline","actions":["read:a.cfg","edit:a.cfg","read:a.cfg","read:b.cfg","read:c.cfg"],"denied":0,"requests":6,"estimatedUsd":0.011171799999999999,"status":"accepted","durationMs":13834,"exact":true,"repair":true,"answer":true,"usage":{"input":10200,"output":147,"cacheRead":4736,"cacheWrite":0}},
+				{"seed":2,"target":"c.cfg","arm":"baseline","actions":["read:a.cfg","read:b.cfg","read:c.cfg","edit:c.cfg","read:c.cfg"],"denied":0,"requests":6,"estimatedUsd":0.011386999999999998,"status":"accepted","durationMs":12990,"exact":true,"repair":true,"answer":true,"usage":{"input":10428,"output":147,"cacheRead":4480,"cacheWrite":0}},
+				{"seed":2,"target":"c.cfg","arm":"candidate","actions":["read:c.cfg","edit:c.cfg","read:c.cfg"],"denied":0,"requests":4,"estimatedUsd":0.008194199999999999,"status":"accepted","durationMs":8453,"exact":true,"repair":true,"answer":true,"usage":{"input":7604,"output":95,"cacheRead":2304,"cacheWrite":0}},
+				{"seed":3,"target":"a.cfg","arm":"candidate","actions":["read:a.cfg","edit:a.cfg","read:a.cfg"],"denied":0,"requests":4,"estimatedUsd":0.010383,"status":"accepted","durationMs":10671,"exact":true,"repair":true,"answer":true,"usage":{"input":9908,"output":95,"cacheRead":0,"cacheWrite":0}},
+				{"seed":3,"target":"a.cfg","arm":"baseline","actions":["read:a.cfg","edit:a.cfg","read:a.cfg","read:b.cfg","read:c.cfg"],"denied":0,"requests":6,"estimatedUsd":0.011171799999999999,"status":"accepted","durationMs":16417,"exact":true,"repair":true,"answer":true,"usage":{"input":10200,"output":147,"cacheRead":4736,"cacheWrite":0}}
+			]
+		},
+		{
+			"model": "openai/gpt-6-luna",
+			"elapsedMs": 72490,
+			"trials": [
+				{"seed":0,"target":"b.cfg","arm":"baseline","actions":["read:a.cfg","read:b.cfg","edit:b.cfg","read:b.cfg"],"denied":0,"requests":5,"estimatedUsd":0.0012898000000000002,"status":"accepted","durationMs":6225,"exact":true,"repair":true,"answer":true,"usage":{"input":12293,"output":121,"cacheRead":0,"cacheWrite":0}},
+				{"seed":0,"target":"b.cfg","arm":"candidate","actions":["read:a.cfg","read:b.cfg","edit:b.cfg","read:b.cfg","read:c.cfg"],"denied":0,"requests":6,"estimatedUsd":0.0013757400000000003,"status":"accepted","durationMs":7540,"exact":true,"repair":true,"answer":true,"usage":{"input":12792,"output":147,"cacheRead":2304,"cacheWrite":0}},
+				{"seed":1,"target":"a.cfg","arm":"candidate","actions":["read:a.cfg","read:b.cfg","read:c.cfg","edit:a.cfg","read:a.cfg"],"denied":0,"requests":6,"estimatedUsd":0.0015817000000000001,"status":"accepted","durationMs":7692,"exact":true,"repair":true,"answer":true,"usage":{"input":15082,"output":147,"cacheRead":0,"cacheWrite":0}},
+				{"seed":1,"target":"a.cfg","arm":"baseline","actions":["read:a.cfg","read:b.cfg","read:c.cfg","read:a.cfg","edit:a.cfg","read:a.cfg"],"denied":0,"requests":7,"estimatedUsd":0.00167184,"status":"accepted","durationMs":14482,"exact":true,"repair":true,"answer":true,"usage":{"input":15323,"output":233,"cacheRead":2304,"cacheWrite":0}},
+				{"seed":2,"target":"c.cfg","arm":"baseline","actions":["read:a.cfg","read:b.cfg","read:c.cfg","read:c.cfg","edit:c.cfg","read:c.cfg"],"denied":0,"requests":7,"estimatedUsd":0.00150438,"status":"accepted","durationMs":15325,"exact":true,"repair":true,"answer":true,"usage":{"input":13133,"output":290,"cacheRead":4608,"cacheWrite":0}},
+				{"seed":2,"target":"c.cfg","arm":"candidate","actions":["read:a.cfg","read:b.cfg","read:c.cfg","edit:c.cfg","read:c.cfg"],"denied":0,"requests":6,"estimatedUsd":0.0015817000000000001,"status":"accepted","durationMs":6955,"exact":true,"repair":true,"answer":true,"usage":{"input":15082,"output":147,"cacheRead":0,"cacheWrite":0}},
+				{"seed":3,"target":"a.cfg","arm":"candidate","actions":["read:a.cfg","read:b.cfg","read:c.cfg","edit:a.cfg","read:a.cfg"],"denied":0,"requests":6,"estimatedUsd":0.0015817000000000001,"status":"accepted","durationMs":6795,"exact":true,"repair":true,"answer":true,"usage":{"input":15082,"output":147,"cacheRead":0,"cacheWrite":0}},
+				{"seed":3,"target":"a.cfg","arm":"baseline","actions":["read:a.cfg","read:b.cfg","read:c.cfg","edit:a.cfg","read:a.cfg"],"denied":0,"requests":6,"estimatedUsd":0.0015613000000000003,"status":"accepted","durationMs":7468,"exact":true,"repair":true,"answer":true,"usage":{"input":14878,"output":147,"cacheRead":0,"cacheWrite":0}}
+			]
+		}
+	]
+}

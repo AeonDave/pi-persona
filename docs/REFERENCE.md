@@ -454,8 +454,15 @@ available. [Measurements and limits](https://github.com/AeonDave/pi-persona/blob
 
 `Promise.allSettled()` preserves successful siblings when a call rejects; a fulfilled
 `bash` call still requires checking `exit_code`.
-Only printed/returned script output reaches the model. Nested results therefore do not contribute
-raw bytes or invisible reminders to pi-persona's context-burn nudges; an actual successful nested
+If the script succeeds but an `edit` or `write` fails or is cancelled, Persona adds a short
+status line to the outer result. For example, `#2 edit error` means the second edit/write
+started, counting from one and ignoring reads. It lists up to four issues plus an overflow
+count, not paths, arguments or error bodies. Check the affected files before retrying.
+This does not mark the script failed, roll back siblings, or change values returned inside the
+script. Failed scripts already include Pi's call summary. This receipt is independent of nudges.
+
+Apart from status metadata, only printed/returned script output reaches the model. Nested results
+do not contribute raw bytes or invisible reminders to pi-persona's context-burn nudges; a successful nested
 `delegate`/`council`/`flow` still resets the hand-off streak.
 Direct catalog lookups (`models`, `tool_search`, `skill_search`, `optimizer_tool_search`
 when installed) neither count as hands-on work nor reset it. A successful native codemode
