@@ -11,7 +11,7 @@ import { CASES, SUITE, compareOutcomes, score, scorerControls, summarize, task, 
 const ARMS = ["plain", "persona-direct"] as const;
 const PERSONA_PROMPT = "Prefer primary evidence. Check revisions before making a claim, and state when the provided evidence is insufficient.";
 const OFFLINE = { provider: "persona-eval-fixture", id: "local" };
-const USAGE = "node --import tsx scripts/persona-evals.ts [--recovery | [--review | --workflows | --challenges] [--model provider/id [--auth-file <absolute path>]]]";
+const USAGE = "node --import tsx scripts/persona-evals.ts [--recovery | [--review | --workflows | --challenges | --feedback | --feedback-recovery <trusted-checkout>] [--model provider/id [--auth-file <absolute path>]]]";
 
 type Arm = typeof ARMS[number];
 interface Trial extends Outcome {
@@ -183,13 +183,22 @@ export function exitCode(report: Awaited<ReturnType<typeof evaluate>>): number {
 if (import.meta.main) {
 	try {
 		const args = process.argv.slice(2);
-		if (args.length === 1 && args[0] === "--help") console.log(`${USAGE}\nDefault: local SDK smoke. --recovery: offline claim and citation changes from one checkpoint. --review: solo and paired review, with and without clause IDs. --workflows: matched project tasks with tools and bundled profiles. --challenges: linked files, stale evidence and skill conflicts. --model opts into billable provider inference.\nPi may refresh an explicit auth file in place.`);
+		if (args.length === 1 && args[0] === "--help") console.log(`${USAGE}\nDefault: local SDK smoke. --recovery: offline claim and citation changes from one checkpoint. --review: solo and paired review, with and without clause IDs. --workflows: matched project tasks with tools and bundled profiles. --challenges: linked files, stale evidence and skill conflicts. --feedback: paired synthetic tool receipts. --feedback-recovery: execute a trusted baseline extension and this checkout on matched file repairs. --model opts into billable provider inference.\nPi may refresh an explicit auth file in place.`);
 		else if (args.length === 1 && args[0] === "--recovery") {
 			const { recoveryEval } = await import("./lib/recovery-eval.ts");
 			console.log(JSON.stringify(await recoveryEval(), null, 2));
 		} else if (args[0] === "--workflows" || args[0] === "--challenges") {
 			const panel = args[0] === "--challenges" ? "challenges" : "workflows";
 			const report = await (await import("./lib/workflow-eval.ts")).workflowEval(parseModel(args.slice(1)), panel);
+			console.log(JSON.stringify(report, null, 2));
+			process.exitCode = report.exitCode;
+		} else if (args[0] === "--feedback-recovery") {
+			assert.ok(args[1] && !args[1].startsWith("-"), "Expected a trusted baseline checkout");
+			const report = await (await import("./lib/feedback-recovery.ts")).recoveryPairs(args[1], parseModel(args.slice(2)));
+			console.log(JSON.stringify(report, null, 2));
+			process.exitCode = report.exitCode;
+		} else if (args[0] === "--feedback") {
+			const report = await (await import("./lib/feedback-eval.ts")).feedbackEval(parseModel(args.slice(1)));
 			console.log(JSON.stringify(report, null, 2));
 			process.exitCode = report.exitCode;
 		} else if (args[0] === "--review") {

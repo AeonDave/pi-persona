@@ -75,3 +75,107 @@ test("distinct or partial semantic diagnostics are not discarded", () => {
 		assert.ok(output.includes(fenceUntrusted(text)));
 	}
 });
+
+const status = "process exited with exit code 1";
+const summary = "Build finished: 1 failed, 249 passed\n";
+const omission = "…[display truncated; use result with full=true for the retained capture]\n";
+const progress = Array.from({ length: 250 }, (_, i) => `checking build unit ${i}: artifact cached\n`);
+const streamRecord = (stdout: string, stderr = "") => record({ text: status, stdout, stderr });
+
+function streamOutput(stdout: string, stderr = "(no output)"): string {
+	return `watch-1 (build) — exit\n${fenceUntrusted(`${status}\nstdout:\n${stdout}\nstderr:\n${stderr}`)}`;
+}
+
+for (const [family, diagnostic, position] of [
+	["compiler", "src/main.c:27:13: fatal error: missing header.h", 0],
+	["TypeScript", String.raw`D:\work\src\main.ts(12,5): error TS2322: Type mismatch`, 30],
+	["pretty TypeScript", "src/main.ts:12:5 - error TS2322: Type mismatch", 35],
+	["Rust", "error[E0308]: mismatched types", 50],
+	["pytest", "E       AssertionError: unexpected result", 55],
+	["TAP", "not ok 7 - rejects an invalid input", 60],
+	["Go", "--- FAIL: TestBuild (0.01s)", 70],
+] as const) {
+	test(`preview retains the first ${family} failure with context and final summary`, () => {
+		const stdout = [...progress.slice(0, position), "before failure\n", `${diagnostic}\n`, "  immediate detail\n",
+			...progress.slice(position, 125), "error[E0001]: later failure outside the tail\n", ...progress.slice(125), summary].join("");
+		const saved = streamRecord(stdout, "separate stderr\n");
+		const preview = renderProcessLog(saved);
+		assert.ok(preview.includes(`> before failure\n> ${diagnostic}\n>   immediate detail`));
+		assert.ok(preview.includes(`> ${summary}> \n> stderr:\n> separate stderr`));
+		assert.ok(preview.includes(`> ${status}`));
+		assert.match(preview, /^watch-1 \(build\) — exit/);
+		assert.ok(preview.includes(`> ${omission}`));
+		assert.equal(count(preview, diagnostic), 1);
+		assert.ok(preview.length <= streamOutput(omission + stdout.slice(-4000), "separate stderr\n").length);
+		assert.equal(renderProcessLog(saved, true), streamOutput(stdout, "separate stderr\n"));
+	});
+}
+
+test("preview folds only profitable exact adjacent complete lines, with an explicit omission count", () => {
+	const line = "waiting for compiler worker";
+	const stdout = `${line}\n\n\n${`${line}\n`.repeat(220)}${line}!\n${line}\n${line}\n${line}`;
+	const stderr = `${line}\n${line}\n`;
+	const saved = streamRecord(stdout, stderr);
+	const preview = renderProcessLog(saved);
+	assert.equal(preview, streamOutput(omission + `${line}\n\n\n${line}\n…[219 identical lines omitted]\n${line}!\n${line}\n${line}\n${line}`, stderr));
+	assert.equal(renderProcessLog(saved, true), streamOutput(stdout, stderr));
+	assert.equal(saved.stdout, stdout);
+});
+
+test("short output and long source, JSON, or prose with inline error keywords keep their old previews", () => {
+	const short = "error[E0308]: short output\n" + "waiting for compiler worker\n".repeat(10);
+	assert.equal(renderProcessLog(streamRecord(short)), streamOutput(short));
+	for (const stdout of [
+		"[\n" + '  {"state":"waiting"},\n'.repeat(240) + '  {"state":"done"}\n]\n',
+		"export const entries = [\n" + "  makeEntry(),\n".repeat(300) + "];\n",
+		'const message = "src/main.ts:7:2: error TS2322: mismatch";\n' + progress.map((_, i) => `export const value${i} = ${i};\n`).join(""),
+		'{"headline":"not ok 1 - wrong", "data": [\n' + progress.slice(0, 100).map((_, i) => `  {"id":${i},"status":"FAILED tests/test_build.py::test_error"}${i < 99 ? "," : ""}\n`).join("") + "]}\n",
+		"Reporter says error[E0308]: mismatch, and reports --- FAIL: TestBuild (0.01s)\n" + progress.join(""),
+	]) {
+		assert.equal(renderProcessLog(streamRecord(stdout)), streamOutput(omission + stdout.slice(-4000)));
+	}
+});
+
+test("a possibly partial retained first line does not displace a complete diagnostic on stderr", () => {
+	const ambiguous = "error[E0001]: may start mid-line\n";
+	const diagnostic = "error[E0308]: real retained diagnostic\n";
+	const suffix = "\n" + progress.join("") + summary;
+	const stderr = ambiguous + diagnostic + "x".repeat(16_384 - ambiguous.length - diagnostic.length - suffix.length) + suffix;
+	const saved = { ...streamRecord("independent stdout\n", stderr), truncated: true };
+	const preview = renderProcessLog(saved);
+	assert.ok(preview.includes(`> ${diagnostic}`));
+	assert.ok(!preview.includes(`> ${ambiguous}`));
+	assert.ok(preview.includes(`> ${summary}`));
+	assert.match(preview, /older output was truncated/);
+	assert.ok(preview.includes("> stdout:\n> independent stdout\n> \n> stderr:"));
+	assert.ok(renderProcessLog(saved, true).includes(`> ${ambiguous}> ${diagnostic}`));
+});
+
+test("progress compacts only the preview; retained capture and process status stay intact", () => {
+	const raw = Array.from({ length: 400 }, (_, i) => `Calc line ${i + 1} of 400`).join("\r") + "\nfailed at link\n";
+	const saved = streamRecord(raw);
+	const preview = renderProcessLog(saved);
+	assert.match(preview, /398 progress frames omitted/);
+	assert.match(preview, /full=true/);
+	assert.ok(preview.includes(status) && preview.includes("failed at link"));
+	assert.equal(renderProcessLog(saved, true), streamOutput(raw.replaceAll("\r", "\n")));
+});
+
+test("a compact pass group never expands a dense stream past the fenced preview budget", () => {
+	const stdout = "\n".repeat(3800) + "test crate::tests::works ... ok\n".repeat(300) + "done";
+	const saved = streamRecord(stdout);
+	const preview = renderProcessLog(saved);
+	assert.ok(preview.length <= streamOutput(omission + stdout.slice(-4000)).length);
+	assert.ok(preview.includes("done"));
+	assert.equal(renderProcessLog(saved, true), streamOutput(stdout));
+});
+
+test("preview cuts do not split surrogate pairs", () => {
+	const plain = "prefix📦" + "x".repeat(3999);
+	assert.equal(renderProcessLog(streamRecord(plain)), streamOutput(omission + "x".repeat(3999)));
+	const diagnostic = "error[E0308]: " + "📦".repeat(2000);
+	const preview = renderProcessLog(streamRecord(diagnostic + "\n" + progress.join("") + summary));
+	assert.ok(preview.includes("error[E0308]: 📦"));
+	assert.ok(preview.includes(summary.trimEnd()));
+	assert.doesNotMatch(preview, /[\ud800-\udfff]/u);
+});

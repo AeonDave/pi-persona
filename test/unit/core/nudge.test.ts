@@ -316,6 +316,37 @@ test("a denied models tool is never named in the nudge action while the passive 
 	assert.equal(lineOf(note, "Model candidates"), `  Model candidates (your provider; account support may vary): ${catalog}`, "the data list remains passive context");
 });
 
+test("only identical follow-up checkpoints elide the roster and catalog; changes, hand-offs and context loss refresh them", () => {
+	let roster = "scout (reads)";
+	let models = "sample/small (you)";
+	const n = new DelegationNudge(undefined, { roster: () => roster, models: () => models });
+	const next = (steps: number) => {
+		for (let i = 1; i < steps; i++) assert.equal(n.observe("read", 2_000), undefined);
+		const note = n.observe("read", 2_000);
+		assert.ok(note);
+		return note;
+	};
+	const first = next(3);
+	assert.match(first, /scout \(reads\)/);
+	assert.match(first, /sample\/small/);
+	const repeat = next(6);
+	assert.match(repeat, /9 substantive direct tool calls/);
+	assert.match(repeat, /Action: delegate independent work/);
+	assert.match(repeat, /Keep local: quick checks/);
+	assert.doesNotMatch(repeat, /scout|sample\/small/);
+	roster = "reviewer (checks)";
+	assert.match(next(9), /reviewer \(checks\)/);
+	models = "sample/large";
+	assert.match(next(12), /sample\/large/);
+	n.forgetHints();
+	assert.match(next(15), /sample\/large/);
+	assert.equal(n.observe("delegate", 100), undefined);
+	assert.match(next(3), /reviewer \(checks\)/);
+	assert.doesNotMatch(next(6), /reviewer|sample\/large/);
+	n.reset();
+	assert.match(next(3), /sample\/large/);
+});
+
 test("the dump trigger names the roster too", () => {
 	const n = new DelegationNudge({ singleHeavyChars: 100, runLength: 99, minStepChars: 10, minSweepBurnChars: 0 }, { roster: () => "scout (reads)" });
 	assert.match(n.observe("bash", 120) ?? "", /^  Action: hand remaining independent breadth to a leg — scout \(reads\) — choose a known compatible model/m);

@@ -150,6 +150,14 @@ rendering and output caps remain Pi-owned.
 Explicit allowlists, exclusions, empty worker grants and persona permissions remain restrictive;
 custom tools with these names are not replaced.
 
+For a direct native `bash` or `powershell` result that Pi has already truncated **and**
+saved, Persona can shorten the displayed tail. Recognized monotone progress redraws and
+runs of at least ten passing Node (spec) or Cargo rows keep both ends and an omission count.
+Check the full-output path for individual successes. Errors, nonmatching lines, exit status
+and Pi's recovery notice stay in place. No file is opened by this projection. It skips nested
+calls, replacement tools and missing spill paths. It does not change interactive `!` commands,
+the shell backend, streaming, or codemode's programmatic shell response.
+
 A configured `defaultTools` list is treated as an explicit selection even when it contains only
 Pi's `+name` modifiers. To opt those tools in while keeping a modifier-based loadout, include them
 in the list yourself, for example `defaultTools: ["+codemode", "+grep", "+find", "+ls"]`;
@@ -452,10 +460,21 @@ before returning it to the model. A script that prints every result in full may 
 This is advice, not activation: Pi's `codemode` mode and tool grants still decide what is
 available. [Measurements and limits](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#codemode-when-does-a-script-pay-for-itself).
 
-`Promise.allSettled()` preserves successful siblings when a call rejects; a fulfilled
-`bash` call still requires checking `exit_code`.
-Only printed/returned script output reaches the model. Nested results therefore do not contribute
-raw bytes or invisible reminders to pi-persona's context-burn nudges; an actual successful nested
+`Promise.allSettled()` preserves successful siblings when a call rejects. For both
+`bash` and `powershell`, check the settlement **and** the fulfilled value's `exit_code`.
+Timeouts and blocked calls reject. A nonzero process exit can still fulfill the promise.
+PowerShell normally reports 0 or 1 for the last statement. If the **native program's**
+exact return code matters, end with `exit $LASTEXITCODE` immediately after it, before
+any logging or formatting. Do not use a previous native exit code to judge a cmdlet.
+If the script succeeds but an `edit` or `write` fails or is cancelled, Persona adds a short
+status line to the outer result. For example, `#2 edit error` means the second edit/write
+started, counting from one and ignoring reads. It lists up to four issues plus an overflow
+count, not paths, arguments or error bodies. Check the affected files before retrying.
+This does not mark the script failed, roll back siblings, or change values returned inside the
+script. Failed scripts already include Pi's call summary. This receipt is independent of nudges.
+
+Apart from status metadata, only printed/returned script output reaches the model. Nested results
+do not contribute raw bytes or invisible reminders to pi-persona's context-burn nudges; a successful nested
 `delegate`/`council`/`flow` still resets the hand-off streak.
 Direct catalog lookups (`models`, `tool_search`, `skill_search`, `optimizer_tool_search`
 when installed) neither count as hands-on work nor reset it. A successful native codemode
@@ -754,6 +773,12 @@ a live pending ask on the exact child handle, never inferred from its last activ
 `list` (for example, `scout#2`). The handle stays usable even if the worker has a long name
 or shares a call-sign with another worker. Siblings see the same handle in `contact_peer`.
 `reply` needs a pending ask ID; progress messages and settled questions cannot be answered.
+For new work on a saved conversation, use `delegate { resume, task }`, not `intercom`.
+Passing a worker `task` or `resume` to intercom rejects the call before it acts, even for
+an otherwise valid action. A failed steer can suggest continuation of a settled run if the
+latest saved turn is available. It never launches a new worker or collects the report.
+Use `cursor` for `results` listings and `offset` from the last page's next offset for
+a single `result` (live `to` or archived `ref`).
 An archived `result` uses its `ref`, shown in the call card. Its compact range is measured in
 zero-based UTF-16 offsets (start inclusive, end exclusive), not page numbers. See the
 [address table and failure guidance](COLLABORATION.md#supervising-a-leg).

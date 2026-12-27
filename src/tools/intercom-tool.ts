@@ -1,6 +1,6 @@
 /** `intercom` tool registration. */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
+import { Type, type Static } from "typebox";
 import { failureDetails } from "../extension/shared.ts";
 import { deliverPendingNotes, formatPendingNotes } from "../extension/completion-delivery.ts";
 import { Text } from "@earendil-works/pi-tui";
@@ -144,30 +144,16 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 	}
 	// ── intercom tool (supervisor side of the comm plane: read/answer children) ───
 	const IntercomToolParams = Type.Object({
-		action: Type.Union(
-			[
-				Type.Literal("peek"),
-				Type.Literal("result"),
-				Type.Literal("results"),
-				Type.Literal("conversations"),
-				Type.Literal("forget"),
-				Type.Literal("steer"),
-				Type.Literal("stop"),
-				Type.Literal("list"),
-				Type.Literal("message"),
-				Type.Literal("reply"),
-				Type.Literal("send"),
-			],
-		),
-		to: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_REF_CHARS, description: "result/steer/stop/peek/forget: exact run id (e.g. 'run-1'); a displayed alias is a label, not a route · stop: \"all\" cancels every running run · send: exact bus handle from `list`" })),
-		ref: Type.Optional(Type.String({ maxLength: 43, description: "result: a saved report's result:<UUID> reference, never a run id; not with to" })),
-		offset: Type.Optional(Type.Integer({ minimum: 0, description: "result: zero-based UTF-16 offset into the stored body (default 0); pages are half-open [start,end). Continue from nextOffset." })),
+		action: Type.Enum(["peek", "result", "results", "conversations", "forget", "steer", "stop", "list", "message", "reply", "send"], { type: "string" }),
+		to: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_REF_CHARS, description: "Exact run id (run-1); a displayed alias is a label, not a route. stop: 'all' cancels all runs. send: exact bus handle from `list`." })),
+		ref: Type.Optional(Type.String({ maxLength: 43, description: "result: archived report reference result:<UUID>, not a run id. Never combine with to." })),
+		offset: Type.Optional(Type.Integer({ minimum: 0, description: "result: UTF-16 [start,end), default 0. Continue at nextOffset." })),
 		limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 16000, description: "result: 2..16000 UTF-16 units (default 8000). results: 1..50 summaries (default 20)." })),
 		cursor: Type.Optional(Type.Integer({ minimum: 0, description: "results: nextCursor of the previous page; omit for the first" })),
-		collect: Type.Optional(Type.Boolean({ description: "result with a live to only: true takes the whole report as read and drops its pending completion, as does a whole body returned in one read. Paging alone does not." })),
-		messageId: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_REF_CHARS, description: "message: the id shown in a delivered message, or an ask id" })),
-		askId: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_REF_CHARS, description: "reply: the id of the worker's pending question" })),
-		message: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_MESSAGE_CHARS, description: "steer/reply/send: the text to deliver" })),
+		collect: Type.Optional(Type.Boolean({ description: "result with to: true or one full read collects the whole report and drops its wake. Paging alone doesn't." })),
+		messageId: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_REF_CHARS, description: "message: delivered message or ask id." })),
+		askId: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_REF_CHARS, description: "reply: pending question id." })),
+		message: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_MESSAGE_CHARS, description: "steer/reply/send text." })),
 	});
 	pi.registerTool({
 		name: "intercom",
@@ -176,10 +162,19 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 			"A finished run or batch wakes you by itself; never `peek` healthy workers. `send` leaves a running worker a note (its handle is in `list`). `stop` cancels a run.",
 			"steer waits for running tools and does not interrupt them; a child-process worker gets it as a follow-up.",
 			"Questions wake you; reply by askId. message reads a retained or pending message in full.",
-			"`result { to }` pages a settled run's report; never guess IDs from previous runtimes. results lists saved reports across branches. result { ref } reads without collecting, even after reload.",
-			"conversations lists saved workers and resume availability on this branch. forget { to } deletes transcript and retained worktree including unapplied edits, not reports; never discard needed work.",
+			"`result { to }` pages a settled run's report; never guess IDs from previous runtimes. results lists reports across branches. Read an archived report result:<UUID> with result { ref } without collecting, even after reload.",
+			"conversations lists saved workers on this branch; it cannot continue one. Only steer running workers. forget { to } deletes transcript and retained worktree including unapplied edits, not reports; never discard needed work.",
 		].join(" "),
 		parameters: IntercomToolParams,
+		// Abort before Pi validates/coerces fields: a misrouted saved-worker task
+		// must not fall through to a valid but unrelated action (even forget).
+		prepareArguments(raw) {
+			if (raw && typeof raw === "object" && !Array.isArray(raw)
+				&& (("action" in raw && raw.action === "resume") || Object.hasOwn(raw, "resume") || Object.hasOwn(raw, "task"))) {
+				throw new Error("intercom cannot continue workers. For a saved worker use delegate { resume: <latest successful run id>, task: <new work> } if available. Only steer a running worker.");
+			}
+			return raw as Static<typeof IntercomToolParams>;
+		},
 		async execute(callId, params, _signal, _onUpdate, ctx) {
 			d.lastCtx = ctx;
 			if (params.action === "conversations") {
@@ -209,8 +204,12 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 				if (refusal) return refusal;
 				return { content: [{ type: "text", text: buildPeekDigest(runs, { now: Date.now(), stallMs: d.STALL_FLAG_MS, ...(waiting ? { waitingForSupervisor: waiting } : {}) }) }], details: { action: "peek", ok: true, ...targetSnapshot, ...buildRunLabelDetails(runs) }, isError: false };
 			}
+			if (params.action === "result" && params.cursor !== undefined) {
+				return { content: [{ type: "text", text: "cursor is for results listings. For a report page use offset = nextOffset from the previous result, or omit offset to start." }],
+					details: failureDetails({ action: "result", ok: false }), isError: true };
+			}
 			if (params.action === "results" || (params.action === "result" && params.ref !== undefined)) {
-				const invalid = params.to !== undefined || params.collect !== undefined || (params.action === "results" && (params.ref !== undefined || params.offset !== undefined)) || (params.action === "result" && params.cursor !== undefined);
+				const invalid = params.to !== undefined || params.collect !== undefined || (params.action === "results" && (params.ref !== undefined || params.offset !== undefined));
 				if (invalid) return { content: [{ type: "text", text: "Archive reads accept ref/offset/limit; results accepts cursor/limit. to and collect are live-only." }], details: failureDetails({ action: params.action }), isError: true };
 				const archive = d.archive(ctx);
 				if (params.action === "results") {
@@ -244,8 +243,8 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 				};
 			}
 			if (params.action === "result") {
-				if (!params.to || params.cursor !== undefined) {
-					return { content: [{ type: "text", text: "intercom result needs { to: <run id> }." }], details: failureDetails({ action: "result", ok: false }), isError: true };
+				if (!params.to) {
+					return { content: [{ type: "text", text: "intercom result needs either to: <run id> for a live report or ref: result:<UUID> for a saved report." }], details: failureDetails({ action: "result", ok: false }), isError: true };
 				}
 				const run = d.tracker.peek(params.to);
 				if (!run) return missingRun("result", params.to, displayTarget, targetSnapshot);
@@ -314,8 +313,13 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 				const knownRun = d.tracker.peek(params.to);
 				if (!knownRun) return missingRun("steer", params.to, displayTarget, targetSnapshot);
 				if (knownRun.status !== "running") {
+					// A saved flag alone can be stale after a resume, branch switch or eviction.
+					const canContinue = knownRun.status === "done" && knownRun.result?.sessionSaved
+						&& pi.getActiveTools().includes("delegate")
+						&& d.conversations?.entries(ctx).some(row => row.id === knownRun.id && row.available);
+					const followUp = canContinue ? ` For new work use delegate { resume: "${displayTarget}", task: "<follow-up>" }.` : "";
 					return {
-						content: [{ type: "text", text: `Cannot steer "${targetSnapshot.target}" — this run is already settled (${knownRun.status}). Use intercom result with to="${displayTarget}" to inspect its retained result.` }],
+						content: [{ type: "text", text: `Cannot steer "${targetSnapshot.target}" — this run is already settled (${knownRun.status}). Use intercom result with to="${displayTarget}" to inspect its retained result.${followUp}` }],
 						details: failureDetails({ action: "steer", ok: false, status: knownRun.status, ...targetSnapshot }),
 						isError: true,
 					};

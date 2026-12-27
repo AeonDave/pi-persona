@@ -150,6 +150,8 @@ test("saved result ref renders on Pi and standalone calls without consulting the
 test("intercom schema teaches exact bus handles and run-id routing, each in one place", () => {
 	const { tool } = toolWith(archiveHarness().archive);
 	assert.match(tool.description, /`send` leaves a running worker a note \(its handle is in `list`\)/);
+	assert.match(tool.description, /archived report.*result:<UUID>.*ref/i);
+	assert.match(tool.parameters.properties.ref.description, /archived report.*not a run id/i);
 	const to = tool.parameters.properties.to.description;
 	assert.match(to, /exact run id.*a displayed alias is a label, not a route/i);
 	assert.match(to, /send: exact bus handle from `list`/);

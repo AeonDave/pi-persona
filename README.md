@@ -121,6 +121,26 @@ choice. [What gets transferred](docs/REFERENCE.md#handoff-to-a-fresh-session)
 
 ## Quality and benchmarks
 
+In a [17-tool OpenAI comparison](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#tool-declarations-and-log-previews),
+shorter declarations freed 739 input tokens. Routing scores held steady, but the older
+declarations had more cache hits and cost less in those runs. On 12 deliberately noisy
+log previews, Terra found the requested diagnostic in 5 → 12 cases and Luna in 4 → 11.
+Use [full retained logs](docs/MONITORS.md#session-owned-logs-and-results) when a preview isn't enough.
+
+In a [follow-up with repeated prompts](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#follow-up-cache-and-tool-recovery),
+the compact catalog cost less on repeated requests, but not consistently across the whole run.
+Intercom now explains how to recover from a misplaced worker task or a wrong paging field
+without starting work or marking a report as read.
+
+When a native codemode script finishes but an `edit` or `write` fails, the model now sees
+which mutation to check without receiving discarded file contents. Repeated delegation
+checkpoints keep the trigger and next action without reprinting unchanged rosters and models.
+
+In [four paired file repairs per model](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#tool-feedback-recovering-a-partial-edit),
+both versions finished every repair. On OpenAI Terra, reads fell from 16 to 8 and model
+requests from 24 to 16. Luna made one fewer read and cost 1.6% more at catalog prices.
+These are synthetic partial edits, not a general speed or cost forecast.
+
 **Start with the simplest approach that passes the checks.** On four small project tasks with
 two variants each, a snapshot taken before 3.0.0 passed two more cases than 2.0.0.
 The table charges failed attempts to the results that passed.
@@ -252,6 +272,8 @@ profile that doesn't already load Persona. After editing the extension, use `/re
 
 Run `npm run evals -- --workflows` for project pairs or `npm run evals -- --challenges`
 for linked changes and conflicting evidence. Scripted replies test the harness, not model
-quality. Adding `--model <provider/id>` makes billable requests.
+quality. [Tool feedback benchmarks](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#tool-feedback-recovering-a-partial-edit)
+include a local aggregate census, `--feedback` for receipts and `--feedback-recovery` for
+native edits. Adding `--model <provider/id>` makes billable requests.
 
 [Evaluation method](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#outcome-evaluation-protocol) · [Release checks](AGENTS.md#commands) · [Security](SECURITY.md) · [MIT license](LICENSE)

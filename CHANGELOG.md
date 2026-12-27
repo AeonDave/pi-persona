@@ -18,6 +18,17 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 - Flow no longer shows workers and tools of a crashed session as running once you resume it.
 - The message after a restore states what was lost and leaves the next step to the model.
 
+- Shorten seven tool declarations without changing their accepted fields or grants.
+- Keep diagnostic context in long script and monitor previews. Fold repetitive progress
+  and passing test rows where the original is retained, including direct native shell
+  results that Pi has already saved to a file.
+
+- A successful codemode script now reports failed or cancelled edit/write positions even
+  when it discards the results. Clean batches and nested tool values stay unchanged.
+- Repeated delegation reminders no longer reprint unchanged worker and model lists.
+- Intercom rejects misplaced worker tasks before acting. A failed steer can point to
+  the saved conversation, and report errors distinguish page offsets from listing cursors.
+
 ## [3.1.1](https://github.com/AeonDave/pi-persona/releases/tag/v3.1.1) - 2026-12-26
 
 - Long sessions keep accepting worker reports instead of warning on every launch after 128

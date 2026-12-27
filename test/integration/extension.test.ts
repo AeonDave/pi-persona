@@ -8,7 +8,7 @@ import * as path from "node:path";
 
 import { fileURLToPath } from "node:url";
 
-import { createEventBus, SessionManager, initTheme, type ExtensionAPI, type ExtensionUIContext, type Theme, type ToolRendererResolver } from "@earendil-works/pi-coding-agent";
+import { createBashTool, createPowerShellTool, createEventBus, SessionManager, initTheme, type ExtensionAPI, type ExtensionUIContext, type Theme, type ToolRendererResolver } from "@earendil-works/pi-coding-agent";
 
 initTheme("dark", false);
 import { KeybindingsManager, TUI_KEYBINDINGS, visibleWidth } from "@earendil-works/pi-tui";
@@ -7454,6 +7454,45 @@ test("a real nested hand-off ends the by-hand run; a failed one neither resets n
 		);
 		assert.equal(m.entries().length, entriesBefore, "…nor a TUI card");
 		assert.ok(m.fire("tool_result", heavy, ctx), "the failed nested hand-off did not reset the run");
+	}
+});
+
+test("only direct native spilled output folds pass runs; status, file and structured values stay intact", async () => {
+	const m = makeMockPi();
+	piPersona(m.pi);
+	const { ctx } = makeCtx(os.tmpdir());
+	await m.fire("session_start", undefined, ctx);
+	const passes = Array.from({ length: 2200 }, (_, i) => `test queue::case_${i} ... ok\n`);
+	const raw = [...passes.slice(0, 1700), "test queue::bad ... FAILED\n", ...passes.slice(1700),
+		"test result: FAILED. 2200 passed; 1 failed.\n"].join("");
+	for (const [toolName, create] of [["bash", createBashTool], ["powershell", createPowerShellTool]] as const) {
+		const native = create(os.tmpdir(), { operations: { exec: async (_cmd, _cwd, { onData }) => {
+			onData(Buffer.from(raw));
+			return { exitCode: 1 };
+		} } });
+		const result = await native.execute("probe", { command: "synthetic" });
+		const path = result.details?.fullOutputPath;
+		assert.ok(path);
+		try {
+			const event = { ...result, toolName, toolCallId: "probe" };
+			const fire = (overrides = {}) => m.fire("tool_result", { ...event, ...overrides }, ctx);
+			assert.equal(fire({ parentToolCallId: "nested" }), undefined);
+			assert.equal(fire({ details: { truncation: result.details!.truncation } }), undefined);
+			assert.equal(fire({ content: [{ type: "text", text: "redacted" }] }), undefined);
+			const patch = fire() as { content: { text: string }[]; structuredContent?: unknown; isError?: boolean };
+			assert.ok(patch);
+			const body = patch.content[0]!.text;
+			assert.match(body, /passing test lines omitted/);
+			assert.match(body, /queue::bad \.\.\. FAILED/);
+			assert.match(body, /2200 passed; 1 failed/);
+			assert.match(body, /Command exited with code 1/);
+			assert.ok(body.includes(path));
+			assert.equal(patch.isError ?? result.isError, true);
+			assert.deepEqual(patch.structuredContent, result.structuredContent);
+			assert.equal(fs.readFileSync(path, "utf8"), raw);
+			m.setToolSourceInfo(toolName, { path: "replacement.ts", source: "extension" });
+			assert.equal(fire(), undefined);
+		} finally { fs.rmSync(path, { force: true }); }
 	}
 });
 

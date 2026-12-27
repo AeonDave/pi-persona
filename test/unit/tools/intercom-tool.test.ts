@@ -13,11 +13,12 @@ import { describeRuns, registerIntercomTool } from "../../../src/tools/intercom-
 import { TerminalResultArchive } from "../../../src/results/archive.ts";
 import { RESULT_MAX_BODY_CHARS } from "../../../src/results/types.ts";
 
-function registeredTool(deps: any = {}): { tool: any; hooks: Map<string, Function> } {
+function registeredTool(deps: any = {}, getActiveTools = (): string[] => []): { tool: any; hooks: Map<string, Function> } {
 	let tool: any;
 	const hooks = new Map<string, Function>();
 	registerIntercomTool(
 		{
+			getActiveTools,
 			registerTool: (definition: unknown) => { tool = definition; },
 			on: (event: string, handler: Function) => { hooks.set(event, handler); return () => hooks.delete(event); },
 		} as unknown as ExtensionAPI,
@@ -167,7 +168,7 @@ test("the schema rejects wait and inbox calls and still accepts every remaining 
 	const { tool } = registeredTool();
 	assert.equal(Check(tool.parameters, { action: "wait", to: "run-1" }), false);
 	assert.equal(Check(tool.parameters, { action: "inbox" }), false, "children's messages arrive on their own; there is no explicit drain");
-	for (const action of ["peek", "result", "results", "steer", "stop", "list", "message", "reply", "send"]) {
+	for (const action of ["peek", "result", "results", "conversations", "forget", "steer", "stop", "list", "message", "reply", "send"]) {
 		assert.equal(Check(tool.parameters, { action }), true, `${action} stays callable`);
 	}
 	assert.doesNotMatch(String(tool.description), /inbox/i);
@@ -193,6 +194,49 @@ test("message reads a pending child ask through the tool fenced as untrusted, le
 	const missing = await tool.execute("x", { action: "message", messageId: "m-none" }, undefined, undefined, {});
 	assert.equal(missing.isError, true);
 	assert.doesNotMatch(missing.content[0].text, /untrusted data/, "our own diagnostic is never fenced as child text");
+});
+
+test("result distinguishes a listing cursor from a report offset and never collects an invalid request", async () => {
+	const h = intercomDeps();
+	let charges = 0, drops = 0;
+	h.deps.childUsage.accountMany = () => { charges++; return emptyUsage(); };
+	h.completionNotifier.discard = () => { drops++; };
+	const { tool } = registeredTool(h.deps);
+	const id = h.launch();
+	const settled = h.whenSettled(id);
+	h.runs[0]!.resolve({ agent: "worker", output: "unread", usage: emptyUsage(), ok: true });
+	await settled;
+	for (const [extra, expected] of [
+		[{ to: id, cursor: 0, collect: true }, /cursor.*results.*offset.*nextOffset/i],
+		[{ ref: "result:11111111-2222-4333-8444-555555555555", cursor: 1 }, /cursor.*results.*offset.*nextOffset/i],
+		[{}, /to.*run id.*ref.*result:<UUID>/],
+	] as const) {
+		const reply = await tool.execute("bad", { action: "result", ...extra }, undefined, undefined, {});
+		assert.equal(reply.isError, true);
+		assert.match(reply.content[0].text, expected);
+		assert.equal(reply.details.action, "result");
+	}
+	assert.equal(charges, 0);
+	assert.equal(drops, 0);
+	assert.equal(h.tracker.peek(id)?.collected, undefined);
+});
+
+test("intercom never silently routes a saved-worker task to another action", () => {
+	const { tool } = registeredTool(intercomDeps().deps);
+	for (const args of [
+		{ action: "resume", to: "run-3", task: "private task" },
+		{ action: "steer", to: "run-3", message: "private task", resume: "run-3" },
+		{ action: "conversations", task: "private task" },
+		{ action: "forget", to: "run-3", task: "private task" },
+	]) {
+		assert.throws(() => tool.prepareArguments(args), (e: Error) => {
+			assert.match(e.message, /intercom.*delegate.*resume.*task/i);
+			assert.doesNotMatch(e.message, /private task|run-3/);
+			return true;
+		});
+	}
+	const valid = { action: "steer", to: "run-3", message: "please resume your current work" };
+	assert.deepEqual(tool.prepareArguments(valid), valid);
 });
 
 test("live result pages do not collect or suppress completion until whole-body delivery or acknowledgement", async () => {
@@ -486,6 +530,34 @@ test("steering a known settled run reports its result instead of a missing live 
 	assert.equal(result.isError, true);
 	assert.match(result.content[0].text, /already settled/i);
 	assert.match(result.content[0].text, /intercom result/i);
+});
+
+test("steer only suggests continuation for the current available saved turn, without collecting it", async () => {
+	const h = intercomDeps();
+	const id = h.launch("worker");
+	const settled = h.whenSettled(id);
+	h.runs[0]!.resolve({ agent: "worker", output: "done", ok: true, sessionSaved: true });
+	await settled;
+	let records = [{ id, available: true }];
+	h.deps.conversations = { entries: () => records };
+	let active = ["intercom", "delegate"];
+	const { tool } = registeredTool(h.deps, () => active);
+	const steer = async () => {
+		const reply = await tool.execute("steer", { action: "steer", to: id, message: "private task" }, undefined, undefined, {});
+		assert.equal(reply.isError, true);
+		assert.equal(h.tracker.peek(id)?.collected, undefined);
+		assert.match(reply.content[0].text, /intercom result/);
+		assert.doesNotMatch(reply.content[0].text, /private task/);
+		return reply.content[0].text;
+	};
+	assert.match(await steer(), new RegExp(`delegate .*resume: "${id}".*task`));
+	active = ["intercom"];
+	assert.doesNotMatch(await steer(), /delegate/);
+	active.push("delegate");
+	records = [{ id, available: false }];
+	assert.doesNotMatch(await steer(), /delegate/);
+	records = [{ id: "run-999", available: true }];
+	assert.doesNotMatch(await steer(), /delegate/);
 });
 
 test("intercom peek distinguishes a pending supervisor ask from a stalled child", async () => {

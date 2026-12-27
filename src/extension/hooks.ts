@@ -3,11 +3,13 @@
  */
 import { existsSync } from "node:fs";
 
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { isBashToolResult, isPowerShellToolResult, type ExtensionAPI, type ExtensionContext, type ToolResultEvent } from "@earendil-works/pi-coding-agent";
+import { compactLog } from "../core/progress.ts";
 
 import type { AgentConfig } from "../agents/agent.ts";
 import { canDelegateTo } from "../core/capabilities.ts";
 import type { PiPersonaConfig } from "../core/config.ts";
+import { mutationNotice } from "../core/codemode-feedback.ts";
 import { CodemodeSetup, HANDOFF_TOOL_NAMES, longWaitSeconds, type DelegationNudge, type PersistenceNudge, type PollGuard } from "../core/nudge.ts";
 import type { SeedResult } from "../core/seed.ts";
 import { highestIssuedRun, makeRunsEntry, restoreNotice, RUNS_ENTRY_CUSTOM_TYPE, workOpenAtCrash } from "../core/session-runs.ts";
@@ -158,6 +160,24 @@ function isCodemodeRunner(pi: ExtensionAPI, name: string): boolean {
 	return tool?.exposure === "model-only" && (tool.sourceInfo.source === "builtin" || tool.sourceInfo.source === "inline");
 }
 
+/** Only shorten a native display tail with an existing recovery path. Do not read
+ * the spill file, reveal the hidden prefix, or replay data removed by earlier hooks. */
+function shellPreview(pi: ExtensionAPI, event: ToolResultEvent) {
+	if (event.parentToolCallId || !(isBashToolResult(event) || isPowerShellToolResult(event))) return;
+	const path = event.details?.fullOutputPath;
+	const tail = event.details?.truncation;
+	const [block] = event.content;
+	if (!path || !tail?.truncated || !tail.content || event.content.length !== 1 || block?.type !== "text"
+		|| !block.text.startsWith(tail.content + "\n\n[Showing ") || !block.text.includes("Full output: " + path, tail.content.length)
+		|| pi.getAllTools().find(t => t.name === event.toolName)?.sourceInfo.source !== "builtin") return;
+	const preview = compactLog(tail.content);
+	if (preview === tail.content) return;
+	return {
+		content: [{ ...block, text: preview + block.text.slice(tail.content.length) }],
+		...(event.structuredContent !== undefined ? { structuredContent: event.structuredContent } : {}),
+	};
+}
+
 export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstall): void {
 	// Only parent ids are retained, never child output. Propagate through wrappers only when they
 	// actually relay a surrender marker; the outer model-visible result owns the note and card.
@@ -248,6 +268,8 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 	}
 
 	// ── lifecycle ─────────────────────────────────────────────────────────────
+	pi.on("session_compact", () => h.delegationNudge.forgetHints());
+	pi.on("session_tree", () => h.delegationNudge.forgetHints());
 	let stopConversationMaintenance: ReturnType<typeof startConversationMaintenance> | undefined;
 	pi.on("session_start", async (_event, ctx) => {
 		h.disposed = false;
@@ -793,10 +815,15 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 			}
 		}
 		const errorPatch = piPersonaToolErrorPatch(event.details);
-		if (!h.config.nudge) return errorPatch;
-		// Only a supervisor that CAN delegate is nudged to — a persona without the tool can't act on it.
-		if (!h.controller.capabilities?.tools.has("delegate")) return errorPatch;
-		const text = event.content.reduce((s, c) => (c.type === "text" ? s + c.text : s), "");
+		// This is an execution receipt, not a delegation reminder. Failed scripts
+		// already carry Pi's call summary. Never change a nested caller's data.
+		const parent = event.parentToolCallId;
+		const issue = !parent && !event.isError && !errorPatch && event.toolName === "codemode"
+			? mutationNotice(event.details) : undefined;
+		const receipt = issue && isCodemodeRunner(pi, event.toolName)
+			? { content: [...event.content, { type: "text" as const, text: issue }] } : shellPreview(pi, event);
+		if (!h.config.nudge || !h.controller.capabilities?.tools.has("delegate")) return receipt ?? errorPatch;
+		const text = (receipt?.content ?? event.content).reduce((s, c) => (c.type === "text" ? s + c.text : s), "");
 		const relayed = pendingSurrenderRelays.delete(event.toolCallId);
 		const surrender = relayed ? h.persistenceNudge.scan(text) : h.persistenceNudge.observe(event.toolName, text);
 		// A NESTED call (a codemode script's `ctx.executeTool`) is a real execution — the gate, the
@@ -805,9 +832,9 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		// to the context-burn run. Appending a note here would modify programmatic data and could
 		// create an invisible reminder. `parentToolCallId` is the host's explicit marker; `<parent>/<n>`
 		// id shape is never inferred from the id string.
-		if (typeof event.parentToolCallId === "string" && event.parentToolCallId.length > 0) {
-			setup.record(event.parentToolCallId, event.toolCallId, event.toolName, Boolean(event.isError || errorPatch));
-			if (surrender) rememberSurrenderRelay(event.parentToolCallId);
+		if (parent) {
+			setup.record(parent, event.toolCallId, event.toolName, Boolean(event.isError || errorPatch));
+			if (surrender) rememberSurrenderRelay(parent);
 			// A hand-off that actually landed ends the run even when a script issued it, so the reset is
 			// NOT dropped here. A FAILED one does not reset, and its repair note would be invisible:
 			// the next model-visible result is what reports the streak.
@@ -829,13 +856,13 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		// Premature-surrender reminder: a delegated leg that came back BLOCKED/UNKNOWN (delegate/council/flow
 		// results only; because those reset the run the two never fire on one event).
 		if (surrender) notes.push(surrender);
-		if (notes.length === 0) return errorPatch;
+		if (notes.length === 0) return receipt ?? errorPatch;
 		const joined = notes.join("\n\n");
 		// Keep the semantic copy in the tool result for the model, and add a TUI-only durable card for
 		// the operator. Built-in/custom tool renderers are free to hide `content` when collapsed (some
 		// ignore it even when expanded), so the entry is the only cross-tool visibility guarantee.
 		h.appendNudgeEntry(joined);
-		return { ...errorPatch, content: [...event.content, { type: "text", text: joined }] };
+		return { ...errorPatch, ...receipt, content: [...(receipt?.content ?? event.content), { type: "text", text: joined }] };
 	});
 
 	// Mandatory orchestration: when the active persona declares a strategy/parallel/

@@ -11,8 +11,8 @@ import { createImagePreview, isImagePreviewData, type ConfiguredImageProtocol } 
 import { compactInlineText, compactVisibleText, sanitizeTerminalText } from "../ui/presentation.ts";
 
 const parameters = Type.Object({
-	path: Type.String({ minLength: 1, maxLength: 4096, description: "Local PNG, JPEG, GIF or WebP file; absolute or relative to the current cwd. No URLs." }),
-	mode: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("ansi"), Type.Literal("ascii")], { description: "auto uses Pi graphics when supported, otherwise terminal cells; ansi/ascii force a text preview" })),
+	path: Type.String({ minLength: 1, maxLength: 4096, description: "Local absolute or cwd-relative file, no URLs." }),
+	mode: Type.Optional(Type.Enum(["auto", "ansi", "ascii"], { type: "string", description: "auto uses Pi graphics when supported, otherwise terminal cells; ansi/ascii force a text preview" })),
 });
 
 export interface ShowImageDetails {

@@ -267,16 +267,16 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 	});
 	const WriteSetSchema = Type.Array(Type.String());
 	const ToolsSchema = Type.Array(Type.String());
-	const IsolationSchema = Type.Union([Type.Literal("none"), Type.Literal("worktree")]);
+	const IsolationSchema = Type.Enum(["none", "worktree"], { type: "string" });
 	const VerificationSchema = Type.Object({
 		command: Type.String({ minLength: 1, maxLength: VERIFICATION_MAX_COMMAND_CHARS }),
 		timeoutMs: Type.Optional(Type.Integer({ minimum: 1, maximum: VERIFICATION_MAX_TIMEOUT_MS })),
 	}, { additionalProperties: false });
 	// Both copies keep these two: a batch that misses them launches with the wrong window or provider.
 	const IdleWindowSchema = Type.Optional(Type.Number({
-		description: `Longest silence between this worker's events, in ms (default ${d.RUN_LIMITS.timeoutMs} ms). Give a quiet tool more than its longest silence; in a batch, set it on each tasks[] entry.`,
+		description: `Idle timeout (default ${d.RUN_LIMITS.timeoutMs} ms). Exceed longest tool silence; set per tasks[] entry.`,
 	}));
-	const ModelSchema = Type.Optional(Type.String({ description: "provider/id, or a loose name ('sonnet') resolved on your provider; an ambiguous one returns candidates. Omit to keep the saved or agent default. Never change provider or billing route unless the user asked." }));
+	const ModelSchema = Type.Optional(Type.String({ description: "provider/id or name on your provider; ambiguity returns candidates. Omit to keep the saved or agent default. Never change provider or billing route unless the user asked." }));
 	const DelegateTaskItem = Type.Object({
 		agent: Type.String(),
 		task: Type.String(),
@@ -296,35 +296,35 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 		outputContract: Type.Optional(Type.String()),
 	});
 	const DelegateParams = Type.Object({
-		resume: Type.Optional(Type.String({ description: "Latest run id of a completed worker: continues its saved conversation as a new run, configuration and provider pinned (a change needs a fresh worker; a live, failed or cancelled worker cannot resume). Pass only resume, task and an optional brief. `intercom conversations` lists them." })),
+		resume: Type.Optional(Type.String({ description: "Continue the saved conversation from the latest successful run id. Provider/config pinned; changes need a fresh worker. Only resume, task and optional brief." })),
 		agent: Type.Optional(Type.String({ description: 'Agent for one worker. No fitting agent: "operator", shaped with `role` and `skills`' })),
 		task: Type.Optional(Type.String({ description: "Self-contained packet: objective, scope, success signal, non-goals" })),
-		retain: Type.Optional(Type.Boolean({ description: "Set true when the user asks to save this worker (up to 7 days). Otherwise first turns are cached until space is needed. Successful resumes and worktrees are saved automatically. Not for flow." })),
+		retain: Type.Optional(Type.Boolean({ description: "User-requested save (up to 7 days). Otherwise first turns are evictable; successful resumes/worktrees saved. Not for flow." })),
 		brief: Type.Optional(Type.Object({
 			objective: Type.String({ description: "Verifiable objective and success signal" }),
 			scopeRoe: Type.String({ description: "In-scope targets plus hard scope/authorization boundaries" }),
-			position: Type.String({ description: "Minimum starting state, foothold, credentials, or assumptions the worker may rely on" }),
+			position: Type.String({ description: "Starting state and allowed assumptions" }),
 			constraints: BriefListSchema, requiredArtifacts: BriefListSchema, stopConditions: BriefListSchema,
 		}, {
-			description: "This worker's structured brief, required where the active persona has requireBrief (read-only scouts too). In a batch every tasks[] entry carries its own; neither task prose nor this top-level field replaces it.",
+			description: "With requireBrief, include all six fields per worker, even scouts. No task prose or batch-level substitute.",
 		})),
-		name: Type.Optional(Type.String({ description: "This worker's name, seen by it from its first turn: `<call-sign>-<purpose>`, the call-sign a fresh short invention (a mood, a place, an object), never reused. A label, not a task. Omitted: the agent's generic name." })),
-		skills: Type.Optional(told(SkillsSchema, "Exact installed skill names to preload: the worker gets those instructions instead of the full skill catalog. A missing or model-disabled name fails before the worker starts. Grants no tools. Omit for normal discovery.")),
-		role: Type.Optional(Type.String({ description: "Extra system-prompt text appended to the agent's own, to make it a specialist for this run (e.g. 'You are a Rust unsafe-code auditor…')" })),
-		thinking: Type.Optional(told(ThinkingSchema, "Reasoning effort for this worker, over the agent's default; Pi clamps it to what the model supports.")),
+		name: Type.Optional(Type.String({ description: "Worker-visible label: `<call-sign>-<purpose>`. Invent a fresh short call-sign; never reuse. Default: agent name." })),
+		skills: Type.Optional(told(SkillsSchema, "Exact installed skills replace catalog discovery; missing or model-disabled fails prelaunch. No tool grants. Omit for discovery.")),
+		role: Type.Optional(Type.String({ description: "Specialist instructions appended to the worker's system prompt." })),
+		thinking: Type.Optional(told(ThinkingSchema, "Worker effort override; Pi clamps to model support.")),
 		model: ModelSchema,
-		tools: Type.Optional(told(ToolsSchema, "Tool allowlist override for this sub-agent; [] explicitly grants no tools")),
-		isolation: Type.Optional(told(IsolationSchema, "worktree = run the sub-agent in an isolated git worktree (edits never touch the main tree)")),
-		mcp: Type.Optional(Type.Boolean({ description: "true gives this worker working MCP tools (it runs as a child process; otherwise they stay 'not initialized'). To share a server's state, pass its session id in the task." })),
+		tools: Type.Optional(told(ToolsSchema, "Worker tool allowlist override; [] grants none.")),
+		isolation: Type.Optional(told(IsolationSchema, "worktree isolates edits in a separate Git checkout.")),
+		mcp: Type.Optional(Type.Boolean({ description: "true initializes MCP in a child process. Pass server session id in task to share state." })),
 		timeoutMs: IdleWindowSchema,
-		writeSet: Type.Optional(told(WriteSetSchema, "Repository-relative files/directories this worker alone may modify. Where the persona requires disjoint writes, every parallel writer needs one, also a writer started while earlier ones still run; overlaps are rejected. A worker with a shell, script/monitor, MCP or unknown tools counts as a writer whatever its task says: grant readers read-only `tools` and `mcp: false`, or use `concurrency: 1`. For temp-only shell work, omit it and run without other writers.")),
-		verification: Type.Optional(told(VerificationSchema, "Foreground shell check on actual worktree edits, not a patch in the reply (default deadline 120000 ms). Needs isolation worktree, and bash for supervisor and worker. A failed check fails the run and keeps recovery files; no retry. Never start background services.")),
+		writeSet: Type.Optional(told(WriteSetSchema, "Exclusive repo-relative paths. Under disjoint writes all concurrent writers (including active ones) need nonoverlapping paths. Shell, script/monitor, MCP or unknown tools count as writers regardless of task. Readers need read-only tools + mcp:false. Otherwise serialize; temp-only shell omits writeSet and runs alone.")),
+		verification: Type.Optional(told(VerificationSchema, "Foreground check of actual worktree edits (120000 ms default); requires worktree and bash for both. Failure fails run, keeps files, no retry. No background services.")),
 		outputContract: Type.Optional(Type.String({ description: "Installed output contract (built-in: default). " + OUTPUT_CONTRACT_HINT })),
 		tasks: Type.Optional(Type.Array(DelegateTaskItem, {
-			description: `Independent workers for one batch (at most ${d.RUN_LIMITS.maxChildren}; split larger batches). Each entry supplies its own agent, task and any required brief; no top-level values are inherited. Worker fields use the top-level descriptions and apply only to that entry.`,
+			description: `Batch (max ${d.RUN_LIMITS.maxChildren}; split larger). Each entry supplies its own agent, task and any required brief; no top-level values are inherited. Worker fields use the top-level descriptions.`,
 		})),
 		concurrency: Type.Optional(
-			Type.Integer({ minimum: 1, description: `Workers of this batch running at once (at most ${d.RUN_LIMITS.maxConcurrency}, the default)` }),
+			Type.Integer({ minimum: 1, description: `Batch parallelism (max/default ${d.RUN_LIMITS.maxConcurrency}).` }),
 		),
 	});
 
@@ -530,7 +530,7 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 		prepareLoadout: () => d.agents.length ? undefined : { hiddenDeclarations: ["delegate"] },
 		description: [
 			"Hand bounded, independent work to supervised sub-agents; you keep the objective, the decisions and the review. Keep quick or tightly coupled work local.",
-			"One agent + task or a tasks[] batch. Missing required fields are named and reject the call before launch.",
+			"Start with agent + task or tasks[]. Continue a saved worker's conversation with resume + task, not steer. Missing fields reject before launch.",
 			"Interactive: IDs now; one wake for uncollected results when idle. Do independent work, then end your turn; never sleep, poll or arm a `timer` to wait for a worker. Headless: inline.",
 		].join(" "),
 		parameters: DelegateParams,
