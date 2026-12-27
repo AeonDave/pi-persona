@@ -21,7 +21,7 @@ import {
 import type { PollGuard } from "../core/nudge.ts";
 import { fenceUntrusted } from "../core/fence.ts";
 import { sanitizeDisplayLabel } from "../core/display-label.ts";
-import { type IntercomOutcome, type IntercomParams, MAX_INTERCOM_MESSAGE_CHARS, MAX_INTERCOM_REF_CHARS, runIntercom } from "./intercom.ts";
+import { type IntercomOutcome, type IntercomParams, MAX_INTERCOM_MESSAGE_CHARS, MAX_INTERCOM_REF_CHARS, misroutedWorkerTask, runIntercom } from "./intercom.ts";
 import type { PendingAsk } from "../extension/shared.ts";
 import type { InProcessBus } from "../bus/inproc.ts";
 import type { PersonaController } from "../persona/controller.ts";
@@ -169,8 +169,7 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 		// Abort before Pi validates/coerces fields: a misrouted saved-worker task
 		// must not fall through to a valid but unrelated action (even forget).
 		prepareArguments(raw) {
-			if (raw && typeof raw === "object" && !Array.isArray(raw)
-				&& (("action" in raw && raw.action === "resume") || Object.hasOwn(raw, "resume") || Object.hasOwn(raw, "task"))) {
+			if (misroutedWorkerTask(raw)) {
 				throw new Error("intercom cannot continue workers. For a saved worker use delegate { resume: <latest successful run id>, task: <new work> } if available. Only steer a running worker.");
 			}
 			return raw as Static<typeof IntercomToolParams>;

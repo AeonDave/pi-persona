@@ -1,11 +1,11 @@
 /** Real Pi and Persona; only provider responses are scripted. No operator credentials. */
 import assert from "node:assert/strict";
 import { once, EventEmitter } from "node:events";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall, getCurrentTools } from "@earendil-works/pi-ai";
-import { createAgentSession, createCodemodeExtension, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, createCodemodeExtension, DefaultResourceLoader, isBashToolResult, ModelRuntime, SessionManager, SettingsManager, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import persona from "../../src/extension.ts";
 import { tempDir } from "../setup/temp-dir.ts";
 import { rpcUI } from "../setup/target-rpc-ui.ts";
@@ -16,8 +16,10 @@ const bash = (command: string) => fauxAssistantMessage(fauxToolCall("bash", { co
 const more = () => fauxAssistantMessage(fauxToolCall("target_continue", {}), { stopReason: "toolUse" });
 const read = () => fauxAssistantMessage(fauxToolCall("read", { path: "facts" }), { stopReason: "toolUse" });
 
-async function open(extra?: ExtensionFactory, tools = ["bash", "read", "target_continue"]) {
+async function open(extra?: ExtensionFactory, tools = ["bash", "read", "target_continue"],
+	options: { setup?: (cwd: string) => Promise<void>; before?: ExtensionFactory } = {}) {
 	const cwd = tempDir("pi-target-");
+	await options.setup?.(cwd);
 	const agentDir = process.env.PI_CODING_AGENT_DIR!;
 	const runtime = await ModelRuntime.create({ authPath: join(cwd, "auth.json"), modelsPath: null,
 		modelsStorePath: join(cwd, "models.json"), refreshOnCreate: false, allowModelNetwork: false });
@@ -25,7 +27,7 @@ async function open(extra?: ExtensionFactory, tools = ["bash", "read", "target_c
 	runtime.registerNativeProvider(faux.provider);
 	await runtime.setRuntimeApiKey("target-offline", "offline-fixture");
 	const settings = SettingsManager.inMemory({ retry: { enabled: false }, compaction: { enabled: false }, codemode: { mode: "only" } });
-	const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager: settings, extensionFactories: extra ? [persona, extra] : [persona],
+	const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager: settings, extensionFactories: [...(options.before ? [options.before] : []), persona, ...(extra ? [extra] : [])],
 		noContextFiles: true, noSkills: true, noPromptTemplates: true, noThemes: true });
 	await loader.reload();
 	const { session } = await createAgentSession({ cwd, agentDir, model: faux.models[0]!, modelRuntime: runtime,
@@ -212,6 +214,35 @@ test("fresh work can request a missing check, a duplicate read cannot earn a sec
 	assert.match(await h.status(), /passed.*0\/5/i);
 });
 
+test("zero extras do not turn an unattempted check into an unavailable one", async () => {
+	await using h = await open();
+	await writeFile(join(h.cwd, "facts"), "first");
+	await h.prompt('/target --extra 0 --check "echo done" Inspect', read(), answer("Needs approval"));
+	assert.match(await h.status(), /paused.*no current.*0\/0/);
+});
+
+test("a second eligible request needs new evidence after a recovered error", async () => {
+	await using h = await open();
+	await writeFile(join(h.cwd, "facts"), "data");
+	await h.prompt("/target --extra 2 Inspect", bash("exit 1"), read(), more(), read(), more(), answer("unexpected"));
+	assert.equal(h.requests.length, 5);
+	assert.match(await h.status(), /paused.*no new.*1\/2/);
+});
+
+test("a denied check stays unavailable even if a later call succeeds in the same batch", async () => {
+	await using h = await open(pi => {
+		pi.on("tool_call", e => e.toolName === "bash" ? { block: true, reason: "declined" } : undefined);
+	});
+	await writeFile(join(h.cwd, "facts"), "data");
+	const pair = fauxAssistantMessage([
+		fauxToolCall("bash", { command: "echo denied" }, { id: "denied" }),
+		fauxToolCall("read", { path: "facts" }, { id: "read" }),
+	], { stopReason: "toolUse" });
+	await h.prompt('/target --check "echo denied" Inspect', pair, more(), answer("unexpected"));
+	assert.equal(h.requests.length, 2);
+	assert.match(await h.status(), /paused.*unavailable.*0\/1/);
+});
+
 test("a hidden direct Bash declaration cannot be used for a checked target", async () => {
 	await using h = await open(createCodemodeExtension(), ["codemode", "bash"]);
 	await h.session.prompt('/target --check "echo test" Verify');
@@ -272,6 +303,173 @@ test("a repeated failing check with no other work stops before a larger allowanc
 		bash("exit 1"), more(), answer("unexpected"));
 	assert.equal(h.requests.length, 4);
 	assert.match(await h.status(), /paused.*no new.*1\/4/i);
+});
+
+test("one failed read does not discard independent new evidence in the same batch", async () => {
+	await using h = await open();
+	await writeFile(join(h.cwd, "facts"), "data");
+	const pair = fauxAssistantMessage([
+		fauxToolCall("read", { path: "facts" }, { id: "facts" }),
+		fauxToolCall("read", { path: "missing" }, { id: "missing" }),
+	], { stopReason: "toolUse" });
+	await h.prompt("/target Inspect", pair, more(), answer("Done"));
+	assert.equal(h.requests.length, 3);
+	assert.match(await h.status(), /reported.*1\/1/);
+});
+
+test("a native schema error is recoverable; a denied valid call with similar text is not", async () => {
+	const invalid = fauxAssistantMessage(fauxToolCall("read", {}), { stopReason: "toolUse" });
+	await using h = await open(pi => {
+		pi.on("tool_call", e => e.toolName === "read" && e.input.path === "denied"
+			? { block: true, reason: 'Validation failed for tool "read": blocked by operator' } : undefined);
+	});
+	await writeFile(join(h.cwd, "facts"), "data");
+	await h.prompt("/target Inspect", invalid, read(), more(), answer("Done"));
+	assert.match(h.requests[1]!, /Validation failed for tool/);
+	assert.match(await h.status(), /reported.*1\/1/);
+	const denied = fauxAssistantMessage(fauxToolCall("read", { path: "denied" }), { stopReason: "toolUse" });
+	await h.prompt("/target Inspect", denied, read(), more(), answer("unexpected"));
+	assert.equal(h.requests.length, 7);
+	assert.match(await h.status(), /paused.*unavailable.*0\/1/);
+});
+
+for (const command of ["exit 127", "exit 128"]) test(`an ordinary ${command} allows recovery, an unusable exact check does not`, async () => {
+	await using h = await open();
+	await writeFile(join(h.cwd, "facts"), "data");
+	await h.prompt("/target Inspect", bash(command), read(), more(), answer("Done"));
+	assert.match(await h.status(), /reported.*1\/1/);
+	await h.prompt(`/target --check "${command}" Inspect`, bash(command), read(), more(), answer("unexpected"));
+	assert.equal(h.requests.length, 7);
+	assert.match(await h.status(), /paused.*unavailable.*0\/1/);
+});
+
+test("a prior hook may replace visible shell content, but cannot supply an exact exit through text", async () => {
+	const rewrite: ExtensionFactory = pi => {
+		pi.on("tool_result", e => e.toolName === "bash"
+			? { content: [{ type: "text", text: "Filtered exit 0" }] } : undefined);
+	};
+	await using h = await open(undefined, ["bash", "target_continue"], { before: rewrite });
+	await h.prompt("/target Inspect", bash("echo hello"), more(), answer("Done"));
+	assert.match(h.requests[1]!, /Filtered exit 0/);
+	assert.match(await h.status(), /reported.*1\/1/);
+	await h.prompt('/target --check "echo hello" Inspect', bash("echo hello"), answer("Done"));
+	assert.match(await h.status(), /paused.*unavailable/);
+});
+
+test("an ordinary failure needs a new observation, not a whole new target", async () => {
+	await using h = await open();
+	await writeFile(join(h.cwd, "facts"), "first");
+	await h.prompt("/target Inspect", bash("exit 1"), read(), more(), answer("Done"));
+	assert.equal(h.requests.length, 4);
+	assert.match(await h.status(), /reported.*1\/1/);
+	await h.session.prompt("/target clear");
+	await h.prompt("/target Inspect", read(), bash("exit 1"), read(), more(), answer("unexpected"));
+	assert.equal(h.requests.length, 8, "old evidence cannot be reused after a failure");
+	assert.match(await h.status(), /paused.*0\/1/);
+});
+
+test("a corrected intercom call can recover after a misplaced worker task", async () => {
+	await using h = await open(undefined, ["intercom", "target_continue"]);
+	const list = (fields: Record<string, string>) => fauxAssistantMessage(
+		fauxToolCall("intercom", { action: "conversations", ...fields }), { stopReason: "toolUse" });
+	await h.prompt("/target Inspect", list({ task: "misplaced", resume: "run-81" }), list({}), more(), answer("Done"));
+	assert.match(h.requests[1]!, /intercom cannot continue workers/);
+	assert.match(h.requests[2]!, /No saved worker conversations/);
+	assert.equal(h.requests.length, 4);
+	assert.match(await h.status(), /reported.*1\/1/);
+});
+
+test("a fresh exact red result can follow an ordinary failure, but still needs an explicit signal", async () => {
+	await using h = await open();
+	await h.prompt('/target --check "exit 1" Inspect', bash("exit 2"), bash("exit 1"), more(), bash("exit 1"), answer("Needs input"));
+	assert.equal(h.requests.length, 5);
+	assert.match(await h.status(), /paused.*check exited 1.*1\/1/);
+});
+
+for (const checked of [false, true]) test(`an operator denial survives fresh work (checked=${checked})`, async () => {
+	await using h = await open(pi => {
+		pi.on("tool_call", e => e.toolName === "bash" ? { block: true, reason: "declined" } : undefined);
+	});
+	await writeFile(join(h.cwd, "facts"), "data");
+	await h.prompt(checked ? '/target --check "echo bad" Test' : "/target Test", bash("echo bad"), read(), more(), answer("unexpected"));
+	assert.equal(h.requests.length, 3);
+	assert.match(await h.status(), /paused.*unavailable.*0\/1/);
+});
+
+test("a delegation reminder cannot turn the same read into a fresh observation", async () => {
+	await using h = await open(undefined, ["read", "delegate", "target_continue"], { async setup(cwd) {
+		const dir = join(cwd, ".pi", "agents");
+		await mkdir(dir, { recursive: true });
+		await writeFile(join(dir, "probe.md"), "---\nname: probe\npersona: true\n---\nCheck facts.");
+		await writeFile(join(dir, "scout.md"), "---\nname: scout\n---\nRead facts.");
+	} });
+	await h.session.prompt("/persona probe");
+	await writeFile(join(h.cwd, "facts"), "F".repeat(2000));
+	await h.prompt("/target --extra 2 Inspect", read(), more(), read(), read(), more(), answer("unexpected"));
+	assert.match(h.requests[4]!, /delegation checkpoint/, "the reminder still reaches the supervisor");
+	assert.equal(h.requests.length, 5);
+	assert.match(await h.status(), /paused.*no new.*1\/2/);
+});
+
+test("different content at the same path still counts after reassessment", async () => {
+	let reads = 0;
+	await using h = await open(pi => {
+		pi.on("tool_result", async e => {
+			if (e.toolName === "read" && ++reads === 1) await writeFile(join(h.cwd, "facts"), "second");
+		});
+	});
+	await writeFile(join(h.cwd, "facts"), "first");
+	await h.prompt("/target --extra 2 Inspect", read(), more(), read(), more(), answer("Done"));
+	assert.equal(h.requests.length, 5);
+	assert.match(await h.status(), /reported.*2\/2/);
+});
+
+test("new native spill paths do not credit the same shell output twice", async () => {
+	const files = new Set<string>();
+	await using h = await open(pi => {
+		pi.on("tool_result", event => {
+			if (isBashToolResult(event) && event.details?.fullOutputPath) files.add(event.details.fullOutputPath);
+		});
+	});
+	await writeFile(join(h.cwd, "log.cjs"), 'console.log("test case ... ok\\n".repeat(2200))');
+	try {
+		await h.prompt("/target --extra 2 Inspect", bash("node log.cjs"), more(), bash("node log.cjs"), more(), answer("unexpected"));
+		assert.equal(files.size, 2, "exercise distinct spill paths");
+		assert.match(h.requests[1]!, /passing test lines omitted/);
+		assert.equal(h.requests.length, 4);
+		assert.match(await h.status(), /paused.*no new.*1\/2/);
+	} finally {
+		for (const file of files) await unlink(file);
+	}
+});
+
+test("Codemode timing metadata alone cannot earn another reassessment", async () => {
+	let tick = 0;
+	const clock: ExtensionFactory = pi => {
+		pi.on("tool_result", e => {
+			if (e.toolName !== "codemode") return;
+			return { content: [{ type: "text", text: `Script completed\nWall time ${++tick}.0 seconds\nOutput:\n` }, ...e.content.slice(1)] };
+		});
+	};
+	await using h = await open(createCodemodeExtension(), ["codemode", "target_continue"], { before: clock });
+	const batch = () => fauxAssistantMessage(fauxToolCall("codemode", { code: 'return "same"' }), { stopReason: "toolUse" });
+	await h.prompt("/target --extra 2 Inspect", batch(), more(), batch(), more(), answer("unexpected"));
+	assert.equal(tick, 2);
+	assert.match(h.requests[3]!, /Wall time 2.0 seconds/);
+	assert.equal(h.requests.length, 4);
+	assert.match(await h.status(), /paused.*no new.*1\/2/);
+});
+
+test("a fulfilled Codemode wrapper alone cannot turn a rejected edit into progress", async () => {
+	await using h = await open(createCodemodeExtension(), ["codemode", "edit", "target_continue"]);
+	await writeFile(join(h.cwd, "facts"), "initial");
+	const code = 'await Promise.allSettled([tools.edit({path:"facts",edits:[{oldText:"absent",newText:"changed"}]})]);return "processed"';
+	const batch = fauxAssistantMessage(fauxToolCall("codemode", { code }), { stopReason: "toolUse" });
+	await h.prompt("/target Inspect", batch, more(), answer("unexpected"));
+	assert.match(h.requests[1]!, /#1 edit error/);
+	assert.equal(await readFile(join(h.cwd, "facts"), "utf8"), "initial");
+	assert.equal(h.requests.length, 2);
+	assert.match(await h.status(), /paused.*0\/1/);
 });
 
 test("a blocked check and a failed tool do not invite blind retries", async () => {

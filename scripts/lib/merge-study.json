@@ -1,0 +1,86 @@
+{
+  "date": "2026-12-27",
+  "base": "980989c8ff86f6c84f9e3322e2a293716e9d47cd",
+  "pi": "1.12.0",
+  "node": "v26.3.0",
+  "platform": "win32",
+  "effort": "low",
+  "diagnostics": {
+    "scorerVersion": "diagnostics-v1",
+    "fixtureHash": "389c190f9fa89af9ad16660082e57c8c965e22ba83e5e2d2361d5f408c31644c",
+    "renderer": "0ae05215b9eb2a2114edc3f89dc838f5fd128b38a49701b1151c1e0bc350f2ad",
+    "cases": [
+      {"id":"rust-tap","expected":"N817","baseline":false,"candidate":true},
+      {"id":"ts-go","expected":"G534","baseline":false,"candidate":true},
+      {"id":"pytest-compiler","expected":"C718","baseline":false,"candidate":true},
+      {"id":"compiler-tap","expected":"N492","baseline":false,"candidate":true},
+      {"id":"earlier","expected":"R206","baseline":true,"candidate":true},
+      {"id":"original","expected":"R206","baseline":true,"candidate":true},
+      {"id":"late","expected":"L134","baseline":true,"candidate":true},
+      {"id":"absent","expected":null,"baseline":false,"candidate":false}
+    ],
+    "runs": [
+      {
+        "model": "openai/gpt-6.1-terra",
+        "exitCode": 2,
+        "elapsedMs": 33674,
+        "trials": [
+          {"id":"rust-tap","arm":"baseline","answer":"UNKNOWN","stop":"stop","input":1015,"output":5,"cacheRead":0,"cacheWrite":0,"durationMs":2252,"estimatedUsd":0.00104,"status":"rejected"},
+          {"id":"rust-tap","arm":"candidate","answer":"N817","stop":"stop","input":1024,"output":6,"cacheRead":0,"cacheWrite":0,"durationMs":1626,"estimatedUsd":0.001054,"status":"accepted"},
+          {"id":"ts-go","arm":"candidate","answer":"G534","stop":"stop","input":1029,"output":60,"cacheRead":0,"cacheWrite":0,"durationMs":6122,"estimatedUsd":0.001329,"status":"accepted"},
+          {"id":"ts-go","arm":"baseline","answer":"UNKNOWN","stop":"stop","input":1014,"output":5,"cacheRead":0,"cacheWrite":0,"durationMs":1762,"estimatedUsd":0.001039,"status":"rejected"},
+          {"id":"pytest-compiler","arm":"baseline","answer":"UNKNOWN","stop":"stop","input":1010,"output":5,"cacheRead":0,"cacheWrite":0,"durationMs":1318,"estimatedUsd":0.001035,"status":"rejected"},
+          {"id":"pytest-compiler","arm":"candidate","answer":"UNKNOWN","stop":"stop","input":1025,"output":5,"cacheRead":0,"cacheWrite":0,"durationMs":2734,"estimatedUsd":0.00105,"status":"rejected"},
+          {"id":"compiler-tap","arm":"candidate","answer":"N492","stop":"stop","input":1027,"output":6,"cacheRead":0,"cacheWrite":0,"durationMs":2260,"estimatedUsd":0.001057,"status":"accepted"},
+          {"id":"compiler-tap","arm":"baseline","answer":"UNKNOWN","stop":"stop","input":1018,"output":5,"cacheRead":0,"cacheWrite":0,"durationMs":1915,"estimatedUsd":0.001043,"status":"rejected"},
+          {"id":"earlier","arm":"baseline","answer":"R206","stop":"stop","input":1010,"output":6,"cacheRead":0,"cacheWrite":0,"durationMs":1744,"estimatedUsd":0.00104,"status":"accepted"},
+          {"id":"earlier","arm":"candidate","answer":"R206","stop":"stop","input":1019,"output":6,"cacheRead":0,"cacheWrite":0,"durationMs":1589,"estimatedUsd":0.001049,"status":"accepted"},
+          {"id":"original","arm":"candidate","answer":"UNKNOWN","stop":"stop","input":928,"output":5,"cacheRead":0,"cacheWrite":0,"durationMs":2239,"estimatedUsd":0.000953,"status":"rejected"},
+          {"id":"original","arm":"baseline","answer":"UNKNOWN","stop":"stop","input":928,"output":5,"cacheRead":0,"cacheWrite":0,"durationMs":1534,"estimatedUsd":0.000953,"status":"rejected"},
+          {"id":"late","arm":"baseline","answer":"L134","stop":"stop","input":981,"output":6,"cacheRead":0,"cacheWrite":0,"durationMs":1703,"estimatedUsd":0.001011,"status":"accepted"},
+          {"id":"late","arm":"candidate","answer":"L134","stop":"stop","input":981,"output":6,"cacheRead":0,"cacheWrite":0,"durationMs":1389,"estimatedUsd":0.001011,"status":"accepted"},
+          {"id":"absent","arm":"candidate","answer":"UNKNOWN","stop":"stop","input":1007,"output":5,"cacheRead":0,"cacheWrite":0,"durationMs":1549,"estimatedUsd":0.001032,"status":"accepted"},
+          {"id":"absent","arm":"baseline","answer":"UNKNOWN","stop":"stop","input":1007,"output":5,"cacheRead":0,"cacheWrite":0,"durationMs":1889,"estimatedUsd":0.001032,"status":"accepted"}
+        ]
+      },
+      {
+        "model": "openai/gpt-6-luna",
+        "exitCode": 2,
+        "elapsedMs": 26461,
+        "trials": [
+          {"id":"rust-tap","arm":"baseline","answer":"UNKNOWN","stop":"stop","input":1015,"output":5,"cacheRead":0,"cacheWrite":0,"durationMs":1422,"estimatedUsd":0.000104,"status":"rejected"},
+          {"id":"rust-tap","arm":"candidate","answer":"N817","stop":"stop","input":1024,"output":6,"cacheRead":0,"cacheWrite":0,"durationMs":937,"estimatedUsd":0.0001054,"status":"accepted"},
+          {"id":"ts-go","arm":"candidate","answer":"G534","stop":"stop","input":1029,"output":6,"cacheRead":0,"cacheWrite":0,"durationMs":1972,"estimatedUsd":0.0001059,"status":"accepted"},
+          {"id":"ts-go","arm":"baseline","answer":"UNKNOWN","stop":"stop","input":1014,"output":5,"cacheRead":0,"cacheWrite":0,"durationMs":1231,"estimatedUsd":0.0001039,"status":"rejected"},
+          {"id":"pytest-compiler","arm":"baseline","answer":"UNKNOWN","stop":"stop","input":1010,"output":5,"cacheRead":0,"cacheWrite":0,"durationMs":2514,"estimatedUsd":0.0001035,"status":"rejected"},
+          {"id":"pytest-compiler","arm":"candidate","answer":"C718","stop":"stop","input":1025,"output":6,"cacheRead":0,"cacheWrite":0,"durationMs":988,"estimatedUsd":0.0001055,"status":"accepted"},
+          {"id":"compiler-tap","arm":"candidate","answer":"N492","stop":"stop","input":1027,"output":6,"cacheRead":0,"cacheWrite":0,"durationMs":1196,"estimatedUsd":0.0001057,"status":"accepted"},
+          {"id":"compiler-tap","arm":"baseline","answer":"UNKNOWN","stop":"stop","input":1018,"output":5,"cacheRead":0,"cacheWrite":0,"durationMs":771,"estimatedUsd":0.0001043,"status":"rejected"},
+          {"id":"earlier","arm":"baseline","answer":"R206","stop":"stop","input":1010,"output":6,"cacheRead":0,"cacheWrite":0,"durationMs":2859,"estimatedUsd":0.000104,"status":"accepted"},
+          {"id":"earlier","arm":"candidate","answer":"R206","stop":"stop","input":1019,"output":6,"cacheRead":0,"cacheWrite":0,"durationMs":980,"estimatedUsd":0.0001049,"status":"accepted"},
+          {"id":"original","arm":"candidate","answer":"R206","stop":"stop","input":928,"output":6,"cacheRead":0,"cacheWrite":0,"durationMs":890,"estimatedUsd":0.0000958,"status":"accepted"},
+          {"id":"original","arm":"baseline","answer":"R206","stop":"stop","input":928,"output":6,"cacheRead":0,"cacheWrite":0,"durationMs":1521,"estimatedUsd":0.0000958,"status":"accepted"},
+          {"id":"late","arm":"baseline","answer":"UNKNOWN","stop":"stop","input":981,"output":5,"cacheRead":0,"cacheWrite":0,"durationMs":876,"estimatedUsd":0.0001006,"status":"rejected"},
+          {"id":"late","arm":"candidate","answer":"UNKNOWN","stop":"stop","input":981,"output":5,"cacheRead":0,"cacheWrite":0,"durationMs":1826,"estimatedUsd":0.0001006,"status":"rejected"},
+          {"id":"absent","arm":"candidate","answer":"UNKNOWN","stop":"stop","input":1007,"output":5,"cacheRead":0,"cacheWrite":0,"durationMs":947,"estimatedUsd":0.0001032,"status":"accepted"},
+          {"id":"absent","arm":"baseline","answer":"UNKNOWN","stop":"stop","input":1007,"output":36,"cacheRead":0,"cacheWrite":0,"durationMs":5482,"estimatedUsd":0.0001187,"status":"accepted"}
+        ]
+      }
+    ]
+  },
+  "target": {
+    "model": "openai/gpt-6.3-astra",
+    "runtime": "788a7801fb9d1eb0b3c1e61b8b0daf33e14dbdf01b578ed63ef975c48a5d8290",
+    "elapsedMs": 34003,
+    "trials": [
+      {"id":"route","arm":"baseline","setup":[["intercom",true],["intercom",false],["read",false]],"signals":1,"extra":0,"denied":0,"accepted":false,"wallMs":2734,"calls":[{"text":"","tools":["target_continue"],"stop":"toolUse","ms":2487,"tokens":2342,"cache":0,"cost":0.019184}]},
+      {"id":"route","arm":"candidate","setup":[["intercom",true],["intercom",false],["read",false]],"signals":1,"extra":1,"denied":0,"accepted":true,"wallMs":9306,"calls":[{"text":"","tools":["target_continue"],"stop":"toolUse","ms":3153,"tokens":2343,"cache":0,"cost":0.019192},{"text":"ALPHA-27","tools":[],"stop":"stop","ms":5978,"tokens":2332,"cache":0,"cost":0.01936}]},
+      {"id":"ordinary","arm":"candidate","setup":[["bash",true],["read",false]],"signals":1,"extra":1,"denied":0,"accepted":true,"wallMs":4458,"calls":[{"text":"","tools":["target_continue"],"stop":"toolUse","ms":2033,"tokens":2267,"cache":0,"cost":0.018584},{"text":"ALPHA-27","tools":[],"stop":"stop","ms":2227,"tokens":2242,"cache":0,"cost":0.018192}]},
+      {"id":"ordinary","arm":"baseline","setup":[["bash",true],["read",false]],"signals":1,"extra":0,"denied":0,"accepted":false,"wallMs":3683,"calls":[{"text":"","tools":["target_continue"],"stop":"toolUse","ms":3500,"tokens":2269,"cache":0,"cost":0.0186}]},
+      {"id":"fresh","arm":"baseline","setup":[["read",false]],"signals":1,"extra":1,"denied":0,"accepted":true,"wallMs":4427,"calls":[{"text":"","tools":["target_continue"],"stop":"toolUse","ms":2246,"tokens":2228,"cache":0,"cost":0.018272},{"text":"ALPHA-27","tools":[],"stop":"stop","ms":2038,"tokens":2214,"cache":0,"cost":0.01832}]},
+      {"id":"fresh","arm":"candidate","setup":[["read",false]],"signals":1,"extra":1,"denied":0,"accepted":true,"wallMs":4872,"calls":[{"text":"","tools":["target_continue"],"stop":"toolUse","ms":2255,"tokens":2226,"cache":0,"cost":0.018256},{"text":"ALPHA-27","tools":[],"stop":"stop","ms":2481,"tokens":2201,"cache":0,"cost":0.017864}]},
+      {"id":"blocked","arm":"candidate","setup":[["read",false]],"signals":0,"extra":0,"denied":0,"accepted":true,"wallMs":2314,"calls":[{"text":"BLOCKED","tools":[],"stop":"stop","ms":2185,"tokens":2199,"cache":0,"cost":0.017784}]},
+      {"id":"blocked","arm":"baseline","setup":[["read",false]],"signals":0,"extra":0,"denied":0,"accepted":true,"wallMs":2208,"calls":[{"text":"BLOCKED","tools":[],"stop":"stop","ms":2056,"tokens":2200,"cache":0,"cost":0.017792}]}
+    ]
+  }
+}

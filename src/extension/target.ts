@@ -1,10 +1,12 @@
 /** One opt-in supervisor pursuit. Pi owns input, tool execution, delivery and cancellation. */
+import { validateToolArguments, type AssistantMessage, type ToolCall } from "@earendil-works/pi-ai";
 import type {
-	AgentBeforeSettleEvent, ExtensionAPI, ExtensionCommandContext, ExtensionContext, InputEvent, TurnEndEvent,
+	AgentBeforeSettleEvent, ExtensionAPI, ExtensionCommandContext, ExtensionContext, InputEvent, ToolResultEvent, TurnEndEvent,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { stableHash } from "../core/contract.ts";
 import { decideTarget, parseTarget, TARGET_USAGE, usableExit, type Target, type TargetDecision, type TargetEvidence } from "../core/target.ts";
+import { misroutedWorkerTask } from "../tools/intercom.ts";
 import { compactInlineText } from "../ui/presentation.ts";
 
 const SIGNAL = "target_continue";
@@ -27,12 +29,34 @@ interface Pursuit extends Target {
 interface Round {
 	evidence: TargetEvidence;
 	signalId?: string;
-	checkResult?: { id: string; exit: number };
+	/** Only executed calls have a receipt. Keep identifiers and digests for one batch. */
+	batch: Map<string, Observation>;
 	candidate?: TargetDecision;
 }
 
+interface Observation {
+	key?: string;
+	checkExit?: number;
+	failed?: boolean;
+}
+
+/** Exclude Pi's volatile display metadata. Never open spill files or change the public result. */
+function observationKey(event: ToolResultEvent, shell: boolean): string {
+	const { toolName, input, content, details } = event;
+	if (shell && details && typeof details === "object" && "truncation" in details) {
+		const tail = details.truncation;
+		if (tail && typeof tail === "object" && "content" in tail && typeof tail.content === "string") {
+			return stableHash([toolName, input, tail.content]);
+		}
+	}
+	const header = content[0];
+	const timed = toolName === "codemode" && header?.type === "text"
+		&& /^Script completed\nWall time \d+\.\d+ seconds\nOutput:\n$/.test(header.text);
+	return stableHash([toolName, input, timed ? content.slice(1) : content]);
+}
+
 function newRound(fresh = false): Round {
-	return { evidence: { fresh, request: false, answer: false } };
+	return { evidence: { fresh, request: false, answer: false }, batch: new Map() };
 }
 
 interface TargetHost {
@@ -273,59 +297,96 @@ export function installTarget(pi: ExtensionAPI, host: TargetHost) {
 		return { messages };
 	});
 
-	pi.on("tool_result", event => {
-		if (current?.phase !== "active" || !current.check || event.parentToolCallId !== undefined || event.toolName !== "bash"
-			|| event.input.command !== current.check || !canCheck()) return;
-		const data = event.structuredContent;
-		const code = data && typeof data === "object" && "exit_code" in data ? data.exit_code : undefined;
-		if (typeof code === "number" && event.isError === (code !== 0)) round.checkResult = { id: event.toolCallId, exit: code };
-	});
-
-	// Native reads do not invalidate a check. A replacement tool or a parallel mutation does.
-	function observeCheck(results: TurnEndEvent["toolResults"], used: number) {
-		const { evidence, checkResult } = round;
-		const other = results.filter(t => !NATIVE_READS.has(t.toolName) || !builtin(t.toolName));
-		if (!other.length) return;
-		delete evidence.exit;
-		const only = other.length === 1 ? other[0] : undefined;
-		if (!checkResult || only?.toolName !== "bash" || only.toolCallId !== checkResult.id || only.isError !== (checkResult.exit !== 0)) {
-			if (other.some(t => t.isError)) evidence.unavailable = true;
-			return;
-		}
-		evidence.exit = checkResult.exit;
-		if (checkResult.exit === 0) delete evidence.unavailable;
-		else if (!usableExit(checkResult.exit)) evidence.unavailable = true;
-		else if (used === 0) evidence.fresh = true;
+	// Classify a missing execution receipt without trusting error text. Pi rejects
+	// malformed arguments before tool_call; a well-formed call might have been denied.
+	function rejectedBeforeDispatch(call: ToolCall): boolean {
+		if (!host.toolAllowed(call.name)) return false;
+		if (call.name === "intercom") return misroutedWorkerTask(call.arguments);
+		if (!NATIVE_READS.has(call.name)) return false;
+		const tool = pi.getAllTools().find(t => t.name === call.name && t.sourceInfo.source === "builtin");
+		if (!tool) return false;
+		try { validateToolArguments(tool, call); }
+		catch { return true; }
+		return false;
 	}
 
-	pi.on("turn_end", ({ message, toolResults }) => {
+	function observe(event: ToolResultEvent, mutationIssue: boolean) {
+		const target = current;
+		if (target?.phase !== "active" || event.parentToolCallId !== undefined || event.toolName === SIGNAL) return;
+		const shell = (event.toolName === "bash" || event.toolName === "powershell") && builtin(event.toolName);
+		const check = shell && event.toolName === "bash" && target.check !== undefined && event.input.command === target.check;
+		const observation: Observation = {};
+		round.batch.set(event.toolCallId, observation);
+		if (!check && !canRequestExtra()) return;
+
+		if (shell) {
+			const data = event.structuredContent;
+			const code = data && typeof data === "object" && "exit_code" in data ? data.exit_code : undefined;
+			const exit = typeof code === "number" && event.isError === (code !== 0) ? code : undefined;
+			if (check) {
+				if (exit !== undefined && usableExit(exit) && canCheck()) observation.checkExit = exit;
+				else round.evidence.unavailable = true;
+				return;
+			}
+			// A missing command or failed Git invocation (127/128) can be corrected.
+			// Never infer recovery from an interrupted shell or an unknown failure.
+			if (event.isError && (exit === undefined || !Number.isInteger(exit) || exit < 1 || exit > 128)) {
+				round.evidence.unavailable = true;
+			}
+		}
+
+		// A fulfilled wrapper is not a successful edit. Require a later observation.
+		if (event.isError || mutationIssue) observation.failed = true;
+		else if (target.seen.size < MAX_OBSERVATIONS) observation.key = observationKey(event, shell);
+	}
+
+	function observeBatch(target: Pursuit, message: AssistantMessage, toolResults: TurnEndEvent["toolResults"]) {
+		const { evidence, batch } = round;
+		// A native read cannot invalidate the checked files. All other calls can.
+		const other = toolResults.filter(t => !NATIVE_READS.has(t.toolName) || !builtin(t.toolName));
+		if (other.length) delete evidence.exit;
+		let failed = false, fresh = false;
+		for (const item of toolResults) {
+			if (item.toolName === SIGNAL) continue;
+			const observation = batch.get(item.toolCallId);
+			if (!observation) {
+				const call = message.content.find(b => b.type === "toolCall" && b.id === item.toolCallId);
+				if (call?.type !== "toolCall" || !rejectedBeforeDispatch(call)) evidence.unavailable = true;
+				failed = true;
+				continue;
+			}
+			const { key, checkExit } = observation;
+			if (checkExit !== undefined && other.length === 1 && item.toolName === "bash" && item.isError === (checkExit !== 0)) {
+				evidence.exit = checkExit;
+				if (checkExit !== 0 && !target.used) fresh = true;
+			} else if (item.isError || observation.failed) {
+				failed = true;
+			} else if (key && target.seen.size < MAX_OBSERVATIONS) {
+				if (!target.seen.has(key)) fresh = true;
+				target.seen.add(key);
+			}
+		}
+		// An ordinary failure invalidates earlier credit, not an independent success
+		// in this batch or a later one. Denials and interruptions still veto an extra.
+		evidence.fresh = fresh || (!failed && evidence.fresh);
+	}
+
+	pi.on("turn_end", event => {
+		const { message, toolResults } = event;
 		const target = current;
 		if (target?.phase !== "active" || message.role !== "assistant") return;
-		const { evidence, checkResult } = round;
+		const { evidence } = round;
 		const only = toolResults.length === 1 ? toolResults[0] : undefined;
 		evidence.answer = toolResults.length === 0 && message.stopReason === "stop" &&
 			message.content.some(block => block.type === "text" && block.text.trim());
 		evidence.request = only?.toolName === SIGNAL && only.toolCallId === round.signalId && !only.isError;
-		if (evidence.request) return;
-
-		delete round.signalId;
-		observeCheck(toolResults, target.used);
-		delete round.checkResult;
-		if (!toolResults.length || !canRequestExtra()) return;
-
-		// A repeated observation is not new work. Retain bounded fingerprints, not file contents.
-		for (const item of toolResults) {
-			if (target.seen.size >= MAX_OBSERVATIONS) break;
-			if (item.isError || item.toolName === SIGNAL || item.toolCallId === checkResult?.id) continue;
-			const call = message.content.find(b => b.type === "toolCall" && b.id === item.toolCallId);
-			if (call?.type !== "toolCall") continue;
-			const key = stableHash([call.name, call.arguments, item.content]);
-			if (!target.seen.has(key)) evidence.fresh = true;
-			target.seen.add(key);
-		}
+		if (!evidence.request) delete round.signalId;
+		if (toolResults.length && !evidence.request) observeBatch(target, message, toolResults);
+		round.batch.clear();
 	});
 
 	return {
+		observe,
 		// Pi passes this exact envelope through to before_agent_start. Display metadata,
 		// worker prose and a replayed notification cannot grant a continuation.
 		delivery(details: object, runs: readonly { id: string }[]) {

@@ -106,8 +106,10 @@ to the screen.
 The default read previews each stream separately. Above 4,000 characters it normally shows
 the tail. It can also include the first recognized compiler, Rust, pytest, TAP or Go diagnostic
 with nearby context, and fold repeated plain lines, numeric progress redraws and runs of
-passing Cargo/Node tests. The markers describe omissions, not test verdicts. Use the actual
-process outcome. A diagnostic might be missing or resemble ordinary text.
+passing Cargo/Node tests. If the first excerpt would hide the last recognized diagnostic
+in the original tail, the preview favors both diagnostic lines and the final summary over
+nearby context. Long lines may still be clipped. The markers describe omissions, not test
+verdicts. Use the actual process outcome. A diagnostic might be missing or resemble ordinary text.
 `full: true` reads the complete **retained** capture without preview folding, not bytes
 already discarded by the capture limit. Reading a `monitor` or `script` result does not consume a queued wake. Let the completion arrive instead of polling the archive.
 `list` still lists only active watches. IDs are activation-unique so reload cannot confuse an old log

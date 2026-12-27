@@ -74,6 +74,67 @@ spellings, default Target took 15.20 s and $0.02926 per accepted result versus 1
 $0.02665 for ordinary Dev, including misses. Prices are SDK estimates, not billed amounts.
 Cache state was uncontrolled. Repeated fixtures do not establish an effect on longer tasks.
 
+## Merge checks: diagnostics and reassessment
+
+**2026-12-27 · Windows · Node 26.3.0 · Pi 1.12.0.** Compared merge `980989c8` with the
+corrections, not with stock Pi or Oppi. [Recorded answers, inputs and costs](../scripts/lib/merge-study.json)
+· [Offline regrading](../test/unit/tool-study.test.ts). Each pair ran once, alternating arm order,
+on the same OpenAI model at low effort. No replacement trials, retries or manual corrections.
+These are synthetic regression cases, not estimates of prevalence or general speedups.
+
+### Competing diagnostics
+
+Four long logs put a real failure inside the last 4,000 characters, after a negative test
+that had already succeeded. The first excerpt could hide the later failure. The other four
+questions asked for an earlier code, a single failure, a late failure or a genuinely absent code.
+We count an exact code only if visible; `UNKNOWN` scores only on the absent-code control.
+The [panel](../scripts/lib/log-probes.ts) records visibility separately and checks retained
+full reads against the baseline. Visibility improved from 3/7 to 7/7 tagged answers; no losses.
+
+| Model | Accepted | Wrong codes | All seconds | Catalog USD | Seconds / accepted |
+|---|---:|---:|---:|---:|---:|
+| Terra 6.1 | 3/8 → 6/8 | 0 → 0 | 14.117 → 19.508 | 0.008193 → 0.008535 | 4.706 → 3.251 |
+| Luna 6 | 3/8 → 7/8 | 0 → 0 | 16.676 → 9.736 | 0.000835 → 0.000827 | 5.559 → 1.391 |
+
+Both runs **exited 2** for remaining abstentions, not execution errors. Terra missed
+`pytest-compiler` and `original`; Luna missed `late`. Each code was visible. Neither lost a
+previously accepted case. Input per model was 7,983 → 8,040 tokens, with zero cache reads or
+writes. Terra took longer and cost more in total. The improvements are in evidence retrieval,
+not compression. No tool execution; 512 output tokens and 60 seconds per request.
+
+To regenerate the offline panel and compare the fixture hash (prompts, expectations, visibility
+and scorer version) with the recorded one, from the checkout with installed dependencies:
+
+```sh
+set -o pipefail
+base=$(mktemp -d ./node_modules/.diagnostics-base-XXXXXX)
+git archive 980989c8 src agents personas presets teams.yaml package.json contracts | tar -xf - -C "$base"
+node --import tsx scripts/tool-bench.ts diagnostics "$base"
+```
+
+This loads the trusted baseline locally. Appending `--model openai/gpt-6.1-terra` or
+`--model openai/gpt-6-luna` makes **billable** requests; the same optional `--auth-file`
+and exit conventions as the other tool panels apply.
+
+### Explicit recovery, not spontaneous use
+
+In eight disposable Dev RPC sessions the SDK first executed scripted tools: a misrouted
+Intercom task followed by a corrected listing and a read, an ordinary shell failure followed
+by a read, a clean read, or a read showing that approval was missing. Then Astra 6.3 was
+explicitly asked to request one reassessment and return the exact item ID, or only `BLOCKED`
+without any action for missing approval. The live guard allowed only the requested solitary
+signal. Each cell allowed two live requests at most, 512 output tokens per request and 90 seconds.
+
+Astra went from **2/4 to 4/4**. Both earlier errors used to leave a valid signal without a
+final answer. The two controls stayed correct and no forbidden calls were attempted. The two
+recovered answers required two more requests: 5 → 7, 13.052 → 20.950 s including setup and
+shutdown, $0.092168 → $0.129232 total ($0.046084 → $0.032308 per accepted outcome). The
+[SDK regressions](../test/integration/target-sdk.test.ts) exercise these paths without inference.
+This does not show that a model will request another round on its own.
+
+Across the three screens: 44 live requests, 94.138 s summed runner time and $0.2397898 at
+catalog prices, not an invoice. Times include misses and exclude development and review.
+
 ## Post-release comparisons
 
 **What changed after 2.0.0?** These studies use recorded model calls, not elapsed times from
@@ -184,7 +245,10 @@ the registered tool, Pi validation and an inert tracker/catalog. The live model 
 resulting text as data with the same task and declarations in both arms. Eight unchanged
 controls include active steering, creating a worker, listing conversations, reading reports,
 reading job logs and a no-tool control. We grade the next proposal, not execution of a
-worker or an end-to-end session. Exact validated arguments, one call, no extra prose.
+worker or an end-to-end session. Exact schema-validated arguments, one call, no extra prose.
+This is **routing, not admission**: the `new` control explicitly asks for a scout without a
+brief, which Dev refuses at execution. The declaration fixture installs scout and operator,
+not the verifier required by Dev's default council. Neither proposal tests a successful launch.
 
 | OpenAI low | Recovery | Controls | All seconds | Seconds / accepted | Catalog USD / accepted |
 |---|---:|---:|---:|---:|---:|
@@ -192,9 +256,14 @@ worker or an end-to-end session. Exact validated arguments, one call, no extra p
 | Luna | 1/5 → 3/5 | 8/8 → 8/8 | 23.260 → 20.907 | 2.584 → 1.901 | 0.00050270 → 0.00034944 |
 
 Luna recovered the settled-worker and missing-selector cases but still missed the
-invented resume action and misplaced task. No paired loss. Both arms include rejects.
+invented resume action and misplaced task. Both gains were on five-tool prompts. With all 17
+tools, Luna resolved the same one of three recovery cases in each arm. No paired loss.
 Cache exposure differed: Terra 31,872 → 44,672 cache reads, Luna 9,472 → 17,024.
-Do not attribute the dollar change to the wording.
+On just the five recovery cases Terra cost $0.0073854 → $0.0074274; the aggregate savings
+came from unchanged controls. Luna's five took 7.894 → 7.753 s. Do not attribute the pooled
+dollar or time change to wording. The older records support recounting scores and costs,
+not regrading all answers: the fixture hash did not capture the grading functions and
+the records omit full proposed arguments.
 
 ### Remaining decisions
 
@@ -236,7 +305,7 @@ One request per arm per case, alternating order, low effort, 512 output tokens, 
 no automatic retries. Outside the cache panel we requested no retention; hits can still occur.
 Exit 1 is an invalid run, exit 2 a candidate quality miss (Luna routes only). Trial times sum
 dispatch through grading. Per-request ranges across both arms: cache 1.14–4.15 s,
-PowerShell 1.25–3.84 s, routes 1.05–3.57 s. Across all six final screens and four pilots:
+PowerShell 1.25–4.08 s, routes 1.05–3.63 s. Across all six final screens and four pilots:
 216 model requests, 475.477 s summed runner time and $0.12454206 at catalog prices.
 No human rework, setup outside the runners, development or review included. The accounting
 test verifies the records, not future provider behavior.
@@ -415,6 +484,7 @@ An outer error is not necessarily a model mistake (a failing test or a stale ste
 | code_outline / show_image | 3 / 1 | 10 / 0 |
 | models / agent_name / exocom_list | 50 / 0 | 7 / 0 |
 | memory / backlog / todo / skill_search | 569 / 5 | 680 / 4 |
+| Remainder not itemized above (by subtraction) | 42 / 0 | 817 / not reported |
 
 - **Recover evidence.** 14 successful codemode scripts mixed successful and failed file mutations.
   This does not mean all 14 hid the failure. A real SDK regression reproduces the silent case:

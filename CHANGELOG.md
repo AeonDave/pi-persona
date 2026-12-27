@@ -8,7 +8,8 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 - Add experimental [`/target`](docs/REFERENCE.md#target-mode) in TUI and RPC. Observe an exact
   Bash check and let the supervisor request a bounded reassessment with `target_continue`.
-  No answer suffix, retry on a failed check alone, extra judge or automatic restart.
+  A new observation can earn a fresh look after an ordinary tool error; repeated reminders
+  do not count as progress. No answer suffix, automatic retry on failure, judge or restart.
 
 - When an error brings Pi down, scripts, monitors and workers in their own process end with it. If Pi is
   killed outright, a command that was running can still finish on its own. A worker in its own process on
@@ -19,8 +20,9 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 - The message after a restore states what was lost and leaves the next step to the model.
 
 - Shorten seven tool declarations without changing their accepted fields or grants.
-- Keep diagnostic context in long script and monitor previews. Fold repetitive progress
-  and passing test rows where the original is retained, including direct native shell
+- Keep the first diagnostic without displacing the last recognized failure in the original
+  script or monitor tail when both fit. Fold repetitive progress and passing test rows
+  where the original is retained, including direct native shell
   results that Pi has already saved to a file.
 
 - A successful codemode script now reports failed or cancelled edit/write positions even

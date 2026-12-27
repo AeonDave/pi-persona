@@ -111,6 +111,63 @@ for (const [family, diagnostic, position] of [
 	});
 }
 
+test("preview keeps a TAP failure at the old stdout tail boundary alongside the first Rust diagnostic", () => {
+	const first = "error[E0308]: expected negative fixture [FIRST]";
+	const last = "not ok 7 - queue flush [LAST]";
+	const after = progress.slice(0, 95).join("") + summary;
+	const oldTail = `${last}\n${"padding ".padEnd(4000 - last.length - after.length - 2, "x")}\n${after}`;
+	assert.equal(oldTail.length, 4000);
+	const stdout = `checking fixture\n${first}\nfixture check passed\n${progress.slice(0, 175).join("")}${oldTail}`;
+	const saved = streamRecord(stdout, "separate stderr\n");
+	const preview = renderProcessLog(saved);
+	for (const line of [first, last, summary.trimEnd(), status]) {
+		assert.equal(count(preview, `> ${line}\n`), 1, line);
+	}
+	assert.ok(preview.includes(`> ${omission}`));
+	assert.match(preview, /retained output omitted/);
+	assert.ok(preview.split("> stdout:\n")[1]!.split("\n> stderr:\n")[0]!.length <= 4000);
+	assert.equal(renderProcessLog(saved, true), streamOutput(stdout, "separate stderr\n"));
+	// One more character puts the old cut inside the TAP line; don't promote that partial row.
+	const outside = renderProcessLog(streamRecord(stdout + "\n"));
+	assert.ok(outside.includes(`> ${first}\n`));
+	assert.ok(!outside.includes(`> ${last}\n`));
+});
+
+test("a displaced Go failure retains the indented error detail, not just its test name", () => {
+	const first = "fixture.ts(8,3): error TS2345: expected negative test [FIXTURE]";
+	const failure = "--- FAIL: TestBuild (0.01s)\n    queue_test.go:51: missing config [FINAL]";
+	const after = progress.slice(0, 94).join("") + summary;
+	const stdout = `${first}\n${progress.slice(0, 150).join("")}${failure}\n${after}`;
+	assert.ok(stdout.slice(-4000).includes(failure));
+	const saved = streamRecord(stdout);
+	const preview = renderProcessLog(saved);
+	assert.ok(preview.includes(first));
+	assert.ok(preview.includes(failure.replace("\n", "\n> ")));
+	assert.equal(count(preview, "[FINAL]"), 1);
+	assert.ok(preview.includes(summary));
+	assert.equal(renderProcessLog(saved, true), streamOutput(stdout));
+});
+
+test("adjacent long stderr diagnostics take priority over context without duplication or broken surrogate pairs", () => {
+	const first = `error[E0308]: first [FIRST] ${"📦".repeat(700)}`;
+	const last = `not ok 7 - later [LAST] ${"📦".repeat(790)} diagnostic end`;
+	const context = "adjacent context ".padEnd(190, "c");
+	const after = progress.slice(0, 57).join("") + summary;
+	const stderr = `${context}\n${first}\n${last}\n${after}`;
+	assert.ok(stderr.length > 4000 && stderr.slice(-4000).includes(last));
+	const saved = streamRecord("independent stdout\n", stderr);
+	const preview = renderProcessLog(saved);
+	assert.equal(count(preview, `> ${first}\n`), 1, "the first line fits once context is dropped");
+	assert.equal(count(preview, `> ${last}\n`), 1);
+	assert.equal(count(preview, `> ${summary}`), 1);
+	assert.ok(preview.includes(`> ${status}\n`));
+	assert.ok(preview.includes(`> ${omission}`));
+	assert.match(preview, /retained output omitted/);
+	assert.doesNotMatch(preview, /[\ud800-\udfff]/u);
+	assert.ok(preview.split("\n> stderr:\n")[1]!.length <= 4000);
+	assert.equal(renderProcessLog(saved, true), streamOutput("independent stdout\n", stderr));
+});
+
 test("preview folds only profitable exact adjacent complete lines, with an explicit omission count", () => {
 	const line = "waiting for compiler worker";
 	const stdout = `${line}\n\n\n${`${line}\n`.repeat(220)}${line}!\n${line}\n${line}\n${line}`;

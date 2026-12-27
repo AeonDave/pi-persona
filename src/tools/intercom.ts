@@ -16,6 +16,12 @@ import { MAX_CHILD_HANDLE_CHARS, type Envelope, type InProcessBus } from "../bus
 import { sanitizeDisplayLabel } from "../core/display-label.ts";
 import { fenceUntrusted } from "../core/fence.ts";
 
+/** Rejected in prepareArguments, before Pi can dispatch the call or emit a tool result. */
+export function misroutedWorkerTask(raw: unknown): boolean {
+	return raw !== null && typeof raw === "object" && !Array.isArray(raw)
+		&& (("action" in raw && raw.action === "resume") || Object.hasOwn(raw, "resume") || Object.hasOwn(raw, "task"));
+}
+
 export interface IntercomParams {
 	action: "list" | "message" | "reply" | "send";
 	/** `send` target child handle. */

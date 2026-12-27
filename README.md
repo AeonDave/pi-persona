@@ -122,10 +122,13 @@ choice. [What gets transferred](docs/REFERENCE.md#handoff-to-a-fresh-session)
 ## Quality and benchmarks
 
 In a [17-tool OpenAI comparison](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#tool-declarations-and-log-previews),
-shorter declarations freed 739 input tokens. Routing scores held steady, but the older
+shorter declarations freed 739 input tokens. Tool selection held steady (not a test of
+permission or successful execution), but the older
 declarations had more cache hits and cost less in those runs. On 12 deliberately noisy
 log previews, Terra found the requested diagnostic in 5 → 12 cases and Luna in 4 → 11.
-Use [full retained logs](docs/MONITORS.md#session-owned-logs-and-results) when a preview isn't enough.
+A [second comparison](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#merge-checks-diagnostics-and-reassessment)
+tests competing errors in one log. Use [full retained logs](docs/MONITORS.md#session-owned-logs-and-results)
+when a preview isn't enough.
 
 In a [follow-up with repeated prompts](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#follow-up-cache-and-tool-recovery),
 the compact catalog cost less on repeated requests, but not consistently across the whole run.

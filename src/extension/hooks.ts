@@ -820,8 +820,11 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		const parent = event.parentToolCallId;
 		const issue = !parent && !event.isError && !errorPatch && event.toolName === "codemode"
 			? mutationNotice(event.details) : undefined;
-		const receipt = issue && isCodemodeRunner(pi, event.toolName)
-			? { content: [...event.content, { type: "text" as const, text: issue }] } : shellPreview(pi, event);
+		const mutationIssue = issue && isCodemodeRunner(pi, event.toolName) ? issue : undefined;
+		// Record direct observations before display folding, diagnostics and nudges.
+		if (!parent) h.target.observe(event, !!mutationIssue);
+		const receipt = mutationIssue
+			? { content: [...event.content, { type: "text" as const, text: mutationIssue }] } : shellPreview(pi, event);
 		if (!h.config.nudge || !h.controller.capabilities?.tools.has("delegate")) return receipt ?? errorPatch;
 		const text = (receipt?.content ?? event.content).reduce((s, c) => (c.type === "text" ? s + c.text : s), "");
 		const relayed = pendingSurrenderRelays.delete(event.toolCallId);

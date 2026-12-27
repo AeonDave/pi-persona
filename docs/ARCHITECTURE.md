@@ -756,8 +756,17 @@ the queued user input, change its priority or rewrite the transcript to suppress
 `core/target.ts` distinguishes an answer from a passed command. Match direct native Bash structured
 exit, final result ID and error flag. Only native file reads/searches can coexist with that
 observation. Neither supervisor prose nor a worker result can verify the command. A new round
-discards old exits. Deduplicate up to 256 successful call/result fingerprints per pursuit, never
-the raw contents. This measures novelty, not the value of the work.
+discards old exits. The outer `tool_result` hook fingerprints validated inputs and observations
+before Persona folds output or adds notices. Reconcile against final IDs and error flags at
+`turn_end`. Retain at most 256 fingerprints, not file contents. A different nudge, native shell
+spill path or Codemode timing header cannot earn credit. This measures novelty, not value.
+
+Ordinary failures revoke prior credit without discarding independent successes in the batch
+or a later recovery. A Codemode receipt with mutation issues needs independent evidence.
+A missing execution receipt can indicate denial. Only confirmed pre-dispatch mistakes (misrouted
+Intercom tasks or invalid native read/search arguments) are recoverable without one. Never parse
+an error message to tell a refusal from invalid arguments. Unusable checks and interrupted
+shells still prevent an extra; no boundary executes a check.
 
 A waiting target tracks live or queued supervisor reports, not private Mind or flow-internal
 work. Match IDs in the actual delivery callback and consume that in-memory envelope once at

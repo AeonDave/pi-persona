@@ -1149,8 +1149,11 @@ replay or background work after restart initiated by Target mode.
   answering. It requests a fresh look at unfinished, actionable work. It cannot run commands
   or grant permissions. It needs budget and a new observation: a distinct successful tool
   call/result, a new worker report or an initial check exit 1–125. Repeating the same observation
-  or check alone cannot buy another round. A refused or vetoed request can leave the target
-  **paused** with no final answer; inspect the status and resume explicitly if appropriate.
+  or check alone cannot buy another round. A reminder added to a repeated read is not new work.
+  After an ordinary error, a new successful observation can still earn an extra. If Codemode
+  reports a failed edit, inspect the affected file rather than relying on the script's success.
+  Denied calls and interrupted checks are not ordinary failures. A refused or vetoed request can
+  leave the target **paused** with no final answer; inspect the status and resume explicitly.
 - **Waiting** means a supervisor worker report is outstanding. Its usual notification wakes
   the session. Private maintenance, unrelated alarms and peer messages do not keep an answer
   open. Other session work can still prevent a new start or extra. No timer is created.

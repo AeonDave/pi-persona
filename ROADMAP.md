@@ -21,6 +21,8 @@ the revised mode preserved exact answers, but no model requested a reassessment.
 advantage depended on whether the scorer accepted two equivalent UTC spellings. Prefer ordinary
 Dev for routine work. See the [comparison](docs/EVALS.md#target-mode-does-an-extra-round-help).
 
+The [merge checks](docs/EVALS.md#merge-checks-diagnostics-and-reassessment) cover competing log
+diagnostics and explicitly requested recovery, not spontaneous use. Keep the same allowance.
 Reconsider expansion only with independent longer tasks that show spontaneous recovery without
 unwanted actions, stale evidence or a higher total cost per usable result without compensating
 benefit. Track the host's late follow-up ordering after a terminating tool. No larger allowance,

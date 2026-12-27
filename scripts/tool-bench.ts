@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { contentText, validateToolArguments, type AssistantMessage, type Tool } from "@earendil-works/pi-ai";
 import { ModelRuntime, VERSION } from "@earendil-works/pi-coding-agent";
 import persona from "../src/extension.ts";
-import { compareLogs } from "./lib/log-probes.ts";
+import { compareLogs, scoreDiagnostic } from "./lib/log-probes.ts";
 import { powershellPanel } from "./lib/powershell-probes.ts";
 import { intercomReceipts } from "./lib/route-probes.ts";
 import { registerIntercomTool } from "../src/tools/intercom-tool.ts";
@@ -21,10 +21,11 @@ export interface Probe {
 }
 type Arm = "baseline" | "candidate";
 type SchemaPanel = "schemas" | "cache" | "routes";
-type Panel = SchemaPanel | "logs" | "powershell";
+type Panel = SchemaPanel | "logs" | "diagnostics" | "powershell";
 interface Row extends TimedOutcome {
 	id: string; arm: Arm; input?: number; output?: number; cacheRead?: number; cacheWrite?: number;
 	stop?: string; chosen?: string; fields?: string[]; abstained?: boolean; action?: string; passesStatus?: boolean;
+	answer?: string; answerTruncated?: boolean; wrongCode?: boolean;
 }
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 
@@ -111,12 +112,13 @@ async function run(panel: Panel, base: string, selection?: Selection) {
 	const start = performance.now(), trials: Row[] = [];
 	const pairs: Partial<Record<Arm, Row>>[] = [];
 	return withEvalWorkspace(selection, async root => {
-		const study = panel === "logs" ? await compareLogs(base)
+		const study = panel === "logs" || panel === "diagnostics" ? await compareLogs(base, panel)
 			: panel === "powershell" ? await powershellPanel(root, base) : await schemaPanel(root, base, panel);
 		const { baseline, candidate, sizes } = study;
 		assert.deepEqual(baseline.map(p => p.id), candidate.map(p => p.id));
-		const fixtureHash = createHash("sha256").update(JSON.stringify({ baseline, candidate })).digest("hex");
-		const info = { panel, pi: VERSION, node: process.version, sizes, fixtures: baseline.length, fixtureHash };
+		const fixtureHash = "fixtureHash" in study ? study.fixtureHash : createHash("sha256").update(JSON.stringify({ baseline, candidate })).digest("hex");
+		const info = { panel, pi: VERSION, node: process.version, sizes, fixtures: baseline.length, fixtureHash,
+			...("scorerVersion" in study ? { scorerVersion: study.scorerVersion, visibility: study.visibility } : {}) };
 		if (!selection) return { ...info, mode: "offline", exitCode: 0 };
 		const runtime = await ModelRuntime.create({ authPath: selection.authPath ?? join(root, "auth.json"), modelsPath: null,
 			refreshOnCreate: false, allowModelNetwork: false });
@@ -144,7 +146,7 @@ async function run(panel: Panel, base: string, selection?: Selection) {
 						const { input, output, cacheRead, cacheWrite } = response.usage;
 						Object.assign(row, { input, output, cacheRead, cacheWrite, stop: response.stopReason });
 						const call = response.content.find(c => c.type === "toolCall");
-						if (call) {
+						if (call && panel !== "diagnostics") {
 							row.chosen = probe.tools?.some(t => t.name === call.name) ? call.name : "other";
 							row.fields = Object.keys(call.arguments).sort();
 							if (panel === "powershell") row.passesStatus = typeof call.arguments.command === "string" && /\bexit\s+\$LASTEXITCODE\b/i.test(call.arguments.command);
@@ -157,13 +159,17 @@ async function run(panel: Panel, base: string, selection?: Selection) {
 						row.estimatedUsd = usageCost(response.usage);
 						if (response.model !== model.id || response.provider !== model.provider || row.estimatedUsd === null ||
 							!["stop", "toolUse"].includes(response.stopReason)) break outer;
-						row.status = probe.accept(response) ? "accepted" : "rejected";
+						if ("diagnostic" in probe) Object.assign(row, scoreDiagnostic(probe.diagnostic, response));
+						else row.status = probe.accept(response) ? "accepted" : "rejected";
 					} catch { break outer; } // Do not leak raw provider errors or silently retry.
 					finally { row.durationMs = Math.round(performance.now() - began); }
 				}
 			}
 		} finally { await runtime.settleCredentialWrites(); }
-		return { ...info, mode: "live", model: `${selection.provider}/${selection.id}`, elapsedMs: Math.round(performance.now() - start),
+		const answers = (arm: Arm) => ({ wrongCodes: trials.filter(t => t.arm === arm && t.wrongCode).length,
+			abstentions: trials.filter(t => t.arm === arm && t.abstained).length });
+		return { ...info, ...(panel === "diagnostics" ? { answers: { baseline: answers("baseline"), candidate: answers("candidate") } } : {}),
+			mode: "live", model: `${selection.provider}/${selection.id}`, elapsedMs: Math.round(performance.now() - start),
 			trials, comparison: compareOutcomes(pairs),
 			exitCode: trials.some(t => t.status === "error") ? 1 : trials.some(t => t.arm === "candidate" && t.status !== "accepted") ? 2 : 0 };
 	});
@@ -171,7 +177,7 @@ async function run(panel: Panel, base: string, selection?: Selection) {
 
 if (import.meta.main) {
 	const [panel, path, ...args] = process.argv.slice(2);
-	assert.ok((panel === "schemas" || panel === "logs" || panel === "routes" || panel === "cache" || panel === "powershell") && path && !path.startsWith("-"), "Expected schemas|logs|routes|cache|powershell <trusted-baseline-checkout> [--model provider/id] [--auth-file path]");
+	assert.ok((panel === "schemas" || panel === "logs" || panel === "diagnostics" || panel === "routes" || panel === "cache" || panel === "powershell") && path && !path.startsWith("-"), "Expected schemas|logs|diagnostics|routes|cache|powershell <trusted-baseline-checkout> [--model provider/id] [--auth-file path]");
 	const report = await run(panel, resolve(path), parseModel(args));
 	console.log(JSON.stringify(report, null, 2));
 	process.exitCode = report.exitCode;
