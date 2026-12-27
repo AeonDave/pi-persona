@@ -150,6 +150,14 @@ rendering and output caps remain Pi-owned.
 Explicit allowlists, exclusions, empty worker grants and persona permissions remain restrictive;
 custom tools with these names are not replaced.
 
+For a direct native `bash` or `powershell` result that Pi has already truncated **and**
+saved, Persona can shorten the displayed tail. Recognized monotone progress redraws and
+runs of at least ten passing Node (spec) or Cargo rows keep both ends and an omission count.
+Check the full-output path for individual successes. Errors, nonmatching lines, exit status
+and Pi's recovery notice stay in place. No file is opened by this projection. It skips nested
+calls, replacement tools and missing spill paths. It does not change interactive `!` commands,
+the shell backend, streaming, or codemode's programmatic shell response.
+
 A configured `defaultTools` list is treated as an explicit selection even when it contains only
 Pi's `+name` modifiers. To opt those tools in while keeping a modifier-based loadout, include them
 in the list yourself, for example `defaultTools: ["+codemode", "+grep", "+find", "+ls"]`;

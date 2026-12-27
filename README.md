@@ -108,6 +108,12 @@ choice. [What gets transferred](docs/REFERENCE.md#handoff-to-a-fresh-session)
 
 ## Quality and benchmarks
 
+In a [17-tool OpenAI comparison](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#tool-declarations-and-log-previews),
+shorter declarations freed 739 input tokens. Routing scores held steady, but the older
+declarations had more cache hits and cost less in those runs. On 12 deliberately noisy
+log previews, Terra found the requested diagnostic in 5 → 12 cases and Luna in 4 → 11.
+Use [full retained logs](docs/MONITORS.md#session-owned-logs-and-results) when a preview isn't enough.
+
 When a native codemode script finishes but an `edit` or `write` fails, the model now sees
 which mutation to check without receiving discarded file contents. Repeated delegation
 checkpoints keep the trigger and next action without reprinting unchanged rosters and models.

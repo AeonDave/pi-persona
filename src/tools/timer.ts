@@ -20,16 +20,16 @@ export function registerTimerTool(pi: ExtensionAPI, d: TimerToolDeps): void {
 	// ── timer tool: a wall-clock alarm that WAKES the idle session when it fires (see core/timer.ts) ───
 	// Up to 32 alarms; in-memory per session (a reload/new session clears them).
 	const TimerToolParams = Type.Object({
-		action: Type.Union([Type.Literal("arm"), Type.Literal("cancel"), Type.Literal("list"), Type.Literal("now")], {
-			description: "arm = schedule a wakeup · cancel = drop one by id · list = show armed alarms · now = read the fresh clock",
+		action: Type.Enum(["arm", "cancel", "list", "now"], { type: "string",
+			description: "arm schedules a wake; cancel by id; list armed; now reads clock.",
 		}),
 		message: Type.Optional(
-			Type.String({ description: "arm: the non-empty follow-up injected into the session when the timer fires (what to do on wake, e.g. 'check the status and summarize changes'). After trimming surrounding whitespace, maximum 4000 characters. Required for arm." }),
+			Type.String({ description: "arm: required wake message; after trimming, 1–4000 characters." }),
 		),
-		delaySeconds: Type.Optional(Type.Number({ description: "arm: fire this many seconds from now; it is rounded to milliseconds and must produce a delay from 1 second through 86400 seconds. Give this OR atIso, not both." })),
-		atIso: Type.Optional(Type.String({ description: "arm: fire at this absolute ISO-8601 instant (date-time must include Z or a numeric timezone offset, e.g. '2026-07-11T19:00:00Z'). Give this OR delaySeconds, not both." })),
-		label: Type.Optional(Type.String({ description: "arm: a short human label for the alarm (e.g. 'status review'). Labels longer than 120 characters are clipped." })),
-		id: Type.Optional(Type.String({ description: "cancel: the timer id to cancel (e.g. 'timer-1')." })),
+		delaySeconds: Type.Optional(Type.Number({ description: "arm: delay rounded to milliseconds, 1 second through 86400 seconds; excludes atIso." })),
+		atIso: Type.Optional(Type.String({ description: "arm: ISO-8601 with Z or numeric offset; excludes delaySeconds." })),
+		label: Type.Optional(Type.String({ description: "arm: label clipped to 120 characters." })),
+		id: Type.Optional(Type.String({ description: "cancel: timer id." })),
 	});
 	pi.registerTool({
 		name: "timer",

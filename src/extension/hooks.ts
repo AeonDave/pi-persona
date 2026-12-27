@@ -3,7 +3,8 @@
  */
 import { existsSync } from "node:fs";
 
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { isBashToolResult, isPowerShellToolResult, type ExtensionAPI, type ExtensionContext, type ToolResultEvent } from "@earendil-works/pi-coding-agent";
+import { compactLog } from "../core/progress.ts";
 
 import type { AgentConfig } from "../agents/agent.ts";
 import { canDelegateTo } from "../core/capabilities.ts";
@@ -155,6 +156,24 @@ function isCodemodeRunner(pi: ExtensionAPI, name: string): boolean {
 	if (name !== "codemode") return false;
 	const tool = pi.getAllTools().find((candidate) => candidate.name === name);
 	return tool?.exposure === "model-only" && (tool.sourceInfo.source === "builtin" || tool.sourceInfo.source === "inline");
+}
+
+/** Only shorten a native display tail with an existing recovery path. Do not read
+ * the spill file, reveal the hidden prefix, or replay data removed by earlier hooks. */
+function shellPreview(pi: ExtensionAPI, event: ToolResultEvent) {
+	if (event.parentToolCallId || !(isBashToolResult(event) || isPowerShellToolResult(event))) return;
+	const path = event.details?.fullOutputPath;
+	const tail = event.details?.truncation;
+	const [block] = event.content;
+	if (!path || !tail?.truncated || !tail.content || event.content.length !== 1 || block?.type !== "text"
+		|| !block.text.startsWith(tail.content + "\n\n[Showing ") || !block.text.includes("Full output: " + path, tail.content.length)
+		|| pi.getAllTools().find(t => t.name === event.toolName)?.sourceInfo.source !== "builtin") return;
+	const preview = compactLog(tail.content);
+	if (preview === tail.content) return;
+	return {
+		content: [{ ...block, text: preview + block.text.slice(tail.content.length) }],
+		...(event.structuredContent !== undefined ? { structuredContent: event.structuredContent } : {}),
+	};
 }
 
 export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstall): void {
@@ -800,9 +819,9 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		const issue = !parent && !event.isError && !errorPatch && event.toolName === "codemode"
 			? mutationNotice(event.details) : undefined;
 		const receipt = issue && isCodemodeRunner(pi, event.toolName)
-			? { content: [...event.content, { type: "text" as const, text: issue }] } : undefined;
+			? { content: [...event.content, { type: "text" as const, text: issue }] } : shellPreview(pi, event);
 		if (!h.config.nudge || !h.controller.capabilities?.tools.has("delegate")) return receipt ?? errorPatch;
-		const text = event.content.reduce((s, c) => (c.type === "text" ? s + c.text : s), "");
+		const text = (receipt?.content ?? event.content).reduce((s, c) => (c.type === "text" ? s + c.text : s), "");
 		const relayed = pendingSurrenderRelays.delete(event.toolCallId);
 		const surrender = relayed ? h.persistenceNudge.scan(text) : h.persistenceNudge.observe(event.toolName, text);
 		// A NESTED call (a codemode script's `ctx.executeTool`) is a real execution — the gate, the
@@ -841,7 +860,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		// the operator. Built-in/custom tool renderers are free to hide `content` when collapsed (some
 		// ignore it even when expanded), so the entry is the only cross-tool visibility guarantee.
 		h.appendNudgeEntry(joined);
-		return { ...errorPatch, content: [...(receipt?.content ?? event.content), { type: "text", text: joined }] };
+		return { ...errorPatch, ...receipt, content: [...(receipt?.content ?? event.content), { type: "text", text: joined }] };
 	});
 
 	// Mandatory orchestration: when the active persona declares a strategy/parallel/

@@ -64,27 +64,27 @@ function councilCallParts(args: { strategy?: string; roster?: string; persona?: 
 export function registerCouncilTool(pi: ExtensionAPI, d: CouncilToolDeps): void {
 	// ── council tool (deliberate → vote → ruling; the executor then applies it) ───
 	const CouncilParams = Type.Object({
-		question: Type.String({ description: "The decision or problem to deliberate — specific and self-contained" }),
+		question: Type.String({ description: "Specific, self-contained decision or problem." }),
 		persona: Type.Optional(
 			Type.String({
 				description:
-					"Borrow another installed persona's council: only its declared council settings. Omit for the active persona's own.",
+					"Borrow only this installed persona's council settings; default: active persona.",
 			}),
 		),
 		strategy: Type.Optional(
-			Type.String({ description: 'Per-call strategy override (default: the selected or active council profile\'s strategy, or built-in "magi")' }),
+			Type.String({ description: 'Strategy override; defaults to profile or "magi".' }),
 		),
-		roster: Type.Optional(Type.String({ description: 'Per-call roster override (default: the method\'s own team when you switch method; else the selected or active profile\'s roster, then its orchestration roster, or built-in "magi")' })),
+		roster: Type.Optional(Type.String({ description: 'Team override. Switching methods defaults to that team; otherwise profile, orchestration, then "magi".' })),
 		members: Type.Optional(
 			Type.Array(Type.Unknown(), {
 				description:
-					'Panel for THIS call only, over `roster` and the profile\'s members: each an installed agent name ("scout") or an inline { agent, role?, model?, thinking?, skills?, tools?, isolation?, mcp?, timeoutMs? }. Two instances of one agent need different `role` values. thinking is that member\'s effort (Pi clamps it); timeoutMs is its idle window in ms, for a tool that stays silent longer than the default. Omit to use the named roster.',
+					'Overrides roster/profile for this call. Agent name or {agent, role?, model?, thinking?, skills?, tools?, isolation?, mcp?, timeoutMs?}. Repeated agents need distinct roles. Pi clamps effort; timeoutMs limits idle time.',
 			}),
 		),
 		params: Type.Optional(
 			Type.Record(Type.String(), Type.Unknown(), {
 				description:
-					'Strategy params for this call, merged over the persona\'s (e.g. { "reflect": false } to skip magi\'s reflection round, { "aggregate": "unanimity" }, { "rounds": 3 }).',
+					'Override profile params, e.g. { "reflect": false } or { "rounds": 3 }.',
 			}),
 		),
 	});

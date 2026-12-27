@@ -144,30 +144,16 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 	}
 	// ── intercom tool (supervisor side of the comm plane: read/answer children) ───
 	const IntercomToolParams = Type.Object({
-		action: Type.Union(
-			[
-				Type.Literal("peek"),
-				Type.Literal("result"),
-				Type.Literal("results"),
-				Type.Literal("conversations"),
-				Type.Literal("forget"),
-				Type.Literal("steer"),
-				Type.Literal("stop"),
-				Type.Literal("list"),
-				Type.Literal("message"),
-				Type.Literal("reply"),
-				Type.Literal("send"),
-			],
-		),
-		to: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_REF_CHARS, description: "result/steer/stop/peek/forget: exact run id (e.g. 'run-1'); a displayed alias is a label, not a route · stop: \"all\" cancels every running run · send: exact bus handle from `list`" })),
-		ref: Type.Optional(Type.String({ maxLength: 43, description: "result: a saved report's result:<UUID> reference, never a run id; not with to" })),
-		offset: Type.Optional(Type.Integer({ minimum: 0, description: "result: zero-based UTF-16 offset into the stored body (default 0); pages are half-open [start,end). Continue from nextOffset." })),
+		action: Type.Enum(["peek", "result", "results", "conversations", "forget", "steer", "stop", "list", "message", "reply", "send"], { type: "string" }),
+		to: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_REF_CHARS, description: "Exact run id (run-1); a displayed alias is a label, not a route. stop: 'all' cancels all runs. send: exact bus handle from `list`." })),
+		ref: Type.Optional(Type.String({ maxLength: 43, description: "result: archived report reference result:<UUID>, not a run id. Never combine with to." })),
+		offset: Type.Optional(Type.Integer({ minimum: 0, description: "result: UTF-16 [start,end), default 0. Continue at nextOffset." })),
 		limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 16000, description: "result: 2..16000 UTF-16 units (default 8000). results: 1..50 summaries (default 20)." })),
 		cursor: Type.Optional(Type.Integer({ minimum: 0, description: "results: nextCursor of the previous page; omit for the first" })),
-		collect: Type.Optional(Type.Boolean({ description: "result with a live to only: true takes the whole report as read and drops its pending completion, as does a whole body returned in one read. Paging alone does not." })),
-		messageId: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_REF_CHARS, description: "message: the id shown in a delivered message, or an ask id" })),
-		askId: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_REF_CHARS, description: "reply: the id of the worker's pending question" })),
-		message: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_MESSAGE_CHARS, description: "steer/reply/send: the text to deliver" })),
+		collect: Type.Optional(Type.Boolean({ description: "result with to: true or one full read collects the whole report and drops its wake. Paging alone doesn't." })),
+		messageId: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_REF_CHARS, description: "message: delivered message or ask id." })),
+		askId: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_REF_CHARS, description: "reply: pending question id." })),
+		message: Type.Optional(Type.String({ maxLength: MAX_INTERCOM_MESSAGE_CHARS, description: "steer/reply/send text." })),
 	});
 	pi.registerTool({
 		name: "intercom",
@@ -176,8 +162,8 @@ export function registerIntercomTool(pi: ExtensionAPI, d: IntercomToolDeps): voi
 			"A finished run or batch wakes you by itself; never `peek` healthy workers. `send` leaves a running worker a note (its handle is in `list`). `stop` cancels a run.",
 			"steer waits for running tools and does not interrupt them; a child-process worker gets it as a follow-up.",
 			"Questions wake you; reply by askId. message reads a retained or pending message in full.",
-			"`result { to }` pages a settled run's report; never guess IDs from previous runtimes. results lists saved reports across branches. result { ref } reads without collecting, even after reload.",
-			"conversations lists saved workers and resume availability on this branch. forget { to } deletes transcript and retained worktree including unapplied edits, not reports; never discard needed work.",
+			"`result { to }` pages a settled run's report; never guess IDs from previous runtimes. results lists reports across branches. Read an archived report result:<UUID> with result { ref } without collecting, even after reload.",
+			"conversations lists saved workers on this branch; it cannot continue one. Only steer running workers. forget { to } deletes transcript and retained worktree including unapplied edits, not reports; never discard needed work.",
 		].join(" "),
 		parameters: IntercomToolParams,
 		async execute(callId, params, _signal, _onUpdate, ctx) {

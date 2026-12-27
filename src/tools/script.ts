@@ -26,20 +26,20 @@ export function registerScriptTool(pi: ExtensionAPI, d: ScriptToolDeps): void {
 	pi.registerTool({
 		name: "script", label: "Script",
 		description: [
-			"Exit-only job: run executable + literal args OR inline Pi shell code. Needs bash and script. Bounded stdout/stderr and one completion wake.",
+			"Exit-only job. Use {action:'run', label, code} OR {action:'run', label, command, args?}. Needs bash and script. Bounded stdout/stderr, one wake.",
 			WAKE_DELIVERY,
-			"Never poll or sleep to wait. Default 10 min; max 24h, 8 concurrent. list active; stop cancels tree and wake.",
+			"Never poll or sleep to wait. Max 8 concurrent. list active; stop cancels tree and wake.",
 			"result reads session logs without consuming a wake, full=true for whole capture, also after reload/resume. Jobs end at shutdown/reload. Events: monitor. Alarms: timer.",
 		].join(" "),
 		parameters: Type.Object({
-			action: Type.Union([Type.Literal("run"), Type.Literal("list"), Type.Literal("stop"), Type.Literal("result")]),
-			command: Type.Optional(Type.String({ minLength: 1, maxLength: 4096, description: "run: executable name/path; mutually exclusive with code." })),
-			args: Type.Optional(Type.Array(Type.String({ maxLength: 8192 }), { maxItems: 64, description: "run/command: literal argv; maximum 24,000 characters combined. Inline runtime source can use python -c or node -e." })),
-			code: Type.Optional(Type.String({ minLength: 1, maxLength: 8192, description: "run: inline shell source, e.g. npm test. Mutually exclusive with command and args." })),
-			label: Type.Optional(Type.String({ minLength: 1, maxLength: 120, description: "Required for run: short purpose shown in Scripts and F9." })),
-			timeoutSeconds: Type.Optional(Type.Number({ minimum: 1, maximum: 86400, description: "run: lifetime deadline, default 600 seconds." })),
-			id: Type.Optional(Type.String({ minLength: 1, description: "stop/result: script id; omit for result to list retained logs." })),
-			full: Type.Optional(Type.Boolean({ description: "result: complete bounded capture instead of a short tail." })),
+			action: Type.Enum(["run", "list", "stop", "result"], { type: "string" }),
+			command: Type.Optional(Type.String({ minLength: 1, maxLength: 4096, description: "run: executable, not with code." })),
+			args: Type.Optional(Type.Array(Type.String({ maxLength: 8192 }), { maxItems: 64, description: "Literal argv for command only; 24,000 characters total." })),
+			code: Type.Optional(Type.String({ minLength: 1, maxLength: 8192, description: "run: inline Pi shell source; never add command or args." })),
+			label: Type.Optional(Type.String({ minLength: 1, maxLength: 120, description: "run: required purpose for F9." })),
+			timeoutSeconds: Type.Optional(Type.Number({ minimum: 1, maximum: 86400, description: "run: omit for default (600 seconds)." })),
+			id: Type.Optional(Type.String({ minLength: 1, description: "stop/result: script id, not a report ref. Omit for log list." })),
+			full: Type.Optional(Type.Boolean({ description: "result: retained capture, not preview." })),
 		}),
 		async execute(_id, params, signal, _onUpdate, ctx) {
 			d.lastCtx = ctx;

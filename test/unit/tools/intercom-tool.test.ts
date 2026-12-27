@@ -167,7 +167,7 @@ test("the schema rejects wait and inbox calls and still accepts every remaining 
 	const { tool } = registeredTool();
 	assert.equal(Check(tool.parameters, { action: "wait", to: "run-1" }), false);
 	assert.equal(Check(tool.parameters, { action: "inbox" }), false, "children's messages arrive on their own; there is no explicit drain");
-	for (const action of ["peek", "result", "results", "steer", "stop", "list", "message", "reply", "send"]) {
+	for (const action of ["peek", "result", "results", "conversations", "forget", "steer", "stop", "list", "message", "reply", "send"]) {
 		assert.equal(Check(tool.parameters, { action }), true, `${action} stays callable`);
 	}
 	assert.doesNotMatch(String(tool.description), /inbox/i);

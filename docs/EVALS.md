@@ -48,6 +48,152 @@ command see [operator handoff](#operator-handoff), not the earlier
 [codemode](#codemode-when-does-a-script-pay-for-itself) and its
 [follow-up](#does-dev-switch-back-after-repeated-scripts).
 
+## Tool declarations and log previews
+
+**2026-12-27 · Windows · Node 26.3.0 · Pi 1.12.0.** Baseline: `83c5b24f` (includes the
+[earlier feedback changes](#tool-feedback-recovering-a-partial-edit)). This iteration tests
+two different questions. Do shorter tool declarations preserve routing? Can a preview show
+the diagnostic without making a model read the whole log? Neither screen measures complete
+coding tasks. [Runner](../scripts/tool-bench.ts) · [Trial records and pilot totals](../scripts/lib/tool-study.json)
+· [Accounting check](../test/unit/tool-study.test.ts)
+
+### External cases, not just our own sessions
+
+[Codex #9502](https://github.com/openai/codex/issues/9502) reports compiler errors lost
+between a prefix and suffix. [CodeWhale #242](https://github.com/codewhale-hq/Codewhale/issues/242)
+reports repeated attempts to recover a final Cargo summary. Claude Code users reported
+[missing buffered output](https://github.com/anthropics/claude-code/issues/805) and
+[large tool catalogs](https://github.com/anthropics/claude-code/issues/11364).
+These are independent reasons to test, not estimates of prevalence or Pi behavior.
+
+We also sampled public [Harness Hub trajectories](https://harness-hub-traj-analyser.hf.space/)
+using its `/api/sql` endpoint. One completed Pi 1.2.0 trial per task and model: 10 tasks × 7 models,
+not 70 users. This is a convenience sample of public benchmarks, not private developer sessions.
+The index changes; this is the selection query, not a promise of identical future rows.
+
+```sql
+SELECT task, trial_run, benchmark, trial, model, harness_version
+FROM scored WHERE harness='pi' AND stage='full' AND outcome IN ('pass','fail')
+AND task IN ('build-cython-ext','build-pmars','build-pov-ray','compile-compcert',
+ 'testem-bail-on-test-failure','testem-per-launcher-reports','abs-stepped-slices',
+ 'vitest-duration-sharding','cliffy-config-file-parsing','tomlkit-toml-table-converters')
+QUALIFY row_number() OVER (PARTITION BY task,model ORDER BY trial_run,trial)=1
+ORDER BY task,model
+```
+
+With `/api/trajectory` (run=trial_run, benchmark, trial, reasoning=false, max_field=60000),
+we counted Bash output blocks with a matching advertised character count. Of 5,855 blocks,
+490 exceeded 4,000 characters, 74 exceeded 12,000 and 70 contained standalone carriage returns.
+A loose error search found two middle-only matches in the 74. One was a connection error,
+the other a **source comment**. Never treat a keyword as the process exit status.
+
+As a transfer check we rendered each output's final 16,384 UTF-16 units as one retained stdout
+stream with the same synthetic exit envelope in both arms. Only 14 previews changed: nine
+TypeScript diagnostic excerpts on Vitest and five progress cases across Cython, POV-Ray and
+CompCert. Net 4,151 fewer characters. This is a **projection**, not evidence that these jobs
+used Persona or that those agents would have solved more tasks. Some patterns informed the
+rules. No public trial code was executed or forwarded to the live probes.
+
+### Declarations: count input and check routing separately
+
+[SDK capture](../scripts/lib/tool-declarations.ts) collects `getCurrentTools` at a faux
+dispatch on Dev with scout/operator installed. Both snapshots must have the same validators
+after ignoring descriptions and normalizing literal-only string unions to equivalent enums.
+No schema source rewriting at runtime. Of ten Persona declarations, seven changed:
+delegate, council, intercom, script, monitor, timer and show_image. Their ten-tool JSON array
+went from 23,708 to 19,914 UTF-8 bytes (−16.0%). This is not a token estimate.
+We left code_outline intact because worker resumption fingerprints its help text.
+
+For live probes we sent those declarations or a subset as actual tools with a fixed synthetic
+request, **not** the supervisor prompt or a user profile. The model never executed a proposed
+call. The same "OK" control without tools cost 15 input tokens. Subtracting those 15 from each
+control gives these incremental **provider-reported** input counts (input + cache read/write),
+identical across Terra and Luna:
+
+| Offered tools | Before | After | Change |
+|---|---:|---:|---:|
+| script, monitor, timer | 1,256 | 1,009 | −19.7% |
+| delegate, council, flow, intercom, models | 3,286 | 2,806 | −14.6% |
+| All ten + read, bash, edit, write, grep, find, ls | 5,649 | 4,910 | −13.1% |
+
+The full mixed request measured 5,664 → 4,925 tokens. No MCP schemas were changed.
+Sixteen selection probes require one exact tool, Pi-validated arguments matching the expected
+object and no prose. They include an event watch vs exit-only job vs alarm, literal argv vs
+shell, a saved report vs a retained log, and steering vs resuming vs listing workers.
+Four additional controls require no tool and an exact OK.
+
+| OpenAI low | Correct routes | Controls | Total input | Cache read | All seconds | Catalog USD |
+|---|---:|---:|---:|---:|---:|---:|
+| gpt-6.1-terra | 16/16 → 16/16 | 3/4 → 4/4 | 83,053 → 71,783 | 73,344 → 43,264 | 49.288 → 49.797 | 0.0159012 → 0.0332022 |
+| gpt-6-luna | 15/16 → 15/16 | 4/4 → 4/4 | 83,053 → 71,783 | 50,432 → 14,208 | 35.040 → 35.665 | 0.00402092 → 0.00615408 |
+
+Terra's baseline miss was the **no-tool** control, not a routing gain. Luna chose intercom
+instead of delegate on the same saved-conversation case in both arms. No previously correct
+route was lost on this panel. Across all 20 probes, seconds / accepted were 2.594 → 2.490
+and 1.844 → 1.877; USD / accepted 0.000837 → 0.001660 and 0.000212 → 0.000324.
+**The shorter schema cost more in these runs**: the repeatedly exercised baseline had far
+more cached input, despite requesting no retention. Keep the smaller footprint for context
+capacity, not as a claim about billing or latency. Recheck with equal cache exposure before
+drawing an economic conclusion.
+
+### Logs: recover evidence, not just fewer tokens
+
+[Fixtures](../scripts/lib/log-probes.ts): six compiler/test formats, repeated identical lines,
+monotone progress, Cargo, a long direct shell tail and two controls (short and late failure).
+The trials ask for one synthetic failure code. Only an exact code present in the preview
+counts as resolved. An honest UNKNOWN is not a false claim. We verified full retained reads
+against the old renderer. The shell case exercises the folding helper on a synthetic tail;
+a separate SDK test verifies the real Bash and PowerShell spill envelopes using injected output.
+
+| Failure code visible offline | Cases / 12 |
+|---|---:|
+| Old previews | 5 |
+| First third + last two thirds, 4,000 characters | 5 |
+| Same split, 12,000 characters | 6 |
+| New previews | 12 |
+
+These splits approximate [Oppi](https://github.com/huggingface/oppi) by character budget only,
+without its line-boundary logic. We didn't run Oppi. Cases deliberately stress omitted regions.
+They measure one-step evidence visibility, not whether a second read could recover it.
+
+| OpenAI low | Resolved | UNKNOWN | All seconds | Catalog USD | Seconds / resolved |
+|---|---:|---:|---:|---:|---:|
+| gpt-6.1-terra | 5/12 → 12/12 | 7 → 0 | 23.455 → 23.475 | 0.0125104 → 0.007468 | 4.691 → 1.956 |
+| gpt-6-luna | 4/12 → 11/12 | 8 → 1 | 13.294 → 12.402 | 0.0027827 → 0.0007463 | 3.324 → 1.127 |
+
+Luna abstained on the same unchanged late-failure preview in both arms. USD / resolved:
+0.002502 → 0.000622 and 0.000696 → 0.000068. Total input fell 27,507 → 7,108 per
+model. One pass-heavy shell trace accounts for 16,148 of the 20,399 tokens removed.
+**Without that outlier: 11,223 → 6,972 (−37.9%)**. A small or unfamiliar output can see
+no savings. Do not extrapolate these stress fixtures to the public sample or to whole sessions.
+
+### Reproduce the two screens
+
+```sh
+# From the checkout with npm ci. Bash; only run trusted baselines.
+set -o pipefail
+base=$(mktemp -d ./node_modules/.schema-base-XXXXXX)
+git archive 83c5b24f src agents personas presets teams.yaml package.json contracts | tar -x -C "$base"
+node --import tsx scripts/tool-bench.ts schemas "$base"
+node --import tsx scripts/tool-bench.ts logs "$base"
+```
+
+The two local commands execute trusted baseline code, check invariants and print sizes. They
+make no provider requests. Add `--model openai/gpt-6.1-terra` or `--model openai/gpt-6-luna`
+for **billable** inference. Optional `--auth-file /absolute/path/to/auth.json` may be refreshed
+in place. Each pair alternates order; one low-effort request per arm, 512 output tokens,
+60 seconds, no retries. Exit 1: execution/usage failure; exit 2: candidate quality miss. Both
+Terra panels exited 0, both Luna panels 2. Timings above sum dispatch through grading including
+misses. Per-request ranges across both arms: schemas 1.54–5.01 s Terra and 0.91–3.03 s Luna;
+logs 1.42–4.23 s and 0.76–2.03 s. All costs are catalog estimates, not bills.
+
+The fixtures were refined during development, not held out. Earlier pilots caught missing
+resume guidance, a malformed inline-job call and a report/log mix-up. We retained the
+failures, clarified call forms and added variants. Across pilots and final runs: 444 requests,
+866.872 s summed runner time and $0.35788874 at catalog rates. Excludes development,
+supervision, public-data collection and manual checks. The archived trials are measurements,
+not an assertion that future responses or provider cache behavior are deterministic.
+
 ## Tool feedback: recovering a partial edit
 
 **2026-12-27 · Windows · Node 26.3.0 · Pi 1.12.0.** We borrowed [Oppi's method](https://github.com/huggingface/oppi):

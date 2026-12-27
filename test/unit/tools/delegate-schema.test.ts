@@ -63,6 +63,14 @@ test("batch worker fields reuse the top-level descriptions without duplicating a
 	assert.match(properties.outputContract!.description!, /omit.*persona.*default.*free-form/i);
 });
 
+test("the tool choice surface names continuation separately from new workers", () => {
+	const tool = registeredDelegate();
+	assert.match(tool.description, /continue a saved worker.*resume.*task/i);
+	const { resume } = (tool.parameters as { properties: Record<string, { description: string }> }).properties;
+	assert.match(resume!.description, /latest successful.*run id/i);
+	assert.match(resume!.description, /provider.*config/i);
+});
+
 test("single and batch structured briefs retain the same six required fields", () => {
 	type Schema = { type?: string; anyOf?: Schema[]; properties?: Record<string, Schema>; required?: string[] };
 	const { properties } = registeredDelegate().parameters as unknown as { properties: Record<string, Schema> & { tasks: Schema & { items: Schema } } };
