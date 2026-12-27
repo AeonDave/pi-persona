@@ -24,6 +24,7 @@ const USAGE = "node --import tsx scripts/tool-census.ts --before YYYY-MM-DD <ses
 function bins<T>(make: () => T): Record<Tool, T> {
 	return Object.fromEntries(TOOLS.map((tool) => [tool, make()])) as Record<Tool, T>;
 }
+const shellErrors = () => ({ exitMarker: 0, interruptionMarker: 0, unknown: 0 });
 function newReport() {
 	return {
 		files: 0, invalidRecords: 0,
@@ -34,6 +35,9 @@ function newReport() {
 		// Counterfactual on pre-change logs, not measured provider tokens or a replay of branch switches.
 		projection: { compactable: 0, removedChars: 0, mutationNoticeChars: 0 },
 		directEdits: { successfulPaired: 0, withNextStepRead: 0, withSuccessfulNextStepRead: 0 },
+		nestedEdits: { successfulWithPath: 0, successfulWithoutPath: 0, withSuccessfulNextStepRead: 0 },
+		completedShellErrors: { bash: shellErrors(), powershell: shellErrors() },
+		openaiInput: { metered: 0, unknown: 0, input: 0, cacheRead: 0, cacheWrite: 0, zeroCacheRead: 0 },
 	};
 }
 
@@ -63,6 +67,33 @@ function fileKey(cwd: string | undefined, value: unknown): string | undefined {
 	return path.resolve(cwd, value);
 }
 
+// Pi stores JSON previews, often clipped inside the edits array. Use a complete
+// first path string only, never infer a path from another argument or partial text.
+function nestedPath(args: unknown): unknown {
+	if (typeof args !== "string") return record(args)?.path;
+	try {
+		if (!args.endsWith("...")) return record(JSON.parse(args))?.path;
+		const first = /^\{"path":("(?:[^"\\]|\\.)*")/.exec(args);
+		return first ? JSON.parse(first[1]!) : undefined;
+	} catch { return undefined; }
+}
+
+function countUsage(message: Record<string, unknown>, report: Report) {
+	if (message.provider !== "openai") return;
+	const out = report.openaiInput;
+	const { input, cacheRead, cacheWrite } = record(message.usage) ?? {};
+	const valid = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+	if (!valid(input) || !valid(cacheRead) || !valid(cacheWrite) || input + cacheRead + cacheWrite === 0) {
+		out.unknown++;
+		return;
+	}
+	out.metered++;
+	out.input += input;
+	out.cacheRead += cacheRead;
+	out.cacheWrite += cacheWrite;
+	if (!cacheRead) out.zeroCacheRead++;
+}
+
 type PathCall = { tool: "read" | "edit"; path: string };
 function sessionCensus(before: number, report: Report) {
 	let cwd: string | undefined;
@@ -70,6 +101,8 @@ function sessionCensus(before: number, report: Report) {
 	let previousEdits: string[] = [];
 	let edits: string[] = [];
 	const reads = new Map<string, boolean>();
+	let priorNested: string[] = [], nestedEdits: string[] = [];
+	const nestedReads = new Set<string>();
 	const calls = new Map<string, PathCall | undefined>();
 
 	// A step is one assistant message and its following results in physical JSONL order.
@@ -78,6 +111,12 @@ function sessionCensus(before: number, report: Report) {
 			if (reads.has(path)) report.directEdits.withNextStepRead++;
 			if (reads.get(path)) report.directEdits.withSuccessfulNextStepRead++;
 		}
+		// Nested-to-nested only. A read in the editing script or a direct read
+		// in the next step isn't a hit. No inference about why a file was read.
+		for (const path of priorNested) if (nestedReads.has(path)) report.nestedEdits.withSuccessfulNextStepRead++;
+		priorNested = nestedEdits;
+		nestedEdits = [];
+		nestedReads.clear();
 		previousEdits = edits;
 		edits = [];
 		reads.clear();
@@ -121,6 +160,24 @@ function sessionCensus(before: number, report: Report) {
 			if (status === "error") nested.errors++;
 			if (status === "cancelled") nested.cancelled++;
 			if (status === "ok" && handoff(call.name)) previousCheckpoint = undefined;
+			if (status === "ok" && (call.name === "edit" || call.name === "read")) {
+				const path = fileKey(cwd, nestedPath(call.args));
+				if (call.name === "read") {
+					if (path) nestedReads.add(path);
+				} else if (path) {
+					report.nestedEdits.successfulWithPath++;
+					nestedEdits.push(path);
+				} else report.nestedEdits.successfulWithoutPath++;
+			}
+			// These are text markers, NOT recovered exit codes. A long preview may
+			// omit its suffix; the process itself can also print the same text.
+			if (!isError && status === "error" && (call.name === "bash" || call.name === "powershell")) {
+				const bucket = report.completedShellErrors[call.name];
+				const text = typeof call.error === "string" ? call.error : "";
+				if (/(?:^|\n)Command exited with code -?\d+\s*$/.test(text)) bucket.exitMarker++;
+				else if (/(?:^|\n)Command (?:timed out after [0-9.]+ seconds|aborted|terminated without an exit code)\s*$/.test(text)) bucket.interruptionMarker++;
+				else bucket.unknown++;
+			}
 			if (call.name === "edit" || call.name === "write") {
 				failedMutation ||= status === "error";
 				okMutation ||= status === "ok";
@@ -204,6 +261,7 @@ function sessionCensus(before: number, report: Report) {
 			const message = record(row.message);
 			if (!message || typeof message.role !== "string" || !message.role) return false;
 			if (message.role === "assistant") {
+				countUsage(message, report);
 				if (Array.isArray(message.content)) return assistant(message.content);
 				finishStep();
 				return false;

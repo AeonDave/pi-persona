@@ -6,6 +6,14 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- When an error brings Pi down, scripts, monitors and workers in their own process end with it. If Pi is
+  killed outright, a command that was running can still finish on its own. A worker in its own process on
+  Linux and macOS stops its command in that case too.
+- After a crash, the next start tells the model which workers, timers, monitors and scripts are gone, and
+  that a command may still be running. It used to wait for results that could not arrive.
+- Flow no longer shows workers and tools of a crashed session as running once you resume it.
+- The message after a restore states what was lost and leaves the next step to the model.
+
 - Shorten seven tool declarations without changing their accepted fields or grants.
 - Keep diagnostic context in long script and monitor previews. Fold repetitive progress
   and passing test rows where the original is retained, including direct native shell
@@ -14,14 +22,8 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 - A successful codemode script now reports failed or cancelled edit/write positions even
   when it discards the results. Clean batches and nested tool values stay unchanged.
 - Repeated delegation reminders no longer reprint unchanged worker and model lists.
-
-- When an error brings Pi down, scripts, monitors and workers in their own process end with it. If Pi is
-  killed outright, a command that was running can still finish on its own. A worker in its own process on
-  Linux and macOS stops its command in that case too.
-- After a crash, the next start tells the model which workers, timers, monitors and scripts are gone, and
-  that a command may still be running. It used to wait for results that could not arrive.
-- Flow no longer shows workers and tools of a crashed session as running once you resume it.
-- The message after a restore states what was lost and leaves the next step to the model.
+- Intercom rejects misplaced worker tasks before acting. A failed steer can point to
+  the saved conversation, and report errors distinguish page offsets from listing cursors.
 
 ## [3.1.1](https://github.com/AeonDave/pi-persona/releases/tag/v3.1.1) - 2026-12-26
 

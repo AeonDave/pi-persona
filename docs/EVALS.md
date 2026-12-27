@@ -48,6 +48,173 @@ command see [operator handoff](#operator-handoff), not the earlier
 [codemode](#codemode-when-does-a-script-pay-for-itself) and its
 [follow-up](#does-dev-switch-back-after-repeated-scripts).
 
+## Post-release comparisons
+
+**What changed after 2.0.0?** These studies use recorded model calls, not elapsed times from
+the scripted CI suite. The release comparisons use development snapshots based on `f638bc75`
+and the `v2.0.0` source tag (`1ac40c7e`) on the same host. They do not measure a released
+upgrade or a new inference run on today's tree. Quality here means meeting the original task-specific acceptance checks.
+Times and USD per accepted outcome include misses. Human correction time was not measured.
+
+| Workload | Comparison | Accepted | Seconds / accepted | Catalog USD / accepted |
+|---|---|---:|---:|---:|
+| [Project decisions](#matched-project-screen--2026-12-17) | Tag → development | 6/8 → 8/8 | 13.120 → 10.767 | 0.003159 → 0.002393 |
+| [Fresh projects](#fresh-and-reopened-projects) | Tag → development | 3/3 → 3/3 | 11.907 → 10.189 | 0.003076 → 0.003081 |
+| [Reopened projects](#fresh-and-reopened-projects) | Tag → development | 3/3 → 3/3 | 9.201 → 7.410 | 0.003190 → 0.003128 |
+| [Dev tool choice](#codemode-when-does-a-script-pay-for-itself) | Stock → guided Dev | 12/14 → 12/14 | 8.557 → 7.290 | 0.002520 → 0.002412 |
+| [Dev after repeated scripts](#does-dev-switch-back-after-repeated-scripts) | Stock → guided Dev | 12/12 → 12/12 | 6.680 → 5.947 | 0.001021 → 0.001063 |
+
+Only compare within a row. The first three use Terra low and include setup and shutdown.
+The last two test Dev wording, not release versions, with Luna and Terra low and a
+prompt-to-response clock. Price changes depend on model mix and cache. No pooled percentage.
+
+**Decision.** Keep small tasks direct. Keep the optional codemode preference, not a quota or a
+router. Independent readers must justify their setup and integration time. The shorter
+[delegation brief](#lean-delegation-and-operator-feedback--2026-12-17) lost an answer, so we
+rejected it. For [handoff](#operator-handoff), one command and a reviewed draft replaced a
+multi-window manager. A readiness hint uses the existing turn boundary, not another wake.
+The preview, skill-fit, delivery and startup checks verify specific behavior, not a reduction
+in model bills. The Node 26 floor is a deployment constraint, not a performance result.
+
+## Follow-up: cache and tool recovery
+
+**2026-12-27 · Windows · Node 26.3.0 · Pi 1.12.0.** This closes the remaining P0–P3
+questions from the [declarations and log study](#tool-declarations-and-log-previews).
+[Paired runner](../scripts/tool-bench.ts) · [Records](../scripts/lib/decision-study.json) ·
+[Offline accounting and controls](../test/unit/decision-study.test.ts).
+We kept a change only where it removed a concrete failure or improved the tested outcome
+without losing an existing control. Fewer bytes by themselves were not a pass.
+
+### P0: does shorter help pay when the prefix is reused?
+
+We repeated the same six tool choices with the 17-tool catalogs from `83c5b24f` and the
+current branch, then repeated each pair in reverse order. Each arm requested short retention
+with a fresh, stable session key. Neither key requests nor identical text guarantee a
+[provider cache hit](https://developers.openai.com/api/docs/guides/prompt-caching/).
+The first requests already had hits; this is **not** a cold-start comparison.
+
+| OpenAI low | Correct before → after | Input incl. cache | Cache read | All seconds | All catalog USD |
+|---|---:|---:|---:|---:|---:|
+| gpt-6.1-terra | 12/12 → 12/12 | 68,264 → 59,396 | 67,138 → 58,096 | 25.951 → 31.980 | 0.00630290 → 0.00602480 |
+| gpt-6-luna | 12/12 → 12/12 | 68,264 → 59,396 | 61,634 → 48,624 | 22.221 → 21.948 | 0.00146134 → 0.00174544 |
+
+In the **six repeats only**, each arm and model had exactly 18 uncached input tokens,
+182 output tokens, no cache writes and 34,114 → 29,680 cache reads. Catalog USD fell
+0.00263370 → 0.00241200 (Terra, −8.4%) and 0.00043394 → 0.00038960 (Luna, −10.2%).
+Including the first block reverses the price result on Luna. Terra took longer overall.
+Keep the compact schemas. Don't force retention, warm-ups or a different provider route.
+These are repeated questions, not independent tasks or a session-wide savings estimate.
+
+On the same pre-December-27 [local census](#what-the-local-logs-showed), 7,232 metered
+OpenAI assistant entries summed to 163,582,907 uncached and 2,699,519,773 cache-read input
+tokens (94.3% cached by **volume**, not request success); 39 entries with missing, invalid
+or zero input were excluded. The scan counts stored history, not invoices or unique requests.
+The moving clock stays out of the system prefix; grant, model, persona and skill changes
+must still invalidate stale context.
+
+### P0: PowerShell and nested tools
+
+Of 514 nested PowerShell errors, 511 occurred in successful scripts. The stored error
+preview ended with a process exit marker in 109 cases and an interruption marker in one.
+**401 were inconclusive.** For Bash it was 32, zero and 150 respectively. These are text
+markers, not trusted process status. Pi clips errors at 500 characters; a nonzero exit
+may also be an expected test outcome. No blanket alert on shell errors, no silent timeout
+or command rewriting. The [real SDK regression](../test/integration/codemode-persona.test.ts)
+uses injected PowerShell operations to distinguish a fulfilled nonzero exit from a rejected
+timeout without leaking rejected nested text.
+
+Separately, on Windows the native PowerShell tool returned 1 for `cmd /c exit 2`,
+2 with `; exit $LASTEXITCODE`, and 0 with `; Write-Output ok`. See
+[PowerShell's last-statement rule](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_pwsh)
+and [Pi #8842](https://github.com/earendil-works/pi/issues/8842) for the separate
+Windows PowerShell stderr edge case already handled in the host.
+
+We tried an extra system instruction. [The panel](../scripts/lib/powershell-probes.ts)
+uses the actual stable runtime section and five tools, six native commands requiring exact
+status and four cmdlet controls. Both models produced the prescribed form **10/10 in both
+arms**. The instruction added 40 input tokens per request. No proposed command was run.
+This tests explicit instructions and a narrow syntax, not all valid PowerShell programs.
+
+| OpenAI low | All seconds before → after | Catalog USD before → after |
+|---|---:|---:|
+| Terra | 24.289 → 22.120 | 0.00662420 → 0.01237460 |
+| Luna | 23.709 → 15.933 | 0.00160578 → 0.00177250 |
+
+A one-tool exploratory prompt favored the hint (Terra 5/8 → 7/8, Luna 2/8 → 6/8).
+Another pilot asked Terra to *propose* a command instead of calling the tool and often
+received prose (3/10 → 2/10). We keep the explanation in documentation, not the live prompt.
+Reconsider with observed incorrect status reports on less explicit tasks.
+
+### P1–P2: help after a mistake instead of adding standing instructions
+
+In the earlier local screen, 13 of 19 intercom errors were attempts to steer a settled run.
+A longer declaration lost one previously correct Luna choice (8/12 → 7/12); we discarded it.
+Instead we reject misrouted worker tasks before execution, distinguish report offsets from
+listing cursors, and show a continuation hint only for a done, saved and currently available
+turn with delegate active. No automatic dispatch or collection.
+
+The [recovery fixtures](../scripts/lib/route-probes.ts) reproduce five fixed mistakes using
+the registered tool, Pi validation and an inert tracker/catalog. The live model sees the
+resulting text as data with the same task and declarations in both arms. Eight unchanged
+controls include active steering, creating a worker, listing conversations, reading reports,
+reading job logs and a no-tool control. We grade the next proposal, not execution of a
+worker or an end-to-end session. Exact validated arguments, one call, no extra prose.
+
+| OpenAI low | Recovery | Controls | All seconds | Seconds / accepted | Catalog USD / accepted |
+|---|---:|---:|---:|---:|---:|
+| Terra | 5/5 → 5/5 | 8/8 → 8/8 | 31.594 → 31.894 | 2.430 → 2.453 | 0.00180074 → 0.00086858 |
+| Luna | 1/5 → 3/5 | 8/8 → 8/8 | 23.260 → 20.907 | 2.584 → 1.901 | 0.00050270 → 0.00034944 |
+
+Luna recovered the settled-worker and missing-selector cases but still missed the
+invented resume action and misplaced task. No paired loss. Both arms include rejects.
+Cache exposure differed: Terra 31,872 → 44,672 cache reads, Luna 9,472 → 17,024.
+Do not attribute the dollar change to the wording.
+
+### Remaining decisions
+
+| Priority | Candidate | Decision and reason |
+|---|---|---|
+| P0 | Further prompt compression or cache policy | Keep the stable sections, current provider settings and the measured schema reduction. Reopen for unexplained prefix churn, not a single cache miss. |
+| P0–P1 | Rewrite printed codemode values | No. They can be arbitrary JSON, code, images or evidence. The host already spills long output. Preserve script-selected data and the existing edit/write issue receipt. |
+| P1 | Adaptive diff | No default. Only 112/1,875 successful nested edits with a known path had a successful same-path **nested** read in the next assistant step; direct-to-direct was 7/407. This misses within-script and cross-surface reads. Capping the 407 native diffs at 3,000 characters would still add 710,008 characters before labels. A reread can be necessary verification. |
+| P1 | Recover omitted output | Keep native spill notices and full retained logs. Do not autonomously open paths in tool text. Report paging now gives the right recovery parameter. |
+| P2 | Aliases and error schemas | Use targeted diagnostics, not general remapping. None of 2,478 paired direct native file/shell calls used the sampled top-level aliases (cmd, file_path, old_string, timeoutSeconds, timeout_seconds, timeout_sec). Most nested shell previews were clipped; this does not exclude other users. |
+| P2 | Automatic timeouts | No. 949/1,462 direct shell calls already specified timeout. No evidence that a common cutoff improves long builds; prefer explicit deadlines and managed jobs. |
+| P2 | Worker report compression | No. Preserve archived body offsets, evidence, status, fences and collection semantics. The tools already page reports. |
+| P3 | Write sizes, replacement shell, prompt replacement, new tool | No. No demonstrated recovery gain warrants extra response bytes, host drift, lost streaming or more declarations. |
+
+The diff, alias, timeout and settled-steer counts above are supplemental aggregate checks
+on the same local sample. The reusable census covers nested rereads, shell markers and
+OpenAI usage. These observations informed the decisions alongside the
+[public cases](#external-cases-not-just-our-own-sessions), not as a population frequency.
+
+### Reproduce the decision panels
+
+```sh
+# Bash, after npm ci. Only load trusted code: each baseline is executed locally.
+set -o pipefail
+for rev in 83c5b24f 4ce0283f; do
+  dir=$(mktemp -d ./node_modules/.value-base-XXXXXX)
+  git archive "$rev" src agents personas presets teams.yaml package.json contracts | tar -xf - -C "$dir"
+  if [ "$rev" = 83c5b24f ]; then old="$dir"; else prior="$dir"; fi
+done
+node --import tsx scripts/tool-bench.ts cache "$old"
+node --import tsx scripts/tool-bench.ts routes "$prior"
+node --import tsx scripts/tool-bench.ts powershell "$prior"
+```
+
+Offline runs check the apparatus and print fixture hashes, not model scores. Add
+`--model openai/gpt-6.1-terra` or `--model openai/gpt-6-luna` to an individual command for
+**billable** inference. Optional `--auth-file /absolute/path/to/auth.json` may refresh in place.
+One request per arm per case, alternating order, low effort, 512 output tokens, 60 seconds,
+no automatic retries. Outside the cache panel we requested no retention; hits can still occur.
+Exit 1 is an invalid run, exit 2 a candidate quality miss (Luna routes only). Trial times sum
+dispatch through grading. Per-request ranges across both arms: cache 1.14–4.15 s,
+PowerShell 1.25–3.84 s, routes 1.05–3.57 s. Across all six final screens and four pilots:
+216 model requests, 475.477 s summed runner time and $0.12454206 at catalog prices.
+No human rework, setup outside the runners, development or review included. The accounting
+test verifies the records, not future provider behavior.
+
 ## Tool declarations and log previews
 
 **2026-12-27 · Windows · Node 26.3.0 · Pi 1.12.0.** Baseline: `83c5b24f` (includes the
@@ -326,34 +493,6 @@ default to scripted responses (wiring only). Append `--model openai/gpt-6.1-terr
 `--auth-file /absolute/path/to/auth.json`; Pi may refresh this file. No automatic provider
 fallback. Exit 1 means incomplete / invalid; exit 2 means a candidate replay miss or a rejected
 repair in either arm. Offline checks don't establish live performance.
-
-## Post-release comparisons
-
-**What changed after 2.0.0?** These studies use recorded model calls, not elapsed times from
-the scripted CI suite. The release comparisons use development snapshots based on `f638bc75`
-and the `v2.0.0` source tag (`1ac40c7e`) on the same host. They do not measure a released
-upgrade or a new inference run on today's tree. Quality here means meeting the original task-specific acceptance checks.
-Times and USD per accepted outcome include misses. Human correction time was not measured.
-
-| Workload | Comparison | Accepted | Seconds / accepted | Catalog USD / accepted |
-|---|---|---:|---:|---:|
-| [Project decisions](#matched-project-screen--2026-12-17) | Tag → development | 6/8 → 8/8 | 13.120 → 10.767 | 0.003159 → 0.002393 |
-| [Fresh projects](#fresh-and-reopened-projects) | Tag → development | 3/3 → 3/3 | 11.907 → 10.189 | 0.003076 → 0.003081 |
-| [Reopened projects](#fresh-and-reopened-projects) | Tag → development | 3/3 → 3/3 | 9.201 → 7.410 | 0.003190 → 0.003128 |
-| [Dev tool choice](#codemode-when-does-a-script-pay-for-itself) | Stock → guided Dev | 12/14 → 12/14 | 8.557 → 7.290 | 0.002520 → 0.002412 |
-| [Dev after repeated scripts](#does-dev-switch-back-after-repeated-scripts) | Stock → guided Dev | 12/12 → 12/12 | 6.680 → 5.947 | 0.001021 → 0.001063 |
-
-Only compare within a row. The first three use Terra low and include setup and shutdown.
-The last two test Dev wording, not release versions, with Luna and Terra low and a
-prompt-to-response clock. Price changes depend on model mix and cache. No pooled percentage.
-
-**Decision.** Keep small tasks direct. Keep the optional codemode preference, not a quota or a
-router. Independent readers must justify their setup and integration time. The shorter
-[delegation brief](#lean-delegation-and-operator-feedback--2026-12-17) lost an answer, so we
-rejected it. For [handoff](#operator-handoff), one command and a reviewed draft replaced a
-multi-window manager. A readiness hint uses the existing turn boundary, not another wake.
-The preview, skill-fit, delivery and startup checks verify specific behavior, not a reduction
-in model bills. The Node 26 floor is a deployment constraint, not a performance result.
 
 ## Evidence for choosing a method
 

@@ -114,6 +114,11 @@ declarations had more cache hits and cost less in those runs. On 12 deliberately
 log previews, Terra found the requested diagnostic in 5 → 12 cases and Luna in 4 → 11.
 Use [full retained logs](docs/MONITORS.md#session-owned-logs-and-results) when a preview isn't enough.
 
+In a [follow-up with repeated prompts](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#follow-up-cache-and-tool-recovery),
+the compact catalog cost less on repeated requests, but not consistently across the whole run.
+Intercom now explains how to recover from a misplaced worker task or a wrong paging field
+without starting work or marking a report as read.
+
 When a native codemode script finishes but an `edit` or `write` fails, the model now sees
 which mutation to check without receiving discarded file contents. Repeated delegation
 checkpoints keep the trigger and next action without reprinting unchanged rosters and models.

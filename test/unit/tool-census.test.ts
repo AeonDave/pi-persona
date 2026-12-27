@@ -145,3 +145,39 @@ test("successful direct edits pair by tool call ID and count reads in just the n
 	const report = await scanSessions([dir], before);
 	assert.deepEqual(report.directEdits, { successfulPaired: 4, withNextStepRead: 2, withSuccessfulNextStepRead: 1 });
 });
+
+test("nested edit/read pairs require a complete path and a successful next-step result", async () => {
+	const dir = fixture();
+	const edit = (args: unknown) => ({ name: "edit", status: "ok", args });
+	const read = (file: string) => ({ name: "read", args: JSON.stringify({ path: file }), status: "ok" });
+	const long = JSON.stringify({ path: "a.ts", edits: ["a".repeat(300)] }).slice(0, 197) + "...";
+	writeSession(dir, "nested.jsonl",
+		step(), nested([edit(long), edit('{"path":"incomplete...'), edit({ path: "b.ts" }), read("b.ts")]),
+		step(), nested([read("a.ts"), read("a.ts"), { ...read("b.ts"), status: "error" }]),
+		step(), nested([read("b.ts")]));
+	const report = await scanSessions([dir], before);
+	assert.deepEqual(report.nestedEdits, { successfulWithPath: 2, successfulWithoutPath: 1, withSuccessfulNextStepRead: 1 });
+});
+
+test("shell error excerpts never turn missing status or a truncated diagnostic into success", async () => {
+	const dir = fixture();
+	const shell = (error?: string) => ({ name: "powershell", status: "error", error });
+	const output = "test output\nCommand exited with code 2";
+	writeSession(dir, "errors.jsonl", nested([shell(output), shell("Command timed out after 5 seconds"),
+		shell("Command exited with code 1\n" + privateValue + "..."), shell(), shell(privateValue)]),
+		nested([shell(output)], true), nested([{ name: "bash", status: "error", error: "Command aborted" }]));
+	const report = await scanSessions([dir], before);
+	assert.deepEqual(report.completedShellErrors.powershell, { exitMarker: 1, interruptionMarker: 1, unknown: 3 });
+	assert.deepEqual(report.completedShellErrors.bash, { exitMarker: 0, interruptionMarker: 1, unknown: 0 });
+	assert.ok(!JSON.stringify(report).includes(privateValue));
+});
+
+test("OpenAI input buckets are disjoint, unknown usage isn't a zero-cache observation", async () => {
+	const dir = fixture();
+	const assistant = (provider: string, usage: unknown) => ({ type: "message", timestamp, message: { role: "assistant", provider, usage, content: [] } });
+	const usage = { input: 20, cacheRead: 80, cacheWrite: 5 };
+	writeSession(dir, "cost.jsonl", assistant("openai", usage), assistant("openai", { ...usage, cacheRead: 0 }),
+		assistant("openai", { input: 3 }), assistant("openai", { ...usage, input: -1 }), assistant("openai", undefined), assistant(privateValue, usage));
+	const report = await scanSessions([dir], before);
+	assert.deepEqual(report.openaiInput, { metered: 2, unknown: 3, input: 40, cacheRead: 80, cacheWrite: 10, zeroCacheRead: 1 });
+});

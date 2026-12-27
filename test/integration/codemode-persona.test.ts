@@ -29,6 +29,7 @@ import { contentText, fauxAssistantMessage, fauxProvider, fauxToolCall, getSyste
 import {
 	createAgentSession,
 	createCodemodeExtension,
+	createPowerShellToolDefinition,
 	DefaultResourceLoader,
 	ModelRuntime,
 	SessionManager,
@@ -394,6 +395,47 @@ test("native codemode: a fulfilled script cannot hide a rejected edit; clean and
 		assert.match(received[2]!, /Script error:/);
 		for (const text of received.slice(1)) assert.doesNotMatch(text, /\[pi-persona\] edit\/write/);
 		assert.deepEqual(h.nudges, [], "a status receipt is not a delegation reminder");
+	} finally {
+		await h?.dispose();
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test("native codemode preserves PowerShell exit data, timeout rejection and intercom routing errors", { timeout: 90_000 }, async () => {
+	const root = await mkdtemp(join(tmpdir(), "pi-persona-ps-contract-"));
+	const { cwd, agentDir } = await scaffold(root);
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
+	let h: Harness | undefined;
+	try {
+		await writeFile(join(cwd, ".pi", "agents", "native-probe.md"), "---\nname: native-probe\npersona: true\n---\nCheck the results.\n");
+		const shell = createPowerShellToolDefinition(cwd, { operations: {
+			async exec(command, _cwd, { onData }) {
+				if (command === "slow") throw new Error("timeout:5");
+				onData(Buffer.from("fixture output\r\n"));
+				return { exitCode: 2 };
+			},
+		} });
+		h = await harness({ persona: "native-probe", tools: ["intercom", "powershell", "codemode"], cwd, agentDir,
+			builtinCodemode: true, customTools: [shell as ToolDefinition] });
+		const code = `
+			const [exit, slow, misrouted] = await Promise.allSettled([
+				tools.powershell({command:"test"}), tools.powershell({command:"slow",timeout:5}),
+				tools.intercom({action:"conversations",task:"private work"})
+			]);
+			return [exit.status, exit.value.exit_code, exit.value.output, slow.status, String(slow.reason),
+				misrouted.status, String(misrouted.reason)];`;
+		let delivered = "";
+		h.setResponses([fauxAssistantMessage(fauxToolCall("codemode", { code }), { stopReason: "toolUse" }),
+			context => { delivered = lastToolResultText(context.messages); return fauxAssistantMessage("done"); }]);
+		await h.session.prompt("Check the fixture receipts.");
+		assert.match(delivered, /"fulfilled",2,"fixture output\\r\\n","rejected",".*timed out after 5 seconds/);
+		assert.match(delivered, /"rejected",".*intercom cannot continue workers/);
+		assert.doesNotMatch(delivered, /private work|\[pi-persona\]/);
+		assert.equal(h.results.filter(r => r.toolName === "intercom").length, 0, "wrong call rejected before execution");
+		assert.deepEqual(h.nudges, []);
 	} finally {
 		await h?.dispose();
 		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;

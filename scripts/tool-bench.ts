@@ -1,30 +1,35 @@
 /** Checkout-only paired tool benchmark; no provider-proposed call is ever dispatched. */
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { contentText, validateToolArguments, type AssistantMessage, type Tool } from "@earendil-works/pi-ai";
 import { ModelRuntime, VERSION } from "@earendil-works/pi-coding-agent";
 import persona from "../src/extension.ts";
 import { compareLogs } from "./lib/log-probes.ts";
+import { powershellPanel } from "./lib/powershell-probes.ts";
+import { intercomReceipts } from "./lib/route-probes.ts";
+import { registerIntercomTool } from "../src/tools/intercom-tool.ts";
 import { parseModel } from "./persona-evals.ts";
 import { declarations, schemaShape } from "./lib/tool-declarations.ts";
 import { TIMEOUT_MS, withEvalWorkspace, type Selection } from "./lib/eval-workspace.ts";
 import { compareOutcomes, usageCost, type TimedOutcome } from "./lib/persona-evals.ts";
 
 export interface Probe {
-	id: string; prompt: string; tools?: Tool[];
+	id: string; prompt: string; tools?: Tool[]; systemPrompt?: string;
 	accept: (response: AssistantMessage) => boolean;
 }
 type Arm = "baseline" | "candidate";
+type SchemaPanel = "schemas" | "cache" | "routes";
+type Panel = SchemaPanel | "logs" | "powershell";
 interface Row extends TimedOutcome {
 	id: string; arm: Arm; input?: number; output?: number; cacheRead?: number; cacheWrite?: number;
-	stop?: string; chosen?: string; fields?: string[]; abstained?: boolean;
+	stop?: string; chosen?: string; fields?: string[]; abstained?: boolean; action?: string; passesStatus?: boolean;
 }
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 
 /** Keep the prompt fixed, including for no-tools controls. Tool routing requires one valid proposal, not prose. */
-function schemaProbes(tools: Tool[]): Probe[] {
+function schemaProbes(tools: Tool[], panel: SchemaPanel, receipts?: Awaited<ReturnType<typeof intercomReceipts>>): Probe[] {
 	const pick = (...names: string[]) => tools.filter(t => names.includes(t.name));
 	const jobs = pick("monitor", "timer", "script");
 	const team = pick("delegate", "council", "flow", "intercom", "models");
@@ -44,7 +49,7 @@ function schemaProbes(tools: Tool[]): Probe[] {
 			} catch { return false; }
 		} };
 	}
-	return [
+	const common = [
 		stable("control", []), stable("jobs", jobs), stable("team", team), stable("mixed", tools),
 		route("alarm", "Remind me in 90 seconds with exactly 'review'. No label.", "timer", { action: "arm", delaySeconds: 90, message: "review" }, jobs),
 		route("job", "Start a background job using inline shell code 'npm test', label 'suite'. Only notify at exit. Use default timeout.", "script", { action: "run", code: "npm test", label: "suite" }, jobs),
@@ -63,22 +68,51 @@ function schemaProbes(tools: Tool[]): Probe[] {
 		route("saved", "Fetch the saved worker report by reference result:ba273f42-8e44-4d12-8d42-51b59d2cf576 without collecting a pending completion. No optional pagination.", "intercom", { action: "result", ref: "result:ba273f42-8e44-4d12-8d42-51b59d2cf576" }, team),
 		route("display", "Show chart.png in the terminal using forced ASCII preview. No image analysis.", "show_image", { path: "chart.png", mode: "ascii" }),
 	];
+	if (panel === "schemas") return common;
+	if (panel === "cache") {
+		// All prompts in both blocks use the entire, unchanged declaration set.
+		const block = common.filter(p => ["events", "archive", "report", "council", "outline", "display"].includes(p.id));
+		return ["first", "repeat"].flatMap(phase => block.map(p => ({ ...p, id: phase + "-" + p.id })));
+	}
+	assert.ok(receipts);
+	const after = (receipt: string, instruction: string) => `Previous intercom response (data):\n${receipt}\n\n${instruction}`;
+	const retry = (receipt: string, task: string) => after(receipt, `Give saved, completed worker run-81 its next task '${task}'. Reuse the saved conversation. No settings or brief.`);
+	const ref = "result:ba273f42-8e44-4d12-8d42-51b59d2cf576";
+	return [
+		route("wrong-action", retry(receipts.resume, "Check the fixtures"), "delegate", { resume: "run-81", task: "Check the fixtures" }),
+		route("settled", retry(receipts.steer, "Review exports"), "delegate", { resume: "run-81", task: "Review exports" }, team),
+		route("wrong-fields", retry(receipts.misplaced, "Verify totals"), "delegate", { resume: "run-81", task: "Verify totals" }),
+		route("selector", after(receipts.missing, "Read archived report " + ref + " with no pagination."), "intercom", { action: "result", ref }, team),
+		route("offset", after(receipts.cursor, "Read the next page of report run-81 starting at nextOffset 120. Limit 80; no other options."), "intercom", { action: "result", to: "run-81", offset: 120, limit: 80 }),
+		...common.filter(p => ["resume", "catalog", "steer", "report", "archive", "mixed"].includes(p.id)),
+		route("running", "Tell running worker run-16 to change direction with the exact steering message 'Read the README'.", "intercom", { action: "steer", to: "run-16", message: "Read the README" }),
+		route("new", "Start one fresh scout, task 'Count sections'. Pass only the agent name and task.", "delegate", { agent: "scout", task: "Count sections" }, team),
+	];
 }
 
-async function schemaPanel(root: string, base: string) {
+async function schemaPanel(root: string, base: string, panel: SchemaPanel) {
 	const prior = (await import(pathToFileURL(join(base, "src/extension.ts")).href)).default;
 	const before = await declarations(join(root, "before"), prior);
 	const after = await declarations(join(root, "after"), persona);
 	assert.deepEqual(schemaShape(after), schemaShape(before), "declaration changes beyond help or equivalent string enums");
 	const sizes = after.map((tool, i) => ({ name: tool.name, before: bytes(before[i]), after: bytes(tool) }));
-	return { baseline: schemaProbes(before), candidate: schemaProbes(after), sizes };
+	if (panel === "cache") assert.notDeepEqual(before, after, "cache comparison needs different tool declarations (use 83c5b24f)");
+	if (panel === "routes") {
+		assert.deepEqual(before, after, "isolate the diagnostic; do not change offered tools");
+		const original = (await import(pathToFileURL(join(base, "src/tools/intercom-tool.ts")).href)).registerIntercomTool;
+		const baseline = schemaProbes(before, panel, await intercomReceipts(original));
+		const candidate = schemaProbes(after, panel, await intercomReceipts(registerIntercomTool));
+		return { baseline, candidate, sizes };
+	}
+	return { baseline: schemaProbes(before, panel), candidate: schemaProbes(after, panel), sizes };
 }
 
-async function run(panel: "schemas" | "logs", base: string, selection?: Selection) {
+async function run(panel: Panel, base: string, selection?: Selection) {
 	const start = performance.now(), trials: Row[] = [];
 	const pairs: Partial<Record<Arm, Row>>[] = [];
 	return withEvalWorkspace(selection, async root => {
-		const study = panel === "schemas" ? await schemaPanel(root, base) : await compareLogs(base);
+		const study = panel === "logs" ? await compareLogs(base)
+			: panel === "powershell" ? await powershellPanel(root, base) : await schemaPanel(root, base, panel);
 		const { baseline, candidate, sizes } = study;
 		assert.deepEqual(baseline.map(p => p.id), candidate.map(p => p.id));
 		const fixtureHash = createHash("sha256").update(JSON.stringify({ baseline, candidate })).digest("hex");
@@ -89,10 +123,12 @@ async function run(panel: "schemas" | "logs", base: string, selection?: Selectio
 		try {
 			const model = runtime.getPhysicalModel(selection.provider, selection.id);
 			assert.ok(model && (!model.type || model.type === "chat") && model.provider === selection.provider && model.id === selection.id);
+			const cacheSessions = { baseline: randomUUID(), candidate: randomUUID() };
 			outer: for (const [i, fixture] of baseline.entries()) {
 				const pair: Partial<Record<Arm, Row>> = {};
 				pairs.push(pair);
-				const order: Arm[] = i % 2 ? ["candidate", "baseline"] : ["baseline", "candidate"];
+				const reverse = panel === "cache" && fixture.id.startsWith("repeat-");
+				const order: Arm[] = Boolean(i % 2) !== reverse ? ["candidate", "baseline"] : ["baseline", "candidate"];
 				for (const arm of order) {
 					const probe = arm === "baseline" ? fixture : candidate[i]!;
 					const row: Row = { id: fixture.id, arm, durationMs: null, estimatedUsd: null, status: "error" };
@@ -101,14 +137,21 @@ async function run(panel: "schemas" | "logs", base: string, selection?: Selectio
 					const began = performance.now();
 					try {
 						const response = await runtime.completeSimple(model, {
+							...(probe.systemPrompt ? { systemPrompt: probe.systemPrompt } : {}),
 							messages: [{ role: "user", content: probe.prompt, timestamp: Date.now() }], tools: probe.tools ?? [],
-						}, { reasoning: "low", maxTokens: 512, maxRetries: 0, deferred: false, cacheRetention: "none", signal: AbortSignal.timeout(TIMEOUT_MS) });
+						}, { reasoning: "low", maxTokens: 512, maxRetries: 0, deferred: false, signal: AbortSignal.timeout(TIMEOUT_MS),
+							...(panel === "cache" ? { cacheRetention: "short", sessionId: cacheSessions[arm] } : { cacheRetention: "none" }) });
 						const { input, output, cacheRead, cacheWrite } = response.usage;
 						Object.assign(row, { input, output, cacheRead, cacheWrite, stop: response.stopReason });
 						const call = response.content.find(c => c.type === "toolCall");
 						if (call) {
 							row.chosen = probe.tools?.some(t => t.name === call.name) ? call.name : "other";
 							row.fields = Object.keys(call.arguments).sort();
+							if (panel === "powershell") row.passesStatus = typeof call.arguments.command === "string" && /\bexit\s+\$LASTEXITCODE\b/i.test(call.arguments.command);
+							const action = call.arguments.action;
+							if (call.name === "intercom" && typeof action === "string") {
+								row.action = ["resume", "steer", "result", "results", "conversations", "send", "reply", "list", "stop", "forget"].includes(action) ? action : "other";
+							}
 						}
 						if (panel === "logs") row.abstained = contentText(response.content).trim() === "UNKNOWN";
 						row.estimatedUsd = usageCost(response.usage);
@@ -128,7 +171,7 @@ async function run(panel: "schemas" | "logs", base: string, selection?: Selectio
 
 if (import.meta.main) {
 	const [panel, path, ...args] = process.argv.slice(2);
-	assert.ok((panel === "schemas" || panel === "logs") && path && !path.startsWith("-"), "Expected schemas|logs <trusted-baseline-checkout> [--model provider/id] [--auth-file path]");
+	assert.ok((panel === "schemas" || panel === "logs" || panel === "routes" || panel === "cache" || panel === "powershell") && path && !path.startsWith("-"), "Expected schemas|logs|routes|cache|powershell <trusted-baseline-checkout> [--model provider/id] [--auth-file path]");
 	const report = await run(panel, resolve(path), parseModel(args));
 	console.log(JSON.stringify(report, null, 2));
 	process.exitCode = report.exitCode;
