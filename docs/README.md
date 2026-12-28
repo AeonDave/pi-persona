@@ -35,7 +35,8 @@ installed version includes.
   report quality, time and catalog cost per accepted result, including where plain Pi won. Run `npm run evals -- --workflows`
   for scripted project pairs, or `npm run evals -- --challenges` for multi-source and
   skill-choice cases. Offline checks do not measure model quality.
-- [Roadmap](https://github.com/AeonDave/pi-persona/blob/main/ROADMAP.md): release checks and criteria for reopening development.
+- [Supervision outcomes and decision criteria](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#supervisor-outcome-review--2026-12-28):
+  measured trade-offs, open limits and when to revisit them. [Release checks](../AGENTS.md#commands).
 - After Pi compacts, Persona restores worker status and pending question IDs for the supervisor.
   Proactive idle compaction is disabled on the current host
   ([gate and reopening checks](ARCHITECTURE.md#supervisor-continuity-and-the-idle-compaction-gate),

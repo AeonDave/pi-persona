@@ -128,6 +128,13 @@ default to 10 entries (maximum 20); detailed pages default to 5 and allow at mos
 Tool cards collapse long content and expand using Pi's normal keybinding; this never changes the
 stored evidence or the text supplied to the model.
 
+Switching to a persona without the peer bus disconnects it immediately. If a peer already
+received a queued receipt, pending postcards and replies are held in memory for up to five
+minutes. Switch back to an eligible persona on the same branch to receive them. A receipt
+confirms acceptance into a queue, not that the model read it. Closing Pi or a crash can
+lose undelivered messages. A warning about interrupted questions, offers or waits means
+you should check shared work after reconnecting; those notifications are not replayed.
+
 During `/reload`, Pi saves the text of accepted postcards and replies still waiting for delivery
 in a bounded snapshot in the native session file. The window that saved the messages can restore
 them once, within five minutes, on the same session, branch, Exocom scope and agent directory.

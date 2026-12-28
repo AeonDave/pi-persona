@@ -74,7 +74,7 @@ function open(manager: SessionManager, root: string, hasUI: boolean) {
 		reportLaunchWarnings: (current, n) => owner.launchWarnings(current, n),
 	});
 	const common = { controller: { activePersona: undefined, gate: () => undefined }, runs, agentTree: tree, RUN_LIMITS: limits,
-		lastCtx: undefined, drainBusBlock: () => "", hasAgents: true };
+		lastCtx: undefined, drainBusBlock: () => "", hasTargets: () => true };
 	registerDelegateTool(pi, { ...common, conversations, agents: [{ name: "reader" }, { name: "isolated", isolation: "worktree" }], contractNames: () => [], tracker, stopRegistry,
 		config: { ledgerV2: false }, steerRegistry: new Map(), launchThinking: () => undefined, startPeek() {}, publishAgentTool() {},
 		buildEngine: () => ({ async run(spec: AgentRunSpec) {

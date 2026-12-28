@@ -8,7 +8,7 @@
  *     regenerated from the live registry every run, so it cannot desync the way hard-coded
  *     persona prose can, and it survives however much context the turn has burned.
  *   - THE STANDING DEFAULT: the supervisor owns the objective and major choices; workers execute
- *     bounded packets and return evidence. Delegate early when it saves time or enables parallel
+ *     bounded packets and return evidence. Apply the persona's criteria for useful parallel
  *     progress, and keep trivial, session-bound or faster actions inline. Worker model selection
  *     uses relative advertised cost only when same-provider catalog prices are available; task fit
  *     remains the supervisor's judgement. Restated in its own prompt section every run, regenerated
@@ -18,7 +18,7 @@
  * (capability gating, persona state); this module only renders.
  */
 
-import { inventedExocomNameHint, inventedLegNameHint } from "./naming.ts";
+import { CALL_SIGN_PROMPT, inventedExocomNameHint } from "./naming.ts";
 
 /** The one "a background run wakes you, never wait for it" rule: every launch receipt and the brief
  *  carry THIS string, so the copies cannot drift apart. */
@@ -197,10 +197,10 @@ export function buildDelegationBrief(input: BriefInput): string | undefined {
 		? `they run in the background; uncollected reports arrive in a follow-up after your turn ends (a fan-out's once, when its last leg settles) — do independent work meanwhile; ${END_TURN_NOTE}`
 		: "the call returns when they finish";
 	const modelSizing = input.canListModels === false ? MODEL_SIZING_WITHOUT_DISCOVERY : MODEL_SIZING;
+	const callFields = [`agent: "${example}"`, 'task: "<bounded task + success signal>"', 'name: "<call-sign>-<purpose>"'];
 	if (!input.standing) {
-		lines.push(`Reach for \`delegate\` for independent or heavy parts (${delivery}) — e.g. delegate({ agent: "${example}", task: "<self-contained brief>" }).`);
+		lines.push(`Worker call: delegate({ ${callFields.join(", ")} }); for a batch, tasks[] (${delivery}).`);
 	} else {
-		const callFields = [`agent: "${example}"`, 'task: "<bounded task + success signal>"'];
 		if (input.requireBrief) {
 			callFields.push('brief: { objective: "<verifiable objective + success signal>", scopeRoe: "<targets + boundaries>", position: "<starting state>", constraints: ["<limits>"], requiredArtifacts: ["<reproducible proof>"], stopConditions: ["<when to stop>"] }');
 		}
@@ -225,10 +225,10 @@ export function buildDelegationBrief(input: BriefInput): string | undefined {
 		lines.push("Set that worker's `skills` field only to exact installed names that fit its own deliverable. Omit if none fit.");
 		lines.push(input.preferDirect
 			? `Work directly by default. Follow the persona's hand-off criteria. If you launch workers, ${delivery}.`
-			: `You are the supervisor: you own the objective, plan, major choices and final synthesis. Workers execute well-bounded work and return evidence; they do not own major choices. Default to an early hand-off for bounded, multi-step or parallel work. Fan independent legs out in one \`delegate\` call (${delivery}).${methods} ${inline}`);
+			: `You are the supervisor: you own the objective, plan, major choices and final synthesis. Workers execute well-bounded work and return evidence; they do not own major choices. Follow the persona's hand-off criteria without waiting for the user to request workers. Fan independent legs out in one \`delegate\` call (${delivery}).${methods} ${inline}`);
 		lines.push("Check returned evidence before dependent work. Stop when current evidence covers the request and required checks. " +
 			"If inputs changed, recheck affected conclusions. For missing or conflicting evidence, pursue the smallest check that could change the answer; otherwise state the limit.");
-		lines.push(`Name each leg yourself. ${inventedLegNameHint()}`);
+		lines.push(`Name each leg yourself. ${CALL_SIGN_PROMPT}`);
 	}
 	lines.push(`${modelSizing} ${MODEL_SELECTION} ${MODEL_FIT}`);
 	return lines.join("\n");
@@ -399,8 +399,8 @@ export function buildExocomBrief(peers: ExocomPeerBrief[], input: ExocomBriefInp
 	// cannot write down, sub-agent ⇒ work you can.
 	const handoff = input.canDelegate && !input.preferDirect
 		? input.tools.task
-			? " Use a sub-agent for supervised work you own; use voluntary shared tasks when independent colleagues agree to divide a common objective."
-			: " Work you can specify (measure X, test Y) goes to a sub-agent, which reports back instead of conversing."
+			? " Sub-agents report to you; independent peers can agree to share tasks."
+			: " A sub-agent reports back on work you specify instead of conversing."
 		: "";
 	// The stop ACTION must be performable on an inbound-driven turn too: "decide it yourself" has no
 	// object you own when the work is the peer's question, and escalating someone else's question

@@ -54,6 +54,7 @@ test("batch worker fields reuse the top-level descriptions without duplicating a
 	for (const field of Object.keys(entry)) assert.ok(properties[field]?.description, `${field} is described at the top level`);
 	assert.equal(properties.agent?.description, 'Agent for one worker. No fitting agent: "operator", shaped with `role` and `skills`');
 	assert.equal(properties.task?.description, "Self-contained packet: objective, scope, success signal, non-goals");
+	assert.match(properties.name?.description ?? "", /distinct.*task.*tasks\[\]/i, "batch and single assignments share the naming rule");
 	assert.equal(entry.agent?.description, undefined);
 	assert.equal(entry.task?.description, undefined);
 	assert.ok(Object.values(entry.brief!.properties!).every((part) => part.description === undefined));

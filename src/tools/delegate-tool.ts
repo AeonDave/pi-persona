@@ -7,6 +7,7 @@ import { planDelegateWorkspace, type WorkspaceSource } from "./delegate-workspac
 import { canCallTool } from "../core/capabilities.ts";
 import { VERIFICATION_MAX_COMMAND_CHARS, VERIFICATION_MAX_TIMEOUT_MS, verificationSummary } from "../core/worktree-verification.ts";
 import { END_TURN_NOTE } from "../core/brief.ts";
+import { CALL_SIGN_PROMPT } from "../core/naming.ts";
 import { fenceUntrusted } from "../core/fence.ts";
 import { Text, visibleWidth } from "@earendil-works/pi-tui";
 import { configuredModels } from "../extension/engine.ts";
@@ -232,6 +233,7 @@ function singleLaunchReceipt(row: DelegateLaunchRow, hints?: Pick<KeybindingHint
 }
 
 export interface DelegateToolDeps extends WorkspaceSource {
+	hasTargets(): boolean;
 	conversations?: WorkerConversations;
 	get lastCtx(): ExtensionContext | undefined;
 	set lastCtx(value: ExtensionContext | undefined);
@@ -308,7 +310,7 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 		}, {
 			description: "With requireBrief, include all six fields per worker, even scouts. No task prose or batch-level substitute.",
 		})),
-		name: Type.Optional(Type.String({ description: "Worker-visible label: `<call-sign>-<purpose>`. Invent a fresh short call-sign; never reuse. Default: agent name." })),
+		name: Type.Optional(Type.String({ description: CALL_SIGN_PROMPT })),
 		skills: Type.Optional(told(SkillsSchema, "Exact installed skills replace catalog discovery; missing or model-disabled fails prelaunch. No tool grants. Omit for discovery.")),
 		role: Type.Optional(Type.String({ description: "Specialist instructions appended to the worker's system prompt." })),
 		thinking: Type.Optional(told(ThinkingSchema, "Worker effort override; Pi clamps to model support.")),
@@ -527,9 +529,9 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 		name: "delegate",
 		label: "Delegate",
 		// Project only our own declaration. Keep the active set and nested call gates intact.
-		prepareLoadout: () => d.agents.length ? undefined : { hiddenDeclarations: ["delegate"] },
+		prepareLoadout: () => d.hasTargets() ? undefined : { hiddenDeclarations: ["delegate"] },
 		description: [
-			"Hand bounded, independent work to supervised sub-agents; you keep the objective, the decisions and the review. Keep quick or tightly coupled work local.",
+			"Supervised sub-agents handle bounded, independent assignments; you keep the objective, the decisions and the review.",
 			"Start with agent + task or tasks[]. Continue a saved worker's conversation with resume + task, not steer. Missing fields reject before launch.",
 			"Interactive: IDs now; one wake for uncollected results when idle. Do independent work, then end your turn; never sleep, poll or arm a `timer` to wait for a worker. Headless: inline.",
 		].join(" "),

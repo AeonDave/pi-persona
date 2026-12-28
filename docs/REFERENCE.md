@@ -942,16 +942,16 @@ decides its label and peer scope, and bounds message and frame sizes.
 
 ### Identity and Exocom
 
-An unnamed standalone session receives a provisional process/session-derived handle. On its first
-turn where `agent_name` is callable, the runtime context asks the model to invent a
-short handle and call `agent_name` before other work. The chosen handle is separate from the active
+An unnamed standalone session displays a provisional suffix derived from its session ID.
+The model is not asked to name itself before work. The optional `agent_name` tool can set
+a handle when requested. The chosen handle is separate from the active
 persona and role, is persisted in the session identity entry, and remains across later turns and
 persona changes. Once chosen, it is not re-injected into every provider request; the runtime and
 session entry remain authoritative. A session joined to Exocom is named with `exocom_name`: `agent_name` is not
 offered there and refuses a call. Its call-time capability check also rejects empty, unsafe, generic, or reserved persona/agent names.
 
-If a naming call fails, the context hook does not repeat the reminder during that tool loop.
-The next user or peer request can prompt naming again. No failure counts as a chosen name.
+If Exocom naming fails, the context hook does not repeat the reminder during that tool loop.
+The next user or peer request can prompt Exocom naming again. No failure counts as a chosen name.
 Naming needs one tool action, not a recurring prose confirmation. A stable system-level runtime rule
 distinguishes skill-prefetch bookkeeping from new user requests; it neither hides updates nor rewrites
 conversation history. Routine async status cards are off by default; a positive progress check-in
@@ -1030,7 +1030,11 @@ running it as `solo`. At load, names and labels lose terminal control sequences,
 line with compatibility characters normalized, and are cut at 80 characters.
 A fresh install has no installed personas until `/persona seed`,
 `/persona restore`, or opt-in first-run seeding installs them. With none installed, F8, `/doctor` and
-`/persona list` all point to `/persona seed`.
+`/persona list` all point to `/persona seed`. Seeding does not select a persona.
+Without a selection, including after `/persona off`, the model can still see the installed,
+authorized roster, call conventions, evidence and delivery rules. It decides whether to
+delegate. Switching off removes the persona's method and restrictions, not host exclusions,
+permission checks or tool feedback.
 
 | Definition | Location | Purpose |
 |---|---|---|
@@ -1044,6 +1048,22 @@ A definition that cannot be loaded is never dropped silently. An unreadable defi
 a malformed `teams.yaml`, preset or contract, and a persona `council.preset` naming no installed preset
 are each reported in the startup notice and `/doctor`; the rest of the layers still load, so a broken
 project `teams.yaml` leaves the builtin and user teams in place.
+
+### Checking a persona draft
+
+The optional [authoring skill](../skills/persona-authoring/SKILL.md) uses the same
+Markdown as installed definitions. Stage a new `*.persona.md` file **outside** all
+discovery directories. A successful direct `write` returns a `[pi-persona] Draft check:`
+note on the submitted text. This is feedback after the staging write, **not** a save
+guard. The suffix does not make a file invisible inside a catalog.
+
+Checks include the supervisor marker, name conflicts, ignored fields, permission shapes,
+delegation policy and roster, strategy, preset and contract references against the loaded
+catalog. At most five issues are shown. Recheck after corrections. No path is opened by
+the check; it neither installs nor activates anything. Edits, shell commands and nested
+tool calls do not produce this receipt. Check the actual destination, project trust,
+authorization, model and skill availability separately. Reload definitions after changing
+dependencies. A clean preview is not a successful run or an access grant.
 
 ### Persona prompt
 
@@ -1622,12 +1642,19 @@ appropriate agent rather than installing another definition. A role is extra gui
 it cannot turn `operator` into Dev's configured `verifier`, grant tools or transfer a
 saved conversation. Keep named definitions for recurring contracts and team members.
 
-Only an empty worker catalog triggers this optimization: Persona omits its `delegate`
-and `council` declarations. Having zero running jobs or no permitted targets for one
-persona is different. Use `/persona seed` to copy missing defaults, or add your own
-definitions and run `/persona reload`. No loader call is needed on the next prompt.
-Intercom can still read reports and Flow can still call permitted tools. This changes
-presentation, not authorization.
+Persona leaves `delegate` and `council` out of the model's declarations if the worker
+catalog is empty **or** the current persona has no eligible targets. The next request
+after a switch, seed or reload reflects the new set. Intercom still reads reports and
+Flow can call permitted tools. Neither an empty job list nor a short question disables
+anything. A session with a fully authorized team normally keeps the same declarations
+on each request. Job logs and cancellation remain useful even without permission to
+start a command.
+
+For an intentionally small reading profile, use a persona with
+`tools: { allow: [read, grep, find, ls], deny: [delegate, intercom] }`.
+That changes permissions. Merely preferring direct work does not. Pi's optional
+CodeMode-only presentation moves many descriptions into the system prompt and
+does not guarantee fewer tokens. See the [comparison](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#which-tools-reach-the-provider).
 
 First-request characters measured offline on Pi 1.10.0, Windows, on 2026-12-15. These are
 SDK prompt text and serialized tool declarations, not tokens or charges. The Dev rows use

@@ -8,7 +8,7 @@ the work. You can inspect or redirect individual workers without managing every 
 | Your request | Start with | What to expect |
 |---|---|---|
 | Implement, fix or check a change | `dev` | A scoped change with evidence, or a checks-only report when you ask for verification without repairs |
-| Handle everyday work with minimal chat | `minimal` | Task-fit skills and terse reasoning notes. One line by default, using shorthand and symbols when they replace words |
+| Let the model choose its own approach | No persona (`/persona off`) | Keeps the available tools and workers without prescribing a method |
 | Build a data pipeline, train or evaluate a model, or analyze data | `data` | Explicit grain, metric definitions, reproducible evidence, and stated uncertainty |
 | Review a change | `audit` | A verdict first, then findings by impact, each tied to its source and trigger |
 | Turn an idea into an implementation plan | `planner` | A handoff showing what can start, what must wait and how to check the outcome |
@@ -79,6 +79,24 @@ database permissions. The persona adds no connectors. For example:
 > Europe/Rome weeks, source snapshot as of 2026-10-25. Read only; state sampling and uncertainty,
 > cross-check with an independent query, and report missing access.
 
+## Create a persona from a request
+
+Start with the work, including any decision that must stay with you:
+
+> Create a project persona for weekly reporting. Compare the two KPI exports, explain
+> differences in time windows and denominators, and show me disputed figures before
+> anyone changes a dashboard.
+
+With the package's skills enabled, Pi can discover `persona-authoring`. If it misses,
+use `/skill:persona-authoring` followed by the request. The model drafts a regular
+persona, checks it, and explains the destination and any extra resources. A draft is
+not an installation. If writing is unavailable, you can still review the proposed text.
+
+After saving, run `/persona reload`, then `/persona <name>`. Try two reports where one
+excludes cancelled orders. Check whether the supervisor identifies the exclusion,
+cites the rows and leaves the dashboard alone. Switch with F8 or return to neutral
+with `/persona off`. [What the draft check covers](REFERENCE.md#checking-a-persona-draft)
+
 ## Choose the shortest route to a checked result
 
 These are working defaults, not automatic routing or extra permissions. Project checks
@@ -115,11 +133,12 @@ If you cannot identify all the relevant constraints, keep the broader context. P
 
 ## Follow the work without constant polling
 
-Your persona describes a role; your session has its own personal handle. Pi chooses it on the first
-task or inbound Exocom request when the naming tool is permitted. Until then it shows a distinct
-session suffix. The name survives persona changes and resume. `agent_name` sets it in standalone
-use; `exocom_name` sets the same identity when connected to peers. The leader can assign each
-delegated worker a `name` before launch, which reaches both its display and its first prompt.
+Your persona is a role, not a name. Standalone work starts without a naming request.
+You can ask for a personal handle at any time (`agent_name`). An unnamed session shows a
+provisional suffix. In Exocom the model invents a handle on the first user or peer request
+when `exocom_name` is permitted. A chosen handle survives persona switches and resume.
+The supervisor supplies each worker's task-inspired label in the assignment itself, not
+in a separate turn. Routing still uses the run or session ID.
 
 For a fixed-time reminder, ask for a timer. For a file, log or system event, ask for a monitor.
 For a one-shot command such as a test suite, ask to run a script in the background. Results arrive

@@ -122,3 +122,169 @@ test("empty catalog saves the worker schemas without losing Flow, history or fir
 		else process.env.PI_CODING_AGENT_DIR = previous;
 	}
 });
+
+// A populated catalog the persona may not use is as impossible as an empty one. A blocked call must still explain itself.
+test("a persona that allows no installed worker hides the worker schemas, across a reopened session, without revoking anything", { timeout: 60_000 }, async (t) => {
+	const root = tempDir("persona-no-targets-");
+	const cwd = join(root, "workspace"), agentDir = join(root, "profile"), agents = join(agentDir, "persona", "agents");
+	await mkdir(join(cwd, ".git"), { recursive: true });
+	await mkdir(agents, { recursive: true });
+	await writeFile(join(agents, "scout.md"), "---\nname: scout\ntools: []\n---\nAnswer the task.\n");
+	const persona = (name: string, policy: string) => writeFile(join(agents, `${name}.md`), `---\nname: ${name}\npersona: true\n${policy}---\n${name} body.\n`);
+	const panel = "council:\n  strategy: fanout\n";
+	await persona("lead", panel);
+	await persona("solo", 'delegate:\n  deny: ["*"]\n');
+	await persona("ghost", "delegate:\n  allow: [nobody]\n");
+	await persona("panel", "tools:\n  deny: [delegate]\n");
+	const previous = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
+	const main = fauxProvider({ provider: "loadout", models: [{ id: "local" }] });
+	const requests: TranscriptContext[] = [];
+	const reply = (answer: ReturnType<typeof fauxAssistantMessage>) => (ctx: TranscriptContext) => {
+		requests.push(ctx);
+		return answer;
+	};
+	const call = (name: string, args: Parameters<typeof fauxToolCall>[1]) => reply(fauxAssistantMessage(fauxToolCall(name, args), { stopReason: "toolUse" }));
+	const done = reply(fauxAssistantMessage("done"));
+	const tools = () => getCurrentTools(requests.at(-1)!.messages);
+	const names = () => tools().map(tool => tool.name).sort();
+	const flow = () => tools().find(tool => tool.name === "flow")!.description;
+	const prompt = () => getCurrentSystemPrompt(requests.at(-1)!.messages);
+	const result = () => {
+		const message = requests.at(-1)!.messages.findLast(m => m.role === "toolResult");
+		assert.ok(message);
+		return { text: contentText(message.content), isError: message.isError };
+	};
+	const open = async (sessionManager: SessionManager, granted = ["read", "flow", "intercom", "delegate", "council"]) => {
+		const settingsManager = SettingsManager.inMemory({ retry: { enabled: false }, compaction: { enabled: false } });
+		const loader = new DefaultResourceLoader({
+			cwd, agentDir, settingsManager, extensionFactories: [piPersona],
+			noExtensions: true, noSkills: true, noContextFiles: true, noPromptTemplates: true, noThemes: true,
+		});
+		await loader.reload();
+		const runtime = await ModelRuntime.create({
+			authPath: join(agentDir, "auth.json"), modelsPath: null, modelsStorePath: join(agentDir, "models.json"),
+			refreshOnCreate: false, allowModelNetwork: false,
+		});
+		runtime.registerNativeProvider(main.provider);
+		await runtime.setRuntimeApiKey("loadout", "offline-only");
+		const { session } = await createAgentSession({
+			cwd, agentDir, settingsManager, sessionManager, modelRuntime: runtime, model: main.models[0], resourceLoader: loader,
+			tools: granted,
+		});
+		const errors: unknown[] = [];
+		await session.bindExtensions({ onError: error => errors.push(error) });
+		return { session, close: async () => {
+			try {
+				await session.abort();
+				await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+			} finally {
+				session.dispose();
+				await runtime.settleCredentialWrites();
+			}
+			assert.deepEqual(errors, []);
+		} };
+	};
+	const cold = ["flow", "intercom", "read"], all = ["council", "delegate", ...cold];
+	const manager = SessionManager.create(cwd, join(root, "sessions"));
+	let current = await open(manager);
+	try {
+		const ask = async (...responses: Parameters<typeof main.setResponses>[0]) => {
+			main.setResponses(responses);
+			await current.session.prompt("Continue.");
+			assert.equal(main.getPendingResponseCount(), 0, "every scripted turn ran, and nothing else did");
+		};
+		await current.session.prompt("/persona lead");
+		await ask(call("delegate", { agent: "scout", task: "Remember 7", retain: true }), fauxAssistantMessage("SCOUT-ONE"), done);
+		assert.deepEqual(names(), all);
+		const runId = /\brun-[a-z0-9]+\b/.exec(result().text)?.[0];
+		assert.ok(runId, result().text);
+		const offered = Buffer.byteLength(JSON.stringify(tools()));
+
+		// Each worker route is refused before any worker request; the direct calls also cover a model that recalls a hidden tool.
+		const workers = [
+			["delegate", { agent: "scout", task: "x" }, /may not delegate to: scout\. This persona has no delegate targets/],
+			["delegate", { resume: runId, task: "x" }, /belongs to a different workspace or persona/],
+			["council", { question: "x", strategy: "fanout", members: ["scout"] }, /persona may not spawn "scout"/],
+			["council", { question: "x", persona: "lead", strategy: "fanout", members: ["scout"] }, /persona may not spawn "scout"/],
+		] as const;
+		for (const name of ["solo", "ghost"]) {
+			await current.session.prompt(`/persona ${name}`);
+			for (const [tool, args, reason] of workers) {
+				await ask(call(tool, args), done);
+				assert.equal(result().isError, true);
+				assert.match(result().text, reason);
+			}
+			await ask(call("flow", { script: `return [await tools.delegate({agent:"scout",task:"x"}), await tools.council({question:"x",strategy:"fanout",members:["scout"]})].map(r => r.ok + r.output)` }), done);
+			assert.match(result().text, /false.*no delegate targets/);
+			assert.match(result().text, /false.*may not spawn/);
+			assert.match(prompt(), /allows none of the 1 installed sub-agent.*Widen the persona's `delegate` allowlist/s, "the cause and the remedy stay in view");
+			assert.deepEqual(current.session.getActiveToolNames().sort(), all, "projection must not revoke the host grant");
+			assert.deepEqual(names(), cold);
+			assert.doesNotMatch(flow(), /tools\.(?:delegate|council)/);
+		}
+		t.diagnostic(`declarations: ${offered} bytes with a target, ${Buffer.byteLength(JSON.stringify(tools()))} without`);
+
+		// The saved worker's own persona loses its targets: resume cannot bypass the new policy.
+		await persona("lead", `${panel}delegate:\n  deny: ["*"]\n`);
+		await current.session.prompt("/persona lead");
+		await current.session.prompt("/persona reload");
+		await ask(call("delegate", { resume: runId, task: "x" }), done);
+		assert.match(result().text, /may not delegate to: scout\. This persona has no delegate targets/);
+		assert.deepEqual(names(), cold);
+		await persona("lead", panel);
+		await current.session.prompt("/persona reload");
+
+		// If the persona cannot launch any worker, explain the missing council without offering it.
+		await current.session.prompt("/persona panel");
+		await ask(call("council", { question: "x", strategy: "fanout", members: ["scout"] }), done);
+		assert.deepEqual(names(), cold);
+		assert.deepEqual(current.session.getActiveToolNames().sort(), ["council", ...cold]);
+		assert.match(prompt(), /Council unavailable: no permitted worker targets/);
+		assert.match(result().text, /persona may not spawn "scout"/);
+		assert.doesNotMatch(flow(), /tools\.(?:delegate|council)/);
+
+		await current.session.prompt("/persona solo");
+		await ask(done);
+		await current.close();
+		current = await open(SessionManager.open(manager.getSessionFile()!));
+		await current.session.prompt("/persona solo");
+		await ask(done);
+		assert.deepEqual(names(), cold);
+		assert.deepEqual(current.session.getActiveToolNames().sort(), all, "the transcript restores tools that were only hidden");
+		await current.session.prompt("/persona lead");
+		await ask(call("delegate", { resume: runId, task: "What did I say?" }), fauxAssistantMessage("SCOUT-TWO"), done);
+		assert.deepEqual(names(), all);
+		assert.match(flow(), /tools\.delegate/);
+		assert.match(flow(), /tools\.council/);
+		assert.match(result().text, /SCOUT-TWO/, "the saved worker resumes once its target is allowed again");
+
+		// The host, not the persona, switches `delegate` off: a permitted target keeps council usable.
+		const council = call("council", { question: "x", strategy: "fanout", members: ["scout"] });
+		current.session.setActiveToolsByName(all.filter(name => name !== "delegate"));
+		await ask(council, fauxAssistantMessage("PANEL-ONE"), done);
+		assert.deepEqual(names(), ["council", ...cold]);
+		assert.match(result().text, /PANEL-ONE/);
+		assert.match(flow(), /tools\.council/);
+		await current.session.prompt("/persona reload");
+		await ask(council, fauxAssistantMessage("PANEL-AGAIN"), done);
+		assert.deepEqual(names(), ["council", ...cold]);
+		assert.doesNotMatch(prompt(), /Council unavailable/);
+		assert.match(result().text, /PANEL-AGAIN/);
+		await current.close();
+		current = await open(SessionManager.inMemory(cwd), all.filter(name => name !== "delegate"));
+		await current.session.prompt("/persona lead");
+		await ask(done);
+		assert.deepEqual(names(), cold, "no target is eligible when delegate was never registered for the persona");
+		assert.match(prompt(), /Council unavailable: no permitted worker targets/);
+		await current.session.prompt("/persona off");
+		await ask(council, fauxAssistantMessage("PANEL-TWO"), done);
+		assert.deepEqual(names(), ["council", ...cold]);
+		assert.match(result().text, /PANEL-TWO/);
+		assert.match(flow(), /tools\.council/);
+	} finally {
+		await current.close();
+		if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previous;
+	}
+});

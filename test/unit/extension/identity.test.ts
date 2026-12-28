@@ -215,20 +215,27 @@ test("agent_name reports an unchanged name without confirming a fresh identity",
 	assert.equal(m.entries.length, 1);
 });
 
-test("context hook replaces its prior hidden message and uses the callable naming tool", () => {
-	const m = makePi(["agent_name"]);
-	const identity = installIdentity(m.pi, makeHost());
-	identity.start(makeContext());
+test("standalone work does not pay for a name; joining Exocom can request one", () => {
+	let joined = false;
+	const m = makePi(["agent_name", "exocom_name"]);
+	const identity = installIdentity(m.pi, makeHost({ exocomActive: () => joined }));
+	const ctx = makeContext();
+	identity.start(ctx);
 	const hook = m.hook("context")!;
 	const old = { role: "custom", customType: IDENTITY_CONTEXT_CUSTOM_TYPE, content: "old", display: false, timestamp: 1 };
-	const result = hook({ type: "context", messages: [old, { role: "user", content: "task" }] }, makeContext());
-	assert.equal(result.messages.filter((x: any) => x.customType === IDENTITY_CONTEXT_CUSTOM_TYPE).length, 1);
-	const message = result.messages.at(-1);
+	const task = { role: "user", content: "task" };
+	const request = () => hook({ type: "context", messages: [old, task] }, ctx).messages;
+	assert.deepEqual(request(), [task]);
+	assert.equal(identity.chosen, false);
+	joined = true;
+	const messages = request();
+	assert.equal(messages.length, 2);
+	const message = messages.at(-1);
 	assert.equal(message.customType, IDENTITY_CONTEXT_CUSTOM_TYPE);
 	assert.equal(message.display, false);
-	assert.match(message.content, /agent_name/);
+	assert.match(message.content, /exocom_name/);
 	assert.match(message.content, /current user task/i);
-	assert.match(message.content, /no separate acknowledgement/i, "one naming action must not invite a second prose ritual");
+	assert.match(message.content, /no separate acknowledgement/i);
 });
 
 test("context hook prefers exocom_name on the active plane and never copies peer text", () => {
@@ -253,30 +260,28 @@ test("only the emitted Exocom custom type selects the inbound-peer naming bootst
 	}
 });
 
-for (const toolName of ["agent_name", "exocom_name"]) {
-	test(`a failed ${toolName} does not restart the naming bootstrap on tool continuations`, () => {
-		const peer = toolName === "exocom_name";
-		const m = makePi([toolName]);
-		const identity = installIdentity(m.pi, makeHost({ exocomActive: () => peer }));
-		const ctx = makeContext();
-		identity.start(ctx);
-		const context = m.hook("context")!;
-		const task = { role: "user", content: "Check the file" };
-		const failed = { role: "toolResult", toolName, isError: true, content: "request denied" };
-		const unrelated = { ...failed, toolName: "read", content: `failed ${toolName}` };
-		const prompt = (messages: unknown[]) => context({ type: "context", messages }, ctx).messages;
-		assert.equal(prompt([task, unrelated]).at(-1).customType, IDENTITY_CONTEXT_CUSTOM_TYPE);
-		assert.deepEqual(prompt([task, failed]), [task, failed]);
-		assert.deepEqual(prompt([task, failed, unrelated]), [task, failed, unrelated]);
-		assert.equal(identity.chosen, false);
-		const next = peer ? { role: "custom", customType: "exocom_received" } : task;
-		assert.equal(prompt([task, failed, next]).at(-1).customType, IDENTITY_CONTEXT_CUSTOM_TYPE);
-	});
-}
+test("a failed Exocom rename does not restart the bootstrap on tool continuations", () => {
+	const toolName = "exocom_name";
+	const m = makePi([toolName]);
+	const identity = installIdentity(m.pi, makeHost({ exocomActive: () => true }));
+	const ctx = makeContext();
+	identity.start(ctx);
+	const context = m.hook("context")!;
+	const task = { role: "user", content: "Check the file" };
+	const failed = { role: "toolResult", toolName, isError: true, content: "request denied" };
+	const unrelated = { ...failed, toolName: "read", content: `failed ${toolName}` };
+	const prompt = (messages: unknown[]) => context({ type: "context", messages }, ctx).messages;
+	assert.equal(prompt([task, unrelated]).at(-1).customType, IDENTITY_CONTEXT_CUSTOM_TYPE);
+	assert.deepEqual(prompt([task, failed]), [task, failed]);
+	assert.deepEqual(prompt([task, failed, unrelated]), [task, failed, unrelated]);
+	assert.equal(identity.chosen, false);
+	const next = { role: "custom", customType: "exocom_received" };
+	assert.equal(prompt([task, failed, next]).at(-1).customType, IDENTITY_CONTEXT_CUSTOM_TYPE);
+});
 
-test("context hook stops injecting identity after a handle is chosen", () => {
-	const m = makePi(["agent_name"]);
-	const identity = installIdentity(m.pi, makeHost());
+test("context hook stops injecting identity after an Exocom handle is chosen", () => {
+	const m = makePi(["exocom_name"]);
+	const identity = installIdentity(m.pi, makeHost({ exocomActive: () => true }));
 	const ctx = makeContext();
 	identity.start(ctx);
 	identity.rename("Blue Sky", ctx);
@@ -292,9 +297,9 @@ test("context hook stops injecting identity after a handle is chosen", () => {
 	assert.deepEqual(messages, [{ role: "user", content: "task" }]);
 });
 
-test("context hook stays silent when no naming tool is callable", () => {
+test("Exocom context stays silent when no naming tool is callable", () => {
 	const m = makePi([]);
-	const identity = installIdentity(m.pi, makeHost());
+	const identity = installIdentity(m.pi, makeHost({ exocomActive: () => true }));
 	identity.start(makeContext());
 	const hook = m.hook("context")!;
 	const result = hook({ type: "context", messages: [{ role: "user", content: "task" }] }, makeContext());

@@ -1,7 +1,7 @@
 /** Matched native Pi recovery runs. The baseline directory is trusted executable code. */
 import assert from "node:assert/strict";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join, normalize, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { contentText, fauxAssistantMessage, fauxProvider, fauxToolCall, getCurrentSystemPrompt, getCurrentTools, type AssistantMessage } from "@earendil-works/pi-ai";
 import { createAgentSession, createCodemodeExtension, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, VERSION, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
@@ -23,6 +23,13 @@ interface Trial extends TimedOutcome {
 	exact?: boolean; repair?: boolean; answer?: boolean;
 }
 
+export function recoveryFixturePath(cwd: string, path: unknown): string | undefined {
+	// Compare ordinary path spellings only; no parent traversal or Pi-specific expansions.
+	if (typeof path !== "string" || path.split(/[\\/]/).includes("..")) return;
+	const normalized = normalize(path);
+	return FILES.find(file => normalized === file || normalized === join(cwd, file));
+}
+
 async function trial(root: string, row: Trial, persona: ExtensionFactory, profile: string, model?: Selection) {
 	const cwd = join(root, "workspace"), agentDir = join(root, "agent");
 	process.env.PI_CODING_AGENT_DIR = process.env.PI_AGENT_DIR = agentDir;
@@ -40,18 +47,18 @@ async function trial(root: string, row: Trial, persona: ExtensionFactory, profil
 	const guard: ExtensionFactory = pi => {
 		pi.on("tool_call", e => {
 			if (warm && e.toolName === "codemode" && e.input.code === CODE) return;
-			if ((e.toolName === "read" || e.toolName === "edit") && typeof e.input.path === "string"
-				&& FILES.includes(e.input.path) && (!warm || e.parentToolCallId)) return;
+			if ((e.toolName === "read" || e.toolName === "edit") && recoveryFixturePath(cwd, e.input.path)
+				&& (!warm || e.parentToolCallId)) return;
 			row.denied++;
-			return { block: true, reason: "Only exact fixture paths and direct read/edit are allowed." };
+			return { block: true, reason: "Only fixture files and direct read/edit are allowed." };
 		});
 		pi.on("tool_result", e => {
 			if (warm) {
 				if (e.toolName === "codemode" && !e.isError) initial = (e.details as { calls: { status: string }[] }).calls.map(c => c.status);
 				return;
 			}
-			const path = e.input.path;
-			row.actions.push(`${e.toolName}:${path}${e.isError ? ":error" : ""}`);
+			const path = recoveryFixturePath(cwd, e.input.path);
+			row.actions.push(`${e.toolName}:${path ?? "other"}${e.isError ? ":error" : ""}`);
 			if (e.isError || path !== row.target) return;
 			if (e.toolName === "edit") { repairs++; verified = false; }
 			if (e.toolName === "read") {

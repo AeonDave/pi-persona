@@ -6,6 +6,24 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- Omit worker-launch declarations when a persona has no eligible worker. Restore them
+  on the next eligible request, without changing permissions or saved runs.
+- Hold accepted Exocom postcards briefly when a persona switch disconnects the peer bus.
+  Rejoin on the same branch within five minutes. Surface expired deliveries and interrupted
+  questions or waits without sending their contents to a denied persona.
+
+- Draft a custom supervisor in ordinary language with the optional `persona-authoring`
+  skill. A direct write to a staging file ending in `.persona.md` checks the submitted
+  definition against the loaded catalog without installing it.
+
+- Start work without a compulsory standalone naming call. A session joining Exocom still
+  chooses a handle when needed. Workers get task-related names in the assignment itself.
+- With no persona selected, including after `/persona off`, show available workers without
+  prescribing delegation or direct work. A selected persona guides when to involve help.
+  Remove Minimal from the bundle; user files are not changed.
+- Stop telling the supervisor to end its turn for a wake that only a background memory
+  companion or a joining Flow can receive.
+
 - Add experimental [`/target`](docs/REFERENCE.md#target-mode) in TUI and RPC. Observe an exact
   Bash check and let the supervisor request a bounded reassessment with `target_continue`.
   A new observation can earn a fresh look after an ordinary tool error; repeated reminders

@@ -33,7 +33,8 @@ export const FLOW_MAX_CALLS = 256;
 export interface FlowToolDeps {
 	get lastCtx(): ExtensionContext | undefined;
 	set lastCtx(value: ExtensionContext | undefined);
-	readonly hasAgents: boolean;
+	/** At least one installed agent is a target the active persona allows (any agent without a persona). */
+	hasTargets(): boolean;
 	/** Launch/join: a flow is one tracked run (see background-run.ts). */
 	runs: BackgroundRuns;
 	agentTree: Pick<AgentTree, "update">;
@@ -147,8 +148,8 @@ function flowDescription(limits: RunLimits, delegate: boolean, council: boolean)
 	].filter(Boolean).join(", ");
 	return [
 		"One background workflow for dependent branches or loops, or by request.",
-		delegate && "Use delegate for one worker or a plain batch.",
-		council && "Prefer a matching council strategy (map for discovered items, critic-loop for draft revisions).",
+		delegate && "delegate handles one worker or a plain batch.",
+		council && "council supports map for discovered items and critic-loop for draft revisions.",
 		`Async JS body; no files, network, timers or imports; max ${FLOW_MAX_CALLS} tool calls.`,
 		"await tools.<name>(input) returns {ok,output,data} (data for JSON); check ok: false on failure or denial.",
 		workers && `Worker calls wait for answers (results: ${workers}). All delegation rules including required briefs apply. Shared budget: ${limits.maxChildren} runs${tokens}; return partial work on refusal.`,
@@ -167,8 +168,9 @@ export function registerFlowTool(pi: ExtensionAPI, d: FlowToolDeps): void {
 		description: full,
 		prepareLoadout: ({ callable }) => {
 			// Teach only worker calls the script can make. Never change tool grants.
-			const delegate = d.hasAgents && callable.some(tool => tool.name === "delegate");
-			const council = d.hasAgents && callable.some(tool => tool.name === "council");
+			const targets = d.hasTargets();
+			const delegate = targets && callable.some(tool => tool.name === "delegate");
+			const council = targets && callable.some(tool => tool.name === "council");
 			if (delegate && council) return undefined;
 			return { descriptions: { flow: flowDescription(d.RUN_LIMITS, delegate, council) } };
 		},

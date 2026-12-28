@@ -143,7 +143,7 @@ test("incomplete seeding reports failed paths and retries at the next startup", 
 		assert.equal(existsSync(marker), false, "an incomplete explicit seed must also leave the marker absent");
 		notes.length = 0;
 		await first.cmd("doctor", "", ctx);
-		assert.ok(notes.some((note) => /bundled seed warnings/.test(note) && note.includes("minimal.md")), "/doctor lists failures beyond the toast");
+		assert.ok(notes.some((note) => /bundled seed warnings/.test(note) && note.includes("multiagent.md")), "/doctor lists failures beyond the toast");
 	} finally {
 		await first.fire("session_shutdown", undefined, ctx);
 	}
@@ -154,7 +154,7 @@ test("incomplete seeding reports failed paths and retries at the next startup", 
 	piPersona(second.pi);
 	await second.fire("session_start", undefined, next);
 	try {
-		assert.ok(existsSync(join(agents, "minimal.md")), "the next startup installs the previously blocked definitions");
+		assert.ok(existsSync(join(agents, "multiagent.md")), "the next startup installs the previously blocked definitions");
 		assert.ok(existsSync(marker), "the successful retry records completion");
 		writeFileSync(marker, "existing completion marker");
 		await second.cmd("persona", "seed", next);

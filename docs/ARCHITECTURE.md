@@ -895,12 +895,18 @@ Pi owns the model identity and updates it when the session switches models.
 | `persona_exocom_pending` | the pending ask, or a ledger failure | an ask opens or settles |
 | `persona_model_candidates` | bounded shortlist for the active provider and base model | candidates or model-discovery access change |
 
-The standing and discovery-only briefs share one model policy, with catalog advice only
-when the `models` tool is callable. Pi's `prepareLoadout` hooks on Persona's own `delegate` and `council` omit
-their declarations only while the installed agent catalog is empty. This is a projection,
+With no active persona (including after `/persona off`), discovery describes the available
+roster, call shape and result delivery without recommending delegation or solo work.
+There is no persona body or routine delegation checkpoint. Tool feedback, current grants
+and evidence rules still apply. The standing and discovery-only briefs share one
+model policy, with catalog advice only when the `models` tool is callable.
+Persona's own `delegate` and `council` declarations are omitted by `prepareLoadout` when
+there are no installed agents or no permitted worker targets. This is a projection,
 not a call gate: it never changes the active set, nested tool access or the stored transcript.
-On the next request after seed or reload, Pi projects the current catalog. Flow describes
-worker calls only when agents are installed and the corresponding tool is callable. It
+A host deselection of a registered `delegate` does not itself revoke the targets of an
+authorized council. A persona denial does. The next request after a switch, seed or reload
+uses the current eligibility. Flow describes only worker calls with eligible targets and
+a callable tool. It
 remains model-only. Do not toggle declarations based on guessed intent or recent tool use:
 a change can invalidate a provider's cached prefix.
 
@@ -936,8 +942,8 @@ setup and actionable questions still require attention; explicit user questions 
 answered normally. Skill availability alone is not evidence that instructions were loaded or used.
 
 The rule contains no interpolated handle or changing counters, creates no conversation message and
-does not redact assistant history. The pre-name identity bootstrap remains actionable and disappears
-once naming succeeds. A failed naming tool result also suspends the request-time reminder
+does not redact assistant history. Only an unnamed Exocom participant receives a naming request.
+It disappears once naming succeeds. A failed naming tool result also suspends the request-time reminder
 until the next user or incoming Exocom request. The failure remains visible and the identity
 stays provisional. An old session may contain repetitive prose; updating the extension does not
 rewrite it. Reload extension code with Pi's `/reload` (when delegated work has settled), not merely
@@ -1512,6 +1518,15 @@ state. `src/exocom/ledger.ts` stores claims, questions, answers and progress; `s
 adds voluntary tasks, optional offers and explicit evidence excerpts. Tool adapters live in
 `src/tools/exocom.ts`, `src/tools/exocom-collaboration.ts`, and `src/tools/exocom-profile.ts`.
 
+A persona change can revoke participation before the next heartbeat. The live capability
+check closes delivery immediately. On leaving the plane, keep already accepted, undelivered
+postcards in one bounded in-memory snapshot for up to five minutes. Rejoin requires the
+same session, an ancestor of the current branch (or the empty starting branch), scope and
+agent directory. Restore the FIFO and reply context before opening delivery. If still muted
+on reload, retain only the one-use reload authorization until readmission. Expiry, invalid
+restoration and orderly shutdown report non-delivery without quoting peer content.
+Pending ledger notifications and waits are not replayed; warn about interruptions instead.
+
 On Pi reload shutdown, `src/exocom/reload.ts` bounds a snapshot of accepted, undelivered postcards
 and replies in a native session entry, including their fenced text and authenticated reply context.
 Only the Pi instance that saved the snapshot can restore it. On reload its session manager must
@@ -1605,9 +1620,9 @@ another same-user process, and not a delegate/council or task/run replacement.
   handle independent of Exocom. `agent_name` names a standalone session; `exocom_name` does the same
   while Exocom is active and refreshes presence immediately. A chosen name persists in a session-bound
   entry, survives resume/reload/persona changes, and is not inherited by a fork with a new session id;
-  generic persona/agent names are rejected. Before selection, the `context` hook supplies the
-  actionable naming bootstrap to ordinary turns and custom Exocom wakes; after selection it injects
-  no identity pseudo-turn. `exocom_name` only replaces the display label — the
+  generic persona/agent names are rejected. Standalone naming is optional. Only while joined
+  and unnamed does the `context` hook request a handle on user turns and custom Exocom wakes.
+  It never adds an identity pseudo-turn after selection. `exocom_name` only replaces the display label — the
   registry key stays the session, so a rename can't take over another peer's slot or its inbound
   replies, and changing persona never changes the key or grants authority over another peer. Delegated
   workers keep the leader's `delegate.name` from launch, including peer/broker display labels.
@@ -1655,7 +1670,8 @@ another same-user process, and not a delegate/council or task/run replacement.
   never discards the rest of the queue. A full inbox refuses new messages while still acknowledging
   accepted duplicates. Pending receipts remain deduplicated even after the normal seen-ID TTL.
   Startup and teardown reject arrivals until a live receiver can own them. Ordinary shutdown drops
-  undelivered postcards; the bounded reload handoff above is the explicit exception.
+  undelivered postcards. The bounded persona-switch and reload handoffs above do not
+  provide persistence across a crash.
 
 exocom never touches the delegate/council/broker path. One instance can be **both** a supervisor
 (delegating its own children) **and** an exocom peer at once — the planes are independent and
@@ -1783,7 +1799,7 @@ There is no `sync`/`async` switch on `delegate` and no `intercom wait`; the mode
 a persona directive lives at the TOP of the prompt and its pull decays as recent tool output balloons:
 
 - The **delegation brief** (`core/brief.ts`) is the STANDING half: live roster (agents + teams, with descriptions) and the hand-off default (the supervisor's role: it holds the
-  objective, the plan and the judgement, normally handing bounded independent work to supervised legs;
+  objective, plan and judgement, applying the persona's criteria for involving specialists;
   quick, trivial or tightly coupled work can stay inline when hand-off overhead would outweigh the benefit; one decision-class →
   method line that a test checks against the strategy registry; model-sizing guidance and a cached provider
   candidate list), in its own `persona_delegation` prompt section every run. It regenerates from the live registry (so it can't desync) and
@@ -1906,6 +1922,14 @@ User-facing contract: [REFERENCE.md#flows](REFERENCE.md#flows).
 
 ## Discovery & seeding
 
+- **Authoring is optional.** Pi discovers the package's `persona-authoring` skill through
+  the native manifest. No prompt router, tool or command is registered for it.
+  After a successful direct `write` to a `*.persona.md` staging file,
+  [the preview](REFERENCE.md#checking-a-persona-draft) checks the submitted text with
+  `src/persona/draft.ts`, the native parser and the current trust-filtered catalog.
+  It adds bounded feedback to the receipt, never reads a path or edits a definition.
+  No patch is added to nested programmatic calls. This is not a loader, access check
+  or transaction. Install only reviewed definitions in the normal directories.
 - **Discovery precedence.** `builtin < user (~/.pi/agent/persona/…) < trusted project (<cwd>/.pi/…)`.
   When Pi declines project trust, personas, agents, teams, contracts and presets are resolved
   from the remaining catalog sources. Personas and agents **share a folder**, split by the

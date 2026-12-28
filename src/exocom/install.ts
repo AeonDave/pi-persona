@@ -162,7 +162,7 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 	let startupError: string | undefined;
 	let endpointBusy = false;
 	let exocomStarted = false;
-	const exocomAcceptsDelivery = (): boolean => exocomStarted && !host.disposed;
+	const exocomAcceptsDelivery = (): boolean => exocomStarted && !host.disposed && canParticipateInExocom(host.controller.capabilities);
 	/** Latched while the inbox is at EXOCOM_INBOX_MAX, so a peer hammering a full inbox produces one
 	 *  operator warning rather than one per refused message. */
 	let exocomInboxFull = false;
@@ -182,8 +182,44 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 			|| host.exocomArgs.error !== undefined;
 	}
 
+	function inboxNotice(ctx: ExtensionContext, text: string): void {
+		try { ctx.ui.notify("exocom: " + text, "warning"); } catch { /* teardown remains best effort */ }
+	}
 	function reloadWarning(ctx: ExtensionContext): void {
-		try { ctx.ui.notify("exocom: pending peer messages could not be restored after reload.", "warning"); } catch { /* teardown remains best effort */ }
+		inboxNotice(ctx, "pending peer messages could not be restored.");
+	}
+
+	// Revoking the bus must stop the plane immediately, but the sender may already
+	// hold a receipt. Keep only the bounded, fenced postcards, never an old plane,
+	// live claims, waits or a second queue for ledger-backed asks.
+	let held: { snapshot: ReloadSnapshot; anchor: string | null; timer: NodeJS.Timeout } | undefined;
+	function holdInbox(ctx: ExtensionContext, snapshot: ReloadSnapshot): void {
+		const anchor = ctx.sessionManager.getLeafId();
+		const timer = setTimeout(() => {
+			held = undefined;
+			inboxNotice(ctx, "held peer messages expired undelivered.");
+		}, EXOCOM.SEEN_TTL_MS);
+		timer.unref();
+		held = { snapshot, anchor, timer };
+		inboxNotice(ctx, `${snapshot.items.length} peer message(s) held while disconnected. Rejoin on this branch within ${EXOCOM.SEEN_TTL_MS / 60_000} minutes to receive them.`);
+	}
+	function takeHeld(ctx: ExtensionContext, dir: string): ReloadSnapshot | undefined {
+		if (!held) return;
+		const { snapshot, anchor, timer } = held;
+		held = undefined;
+		clearTimeout(timer);
+		const age = Date.now() - snapshot.createdAt;
+		try {
+			if (snapshot.sessionId === ctx.sessionManager.getSessionId() && snapshot.scope === exocomScope?.scopeWorkspaceId &&
+				snapshot.agentDir === dir && age >= 0 && age <= EXOCOM.SEEN_TTL_MS &&
+				(anchor === null || ctx.sessionManager.getBranch().some(entry => entry.id === anchor))) return snapshot;
+		} catch { /* never guess the branch */ }
+		reloadWarning(ctx);
+		return;
+	}
+	function storeReload(ctx: ExtensionContext, snapshot: ReloadSnapshot): void {
+		pi.appendEntry(EXOCOM_RELOAD_ENTRY, snapshot);
+		authorizeReload(ctx.sessionManager, snapshot.id);
 	}
 
 	/** Only the manager that saved this handoff may consume it in the shared session history. */
@@ -497,6 +533,7 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 		if (!canParticipateInExocom(host.controller.capabilities)) return;
 		startupError = undefined;
 		endpointBusy = false;
+		let restoringInbox = restoreId !== undefined;
 		try {
 			if (host.exocomArgs.error) throw new Error(host.exocomArgs.error);
 			const sessionId = ctx.sessionManager.getSessionId();
@@ -930,8 +967,9 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 			// Makes maxDeliveries a per-MINUTE ceiling (R6) instead of a one-shot lifetime cap.
 			exocomResetTimer = setInterval(() => exocomNotifier?.resetDeliveries(), 60_000);
 			exocomResetTimer.unref?.();
-			const snapshot = restoreId && consumeReload(ctx, restoreId, scope);
+			const snapshot = restoreId ? consumeReload(ctx, restoreId, scope) : takeHeld(ctx, agentDir);
 			if (snapshot) {
+				restoringInbox = true;
 				for (const item of snapshot.items) {
 					if (!plane.restoreInboundContext(item.context)) throw new Error("invalid restored peer reply context");
 					exocomSeen.seenBefore(item.receipt.sender, item.receipt.id);
@@ -943,7 +981,7 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 			exocomNotifier.kick();
 		} catch (err) {
 			startupError = formatExocomStartupError(err);
-			if (restoreId) reloadWarning(ctx);
+			if (restoringInbox) reloadWarning(ctx);
 			await stopExocom();
 			const busy = isExocomEndpointBusy(err);
 			endpointBusy = busy;
@@ -1015,11 +1053,15 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 	// `host.controller.capabilities` FRESH at bind time — this does the same for exocom. Already
 	// running and still gated on ⇒ a no-op (the heartbeat already relabels under the new persona).
 	async function applyExocomGate(ctx: ExtensionContext, restoreId?: string): Promise<void> {
-		const shouldRun = exocomRequested() && canParticipateInExocom(host.controller.capabilities);
-		if (shouldRun && !exocomPlane) await startExocom(ctx, restoreId);
-		else if (!shouldRun) {
-			if (restoreId) consumeReload(ctx, restoreId);
-			if (exocomPlane) await stopExocom();
+		const requested = exocomRequested();
+		if (requested && canParticipateInExocom(host.controller.capabilities)) {
+			if (!exocomPlane) await startExocom(ctx, restoreId ?? takeReloadId(ctx.sessionManager));
+		} else {
+			// A reload while muted must not consume the one-use receipt. The original
+			// branch, owner, scope and expiry are checked only after readmission.
+			if (restoreId && requested) authorizeReload(ctx.sessionManager, restoreId);
+			else if (restoreId) consumeReload(ctx, restoreId);
+			if (exocomPlane) await stopExocom(ctx, true);
 		}
 		syncExocomActiveTools();
 	}
@@ -1036,6 +1078,7 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 		return queueExocom(() => {
 			if (reload === undefined) return applyExocomGate(ctx);
 			const id = takeReloadId(ctx.sessionManager);
+			if (id && !reload) reloadWarning(ctx);
 			return applyExocomGate(ctx, reload ? id : undefined);
 		});
 	}
@@ -1054,7 +1097,7 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 	// session_shutdown already fires on Ctrl+C/SIGHUP/SIGTERM (not just a normal exit), so wiring
 	// teardown only here — like the broker teardown above — covers every exit path without a
 	// redundant raw process.on(SIGINT/SIGTERM) handler.
-	async function stopExocom(reloadCtx?: ExtensionContext): Promise<void> {
+	async function stopExocom(handoff?: ExtensionContext, pause = false): Promise<void> {
 		const wasActive = exocomStarted;
 		exocomStarted = false;
 		if (exocomHeartbeat) {
@@ -1066,7 +1109,11 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 			clearInterval(exocomResetTimer);
 			exocomResetTimer = undefined;
 		}
-		if (!reloadCtx) exocomNotifier?.cancel();
+		if (!handoff) exocomNotifier?.cancel();
+		if (pause && handoff && (exocomNotifier?.peekPending().some(item => !item.receipt) ||
+			exocomWaiters.length || exocomWaitNotifier?.peekPending().length)) {
+			inboxNotice(handoff, "disconnect interrupted pending requests, offers or waits. Check shared work after rejoining; these notifications are not replayed.");
+		}
 		exocomWaitNotifier?.cancel();
 		exocomWaitNotifier = undefined;
 		for (const waiter of exocomWaiters) clearTimeout(waiter.handle);
@@ -1116,7 +1163,7 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 			} catch {
 				/* never block shutdown on a teardown error */
 			}
-			if (reloadCtx) {
+			if (handoff) {
 				const queued = exocomNotifier?.peekPending().filter((item) => item.receipt !== undefined) ?? [];
 				if (queued.length > 0) {
 					try {
@@ -1128,9 +1175,9 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 						});
 						const snapshot = stopped && exocomScope && createReloadSnapshot(randomUUID(), exocomSessionId, exocomScope.scopeWorkspaceId, exocomAgentDir, Date.now(), items);
 						if (!snapshot) throw new Error("invalid reload snapshot");
-						pi.appendEntry(EXOCOM_RELOAD_ENTRY, snapshot);
-						authorizeReload(reloadCtx.sessionManager, snapshot.id);
-					} catch { reloadWarning(reloadCtx); }
+						if (pause) holdInbox(handoff, snapshot);
+						else storeReload(handoff, snapshot);
+					} catch { reloadWarning(handoff); }
 				}
 			}
 		}
@@ -1155,13 +1202,25 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 		} catch {
 			/* cosmetic */
 		}
-		syncExocomActiveTools(reloadCtx !== undefined);
+		syncExocomActiveTools(handoff !== undefined && !pause);
 	}
 	return {
 		refreshIdentity() { refreshIdentity?.(); },
 		reconcile: reconcileExocom,
 		queue: queueExocom,
-		stop: stopExocom,
+		async stop(reloadCtx) {
+			if (!reloadCtx && host.lastCtx && takeReloadId(host.lastCtx.sessionManager)) reloadWarning(host.lastCtx);
+			if (held) {
+				if (reloadCtx) {
+					try {
+						const snapshot = takeHeld(reloadCtx, realpathSync.native(host.userAgentDir()));
+						if (snapshot) storeReload(reloadCtx, snapshot);
+					} catch { reloadWarning(reloadCtx); }
+				} else if (host.lastCtx) inboxNotice(host.lastCtx, "held peer messages discarded undelivered at shutdown.");
+				if (held) { clearTimeout(held.timer); held = undefined; }
+			}
+			await stopExocom(reloadCtx);
+		},
 		onPersonaChanged,
 		syncActiveTools: syncExocomActiveTools,
 		telemetrySessionId,

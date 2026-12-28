@@ -96,13 +96,15 @@ async function schemaPanel(root: string, base: string, panel: SchemaPanel) {
 	const before = await declarations(join(root, "before"), prior);
 	const after = await declarations(join(root, "after"), persona);
 	assert.deepEqual(schemaShape(after), schemaShape(before), "declaration changes beyond help or equivalent string enums");
-	const sizes = after.map((tool, i) => ({ name: tool.name, before: bytes(before[i]), after: bytes(tool) }));
+	// Compare declarations except in the receipt panel, which holds them fixed at the baseline.
+	const offered = panel === "routes" ? before : after;
+	const sizes = offered.map((tool, i) => ({ name: tool.name, before: bytes(before[i]), after: bytes(tool) }));
 	if (panel === "cache") assert.notDeepEqual(before, after, "cache comparison needs different tool declarations (use 83c5b24f)");
 	if (panel === "routes") {
-		assert.deepEqual(before, after, "isolate the diagnostic; do not change offered tools");
 		const original = (await import(pathToFileURL(join(base, "src/tools/intercom-tool.ts")).href)).registerIntercomTool;
 		const baseline = schemaProbes(before, panel, await intercomReceipts(original));
-		const candidate = schemaProbes(after, panel, await intercomReceipts(registerIntercomTool));
+		const candidate = schemaProbes(offered, panel, await intercomReceipts(registerIntercomTool));
+		assert.deepEqual(baseline.map(p => p.tools), candidate.map(p => p.tools), "identical tools in every receipt pair");
 		return { baseline, candidate, sizes };
 	}
 	return { baseline: schemaProbes(before, panel), candidate: schemaProbes(after, panel), sizes };
@@ -118,6 +120,8 @@ async function run(panel: Panel, base: string, selection?: Selection) {
 		assert.deepEqual(baseline.map(p => p.id), candidate.map(p => p.id));
 		const fixtureHash = "fixtureHash" in study ? study.fixtureHash : createHash("sha256").update(JSON.stringify({ baseline, candidate })).digest("hex");
 		const info = { panel, pi: VERSION, node: process.version, sizes, fixtures: baseline.length, fixtureHash,
+			...(panel === "routes" || panel === "schemas" || panel === "cache"
+				? { scope: "Exact proposals only; no live policy checks, worker admission or execution." } : {}),
 			...("scorerVersion" in study ? { scorerVersion: study.scorerVersion, visibility: study.visibility } : {}) };
 		if (!selection) return { ...info, mode: "offline", exitCode: 0 };
 		const runtime = await ModelRuntime.create({ authPath: selection.authPath ?? join(root, "auth.json"), modelsPath: null,

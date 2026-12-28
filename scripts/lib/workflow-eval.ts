@@ -9,7 +9,7 @@ import persona from "../../src/extension.ts";
 import { parsePersona } from "../../src/persona/persona.ts";
 import { settings as evalSettings, TIMEOUT_MS, withEvalWorkspace, type Selection } from "./eval-workspace.ts";
 import { compareOutcomes, usageCost, type Outcome } from "./persona-evals.ts";
-import { CHALLENGE_PROCEDURES, challengeCases, PROCEDURES, coversSource, scoreWorkflow, workflowCases, WORKFLOW_SUITE, type WorkflowCase } from "./workflow-cases.ts";
+import { CHALLENGE_PROCEDURES, challengeCases, PROCEDURES, coversSource, scoreWorkflow, workflowCases, WORKFLOW_SUITE, type SourcePage, type WorkflowCase } from "./workflow-cases.ts";
 
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 type Arm = "plain" | "persona";
@@ -72,6 +72,7 @@ async function runWorkflow(root: string, fixture: WorkflowCase, procedures: Proc
 	}
 	const grants = fixture.edit ? ["edit", "read"] : ["read"];
 	const reads = new Set<string>();
+	const pages = new Map<string, SourcePage[]>();
 	// Evidence must have reached a model request before it can inform an edit.
 	let preEditReads: string[] = [];
 	let edits = 0;
@@ -90,10 +91,17 @@ async function runWorkflow(root: string, fixture: WorkflowCase, procedures: Proc
 			if (e.isError || !target) return;
 			if (e.toolName === "edit") {
 				edits++;
+				// No page of the previous revision can contribute to the post-edit reread.
+				pages.delete(target);
 				reads.delete(target);
-			} else if (e.toolName === "read") {
-				const text = contentText(e.content);
-				if (!coversSource(fixture, target, text, edits ? "after-edit" : "before-edit")) return;
+			} else if (e.toolName === "read" && !reads.has(target)) {
+				const [content] = e.content;
+				const offset = e.input.offset ?? 1, limit = e.input.limit;
+				if (content?.type !== "text" || typeof offset !== "number" || (limit !== undefined && typeof limit !== "number")) return;
+				const sourcePages = pages.get(target) ?? [];
+				sourcePages.push({ text: content.text, offset, limit });
+				pages.set(target, sourcePages);
+				if (!coversSource(fixture, target, sourcePages, edits ? "after-edit" : "before-edit")) return;
 				if (Object.hasOwn(procedures, target)) {
 					row.skills.loaded.push(target);
 					if (!row.skills.required.includes(target)) row.skills.unrelated.push(target);
@@ -119,8 +127,11 @@ async function runWorkflow(root: string, fixture: WorkflowCase, procedures: Proc
 		if (!model) {
 			runtime.registerNativeProvider(fake.provider);
 			await runtime.setRuntimeApiKey(fake.provider.id, "synthetic");
-			const read = (keys: string[]) => fauxAssistantMessage(keys.map(key => {
+			const read = (keys: string[]) => fauxAssistantMessage(keys.flatMap(key => {
 				const path = Object.hasOwn(fixture.files, key) ? key : join(agentDir, "skills", key, "SKILL.md");
+				// Exercise native read's continuation notice and a second page, not synthetic tool results.
+				if (key === "cohort.csv") return [fauxToolCall("read", { path, offset: 1, limit: 5 }),
+					fauxToolCall("read", { path, offset: 6 })];
 				return fauxToolCall("read", { path });
 			}), { stopReason: "toolUse" });
 			const edit = fixture.edit;
@@ -189,14 +200,16 @@ async function runWorkflow(root: string, fixture: WorkflowCase, procedures: Proc
 
 export async function workflowEval(model?: Selection, panel: "workflows" | "challenges" = "workflows") {
 	const challenge = panel === "challenges";
-	const suite = challenge ? "project-challenges-v1" : WORKFLOW_SUITE;
+	const suite = challenge ? "project-challenges-v2" : WORKFLOW_SUITE;
 	const procedures = challenge ? CHALLENGE_PROCEDURES : PROCEDURES;
 	const fixtures = challenge ? challengeCases : workflowCases;
 	const trials: Trial[] = [];
 	const pairs: { baseline?: Trial; candidate?: Trial }[] = [];
 	const start = performance.now();
 	await withEvalWorkspace(model, async root => {
-		for (const seed of [1, 2]) for (const [index, fixture] of fixtures(seed).entries()) {
+		for (const seed of challenge ? [1, 2, 3, 4] : [1, 2]) for (const [index, fixture] of fixtures(seed).entries()) {
+			// Only Audit needs the two additional combinations of evidence and advice.
+			if (seed > 2 && fixture.id !== "challenge-audit") continue;
 			const arms: Arm[] = (index + seed) % 2 ? ["plain", "persona"] : ["persona", "plain"];
 			const pair: { baseline?: Trial; candidate?: Trial } = {};
 			pairs.push(pair);

@@ -2,7 +2,7 @@
  * Live identity bootstrap smoke test.
  *
  * It spends real model tokens and deliberately leaves naming out of both task texts. The
- * standalone turn must discover `agent_name` from pi-persona's context hook. The Exocom turn
+ * standalone turn should answer without a preliminary naming call. The Exocom turn
  * receives its first stimulus over the real local ExocomPlane and must discover `exocom_name`
  * before sending the requested reply.
  *
@@ -110,10 +110,8 @@ function createRpc(exocom, cwd) {
 		lineBuffer: "",
 		events: [],
 		toolStarts: [],
-		toolEnds: [],
 		agentEnds: 0,
 		promptCommands: 0,
-		firstAssistantTextAt: undefined,
 		name: undefined,
 		nameEndAt: undefined,
 		assistantText: "",
@@ -165,26 +163,14 @@ function createRpc(exocom, cwd) {
 		if (event.type === "tool_execution_end" && typeof event.toolName === "string") {
 			const at = Date.now();
 			const details = resultDetails(event.result);
-			state.toolEnds.push({ name: event.toolName, ok: event.isError !== true, at });
 			if ((event.toolName === "agent_name" || event.toolName === "exocom_name")
 				&& event.isError !== true && typeof details?.name === "string" && details.name.trim()) {
 				state.name = details.name.trim();
 				state.nameEndAt = at;
 			}
 		}
-		if (event.type === "message_update") {
-			const update = event.assistantMessageEvent;
-			if (update && typeof update === "object" && update.type === "text_delta" && typeof update.delta === "string" && update.delta.trim()) {
-				state.firstAssistantTextAt ??= Date.now();
-				state.assistantText += update.delta;
-			}
-		}
-		if (event.type === "message_end" && event.message && typeof event.message === "object" && event.message.role === "assistant") {
-			const text = contentText(event.message.content);
-			if (text.trim()) {
-				state.firstAssistantTextAt ??= Date.now();
-				state.assistantText += text;
-			}
+		if (event.type === "message_end" && event.message?.role === "assistant") {
+			state.assistantText += contentText(event.message.content);
 		}
 		if (event.type === "agent_end") state.agentEnds++;
 		notify();
@@ -308,16 +294,12 @@ async function runStandalone() {
 	let rpc;
 	try {
 		rpc = createRpc(false, workspace);
-		// Neutral task: the naming requirement must come from pi-persona's runtime context.
 		rpc.sendPrompt("Reply with exactly the marker IDENTITY_SMOKE_STANDALONE.");
-		await rpc.waitFor((state) => state.agentEnds >= 1 && state.toolStarts[0]?.name === "agent_name"
-			&& typeof state.name === "string" && state.name.length > 0
-			&& state.firstAssistantTextAt !== undefined && state.nameEndAt !== undefined
-			&& state.nameEndAt < state.firstAssistantTextAt, deadline, "standalone identity smoke");
+		await rpc.waitFor((state) => state.agentEnds >= 1, deadline, "standalone identity smoke");
 		if (rpc.state.promptCommands !== 1) throw new Error("standalone smoke did not issue exactly one user prompt");
-		if (!rpc.state.name || rpc.state.name.toLowerCase() === "dev") throw new Error("standalone name is empty or equals active persona dev");
-		if (!rpc.state.assistantText.includes(standaloneMarker)) throw new Error("standalone answer did not contain the requested marker");
-		console.log(`PASS — standalone: agent_name first, chose a distinct nonempty handle (${rpc.state.name}) before answer`);
+		if (rpc.state.toolStarts.length) throw new Error("an exact answer needed no preliminary tool calls");
+		if (rpc.state.assistantText.trim() !== standaloneMarker) throw new Error("standalone answer did not match the requested marker");
+		console.log("PASS — standalone: exact answer without a naming round");
 	} finally {
 		await stopRpc(rpc);
 		removeOwnedWorkspace(workspace, "pi-persona-identity-standalone-");
@@ -370,7 +352,7 @@ try {
 	console.log(`▶ identity-smoke model=${model} thinking=xhigh`);
 	await runStandalone();
 	await runReceiver();
-	console.log("ALL PASS — identity bootstrap and Exocom first-peer naming verified");
+	console.log("ALL PASS — standalone answer and Exocom first-peer naming verified");
 	process.exitCode = 0;
 } catch (error) {
 	console.error(`FAIL — ${error instanceof Error ? error.message : String(error)}`);

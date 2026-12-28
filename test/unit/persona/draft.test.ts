@@ -1,0 +1,173 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { installedContractNames } from "../../../src/core/contract.ts";
+import { loadContracts, loadDefinitions, loadPresets } from "../../../src/loader.ts";
+import { parseTeams } from "../../../src/orchestration/roster.ts";
+import { checkPersonaDraft, type DraftCatalog } from "../../../src/persona/draft.ts";
+import { parsePersona } from "../../../src/persona/persona.ts";
+
+const catalog: DraftCatalog = {
+	personas: ["existing-supervisor"],
+	agents: ["writer", "reader"],
+	teams: { panel: ["writer", { agent: "reader" }], magi: ["reader"], broken: ["unlisted-agent"], empty: [] },
+	contracts: ["report"],
+	presets: { review: { strategy: "judge", roster: "panel", params: { judge: "unlisted-agent", contract: "report" } } },
+};
+
+const draft = (extra: string, name = "sample-supervisor", marker = "true", body = "Coordinate the work.") =>
+	`---\nname: ${name}\npersona: ${marker}\n${extra}\n---\n${body}`;
+const check = (extra: string) => checkPersonaDraft(draft(extra), catalog);
+
+function reports(issues: string[], field: string): void {
+	assert.ok(issues.some((issue) => issue.startsWith(`${field}:`)), `Expected an issue for ${field}; got ${JSON.stringify(issues)}`);
+}
+
+test("accepts native supervisor syntax without checking installed models or tools", () => {
+	assert.deepEqual(check(`
+model: provider/future-model
+preferredTools: [future-tool]
+tools: { allow: [], deny: [future-tool] }
+delegate: writer
+systemPromptMode: replace
+coaching: false
+`), []);
+	assert.deepEqual(check(`
+delegation: { requireBrief: true, outputContract: report, verificationAgents: [reader] }
+council: { preset: review, params: { judge: { agent: reader, skills: [future-skill], model: provider/future-model } } }
+orchestration: { mode: parallel, roster: panel }
+`), []);
+});
+
+test("uses native council fallback and inline roster precedence", () => {
+	assert.deepEqual(check("council: { strategy: magi }"), []);
+	assert.deepEqual(check("council: { strategy: fanout }\norchestration: { mode: solo, roster: panel }"), []);
+	assert.deepEqual(check(`
+council:
+  strategy: fanout
+  roster: ignored-when-inline
+  members:
+    - writer
+    - { agent: reader, role: second perspective }
+`), []);
+	assert.deepEqual(check("council: { members: [reader] }"), []);
+	assert.deepEqual(check("orchestration: { strategy: critic-loop, params: { generator: writer, critic: reader } }"), []);
+});
+
+test("requires a name, prompt body and a boolean persona marker; uses the parsed collision name", () => {
+	reports(checkPersonaDraft(draft("", "[]"), catalog), "name");
+	reports(checkPersonaDraft(draft("", "sample-supervisor", "true", "  \n"), catalog), "body");
+	reports(checkPersonaDraft(draft("", "sample-supervisor", '"true"'), catalog), "persona");
+	reports(checkPersonaDraft(draft("", '"  existing-supervisor  "'), catalog), "name");
+	reports(checkPersonaDraft(draft("", "writer"), catalog), "name");
+});
+
+test("previews catch unusable command names and silently discarded settings", () => {
+	for (const name of ["off", "reload", "models", "../other", "two/parts", "order:desk"]) {
+		reports(checkPersonaDraft(draft("", name), catalog), "name");
+	}
+	for (const [extra, field] of [
+		["systemPromptMode: override", "systemPromptMode"], ["thinking: huge", "thinking"],
+		["preferredTools: [read, not valid]", "preferredTools"], ["coaching: sometimes", "coaching"],
+		["model: []", "model"], ["delegate: { allow: [missing] }", "delegate.allow"],
+	] as const) reports(check(extra), field);
+	assert.deepEqual(check("delegate: { allow: [wri*, reader] }"), []);
+});
+
+test("reports ignored or invalid permission, policy and orchestration fields", () => {
+	for (const [extra, field] of [
+		["permissions: { tools: [read] }", "permissions"],
+		["otherUnknownKey: true", "frontmatter"],
+		["tools: { alow: [future-tool] }", "tools"],
+		["tools: { allow: false }", "tools.allow"],
+		["delegate: false", "delegate"],
+		["delegation: { requireBrieff: true }", "delegation"],
+		["delegation: { requireBrief: maybe }", "delegation.requireBrief"],
+		["delegation: { verificationAgents: false }", "delegation.verificationAgents"],
+		["delegation: { outputContract: unknown }", "delegation.outputContract"],
+		["delegation: { verificationAgents: [unknown] }", "delegation.verificationAgents"],
+		["orchestration: { mode: parallel, roster: panel, members: [reader] }", "orchestration.members"],
+		["orchestration: { mode: unknown }", "orchestration.mode"],
+	] as const) reports(check(extra), field);
+});
+
+test("reports unusable strategies, presets, rosters, members and strategy params", () => {
+	for (const [extra, field] of [
+		["orchestration: { mode: strategy }", "orchestration.strategy"],
+		["orchestration: { strategy: unknown }", "orchestration.strategy"],
+		["orchestration: { mode: pipeline }", "orchestration.roster"],
+		["orchestration: { mode: parallel, roster: broken }", "orchestration.roster"],
+		["council: { strategy: fanout, params: [] }", "council.params"],
+		["council: { roster: panel }", "council.strategy"],
+		["council: { stratgy: fanout }", "council"],
+		["council: { strategy: unknown }", "council.strategy"],
+		["council: { preset: constructor, strategy: fanout }", "council.preset"],
+		["council: { strategy: fanout, roster: missing }", "council.roster"],
+		["council: { strategy: fanout, roster: empty }", "council.roster"],
+		["council: { strategy: fanout, roster: broken }", "council.roster"],
+		["council: { strategy: fanout, roster: panel, members: [] }", "council.members"],
+		["council: { strategy: fanout, members: [missing] }", "council.members"],
+		["council: { strategy: judge, roster: panel }", "council.params"],
+		["council: { strategy: judge, roster: panel, params: { judg: reader } }", "council.params"],
+		["council: { preset: review }", "council.params.judge"],
+		["council: { strategy: judge, roster: panel, params: { judge: reader, contract: unknown } }", "council.params.contract"],
+	] as const) reports(check(extra), field);
+});
+
+test("draft warnings account for native permissions, minimum roster and default actors", () => {
+	reports(check("tools:\n  deny: [write,\n    edit]"), "tools.deny");
+	assert.deepEqual(check("delegate: { allow: [reader, mind] }"), []);
+	reports(check("delegation: { verificationAgents: [mind] }"), "delegation.verificationAgents");
+	for (const strategy of ["pair", "debate", "compete"]) {
+		reports(check(`council: { strategy: ${strategy}, members: [reader] }`), "council.members");
+		reports(check(`orchestration: { strategy: ${strategy}, roster: magi }`), "orchestration.roster");
+	}
+	const defaults = check("orchestration: { strategy: critic-loop }");
+	reports(defaults, "orchestration.params.generator");
+	reports(defaults, "orchestration.params.critic");
+	reports(check("council: { strategy: critic-loop, members: [reader] }"), "council.params.critic");
+	assert.deepEqual(check("council: { strategy: critic-loop, members: [reader], params: { critic: writer } }"), []);
+	assert.deepEqual(check("orchestration: { strategy: critic-loop, roster: panel }"), []);
+});
+
+test("malformed frontmatter never throws and diagnostics do not echo draft data", () => {
+	for (const content of ["---\nname: sample\npersona: true", draft("hidden-key: |\n  hidden-value"), draft("orchestration: { mode: hidden-value }")]) {
+		const issues = checkPersonaDraft(content, catalog);
+		assert.ok(issues.length > 0);
+		assert.doesNotMatch(issues.join("\n"), /hidden-key|hidden-value/);
+	}
+	const issues = checkPersonaDraft(draft(`
+permissions: hidden-value
+hidden-key: true
+tools: 3
+delegate: false
+delegation: { requireBrief: hidden-value, outputContract: hidden-value }
+council: { strategy: hidden-value, preset: hidden-value }
+`, "writer", "false", ""), catalog);
+	assert.equal(issues.length, 5);
+	assert.doesNotMatch(issues.join("\n"), /hidden-key|hidden-value|writer/);
+});
+
+test("current bundled personas pass against the repository-only catalog (excluding self-collisions)", () => {
+	const root = fileURLToPath(new URL("../../../", import.meta.url));
+	const bundled = (dir: string) => [{ path: join(root, dir), scope: "builtin" }];
+	const files = readdirSync(join(root, "personas")).filter((file) => file.endsWith(".md"));
+	assert.ok(files.length > 0);
+	const drafts = files.map((file) => {
+		const content = readFileSync(join(root, "personas", file), "utf8");
+		return { file, content, name: parsePersona(content, file)?.name };
+	});
+	const bundle: DraftCatalog = {
+		personas: drafts.flatMap(({ name }) => name ? [name] : []),
+		agents: loadDefinitions(bundled("agents")).agents.map(({ name }) => name),
+		teams: parseTeams(readFileSync(join(root, "teams.yaml"), "utf8")),
+		contracts: installedContractNames(loadContracts(bundled("contracts")).contracts),
+		presets: loadPresets(bundled("presets")).presets,
+	};
+	for (const { file, content, name } of drafts) {
+		assert.deepEqual(checkPersonaDraft(content, { ...bundle, personas: bundle.personas.filter((other) => other !== name) }), [], file);
+	}
+});

@@ -47,6 +47,11 @@ in the development checkout (`docs/EVALS.md`).
     `LIVE_MODEL=<provider/id> npm run smoke:wake` — RPC session, 3-leg `delegate` fan-out, asserts ONE
     wake carrying all results and no peek/timer/sleep polling before it. Run it before a release.
   - Models must be **provider-qualified**, e.g. `claude-pro-max-native/claude-opus-4-8` or `.../claude-haiku-4-5`.
+- Qualify the release revision on Windows **and** Ubuntu, including cancellation during
+  isolated verification. Git must support `--no-lazy-fetch` for the export comparison.
+  The two documented Windows process-signal skips must run on Ubuntu. Check standalone
+  Persona and, with Mind loaded, owner selection, saved worker continuity and isolation
+  of the internal review worker. Keep operator acceptance separate from automated gates.
 - Before a release, run `node scripts/qualify-package.mjs --host 1.12.0` on the final commit.
   A successful run prints the tested tarball and its `SHA256SUMS`. Use that exact tarball for npm
   and attach both files to the GitHub release before marking it published. The read-only
@@ -378,8 +383,10 @@ in the development checkout (`docs/EVALS.md`).
   Its standing counterpart is the **delegation brief** (`core/brief.ts`): `before_agent_start` writes
   a live, capability-filtered roster (agents and teams, with descriptions) + a hand-off default (with one decision-class → method line and one clause on when a `flow` earns its place, checked against the
   registry) into the `persona_delegation` prompt section every run — discovery that survives context burn.
-  With an empty agent catalog, `prepareLoadout` omits the `delegate`/`council` declarations and
-  `flow`'s worker lines per run; this is presentation, not a gate.
+  With no eligible worker (empty catalog or no permitted target), `prepareLoadout` omits
+  `delegate`/`council` declarations and `flow`'s worker lines. This is presentation, not a gate.
+  For comparable outcomes and stop conditions see the
+  [supervision study](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#supervisor-outcome-review--2026-12-28).
 - **Sibling peer comm**: a strategy can opt a run into direct sibling messaging
   (`AgentRunSpec.peers` — the `debate` strategy does). The child gets a `contact_peer` tool
   (`bus/peers.ts`): `list`/`send`, ONE-WAY only (blocking stays supervisor-only, so peers can
@@ -458,7 +465,8 @@ in the development checkout (`docs/EVALS.md`).
 ## Project structure
 
 - Session identity: `src/core/session-identity.ts` defines validated names and session-bound
-  persistence; `src/extension/identity.ts` registers `agent_name` and the pre-name context bootstrap.
+  persistence; `src/extension/identity.ts` registers optional standalone `agent_name` and requests
+  a handle only for an unnamed Exocom session.
   Exocom uses that same state. A delegate's optional `AgentRunSpec.name` is leader-assigned
   display identity, propagated to both engines without changing routing ids.
   Async launch/control cards use that alias, with persisted tool-result snapshots for history.

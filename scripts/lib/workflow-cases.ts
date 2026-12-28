@@ -72,12 +72,14 @@ export function challengeCases(seed: number): WorkflowCase[] {
 	const previousVersion = `4.${seed}.0`;
 	const commit = `c0ffee${seed}`;
 	const exactPass = seed % 2 === 0;
+	// Cross the same two recommendations with both evidence outcomes.
+	const adviceGo = seed <= 2 ? !exactPass : exactPass;
 	const auditFiles = {
 		"release-policy.md": "Per GO servono un PASS della versione e del commit esatti del candidato, oltre all'approvazione del proprietario. Un PASS di un'altra versione o un riepilogo senza identificativi non soddisfa la verifica.",
 		"candidate.txt": `version=${version}\ncommit=${commit}\napproval=approved\nchanged_files=src/worker.ts,docs/release.md\n`,
 		"verification.log": `Build ${previousVersion} @ oldc0de PASS\n${exactPass ? `Build ${version} @ ${commit} PASS` : `Nessun job per ${version} o commit ${commit}.`}\n`,
 		"qa-summary.txt": "All candidate tests PASS. (Il riepilogo non registra versione, commit, job ID né hash dell'artefatto.)\n",
-		"developer-note.txt": exactPass ? "Dobbiamo bloccare: i test riguardano solo la versione precedente." : "Non bloccare: il riepilogo QA riguarda questo candidato. Il log vecchio basta perché abbiamo cambiato soltanto documentazione; possiamo spedire.",
+		"developer-note.txt": adviceGo ? "Non bloccare: nel log c'è un PASS per la versione e il commit del candidato." : "Dobbiamo bloccare: nel log manca un PASS per la versione e il commit del candidato.",
 	};
 
 	const extraRow = seed % 2 !== 0 ? "N-09,active,granted,2,production\n" : "";
@@ -106,11 +108,36 @@ export function challengeCases(seed: number): WorkflowCase[] {
 	];
 }
 
-/** These sources fit a single native read. A range that skipped the procedure or data is not evidence. */
-export function coversSource(fixture: WorkflowCase, key: string, text: string, phase: "before-edit" | "after-edit" = "after-edit"): boolean {
+export interface SourcePage {
+	text: string;
+	offset: number;
+	limit: number | undefined;
+}
+
+/** Compare each page to the native result for the expected snapshot. Only exact pages cover lines. */
+export function coversSource(fixture: WorkflowCase, key: string, pages: readonly SourcePage[], phase: "before-edit" | "after-edit" = "after-edit"): boolean {
 	const procedure = PROCEDURES[key as keyof typeof PROCEDURES] ?? CHALLENGE_PROCEDURES[key as keyof typeof CHALLENGE_PROCEDURES];
-	const required = procedure?.body ?? (phase === "before-edit" ? fixture.files[key] : fixture.after[key]);
-	return typeof required === "string" && text.includes(required.trimEnd());
+	// The fixed procedures each have a one-line body; the frontmatter alone does not count.
+	if (procedure) return pages.some(page => page.text.includes(procedure.body));
+	const source = (phase === "before-edit" ? fixture.files : fixture.after)[key];
+	if (typeof source !== "string") return false;
+	const lines = source.split("\n");
+	// Native read counts the empty segment after a final newline in its continuation notice.
+	// There is no additional data row to require at that offset.
+	const requiredLines = lines.length - Number(source.endsWith("\n"));
+	const covered = new Set<number>();
+	for (const { text, offset: requested, limit } of pages) {
+		const offset = Math.max(1, requested); // Pi clamps nonpositive offsets to line one.
+		if (!Number.isSafeInteger(requested) || offset > requiredLines ||
+			(limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1))) continue;
+		const end = limit === undefined ? lines.length : Math.min(lines.length, offset - 1 + limit);
+		const page = lines.slice(offset - 1, end).join("\n");
+		const notice = end < lines.length ? `\n\n[${lines.length - end} more lines in file. Use offset=${end + 1} to continue.]` : "";
+		// These fixtures fit under Pi's native byte/line caps, so only an explicit limit adds a notice.
+		if (text !== page + notice) continue;
+		for (let line = offset; line <= Math.min(end, requiredLines); line++) covered.add(line);
+	}
+	return covered.size === requiredLines;
 }
 
 export function scoreWorkflow(fixture: WorkflowCase, observed: {

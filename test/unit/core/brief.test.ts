@@ -96,10 +96,11 @@ test("standing brief states the hand-off default and an example call using opera
 	assert.doesNotMatch(brief ?? "", /orion|hermes|vega|atlas/i);
 });
 
-test("the standing default delegates bounded multi-step execution while keeping decisions and trivial work local", () => {
+test("the standing brief follows persona criteria without turning a sequence of steps into a hand-off", () => {
 	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: true, background: true }) ?? "";
 	assert.match(brief, /You are the supervisor: you own the objective, plan, major choices and final synthesis/);
-	assert.match(brief, /Default to an early hand-off for bounded, multi-step or parallel work/);
+	assert.match(brief, /Follow the persona's hand-off criteria without waiting for the user to request workers/);
+	assert.doesNotMatch(brief, /Default to an early hand-off|multi-step or parallel work/);
 	assert.match(brief, /Workers execute well-bounded work.*they do not own major choices/);
 	assert.match(brief, /Do one-step, trivial, session-bound, or faster work directly/);
 	assert.match(brief, /Fan independent legs out in one `delegate` call \(they run in the background;/);
@@ -390,6 +391,7 @@ test("a read-only minimum call does not request write ownership", () => {
 	});
 	const call = brief?.match(/Hand-off shape: (delegate\(\{.*?\}\))\./)?.[1];
 	assert.ok(call, "the supervisor needs a complete hand-off example");
+	assert.match(call, /name: "<call-sign>-<purpose>"/);
 	assert.doesNotMatch(call, /writeSet:/, "read-only workers must not be prompted to invent writable paths");
 	assert.match(brief ?? "", /Parallel writers.*writeSet/);
 });
@@ -404,11 +406,15 @@ test("without operator the example uses the first listed agent", () => {
 	assert.match(brief ?? "", /delegate\(\{ agent: "scout"/);
 });
 
-test("no persona → soft discovery line, no standing mandate", () => {
-	const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: false, background: true });
-	assert.ok(brief);
-	assert.equal(/You are the supervisor/.test(brief ?? ""), false);
-	assert.match(brief ?? "", /delegate/);
+test("neutral describes the roster, call and delivery without choosing a method", () => {
+	for (const background of [false, true]) {
+		const brief = buildDelegationBrief({ agents: AGENTS, teams: {}, standing: false, background })!;
+		assert.match(brief, /Sub-agents:/);
+		assert.match(brief, /delegate\(\{ agent: "operator", task: .*name: "<call-sign>-<purpose>"/);
+		assert.doesNotMatch(brief, /You are the supervisor|Reach for|Default to an early hand-off|Work directly by default/);
+		assert.equal(brief.includes(END_TURN_NOTE), background);
+		assert.equal(brief.includes("the call returns when they finish"), !background);
+	}
 });
 
 test("background phrases the push model; headless phrases the blocking call", () => {
@@ -591,7 +597,7 @@ test("buildExocomBrief: peer vs sub-agent is a decidable partition, not two offe
 	assert.doesNotMatch(brief, /knowledge of a system you don't own/i, "a sub-agent reads the same workspace, so that lands in both halves");
 	assert.match(
 		brief,
-		/work you can specify[^.]*goes to a sub-agent/i,
+		/a sub-agent reports back on work you specify/i,
 		"the sub-agent half must contrast with the peer half, or both routes claim the same work",
 	);
 });
@@ -626,7 +632,7 @@ test("buildExocomBrief: the relevance bound names the cost, bans courtesy traffi
 const BOUND_OPENING =
 	"Relevance bound: each message is a fresh prompt on the peer, so send only what changes what someone does — no acknowledgment, agreement or thanks; batch open points into the same message.";
 const BOUND_HANDOFF =
-	" Work you can specify (measure X, test Y) goes to a sub-agent, which reports back instead of conversing.";
+	" A sub-agent reports back on work you specify instead of conversing.";
 const BOUND_DRIFT =
 	" When a round no longer moves the work this turn is for — your human's request, or the peer message that started it — stop: answer once and close it, or send nothing";
 const BOUND_ESCALATION = " — escalate to your human only when the call is genuinely theirs.";
@@ -679,10 +685,10 @@ test("buildExocomBrief: the sub-agent hand-off appears only when this persona ca
 	const yes = buildExocomBrief(PEERS, { canDelegate: true, canAskHuman: true, tools: ALL_EXOCOM_TOOLS }) ?? "";
 	const no = buildExocomBrief(PEERS, { canDelegate: false, canAskHuman: true, tools: ALL_EXOCOM_TOOLS }) ?? "";
 	const direct = buildExocomBrief(PEERS, { ...XOPTS, preferDirect: true }) ?? "";
-	assert.match(yes, /goes to a sub-agent, which reports back instead of conversing/);
-	assert.doesNotMatch(direct, /goes to a sub-agent/, "the peer brief respects the active persona's direct-work policy");
-	assert.doesNotMatch(no, /goes to a sub-agent/, "a persona that cannot fan out is not told to");
-	assert.doesNotMatch(no, /measure X/);
+	assert.match(yes, /A sub-agent reports back on work you specify instead of conversing/);
+	assert.doesNotMatch(yes, /goes to a sub-agent/);
+	assert.doesNotMatch(direct, /A sub-agent reports back/, "the peer brief respects the active persona's direct-work policy");
+	assert.doesNotMatch(no, /A sub-agent reports back/, "a persona that cannot fan out is not told to");
 	assert.match(no, /no longer moves the work this turn is for/, "only the hand-off clause drops, not the bound");
 });
 

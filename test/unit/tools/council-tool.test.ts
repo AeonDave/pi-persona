@@ -10,8 +10,9 @@ import { emptyUsage } from "../../../src/engine/stream.ts";
 import { runInFlow, type FlowScope } from "../../../src/flow/scope.ts";
 import { Semaphore } from "../../../src/orchestration/parallel.ts";
 import { createRunBudget } from "../../../src/orchestration/run-budget.ts";
-import { strategyCatalog } from "../../../src/orchestration/strategy.ts";
+import { knownParams, strategyCatalog, strategyNames } from "../../../src/orchestration/strategy.ts";
 import type { AgentResult } from "../../../src/orchestration/types.ts";
+import { runPersonaStrategy } from "../../../src/persona/orchestrate.ts";
 import { parsePersona, type Persona } from "../../../src/persona/persona.ts";
 import { createBackgroundRuns, type TrackedRun } from "../../../src/tools/background-run.ts";
 import { registerCouncilTool, type CouncilToolDeps } from "../../../src/tools/council.ts";
@@ -39,18 +40,32 @@ function councilTool(): { description: string; parameters: { properties: Record<
 	return tool as unknown as { description: string; parameters: { properties: Record<string, { description?: string }> } };
 }
 
+// The council declaration is hidden when no target is allowed: a method that could still succeed must fail here first.
+test("no council method succeeds or starts a worker when every target is refused", async () => {
+	for (const strategy of strategyNames()) {
+		const params = "judge" in (knownParams(strategy) ?? {}) ? { judge: "scout" } : {};
+		const members = ["a", "b", "c"].map(role => ({ agent: "scout", role }));
+		const result = await runPersonaStrategy({ mode: "strategy", strategy, params, members }, "x", {
+			engine: { run: async () => assert.fail(`${strategy} started a worker`) },
+			teams: {}, limits: { maxChildren: 8, maxConcurrency: 4, timeoutMs: 1_000, budgetTokens: 0 }, canSpawn: () => false,
+		});
+		assert.equal(result?.ok, false, strategy);
+		assert.match(result.error ?? "", /persona may not spawn "scout"/, strategy);
+	}
+});
+
 test("an explicit method request takes precedence over routine council sizing", () => {
 	const { description } = councilTool();
 	assert.doesNotMatch(description, /before any significant choice/i);
 	assert.match(description, /method the user asks for, even on a small task/i);
-	assert.match(description, /otherwise convene when a method adds value/i);
+	assert.doesNotMatch(description, /otherwise convene/i);
 	assert.match(description, /evaluate the ruling.*only.*authoriz/i, "even a winning diff confers no authority to apply it");
 });
 
 test("a profile's panel needs only its question; found items and known items have distinct routes", () => {
 	const { description } = councilTool();
 	assert.match(description, /`question` alone runs the active persona's council/i);
-	assert.match(description, /Items you already know are one `delegate` tasks\[\] call; `map` is for items that must first be found/);
+	assert.match(description, /`delegate` tasks\[\] takes known items; `map` discovers them first/);
 });
 
 test("the council description tells the truth about where it runs: background and one wake interactive, inline headless", () => {

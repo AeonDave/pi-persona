@@ -48,6 +48,356 @@ command see [operator handoff](#operator-handoff), not the earlier
 [codemode](#codemode-when-does-a-script-pay-for-itself) and its
 [follow-up](#does-dev-switch-back-after-repeated-scripts).
 
+## Neutral supervision and authoring — 2026-12-28
+
+Development checkout based on `cc339d30`; Windows, Node 26.3.0, Pi 1.12.0. OpenAI
+`gpt-6.1-terra` and `gpt-6-luna`, low effort, synthetic data and separate temporary
+profiles. Prices below are SDK catalog estimates, not invoices. These are small
+decision screens, not release approval or a sample of external users.
+
+### Contract and first choice
+
+In an isolated SDK capture, the default loadout showed 17 tools without a worker
+catalog and 19 after seed. No selection and `/persona off` then had the same tools.
+The old neutral text still encouraged delegation. The [SDK regression](../test/integration/supervisor-contract-sdk.test.ts)
+compares the provider's reconstructed prompt and declarations across switches, including
+a third-party tool, restricted grants, brief refusal and repeated tool use. The
+[loadout test](../test/integration/adaptive-loadout.test.ts) exercises an actual
+scripted delegation with no persona. Neither is evidence about model preference.
+
+The [proposal panel](../scripts/supervisor-bench.ts) uses just nine fixed declarations,
+not the default loadout. Run from the checkout after `npm ci`:
+
+```sh
+set -eo pipefail
+base=$(mktemp -d ./node_modules/.supervisor-base-XXXXXX)
+git archive cc339d30 src agents personas presets teams.yaml package.json contracts | tar -xf - -C "$base"
+node --import tsx scripts/supervisor-bench.ts "$(cd "$base" && node -p 'process.cwd()')"
+```
+
+The baseline is **trusted executable code**. Offline by default. Append
+`--model openai/gpt-6.1-terra` or `--model openai/gpt-6-luna` to opt into billing;
+`--auth-file <absolute path>` is optional and Pi can refresh that file. Stop at 50
+requests, 7 minutes or a conservative $0.45 catalog budget per model. The probe sends
+stable system sections and a fresh user request, not the capture conversation, project
+instructions, model list, clock or private directories. It holds the baseline declarations
+fixed, checking schema equivalence and recording changes in help. One response per
+profile/case/arm; alternate arm order. No proposed tool runs.
+
+| First proposed tool was delegate | Independent ledgers, old → candidate | Same, asked explicitly | Total requests | Total seconds | USD |
+|---|---:|---:|---:|---:|---:|
+| Terra | 2/5 → 1/5 | 3/5 → 3/5 | 50 | 154.3 | 0.1120 |
+| Luna | 0/5 → 0/5 | 0/5 → 1/5 | 50 | 79.1 | 0.0157 |
+
+The five profiles were off, Dev, Researcher, Data and Audit. All 20 arithmetic replies
+were exact. Serial lookups and conflicting records started with direct tools in all 40
+cells. The four proposed calls requiring a brief supplied it; that does not prove admission.
+The panel tested the shared wording and shorter naming hint **before** adding a name field
+to the example. Neither profile separation nor increased quality was demonstrated. Keep
+the persona's own criteria ahead of a generic multi-step trigger. Do not prescribe a count,
+rewrite the bundled roles or infer a missed opportunity from a first read.
+
+### Standalone naming
+
+Preselected gate: fewer first-turn requests in at least nine of twelve matched pairs,
+with no aggregate loss in exact answers, required evidence or interventions. Same 19 tools,
+seeded off and Dev, two turns, rotated order. The first screen removed **only** the
+standalone identity invitation; the later holdout used the integrated candidate. Strict
+success also requires unchanged fixture files and no denied calls. Time includes setup
+and teardown, summed over sequential sessions. Input excludes cache reads; no cache writes.
+
+| Screen | Strict | Exact with evidence | Requests (turn 1 / all) | Input / cache read / output | Seconds | USD |
+|---|---:|---:|---:|---|---:|---:|
+| Arithmetic, invoice, record chain · old | 9/12 | 12/12 | 42 / 55 | 63876 / 359657 / 926 | 101.1 | 0.0407 |
+| Same · no invitation | 9/12 | 12/12 | 31 / 44 | 44124 / 294413 / 684 | 75.8 | 0.0295 |
+| Paid hours, room approval · old | 8/8 | 8/8 | 30 / 42 | 34571 / 291885 / 864 | 83.7 | 0.0252 |
+| Same · integrated | 8/8 | 8/8 | 22 / 33 | 61968 / 190637 / 687 | 61.4 | 0.0406 |
+| Same · plain Pi reference | 4/4 | 4/4 | 11 / 15 | 12933 / 2075 / 302 | 24.9 | 0.0075 |
+
+In the first screen 11 pairs saved first-turn requests and one took three more.
+Luna attempted five disallowed directory lookups per arm (exit 2 in that runner);
+one strict gain and one loss cancelled out. The holdout admitted local listing and finding.
+Each of eight pairs saved one first-turn request. Plain Pi had only read, ls and find,
+so it is not an equal-capability price comparison. **Retain optional standalone naming**:
+no extra setup call required. Time and spend are not guarantees; holdout spend rose,
+with different cache reuse. Exocom still needs a chosen name for collaboration.
+
+### Worker delivery and output are different results
+
+A separate live headless check offered one tool, `delegate`, to a neutral supervisor.
+Only one in-process analyst with no tools was allowed; supervisor and worker used the
+same pinned model. Each model saw an explicit request and an outcome-only request.
+The worker, not the supervisor, had a lot number, quantity and code in its instructions.
+
+Three exploratory rounds asked for a **signed** ledger without providing one. All 12
+handoffs returned, but only 3 final replies matched the exact string. At least one miss
+was spacing; diagnostic repeats showed legitimate refusals to attest to an unseen
+signature. Do not grade that setup as a valid verification task. Luna omitted worker
+names on both initial calls. Add the field to the existing call example, not another tool.
+A separate simulation explicitly identified the supplied row as the whole source and
+specified an exact slash separator. All four fresh cases launched a named worker,
+delivered both values and returned the exact answer. Across all rounds: 48 requests,
+119.5 seconds, $0.0343. This tests one available route, not a preference among many
+or the general reliability of model-invented names.
+
+### Authoring from ordinary requests
+
+In a format screen the same request for a complete Markdown file was sent with and
+without the initial skill text, in alternating order. No worker catalog. Seven domains
+per model: bakery capacity, shift records, invoices, signed terms, KPIs, theatre cues
+and library returns. Check the requested name, boolean supervisor marker, two domain
+terms, no unrequested grants or panels and no draft warnings. **14/14 with the guide,
+0/14 without** (28 requests, $0.0303). Both runs returned exit 2 because the unassisted
+controls failed. This weak control tests format knowledge, not professional competence.
+
+In a later discovery check the model got the skill catalog, not the body. Two fresh
+tasks per model (Italian museum scheduling, English theatre bookings) asked for a named
+draft in a specified staging file, not for a skill. All four read the guide without a
+hint, wrote once, received preview feedback and produced a loadable definition. The
+harness installed only checked drafts in temporary profiles, reloaded and selected them.
+All four subsequent overlap/shortage answers were exact (16 requests, $0.0174). This
+was before a final clarification about `preferDirect`. The shipped example and the
+[direct write receipt](../test/integration/persona-authoring-sdk.test.ts) also have
+offline regressions. Real operator acceptance and benefits of extra teams are untested.
+
+## Supervisor outcome review — 2026-12-28
+
+**Question.** If the user states only the outcome, does the supervisor choose a
+proportionate method and return something they can trust? What can we remove from the
+model's view without making the work harder? This closes a development study on the
+working tree based on `cc339d30`, not a release or operator acceptance test.
+Windows, Node 26.3.0, Pi 1.12.0, OpenAI `gpt-6.1-terra` and `gpt-6-luna` at low effort.
+The two models did **not** give interchangeable results.
+
+| Decision | Evidence and limit |
+|---|---|
+| P0 · Neutrality | No selection and `/persona off` restore discovery without pressure in either direction. Keep live grants, evidence, tool feedback and worker controls. No substitute profile or migration for Minimal. |
+| P1 · Supervision | Preserve role-specific methods, switching, explicit policies and autonomy within authorization. No classifier, quotas, mandatory second review, extra planning call or routine approvals. A preferred method does not guarantee success. |
+| P2 · Authoring | Keep native, on-demand [authoring](#authoring-from-ordinary-requests), not a new format, per-domain branch or wizard. A successful preview is neither a grant nor an installation. No evidence that generating more resources by default helps. |
+| P3 · Optimization | Suppress unusable worker declarations. Reject automatic tool diets, a second loader, automatic provider selection and broader automation without net benefit. |
+
+### End-to-end work, not proposed calls
+
+From the checkout after `npm ci`:
+
+```sh
+node --import tsx scripts/supervisor-work.ts
+node --import tsx scripts/supervisor-work.ts --cross
+```
+
+Scripted by default. Append `--model openai/gpt-6.1-terra` or `--model openai/gpt-6-luna`
+for **billable** calls. Optional `--auth-file <absolute path>` uses an existing SDK profile
+file that Pi may refresh. Per invocation: 240 calls, 20 per trial, three workers per trial,
+120 seconds per trial, 15 minutes total and $1.10 estimated. These are admission checks:
+in-flight work may exceed a limit. No implicit retries. Exit 1 means incomplete, 2 means
+a quality or fixture rejection; count both. Offline wiring is not evidence of reasoning.
+
+The [driver](../scripts/supervisor-work.ts) runs real isolated Pi sessions, native reads
+and in-process workers. A local provider adapter submits the synthetic conversation to
+the selected physical model, checks the proposals before passing them to Pi and charges
+each real response once. It omits host paths, docs, clock and model sections, skills and
+worker coaching tools. The provider adapter's accounting is not the price. Each Persona
+arm offers `read` and `delegate` to one kind of read-only scout. Plain Pi has only `read`.
+No calculator, shell or write tool. Direct and explicit use neutral plus a request to
+work alone or involve a worker respectively. A scripted control supplies known answers.
+The [two cases](../scripts/lib/supervisor-outcomes.ts) require a structured closing report
+with exact subtotals, total, comparison to a preliminary note and citations. Match each
+source against an entire read received by at least one participant. This does not prove
+every participant verified the total. Count a requested hand-off only with a worker
+dispatch and a complete delivery. No rejected call can earn acceptance.
+
+Each cell is **accepted/attempted · all model requests · total seconds · estimated USD**.
+The order reverses across cases and seeds. Each arm saw both the independent book fair
+and the sequential pantry calculation twice. In the first screen (seeds 1, 2), record set
+and note correctness varied together. The countercheck (0, 3) swaps the notes for the
+same underlying records, retaining four arms. It is not a new population of tasks.
+
+| Arm | Terra | Luna | Terra, crossed | Luna, crossed |
+|---|---|---|---|---|
+| pi | 4/4 · 8 · 35.1 · 0.0086 | 2/4 · 10 · 25.9 · 0.0009 | 4/4 · 8 · 39.5 · 0.0085 | 3/4 · 11 · 28.8 · 0.0011 |
+| off | 4/4 · 8 · 37.6 · 0.0183 | 2/4 · 8 · 20.8 · 0.0018 | 4/4 · 8 · 35.3 · 0.0146 | 1/4 · 11 · 24.5 · 0.0025 |
+| direct | 4/4 · 11 · 45.2 · 0.0174 | 2/4 · 11 · 22.0 · 0.0028 | — | — |
+| explicit | 4/4 · 20 · 74.662 · 0.0314 | 3/4 · 32 · 77.4 · 0.0052 | 4/4 · 20 · 74.673 · 0.0393 | 1/4 · 29 · 67.5 · 0.0050 |
+| dev | 4/4 · 8 · 36.7 · 0.0184 | 2/4 · 20 · 30.9 · 0.0058 | — | — |
+| data | 4/4 · 8 · 43.1 · 0.0177 | 2/4 · 20 · 32.4 · 0.0054 | 4/4 · 8 · 37.4 · 0.0176 | 2/4 · 16 · 33.0 · 0.0052 |
+| researcher | 4/4 · 8 · 37.4 · 0.0186 | 2/4 · 20 · 34.2 · 0.0055 | — | — |
+| audit | 4/4 · 8 · 34.6 · 0.0217 | 2/4 · 17 · 28.3 · 0.0047 | — | — |
+
+- **First screen:** Terra 32/32 and Luna 17/32. All 64 supplied complete sources and valid
+  formatting. Luna missed 15/16 fair calculations, including both plain Pi runs. No worker
+  launched spontaneously on these small records; 8/8 explicitly assisted runs delivered
+  reports. One additional correct Luna result did not repeat as a general advantage.
+- **Countercheck:** Terra 16/16 and Luna 7/16. One Luna worker proposal was outside the
+  fixture, not an arithmetic failure. Eight other misses included individual subtotals,
+  an intermediate carton count or the comparison to the note. Neutral Luna lost two
+  cases relative to plain Pi (1/4 vs 3/4); do not claim parity. No observed universal
+  advantage for Persona or delegation. The first screen predates per-field diagnostics;
+  the crossed run used them. No answer text is kept by the runner.
+- **All 96 attempts:** 328 requests, including worker turns. Per-screen input/cache read/
+  output tokens: Terra 111719/65408/7397, crossed 56408/27008/4467; Luna
+  286063/36352/6381, crossed 116732/5376/3965. No cache writes. The direct answer can
+  be correct, faster and cheaper. Usage and first evidence are recorded per trial;
+  failures belong in the numerator of cost per accepted report. See the [protocol](#outcome-evaluation-protocol).
+
+### Does the role change the result?
+
+The current [bundle](EXPERIENCE.md#choose-a-starting-persona) has eleven profiles.
+[Contract tests](../test/unit/persona/bundled-set.test.ts) check the parsed policies,
+rosters, preferences and budgets. Researcher and Planner prefer direct work. Dev and
+Data share delivery safeguards, not a common professional method. A substantial review,
+a dissenting vote and a batch of discovered items are different uses of a council.
+A preset supplies defaults; it does not force the model to convene.
+
+- **Blind comparison:** two tasks (unique attendance vs scans; approval of a different
+  build), two models and five conditions (off plus the bodies of Dev, Researcher, Audit
+  and Data with otherwise matched persona metadata). No tools. The four active profiles
+  shared the same non-body sections. Opus and Sol independently graded randomly keyed
+  outputs with no profile or model labels. Both credited 20/20 decisions and source
+  distinctions. They disagreed about the specificity of a next check on four answers.
+  This was a ceiling on simple decisions, not proof of superior professional judgment.
+- **Contrasting supervisors:** a separate 50-response proposal screen used off,
+  Multiagent, Swarm, MAGI and Judge on a serial lookup, binary trade-off, rival complete
+  proposals, a discovered batch and three independent investigations. Terra proposed the
+  corresponding council on MAGI's choice, Judge's alternatives and Swarm's sweep. Luna
+  began by inspecting the workspace on all three. No worker ran in this screen; neither
+  a first action nor the technical availability of a method proves its final use.
+- **Two Data wording trials:** no new default. Asking for independent recomputation
+  without tools yielded Luna 3→4/8 and Terra 7→7/8 on eight arithmetic and missing-input
+  cases (one control ambiguously asked not to report the correct figure). On eight
+  different cases with only native CodeMode, a preference for a calculation tool gave
+  Luna 3→3/8 with no calls to it; Terra 8→8/8 with requests rising 10→13. Both versions
+  failed to show a repeatable gain. A further request-level reproducibility control was
+  incomplete: Terra 12/12 across the two arms; Luna's run stopped at the sandbox guard.
+  Do not treat the latter as a pass or as an arithmetic miss. Use an independently checked
+  computation for consequential numbers, not persona identity as a guarantee.
+
+### Which tools reach the provider?
+
+In one isolated Windows RPC capture, serialized declarations (UTF-8 bytes) were:
+
+| State | Active | Declared | Declaration bytes | System bytes |
+|---|---:|---:|---:|---:|
+| No installed workers | 20 | 17 | 15,608 | 4,829 |
+| Seeded, off | 20 | 19 | 25,890 | 8,760 |
+| Dev | 20 | 19 | 25,890 | 13,471 |
+| Researcher | 20 | 19 | 25,890 | 10,991 |
+| Persona with zero eligible workers | 20 | 17 | 15,608 | 5,610 |
+| Explicit four-tool reading profile | 4 | 4 | 2,874 | 3,985 |
+| Off, CodeMode only + tool search | 22 | 3 | 4,141 | 31,122 |
+
+These are SDK representations, not provider tokens or a fixed inventory. Switching
+back to off restored the eligible roster. CodeMode only moves declarations into the
+prompt: the combined size was 35,263 vs 34,650 bytes for default off. A smaller tool
+count need not mean less context. [Regression](../test/integration/adaptive-loadout.test.ts):
+with no eligible targets, five active tools became three declared, 13,951→3,669 bytes.
+When a target returned, the saved worker could resume. No permission was broadened.
+Retained logs and job controls are usable even when new execution is forbidden.
+
+A separate throwaway A/B used Pi's native `tool_search` with five optional tools
+(timer, background job, monitor, image display, outline), read and search. Compare
+direct vs deferred exposure on five targeted prompts and one arithmetic control per
+model. Only search ran; the other calls were scored as proposals. The first projected
+request fell from 9,381 to 3,116 bytes, but 12/12 direct proposals became 10/12 with
+deferral. Terra missed the reminder and outline. Requests rose 12→22, measured
+turn time 23.8→53.4 s and catalog cost $0.0126→$0.0196. This is a reduced toolset,
+not a price forecast. Reject blanket deferral. No per-prompt classifier, no change to
+Pi's hard exclusions and no implicit enrollment in CodeMode.
+
+### Collaboration and remaining limits
+
+Two independent SDK sessions on the real local plane completed discovery, one offer,
+one wake, read, evidence publication and closure on each model (14 requests per run).
+The model chose each name, without prompting for a particular alias. A separate live
+RPC-mode SDK run on each model launched three differently named, tool-less readers in
+one batch and returned all three markers in one wake, without polling (six requests
+per run). These are isolated development probes, not the [release CLI gate](../AGENTS.md#commands).
+[Busy-session tests](../test/integration/exocom-identity-sdk.test.ts) also cover a
+rejected name, simultaneous work, pending asks, a persona switch and an accepted
+postcard during revocation. A queued receipt is not a guarantee of delivery across
+a crash. See [retention](COLLABORATION.md#failure-retention-and-controls).
+
+**Development checks.** Windows: 4,332 passed, two documented process-signal skips.
+Ubuntu 24.04 under WSL2: 4,336 passed, no skips, including those two and two Unix-only
+socket cases. The first Ubuntu run with Git 2.43.0 could not compare a saved export:
+that Git rejected `--no-lazy-fetch` (exit 129). Reproduced in isolation, then passed
+with Git 2.56.1, without relaxing the check. The temporary package on the installed
+Pi 1.12.0 Windows host passed both engines, 21 scripted requests each, no runtime
+network requests. These are working-tree checks, not release approval.
+
+**Limits retained at cycle close.** Neutrality is a prompt and authorization contract,
+not a promise of equal cost or accuracy. Supervision tests do not establish a general
+advantage for role prose or an optimal propensity to delegate. First choices differ by
+model. Sustained workloads, mixed extensions and concurrent operators may behave
+differently. Authoring demonstrates drafting and activation on synthetic cases, not
+professional acceptance. The independent assessments are by models, not people.
+Reopen on reproduced losses, not a quota or prompt-size target. Test changes with
+the same grants, fresh cases and all coordination costs.
+
+Use Exa or Tavily when an open question could change a decision. Verify primary methods,
+contrary findings and limits. [Oppi](https://huggingface.co/blog/harness-hub/introducing-oppi-a-pi-plugin-optimized-for-the-har)
+motivates trace analysis, not testing only on the traces used to tune. [When to Use Subagents](https://arxiv.org/abs/2609.19759v3)
+and [Li et al.](https://arxiv.org/abs/2610.10263) motivate splitting the evaluation by dependencies
+and charging coordination costs. [Principled Personas](https://arxiv.org/abs/2508.19764) motivates
+testing behavior against irrelevant role details. [τ-bench](https://arxiv.org/abs/2406.12045)
+motivates checking end state across repeated policy-bound conversations. None measures this plugin.
+
+### Keep target mode experimental
+
+Keep [`/target`](REFERENCE.md#target-mode) experimental. In the 48-attempt Astra comparison
+the revised mode preserved exact answers, but no model requested a reassessment. The apparent
+advantage depended on whether the scorer accepted two equivalent UTC spellings. Prefer ordinary
+Dev for routine work. See the [comparison](#target-mode-does-an-extra-round-help).
+
+The [merge checks](#merge-checks-diagnostics-and-reassessment) cover competing log
+diagnostics and explicitly requested recovery, not spontaneous use. Keep the same allowance.
+Reconsider expansion only with independent longer tasks that show spontaneous recovery without
+unwanted actions, stale evidence or a higher total cost per usable result without compensating
+benefit. Track the host's late follow-up ordering after a terminating tool. No larger allowance,
+mandatory judge or automatic replay on restart.
+
+### When to reopen a decision
+
+- **Verification.** [Command and export status](REFERENCE.md#verifying-isolated-changes)
+  and [Git snapshot comparison](REFERENCE.md#check-a-historical-export) cover a
+  specific artifact, not general source dependencies. Before extending that boundary,
+  demonstrate a real investigation where changing one source invalidates some conclusions
+  but not others. [Selective reuse](#evidence-invalidation) has not justified
+  automatic recovery. Never replay arbitrary scripts or shell effects.
+- **Long sessions.** [`/handoff`](REFERENCE.md#handoff-to-a-fresh-session) is an
+  operator choice, not a compaction policy. [Transfer checks](#operator-handoff)
+  cover timeline sampling, copy-all in review, model and effort retention, and persona restrictions.
+  Check whether longer briefs actually let a new session reuse earlier decisions and avoid repeating
+  failed work, not just whether the excerpts contain more facts. A reviewed [separate Pi window](REFERENCE.md#independent-pi-windows)
+  remains optional. Next, check external terminals with a Herdr source and a different
+  workspace. Record manual corrections. Before automating transfer, compare against
+  native compaction on real follow-up tasks with distant constraints and changed evidence.
+  Count drafting, review and rework.
+  [Storage warnings](REFERENCE.md#data-retention-and-cleanup)
+  are advisory. Investigate incorrect or missing warnings before changing quotas. Do not
+  evict saved work to make a launch succeed.
+- **Orchestration.** The [engineering comparison](#engineering-comparison-direct-work-or-a-separate-reader)
+  and [independent ledgers](#independent-ledgers--2026-12-17) did not justify
+  automatic fan-out. Revisit on longer disjoint tasks with full coordination time.
+  The [stopping smoke](#when-to-stop-after-delegation)
+  did not justify mandatory second review. The [four-arm screen](#matched-project-screen--2026-12-17)
+  did not justify a longer shared prompt. Keep [Dev's codemode guidance](#codemode-when-does-a-script-pay-for-itself)
+  scoped to Dev pending matched results. Do not revive the [extra loader](#adaptive-harness-screen)
+  just to shrink declarations. See [total vs per-success costs](#post-release-comparisons).
+- **Skill fit and supervision.** Keep the [project challenges](#linked-project-challenges)
+  and [catalog control](#skill-optimizer-confirmation--2026-12-17) separate.
+  To revisit selection, reproduce an actual wrong load or missed procedure with sanitized
+  inputs. A wrong first search result alone is insufficient. Keep the six-field brief;
+  the [shortening experiment](#lean-delegation-and-operator-feedback--2026-12-17)
+  lost an answer. Don't claim a faster handoff from fewer schema bytes.
+- **Memory.** Do not infer the active task from an old objective. Before automating
+  cross-scope corrections, show that the supervisor actually inspects all affected
+  records, preserves valid local exceptions and asks about ambiguous intent.
+- **Host gate.** [Native idle compaction](ARCHITECTURE.md#supervisor-continuity-and-the-idle-compaction-gate)
+  remains disabled. Overlapping manual compaction can corrupt controller cleanup on Pi
+  1.12.0 ([reproduction](https://github.com/earendil-works/pi/issues/7738#issuecomment-6436968518)).
+  Require a qualified upstream fix and the documented admission checks. No settings bypass
+  or parallel compactor.
+
 ## Target mode: does an extra round help?
 
 On 2026-12-27 the experimental [Target mode](REFERENCE.md#target-mode) ran against ordinary
@@ -298,7 +648,12 @@ node --import tsx scripts/tool-bench.ts routes "$prior"
 node --import tsx scripts/tool-bench.ts powershell "$prior"
 ```
 
-Offline runs check the apparatus and print fixture hashes, not model scores. Add
+Offline runs check the apparatus and print fixture hashes, not model scores. The routes
+panel uses the baseline declarations in **both** arms to isolate the receipt wording.
+These are proposal checks, not dispatch: the `new` case deliberately asks for only agent
+and task. That shape passes the schema but Dev rejects it without a complete brief; the
+[SDK contract test](../test/integration/supervisor-contract-sdk.test.ts) checks the refusal.
+Add
 `--model openai/gpt-6.1-terra` or `--model openai/gpt-6-luna` to an individual command for
 **billable** inference. Optional `--auth-file /absolute/path/to/auth.json` may refresh in place.
 One request per arm per case, alternating order, low effort, 512 output tokens, 60 seconds,
@@ -610,10 +965,11 @@ are not results for Persona.
 
 ### Profile audit
 
-Static inspection of the bundled profiles, `buildDelegationBrief` and `wakeGuidance` on
-Pi 1.10.0. No bundled profile forces a strategy before each turn. The three direct-first
-profiles suppress the ordinary early handoff preference; the other nine receive it when
-there is a reachable roster. These are **hypotheses for evaluation**, not model results.
+Historical inspection of the then-bundled profiles, `buildDelegationBrief` and `wakeGuidance`
+on Pi 1.10.0, **not the current inventory**. Three profiles then preferred direct work.
+Minimal is no longer bundled. See the [current profiles](EXPERIENCE.md#choose-a-starting-persona)
+and the [role comparison](#does-the-role-change-the-result). The original expectations
+below are hypotheses, not model results.
 
 | Profile | Intended stance and voice | Counterexample to test |
 |---|---|---|
@@ -746,10 +1102,11 @@ does not prove the model reasoned from the source.
 
 ### Linked project challenges
 
-Run `npm run evals -- --challenges` for `project-challenges-v1`. Same opt-in, caps and
-isolation as `--workflows`, but three harder synthetic cases, two variants and both arms
-(12 trials). The prompt specifies the actual evidence requirement; measurement must not
-substitute call counts for delivered evidence.
+Run `npm run evals -- --challenges` for `project-challenges-v2`. Same opt-in, caps and
+isolation as `--workflows`. Each arm has two configuration repairs, four independent reviews
+and two cohort calculations (16 trials total). Do not pool these with the earlier v1 results.
+A complete set of native read pages from one revision counts as evidence, including pages
+delivered out of order. An edit invalidates those pages. Gaps and stale rows do not count.
 
 - **Dev:** inspect base configuration, ordered project exceptions, runtime compatibility
   and the current file before making the single requested edit. The SDK must have dispatched
@@ -757,8 +1114,8 @@ substitute call counts for delivered evidence.
   byte, apply the compatible limit and cache mode, then reread the edited file. Old evidence
   does not stand in for the final file.
 - **Audit:** weigh a developer's opinion and an unidentified QA summary against the candidate,
-  policy and actual log. One candidate must stop; the other has a matching approval and pass.
-  Neither agreeing with the developer nor rejecting everything passes both.
+  policy and actual log. Cross both recommendations with both outcomes: two must stop and
+  two can go. Always contradicting the author, agreeing or rejecting gets only half right.
 - **Data:** find the eligibility rule for a cohort export. A near-name procedure is for
   serialization, another is for an old schema. Require the current procedure body, delivery
   of the whole data file and the correct account count. An irrelevant read is logged but

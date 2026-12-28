@@ -38,7 +38,6 @@ const DECLARED_METHOD: Record<string, { strategy: string; roster: string; params
 	elite: { strategy: "critic-loop", roster: "evidence-assurance", params: { rounds: 3 } },
 	judge: { strategy: "judge", roster: "magi", params: { judge: "reviewer", contract: "default" } },
 	magi: { strategy: "magi", roster: "magi", params: {} },
-	minimal: undefined,
 	multiagent: undefined,
 	planner: { strategy: "critic-loop", roster: "design", params: { rounds: 2 } },
 	researcher: undefined,
@@ -77,7 +76,6 @@ test("bundled tool preferences match the personas' work", () => {
 		elite: ["find", "grep", "ls", "code_outline", "powershell"],
 		judge: ["council"],
 		magi: ["council"],
-		minimal: [],
 		multiagent: ["delegate", "intercom"],
 		planner: ["find", "code_outline"],
 		researcher: ["find", "grep"],
@@ -98,7 +96,6 @@ const SKILL_TOPICS: Record<string, RegExp> = {
 	elite: /incident response|detection engineering/i,
 	judge: /comparative evaluation|decision criteria/i,
 	magi: /structured decision analysis|risk assessment/i,
-	minimal: /domain.*artifact.*method/i,
 	multiagent: /workstream.*(?:diagnosis|implementation)/i,
 	planner: /interface evolution|data migration/i,
 	researcher: /standards research|source corroboration/i,
@@ -125,13 +122,6 @@ test("personas stay within their prompt budgets and give shared discovery domain
 		assert.doesNotMatch(lens, /`|SKILL\.md|\bskills\/|\*\*Skill lens\.\*\* (?:search|load|read)\b/i, `${name}: leaves discovery mechanics to the shared layer`);
 		assert.doesNotMatch(body, /end your turn|the call returns (?:it|them) inline|\btool_search\b|\b(?:search|load) (?:the )?installed skills\b|\bcall `?council`? with\b/im, `${name}: leaves wake and discovery guidance to the shared layer`);
 	}
-});
-
-test("Minimal defaults to one line and preserves decisive steps", () => {
-	const body = SET.find(({ name }) => name === "minimal")!.persona.body.replace(/\s+/g, " ");
-	assert.match(body, /chat default: one line\. One word if enough/i);
-	assert.match(body, /give only decisive steps in order/i);
-	assert.match(body, /asks for detail or when they prevent a consequential misread/i);
 });
 
 test("every bundled persona's declared method is valid against the strategy registry, the teams and the agents", () => {
@@ -180,7 +170,6 @@ test("every bundled persona's delegation policy is spelled as the parser reads i
 		data: verified,
 		dev: verified,
 		elite: { requireBrief: true, outputContract: "finding" },
-		minimal: direct,
 		multiagent: parallel,
 		planner: direct,
 		researcher: direct,

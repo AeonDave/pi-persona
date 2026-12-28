@@ -6,19 +6,16 @@ import {
 	exocomSelfStatusLabel,
 	exocomSelfWidgetLabel,
 	inventedExocomNameHint,
-	inventedLegNameHint,
 } from "../../../src/core/naming.ts";
 
-test("CALL_SIGN_PROMPT invites a free invention and never seeds catalog handles", () => {
-	assert.match(CALL_SIGN_PROMPT, /mood/i);
-	assert.match(CALL_SIGN_PROMPT, /joke/i);
-	assert.match(CALL_SIGN_PROMPT, /anything that fits/i);
-	assert.doesNotMatch(CALL_SIGN_PROMPT, /orion|hermes|vega|atlas|unnamed/i);
+test("worker names are invented for the assignment, without a catalog or separate call", () => {
+	assert.match(CALL_SIGN_PROMPT, /invent.*distinct.*task/i);
+	assert.match(CALL_SIGN_PROMPT, /<call-sign>-<purpose>/);
+	assert.match(CALL_SIGN_PROMPT, /tasks\[\]/);
+	assert.doesNotMatch(CALL_SIGN_PROMPT, /mood|joke|weather|orion|hermes|vega|atlas|unnamed/i);
 });
 
-test("the supervisor invents leg labels while a top-level Exocom identity is task-derived", () => {
-	assert.ok(inventedLegNameHint().includes(CALL_SIGN_PROMPT));
-	assert.match(inventedLegNameHint(), /purpose/);
+test("a top-level Exocom identity is task-derived", () => {
 	assert.match(inventedExocomNameHint(), /current task/i);
 	assert.match(inventedExocomNameHint(), /no built-in list or catalog/i);
 	assert.doesNotMatch(inventedExocomNameHint(), /mood|joke|snack|weather|place|song/i);

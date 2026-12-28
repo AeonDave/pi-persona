@@ -37,6 +37,7 @@
     "agents",
     "contracts",
     "presets",
+    "skills/persona-authoring",
     "docs/README.md",
     "docs/ARCHITECTURE.md",
     "docs/EXPERIENCE.md",
@@ -114,6 +115,9 @@
     "extensions": [
       "./src/extension.ts",
       "./src/project-instructions.ts"
+    ],
+    "skills": [
+      "./skills"
     ]
   },
   "dependencies": {

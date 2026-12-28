@@ -82,11 +82,6 @@ const ELITE_REQUIRED_ADDITIONS = ["agents/evidence-verifier.md"] as const;
 const PLANNER_REQUIRED_ADDITIONS = ["agents/architect.md"] as const;
 
 export const LEGACY_SEEDED_DEFAULTS: Readonly<Record<string, SeededDefaultEntry>> = {
-	"personas/minimal.md": [
-		// 286acf54 pristine seed (LF and CRLF).
-		{ size: 1246, sha256: "5575c39b40bab81e092d510e9a2ad1329ad4f91d325ab56af855cd3f4d34ebfc" },
-		{ size: 1272, sha256: "9009edd687070b22397fd726017c358dab3e4e738e678024611e04d62ed9d258" },
-	],
 	"personas/multiagent.md": [
 		// v2.0.0 pristine seed (LF and CRLF).
 		{ size: 1176, sha256: "e617c06531efd65d62a092277bf19e01e7d86c25adf899adaf3696141a20bb15" },

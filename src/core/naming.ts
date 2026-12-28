@@ -14,13 +14,9 @@ export function assignedIdentityPrompt(name: string | undefined): string | undef
 	return `Your supervisor assigned the following name for this run. Keep it; your agent template describes your role.\n[pi-persona assigned identity]\n${JSON.stringify({ name: safe })}\n[/pi-persona assigned identity]`;
 }
 
+/** Shared by the tool schema and the standing brief; no extra naming turn per worker. */
 export const CALL_SIGN_PROMPT =
-	"Invent a short distinctive call-sign from whatever this moment suggests — a mood, a joke, a snack, the weather, a place, a song fragment, a half-remembered character, a tool on the bench. Anything that fits. One or two words, or a compact compound. Fresh every time; never reuse a handle.";
-
-/** Tool-schema / standing-brief hint for a delegated intercom leg. */
-export function inventedLegNameHint(): string {
-	return `${CALL_SIGN_PROMPT} Then hyphen the purpose of this leg (\`<call-sign>-<purpose>\`). A new invention every leg. A UI label only, not a task description.`;
-}
+	"Invent a distinct task-inspired `<call-sign>-<purpose>` for each new worker, including every tasks[] entry. Never reuse a call-sign.";
 
 /** Tool-schema / per-turn hint for this instance's exocom handle. */
 export function inventedExocomNameHint(): string {

@@ -3,11 +3,9 @@
  */
 import { existsSync } from "node:fs";
 
-import { isBashToolResult, isPowerShellToolResult, type ExtensionAPI, type ExtensionContext, type ToolResultEvent } from "@earendil-works/pi-coding-agent";
+import { isBashToolResult, isPowerShellToolResult, isWriteToolResult, type ExtensionAPI, type ExtensionContext, type ToolResultEvent } from "@earendil-works/pi-coding-agent";
 import { compactLog } from "../core/progress.ts";
 
-import type { AgentConfig } from "../agents/agent.ts";
-import { canDelegateTo } from "../core/capabilities.ts";
 import type { PiPersonaConfig } from "../core/config.ts";
 import { mutationNotice } from "../core/codemode-feedback.ts";
 import { CodemodeSetup, HANDOFF_TOOL_NAMES, longWaitSeconds, type DelegationNudge, type PersistenceNudge, type PollGuard } from "../core/nudge.ts";
@@ -115,7 +113,8 @@ export interface HookHost {
 	shutdownDrainMs?: number;
 	toolAllowed(name: string, active?: readonly string[]): boolean;
 	delegationSections(ctx: ExtensionContext, active: readonly string[]): DelegationPromptSections;
-	get agents(): AgentConfig[];
+	checkDraft(content: string): string[];
+	hasTargets(): boolean;
 	get personas(): Persona[];
 	reload(ctx: ExtensionContext): void;
 	readConfigStore(): PersonaConfigStore;
@@ -196,10 +195,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 	const setup = new CodemodeSetup();
 	const clearInFlight = (): void => { pendingSurrenderRelays.clear(); launching.clear(); setup.clear(); };
 	const { toolAllowed } = h;
-	const hasDelegateTarget = (active?: readonly string[]): boolean => {
-		const caps = h.controller.capabilities;
-		return toolAllowed("delegate", active) && h.agents.some((a) => !caps || canDelegateTo(caps, a.name));
-	};
+	const hasDelegateTarget = (active?: readonly string[]): boolean => toolAllowed("delegate", active) && h.hasTargets();
 	// ── restore honesty ───────────────────────────────────────────────────────
 	// A reload/resume/`pi -c` ends this instance and with it every background run, armed timer and
 	// monitor (memory only). Shutdown records what dies and the run-id counter in a session entry
@@ -550,6 +546,8 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 			persona: h.controller.activePersona,
 			toolAllowed: (name) => toolAllowed(name, active),
 			hasDelegateTarget: () => hasDelegateTarget(active),
+			// Without the delegation brief there would be no explanation for the hidden council.
+			councilBlocked: !h.hasTargets() && !toolAllowed("delegate", active) && toolAllowed("council", active),
 			delegationSections: (ctx) => h.delegationSections(ctx, active),
 			exocom,
 		}, ctx, anchor?.section);
@@ -647,7 +645,8 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		// in the delegate call and no wake is waiting on the turn.
 		if (h.config.nudge && ctx.hasUI === true && !event.parentToolCallId && (event.toolName === "bash" || event.toolName === "powershell") && typeof input.command === "string") {
 			const waitSeconds = longWaitSeconds(input.command);
-			const running = h.tracker.running().map((run) => run.id);
+			// A companion or a joining Flow owns its own children. Only the outer run can wake us.
+			const running = h.tracker.running().filter(run => !run.delivery).map(run => run.id);
 			if (waitSeconds !== undefined && running.length + launching.size > 0) {
 				const instead = [toolAllowed("timer") && "a fixed clock time use timer arm", toolAllowed("monitor") && toolAllowed("bash") && "an external event use monitor"].filter(Boolean).join("; for ");
 				return reject({
@@ -715,7 +714,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 	// Delegation nudge (h.config.nudge; delegating h.personas only): when the supervisor grinds a RUN of
 	// hands-on commands by hand — a by-hand sweep with no hand-off — append a reminder to the
 	// offending tool's result. It lands in RECENT context, on the very command that tripped it, where
-	// a top-of-prompt persona directive has already lost its pull. Sub-h.agents run in their own
+	// a top-of-prompt persona directive has already lost its pull. Sub-agents run in their own
 	// sessions, so this hook only ever sees the SUPERVISOR's own tools. A `delegate`/`council`/`flow`
 	// result resets the run (a failed `flow` is self-describing and neither resets nor nudges).
 	pi.on("tool_result", (event, ctx) => {
@@ -823,8 +822,16 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		const mutationIssue = issue && isCodemodeRunner(pi, event.toolName) ? issue : undefined;
 		// Record direct observations before display folding, diagnostics and nudges.
 		if (!parent) h.target.observe(event, !!mutationIssue);
-		const receipt = mutationIssue
-			? { content: [...event.content, { type: "text" as const, text: mutationIssue }] } : shellPreview(pi, event);
+		// Opt in by staging a complete definition. Inspect the submitted text only; never
+		// read a tool-supplied path, modify a nested result or claim installation.
+		let notice = mutationIssue;
+		if (!parent && !event.isError && !errorPatch && isWriteToolResult(event) &&
+			typeof event.input?.path === "string" && event.input.path.endsWith(".persona.md") && typeof event.input.content === "string") {
+			const issues = h.checkDraft(event.input.content);
+			notice = "[pi-persona] Draft check: " + (issues.length ? issues.join("; ") : "no issues found in submitted text against the loaded catalog.");
+		}
+		const receipt = notice
+			? { content: [...event.content, { type: "text" as const, text: notice }] } : shellPreview(pi, event);
 		if (!h.config.nudge || !h.controller.capabilities?.tools.has("delegate")) return receipt ?? errorPatch;
 		const text = (receipt?.content ?? event.content).reduce((s, c) => (c.type === "text" ? s + c.text : s), "");
 		const relayed = pendingSurrenderRelays.delete(event.toolCallId);
@@ -849,7 +856,7 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 		// tools (delegate/council/flow reset the run). `size` classifies substantive vs glue + fat dump.
 		const size = text.length;
 		// Active supervision isn't a by-hand streak. Handoffs still reach observe for repair/reset.
-		const skipRoutine = h.controller.activePersona?.delegation?.preferDirect || h.tracker.running().some(run => run.delivery !== "companion");
+		const skipRoutine = h.controller.activePersona?.delegation?.preferDirect || h.tracker.running().some(run => !run.delivery);
 		const suppressSetupOnlyCodemode = !skipRoutine && !event.isError && !errorPatch && event.toolName === "codemode"
 			&& setup.matches(event.toolCallId, event.details) && isCodemodeRunner(pi, event.toolName);
 		const sweepNote = hasDelegateTarget() && !suppressSetupOnlyCodemode

@@ -19,6 +19,7 @@ export interface SupervisorPromptSource {
 	/** A tool the model can call right now: active in the host and allowed by the persona. */
 	toolAllowed(name: string): boolean;
 	hasDelegateTarget(): boolean;
+	councilBlocked: boolean;
 	delegationSections(ctx: ExtensionContext): DelegationPromptSections;
 	exocom: Pick<ExocomInstall, "plane" | "ledgerFile" | "pendingAskPrompt" | "scope" | "namedByModel">;
 }
@@ -33,6 +34,7 @@ export function buildSupervisorPrompt(source: SupervisorPromptSource, ctx: Exten
 	// Standing rather than per turn type: toggled between user and custom runs, it would patch the
 	// prompt on every background completion. Its text already scopes itself to user requests.
 	if (source.persona) runtime.push(PERSONA_SKILL_ORIENTATION);
+	if (source.councilBlocked) runtime.push("Council unavailable: no permitted worker targets in this profile. Check /doctor.");
 	const wakes = wakeGuidance(source, ctx);
 	if (wakes) runtime.push(wakes);
 	return {

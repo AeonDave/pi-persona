@@ -2231,6 +2231,9 @@ test("Mind's companion worker uses the normal engine and archive without waking 
 		m.pi.events.emit(MIND_WORKER_EVENT, { version: 1, sessionId: ctx.sessionManager.getSessionId(), persona: null, task: "Return JSON consolidation operations", respond: (value: MindWorkerResponse) => { response = value; } });
 		assert.equal(response?.ok, true, JSON.stringify(response));
 		if (!response?.ok) return;
+		// The companion owns this report: ending the turn cannot wake the supervisor.
+		assert.equal(m.fire("tool_call", sleepCall("sleep 60"), ctx), undefined,
+			"private maintenance must not promise a supervisor wake");
 		const result = await response.completion;
 		assert.equal(result.ok, true);
 		assert.equal(result.output, '{"operations":[]}');
@@ -3201,8 +3204,8 @@ test("delegate has no sync/async flags: an interactive session ALWAYS background
 	assert.doesNotMatch(headless.delegate.description, /\b(?:a?sync)\b|intercom wait/i);
 	assert.match(headless.delegate.description, /never sleep, poll or arm a `timer` to wait for a worker/);
 	assert.match(headless.delegate.description, /end your turn/i);
-	assert.match(headless.delegate.description, /^Hand bounded, independent work to supervised sub-agents; you keep the objective, the decisions and the review\./);
-	assert.match(headless.delegate.description, /Keep quick or tightly coupled work local/);
+	assert.match(headless.delegate.description, /^Supervised sub-agents handle bounded, independent assignments; you keep the objective, the decisions and the review\./);
+	assert.doesNotMatch(headless.delegate.description, /Keep quick or tightly coupled work local/);
 	assert.doesNotMatch(headless.delegate.description, /independent, heavy, or parallel parts|your default move/, "the parallelism-only framing is gone");
 	// Nothing drains a follow-up after a `pi -p` turn: every headless call returns its result inline,
 	// even from a model that still sends the retired flag.
@@ -7344,6 +7347,27 @@ interface NestedResultShape {
 
 const NESTED_PARENT = "cmdcod-1";
 
+test("draft feedback is limited to successful direct writes, never programmatic data", async () => {
+	const m = makeMockPi();
+	const { ctx } = makeCtx(tempDir("pi-persona-draft-receipt-"));
+	piPersona(m.pi);
+	try {
+		await m.fire("session_start", undefined, ctx);
+		const submit = (extra: Record<string, unknown> = {}) => m.fire("tool_result", {
+			toolCallId: "draft-check", toolName: "write", isError: false,
+			input: { path: "review.persona.md", content: "---\nname: proof\npersona: true\ntools:\n  alow: [read]\n---\nCheck records." },
+			content: [{ type: "text", text: "written" }], ...extra,
+		}, ctx);
+		assert.equal(submit({ parentToolCallId: NESTED_PARENT }), undefined);
+		assert.equal(submit({ isError: true }), undefined);
+		assert.equal(submit({ toolName: "edit" }), undefined);
+		const direct = submit();
+		assert.equal(direct.content[0].text, "written");
+		assert.match(direct.content[1].text, /Draft check:.*tools/i);
+		assert.doesNotMatch(direct.content[1].text, /Check records\./);
+	} finally { await m.fire("session_shutdown", undefined, ctx); }
+});
+
 test("nested blocked hand-offs nudge only an outer result that relays the marker", async () => {
 	const m = makeMockPi();
 	piPersona(m.pi);
@@ -9415,7 +9439,7 @@ test("a standalone identity is distinct from the persona and survives persona ch
 	try {
 		await m.fire("session_start", {}, ctx);
 		const bootstrap = m.fire("context", { messages: [] }, ctx);
-		assert.match(JSON.stringify(bootstrap.messages), /agent_name/);
+		assert.deepEqual(bootstrap.messages, [], "standalone names are optional, not a preliminary task");
 		assert.ok(!m.toolNames().includes("exocom_name"), "standalone naming does not start Exocom");
 		const nameTool = m.tool("agent_name") as { execute: AnyFn };
 		await assert.rejects(() => nameTool.execute("generic", { name: "dev" }, undefined, undefined, ctx));
@@ -9692,13 +9716,13 @@ test("the exocom brief's conditional clauses are wired to the live run, not to a
 		const interactive = m.startRun({ systemPrompt: "BASE" }, uiCtx).prompt;
 		assert.match(interactive, /escalate to your human only when the call is genuinely theirs/);
 		assert.match(interactive, /answer once and close it, or send nothing/, "the same performable action, plus an addressee");
-		assert.match(interactive, /Use a sub-agent for supervised work you own/, "an unrestricted run may hand supervised work off");
+		assert.match(interactive, /Sub-agents report to you/, "an unrestricted run may hand supervised work off");
 
 		// bus without `delegate`: the hand-off clause must drop, the rest of the bound must not
 		await m.cmd("persona", "busonly", uiCtx);
 		const busOnly = m.startRun({ systemPrompt: "BASE" }, uiCtx).prompt;
 		assert.match(busOnly, /exocom peers/, "the persona still holds the bus");
-		assert.doesNotMatch(busOnly, /goes to a sub-agent|Use a sub-agent for supervised work you own/, "a persona denied `delegate` is not told to hand off");
+		assert.doesNotMatch(busOnly, /A sub-agent reports back|Sub-agents report to you/, "a persona denied `delegate` is not told to hand off");
 		assert.match(busOnly, /no longer moves the work this turn is for/, "only the hand-off clause drops");
 	} finally {
 		await m.fire("session_shutdown", undefined, ctx);
@@ -9750,14 +9774,14 @@ test("the exocom hand-off follows reachable delegate TARGETS, not merely holding
 
 		await m.cmd("persona", "widedel", uiCtx);
 		const reachable = m.startRun({ systemPrompt: "BASE" }, uiCtx).prompt;
-		assert.match(reachable, /Use a sub-agent for supervised work you own/, "`scout` is installed and allowed — the hand-off is real");
+		assert.match(reachable, /Sub-agents report to you/, "`scout` is installed and allowed — the hand-off is real");
 
 		await m.cmd("persona", "narrowdel", uiCtx);
 		const unreachable = m.startRun({ systemPrompt: "BASE" }, uiCtx).prompt;
 		assert.match(unreachable, /exocom peers/, "the persona still holds the bus");
 		assert.doesNotMatch(
 			unreachable,
-			/goes to a sub-agent|Use a sub-agent for supervised work you own/,
+			/A sub-agent reports back|Sub-agents report to you/,
 			"holding `delegate` with no reachable target is not a hand-off the gate would allow",
 		);
 		assert.match(unreachable, /no longer moves the work this turn is for/, "only the hand-off clause drops");
@@ -9801,7 +9825,7 @@ test("with no persona and an empty registry the exocom brief offers no sub-agent
 
 		const brief = m.startRun({ systemPrompt: "BASE" }, uiCtx).prompt;
 		assert.match(brief, /exocom peers/, "peers are live whether or not anything is installed");
-		assert.doesNotMatch(brief, /goes to a sub-agent|Use a sub-agent for supervised work you own/, "nothing is installed — `delegate` would fail 'unknown agent'");
+		assert.doesNotMatch(brief, /A sub-agent reports back|Sub-agents report to you/, "nothing is installed — `delegate` would fail 'unknown agent'");
 		assert.match(brief, /no longer moves the work this turn is for/, "only the hand-off clause drops");
 	} finally {
 		await m.fire("session_shutdown", undefined, ctx);

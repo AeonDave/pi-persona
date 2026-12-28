@@ -154,6 +154,7 @@ import {
 	pendingParticipants,
 	type ModelParticipant,
 } from "./persona/model-participants.ts";
+import { checkPersonaDraft } from "./persona/draft.ts";
 import { expandCouncilPreset, resolveCouncilInvocation, type OrchestrationGrammar, type Persona } from "./persona/persona.ts";
 import { migratePersonaSettings, patchPersonaSettings, readPersonaSettings, type PersonaSettings } from "./persona/settings-store.ts";
 import { type AgentKind as TelemetryAgentKind, type AgentStatus as TelemetryAgentStatus } from "./telemetry/contract.ts";
@@ -911,6 +912,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	let agents: AgentConfig[] = [];
 	let teams: Record<string, RosterMember[]> = {};
 	let contractDefs: Record<string, ContractDef> = {};
+	let presets: ReturnType<typeof loadPresets>["presets"] = {};
 	let shadowed: Array<{ name: string; scope: string; path: string }> = [];
 	let definitionCollisions: LoadResult["collisions"] = [];
 	let definitionWarnings: string[] = [];
@@ -985,7 +987,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		const result = loadDefinitions([...catalogLayers(cwd, "agents"), ...config.extraDirs.map(path => ({ path, scope: "env" }))]);
 		// Expand each persona's council `preset` into concrete strategy/roster/params.
 		const presetsLoad = loadPresets(catalogLayers(cwd, "presets"));
-		const presets = presetsLoad.presets;
+		presets = presetsLoad.presets;
 		// `expandCouncilPreset` drops an unknown preset silently; say so here.
 		const presetWarnings = result.personas.flatMap((p) =>
 			p.council?.preset && !Object.hasOwn(presets, p.council.preset)
@@ -2054,6 +2056,9 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	// `persona_delegation` prompt section, regenerated from the live registry so it cannot desync.
 	// Capability-aware: a persona that denies `delegate` gets none, and the agent list is
 	// filtered to the persona's allowed targets.
+	// Projection, not authority. Disabling a registered delegate in Pi's active list
+	// does not itself revoke the targets that a permitted council can use.
+	const hasTargets = () => agents.length > 0 && controller.capabilities?.delegateTargets.size !== 0;
 	/** The installed agents the active capabilities allow as delegate targets (all, with no persona). */
 	function delegateTargets(): AgentConfig[] {
 		const caps = controller.capabilities;
@@ -2297,7 +2302,12 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		broker,
 		toolAllowed,
 		delegationSections,
-		get agents() { return agents; },
+		checkDraft: content => checkPersonaDraft(content, {
+			personas: [...personas.map(p => p.name), ...definitionCollisions.map(c => c.name)],
+			agents: agents.map(a => a.name),
+			teams, contracts: installedContractNames(contractDefs), presets,
+		}),
+		hasTargets,
 		get personas() { return personas; },
 		reload,
 		readConfigStore,
@@ -2400,6 +2410,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	});
 
 	registerDelegateTool(pi, {
+		hasTargets,
 		conversations,
 		get lastCtx() { return lastCtx; },
 		set lastCtx(value) { lastCtx = value; },
@@ -2503,7 +2514,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		set lastCtx(value) { lastCtx = value; },
 		controller,
 		get personas() { return personas; },
-		get hasAgents() { return agents.length > 0; },
+		hasTargets,
 		launchSnapshot: councilLaunchSnapshot,
 		runStrategyVisible,
 		runs: backgroundRuns,
@@ -2511,7 +2522,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	});
 
 	registerFlowTool(pi, {
-		get hasAgents() { return agents.length > 0; },
+		hasTargets,
 		get lastCtx() { return lastCtx; },
 		set lastCtx(value) { lastCtx = value; },
 		runs: backgroundRuns,

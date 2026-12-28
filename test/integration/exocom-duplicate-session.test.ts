@@ -12,6 +12,7 @@ import { collaborationStatus } from "../../src/exocom/collaboration.ts";
 import { ledgerPath, registryPath, workspaceHash } from "../../src/exocom/paths.ts";
 import { readAll, sessionKey, writeEntry } from "../../src/exocom/registry.ts";
 import { EXOCOM_RELOAD_ENTRY } from "../../src/exocom/reload.ts";
+import { EXOCOM } from "../../src/exocom/limits.ts";
 import { ExocomPlane } from "../../src/exocom/plane.ts";
 import { endpoint } from "../../src/exocom/paths.ts";
 
@@ -65,6 +66,90 @@ test("the same session in two agent directories binds independently while a dire
 		await peer.exocom.stop();
 		await alias.exocom.stop(); await second.exocom.stop(); await first.exocom.stop();
 		await rm(root, { recursive: true, force: true });
+	}
+});
+
+for (const mode of ["same", "other-branch", "expired", "reload", "muted-reload", "restore-failed"] as const) {
+	test(`an inbox parked by a persona switch preserves the receiver boundary: ${mode}`, async t => {
+		const dir = await mkdtemp(join(tmpdir(), "exo-park-"));
+		const receiver = session(dir, "recipient", "Desk"), sender = session(dir, "peer", "Warehouse");
+		let muted = false, onBranch = true;
+		Object.defineProperty(receiver.controller, "capabilities", { get: () => muted ? { canUseBus: false } : undefined });
+		const manager = receiver.ctx.sessionManager;
+		Object.assign(manager, {
+			getLeafId: () => "anchor",
+			getBranch: () => [...(onBranch ? [{ id: "anchor" }] : []), ...receiver.entries],
+		});
+		const switchBus = (off: boolean) => { muted = off; return receiver.exocom.reconcile(receiver.ctx); };
+		try {
+			await receiver.start(); await sender.start();
+			const sent = await sender.exocom.plane!.send("Desk", "private note");
+			const again = await sender.exocom.plane!.send("Desk", "private follow-up");
+			const ids = [sent.msg_id, again.msg_id];
+			assert.deepEqual(receiver.exocom.notifier!.peekPending().map(n => n.receipt?.id), ids);
+			await switchBus(true);
+			assert.ok(!receiver.exocom.plane && !receiver.exocom.notifier);
+			assert.ok(receiver.notices.some(n => /2 .*held/i.test(n.message)), "the operator knows the inbox is suspended");
+			assert.ok(!receiver.notices.some(n => /private/.test(n.message)));
+			assert.equal(receiver.entries.length, 0, "a persona switch does not persist peer content");
+			await switchBus(true);
+			if (mode === "other-branch") onBranch = false;
+			if (mode === "expired") {
+				const later = Date.now() + EXOCOM.SEEN_TTL_MS + 1;
+				t.mock.method(Date, "now", () => later);
+			}
+			if (mode === "restore-failed") {
+				t.mock.method(ExocomPlane.prototype, "restoreInboundContext", () => false);
+				await switchBus(false);
+				assert.ok(!receiver.exocom.plane && !receiver.exocom.notifier);
+				assert.ok(receiver.notices.some(n => /pending peer messages could not be restored/i.test(n.message)));
+				assert.ok(!receiver.notices.some(n => /private/.test(n.message)));
+				return;
+			}
+			if (mode === "reload" || mode === "muted-reload") {
+				await receiver.exocom.stop(receiver.ctx);
+				muted = mode === "muted-reload";
+				await receiver.start(true);
+				if (muted) {
+					assert.equal(receiver.exocom.plane, undefined);
+					await switchBus(false);
+				}
+			} else await switchBus(false);
+			const expect = mode !== "other-branch" && mode !== "expired";
+			const pending = () => receiver.exocom.notifier?.peekPending().map(n => n.receipt?.id);
+			assert.deepEqual(pending(), expect ? ids : []);
+			if (!expect) assert.ok(receiver.notices.some(n => /undelivered|expired|could not be restored/i.test(n.message)));
+			await switchBus(false);
+			assert.deepEqual(pending(), expect ? ids : [], "a second admitted transition cannot replay the snapshot");
+		} finally {
+			await receiver.exocom.stop(); await sender.exocom.stop();
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+}
+
+test("leaving the bus warns about interrupted work and never replays stale questions", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "exo-ask-revocation-"));
+	const tools = new Map<string, InstalledTool>();
+	const source = session(dir, "sender", "Source", tool => tools.set(tool.name, tool));
+	const desk = session(dir, "desk", "Desk");
+	let muted = false;
+	Object.defineProperty(desk.controller, "capabilities", { get: () => muted ? { canUseBus: false } : undefined });
+	try {
+		await desk.start(); await source.start();
+		await tools.get("exocom_ask")!.execute("ask", { work_key: "orders", target: "Desk", question: "private question", ask_id: "ready" });
+		assert.equal(desk.exocom.notifier?.peekPending().length, 1);
+		muted = true;
+		await desk.exocom.reconcile(desk.ctx);
+		assert.ok(desk.notices.some(n => /interrupted/i.test(n.message)));
+		assert.ok(!desk.notices.some(n => /private question/.test(n.message)));
+		muted = false;
+		await desk.exocom.reconcile(desk.ctx);
+		assert.deepEqual(desk.exocom.notifier?.peekPending(), []);
+		assert.equal(desk.exocom.pendingAsks(desk.ctx).length, 0);
+	} finally {
+		await desk.exocom.stop(); await source.exocom.stop();
+		await rm(dir, { recursive: true, force: true });
 	}
 });
 

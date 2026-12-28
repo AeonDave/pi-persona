@@ -75,22 +75,22 @@ function messageCustomType(message: AgentMessage): string | undefined {
 
 // A rejected naming call is not a new task. Keep the error visible but don't
 // ask the model to repeat its first action on every tool-loop continuation.
-function namingRequest(messages: readonly AgentMessage[], tool: string): "user" | "peer" | "failed" {
+function namingRequest(messages: readonly AgentMessage[]): "user" | "peer" | "failed" {
 	for (let i = messages.length - 1; i >= 0; i--) {
 		const message = messages[i]!;
 		if (message.role === "user") return "user";
 		if (messageCustomType(message) === "exocom_received") return "peer";
-		if (message.role === "toolResult" && message.toolName === tool && message.isError) return "failed";
+		if (message.role === "toolResult" && message.toolName === "exocom_name" && message.isError) return "failed";
 	}
 	return "user";
 }
 
 /** Render the one-shot naming bootstrap without copying any user or peer payload into it. */
-function buildIdentityContext(namingTool: "agent_name" | "exocom_name", request: "user" | "peer"): string {
+function buildIdentityContext(request: "user" | "peer"): string {
 	const source = request === "peer" ? "the current task or inbound peer request" : "the current user task or an inbound peer request";
 	return (
 		`[pi-persona] FIRST action: invent a distinct short personal handle from ${source}, ` +
-		`then call ${namingTool}({ name: "<your invented handle>" }) before other work. ` +
+		`then call exocom_name({ name: "<your invented handle>" }) before other work. ` +
 		"The handle is separate from your persona and role, persists across turns and persona changes, and must never borrow a peer's or role's name. Do not make an extra model call. " +
 		"After the naming tool succeeds, continue the task; no separate acknowledgement is needed."
 	);
@@ -185,12 +185,11 @@ export function installIdentity(pi: ExtensionAPI, host: IdentityHost): SessionId
 	// every tool-loop continuation. Always strip an older copy, then add only the naming bootstrap.
 	pi.on("context", (event, _ctx) => {
 		const messages = event.messages.filter((message) => messageCustomType(message) !== IDENTITY_CONTEXT_CUSTOM_TYPE);
-		if (currentSessionId === undefined || currentChosen) return { messages };
-		const namingTool = host.exocomActive() ? "exocom_name" : "agent_name";
-		if (!toolIsCallable(pi, host, namingTool)) return { messages };
-		const request = namingRequest(messages, namingTool);
+		// Standalone work has no peer-facing identity requirement. agent_name remains opt-in.
+		if (!host.exocomActive() || currentSessionId === undefined || currentChosen || !toolIsCallable(pi, host, "exocom_name")) return { messages };
+		const request = namingRequest(messages);
 		if (request === "failed") return { messages };
-		const content = buildIdentityContext(namingTool, request);
+		const content = buildIdentityContext(request);
 		const contextMessage = {
 			role: "custom" as const,
 			customType: IDENTITY_CONTEXT_CUSTOM_TYPE,

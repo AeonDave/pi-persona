@@ -22,20 +22,21 @@ Use **Pi 1.12.0** and **Node.js ≥ 26** with a configured model provider.
 pi install npm:@aeondave/pi-persona
 ```
 
-Start Pi in your project. Install the bundled personas and workers, then select Dev:
+Start Pi in your project. With no persona selected, the model chooses its own approach.
+For a coding supervisor and a ready-made team, install the bundled definitions and select Dev:
 
 ```text
 /persona seed
 /persona dev
 ```
 
-For a small fix, ask Dev to reproduce the bug, fix it and rerun the failing test. For a
-second opinion on uncommitted changes, try:
+Ask for the result, not a workflow. For example:
 
-> Give one worker the diff and another the tests. Which regressions could ship unnoticed?
+> Check the uncommitted changes against the tests. Which regressions could ship unnoticed?
 > Cite files and lines. Don’t edit anything.
 
-Press **F9** to read either conversation. The batch reports back once, with both results.
+Dev can inspect the change directly or involve specialists. Press **F9** to supervise their
+work. **F8** switches persona; `/persona off` removes the persona, not the plugin or workers.
 Next time, start with `pi --persona dev` or [set a project default](docs/REFERENCE.md#initial-persona).
 
 <details>
@@ -121,6 +122,13 @@ choice. [What gets transferred](docs/REFERENCE.md#handoff-to-a-fresh-session)
 
 ## Quality and benchmarks
 
+A persona changes the method and can apply explicit policies. It does not guarantee
+a better answer. In [matched checks](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#supervisor-outcome-review--2026-12-28),
+both plain Pi and the plugin made arithmetic errors on one model. Ask for a
+reproducible calculation before relying on consequential numbers. When no worker
+can run, Persona omits the worker-launch declarations; otherwise it keeps authorized
+tools discoverable rather than guessing which ones a short request needs.
+
 In a [17-tool OpenAI comparison](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#tool-declarations-and-log-previews),
 shorter declarations freed 739 input tokens. Tool selection held steady (not a test of
 permission or successful execution), but the older
@@ -205,7 +213,11 @@ Switch with **F8**. A persona guides the supervisor; workers handle individual a
 | `multiagent` · `swarm` | Coordinate specialists or repeat a task across independent items. |
 | `magi` · `judge` | See the dissent behind a vote or compare proposals anonymously. |
 
-[All 12 personas](docs/EXPERIENCE.md#choose-a-starting-persona) · [Tool preferences](docs/REFERENCE.md#persona-tool-preferences) · [Context cost](docs/REFERENCE.md#fixed-context-cost)
+Want your own supervisor? Try “Create a persona that reconciles bakery orders against
+oven capacity, flags shortfalls and never promises a delivery date.” The
+[authoring guide](docs/EXPERIENCE.md#create-a-persona-from-a-request) loads on demand.
+
+[Bundled personas](docs/EXPERIENCE.md#choose-a-starting-persona) · [Tool preferences](docs/REFERENCE.md#persona-tool-preferences) · [Context cost](docs/REFERENCE.md#fixed-context-cost)
 
 <details>
 <summary>Customize the team and explore more workflows</summary>
