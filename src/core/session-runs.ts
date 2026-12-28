@@ -208,7 +208,7 @@ export function restoreNotice(lost: LostWork, crashed = false): string | undefin
 	if (lost.scripts > 0) parts.push(plural(lost.scripts, "script"));
 	if (parts.length === 0 && lost.notifications === 0) return undefined;
 	const work = parts.length ? `Background work from before the restore did not survive (it lives only in memory): ${parts.join("; ")}. It will not wake you. ` : "";
-	const orphans = crashed && lost.runs.length + lost.monitors + lost.scripts > 0 ? "A command started by a worker, script or monitor may have outlived Pi. " : "";
+	const orphans = lost.runs.length + lost.monitors + lost.scripts > 0 ? "A command started by a worker, script or monitor may still be running. " : "";
 	const notifications = lost.notifications > 0 ? `${plural(lost.notifications, "pending notification")} discarded. Retained script and monitor logs may be available via script { action:'result' } and monitor { action:'result' }. ` : "";
 	return `Session restored. ${crashed ? "Pi had closed unexpectedly. " : ""}${work}${orphans}${notifications}Reports saved before then: intercom { action:'results' }.`;
 }

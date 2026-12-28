@@ -31,9 +31,11 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 - When an error brings Pi down, scripts, monitors and workers in their own process end with it. If Pi is
   killed outright, a command that was running can still finish on its own. A worker in its own process on
-  Linux and macOS stops its command in that case too.
-- After a crash, the next start tells the model which workers, timers, monitors and scripts are gone, and
-  that a command may still be running. It used to wait for results that could not arrive.
+  Linux and macOS stops its command in that case too. On Windows with Git Bash, a program started by a
+  compound command (`bash job.sh; echo done`) can outlive any stop, including an ordinary close.
+- After a crash, the next start tells the model which workers, timers, monitors and scripts are gone. It
+  used to wait for results that could not arrive. After any close, it also says that a command may still
+  be running.
 - Flow no longer shows workers and tools of a crashed session as running once you resume it.
 - The message after a restore states what was lost and leaves the next step to the model.
 

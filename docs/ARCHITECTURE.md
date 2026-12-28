@@ -1780,7 +1780,9 @@ There is no `sync`/`async` switch on `delegate` and no `intercom wait`; the mode
   direct children, while on Linux and macOS the bridge of a worker sees a new parent process and aborts
   its turn. Any other command (a script, a monitor, the shell of a default in-process worker) can outlive
   such a kill. The notice says so, and no recorded PID is ever killed later, because the system may have
-  reused it. Work launched from inside `codemode` leaves no receipt in the session file, so the notice
+  reused it. On Windows with Git Bash the same holds for an ordinary stop or close: in a compound command
+  (`bash job.sh; echo done`) MSYS replaces the process, its Windows parent disappears, and `taskkill /T`,
+  which Pi's `bash` tool and Persona both use, no longer finds it. Work launched from inside `codemode` leaves no receipt in the session file, so the notice
   cannot name it.
   Every `session_start` (fork and crash recovery included) first continues the counter past the
   highest run id the session file names (`highestIssuedRun`). Before launching, a persistent

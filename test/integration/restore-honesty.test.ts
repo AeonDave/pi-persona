@@ -317,7 +317,7 @@ test("/reload tells the restored supervisor which run, timer, monitor and script
 		const carrying = requestsMentioningNotice(h);
 		assert.ok(carrying.length >= 1, "the next turn carries the restore notice");
 		const notice = carrying[0]?.map(textOf).find((text) => NOTICE.test(text)) ?? "";
-		assert.match(notice, /: run run-1 \(stopped or never reported\); 1 timer; 1 monitor; 1 script\. It will not wake you\. Reports saved before then: intercom/);
+		assert.match(notice, /: run run-1 \(stopped or never reported\); 1 timer; 1 monitor; 1 script\. It will not wake you\. A command started by a worker, script or monitor may still be running\. Reports saved before then: intercom/);
 		const launches = h.toolResults.filter((text) => text.startsWith("Launched async run ")).map((text) => /run-\d+/.exec(text)?.[0]);
 		assert.deepEqual(launches, ["run-1", "run-2"], "the post-restore run is run-2, not a recycled run-1");
 

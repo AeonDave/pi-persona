@@ -101,16 +101,16 @@ test("restoreNotice names what did not survive, omits zero clauses and says wher
 	assert.equal(all,
 		"Session restored. Background work from before the restore did not survive (it lives only in memory): "
 		+ "runs run-3, run-4 (stopped or never reported); 1 timer; 1 monitor. "
-		+ "It will not wake you. Reports saved before then: intercom { action:'results' }.");
+		+ "It will not wake you. A command started by a worker, script or monitor may still be running. Reports saved before then: intercom { action:'results' }.");
 	assert.equal(all.split("\n").length, 1, "one line");
 
 	const oneRun = restoreNotice(lost(["run-7"])) ?? "";
 	assert.match(oneRun, /: run run-7 \(stopped or never reported\)\. It will not wake you/);
-	assert.doesNotMatch(oneRun, /timer|monitor/);
+	assert.doesNotMatch(oneRun, /\d (?:timer|monitor)/);
 
 	const timersOnly = restoreNotice(lost([], 2, 0)) ?? "";
 	assert.match(timersOnly, /: 2 timers\. It will not wake you/);
-	assert.doesNotMatch(timersOnly, /run-|\bruns?\b.*stopped|monitor/);
+	assert.doesNotMatch(timersOnly, /run-|\bruns?\b.*stopped|monitor|still be running/);
 
 	assert.match(restoreNotice(lost([], 0, 3)) ?? "", /: 3 monitors\. It will not wake you/);
 });
@@ -197,9 +197,9 @@ test("the notice after a crash states facts and leaves the decision to the model
 	assert.equal(restoreNotice(lost(), true), undefined, "a crash that lost nothing is not worth a message");
 	assert.equal(restoreNotice(lost(["run-4"], 0, 0, 1), true),
 		"Session restored. Pi had closed unexpectedly. Background work from before the restore did not survive (it lives only in memory): "
-		+ "run run-4 (stopped or never reported); 1 script. It will not wake you. A command started by a worker, script or monitor may have outlived Pi. "
+		+ "run run-4 (stopped or never reported); 1 script. It will not wake you. A command started by a worker, script or monitor may still be running. "
 		+ "Reports saved before then: intercom { action:'results' }.");
-	assert.match(restoreNotice(lost(["run-4"]), true) ?? "", /outlived/, "a worker's own command can survive too");
-	assert.doesNotMatch(restoreNotice(lost([], 1), true) ?? "", /outlived/);
-	assert.doesNotMatch(restoreNotice(lost(["run-4"])) ?? "", /outlived/, "an ordinary close ends every process");
+	assert.match(restoreNotice(lost(["run-4"]), true) ?? "", /still be running/, "a worker's own command can survive too");
+	assert.doesNotMatch(restoreNotice(lost([], 1), true) ?? "", /still be running/);
+	assert.match(restoreNotice(lost(["run-4"])) ?? "", /still be running/, "on Windows a nested command can survive an ordinary close too");
 });
