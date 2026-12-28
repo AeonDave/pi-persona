@@ -12,7 +12,7 @@ tests actually covered. Persona works without a memory service or a separate das
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/AeonDave/pi-persona/badge)](https://scorecard.dev/viewer/?uri=github.com/AeonDave/pi-persona)
 [![npm version](https://img.shields.io/npm/v/@aeondave/pi-persona?logo=npm)](https://www.npmjs.com/package/@aeondave/pi-persona)
 
-[Quick start](#quick-start) · [Features](#features) · [Handoff](#handoff) · [Benchmarks](#quality-and-benchmarks) · [Demos](#see-it-work) · [Docs](#documentation)
+[Quick start](#quick-start) · [Features](#features) · [Target mode](#target-mode) · [Handoff](#handoff) · [Memory](#optional-memory-companion) · [Benchmarks](#quality-and-benchmarks) · [Demos](#see-it-work) · [Docs](#documentation)
 
 ## Quick start
 
@@ -94,8 +94,13 @@ Give the supervisor an explicit objective in the current session (experimental, 
 
 Persona records the exit of the exact command if the supervisor runs it. It won't execute
 the command or retry a failure on its own. By default the supervisor can request **one extra
-reassessment** after new evidence. Use `--extra 0` for observation only. No required answer
-suffix and no restart after reload. See [limits, status and controls](docs/REFERENCE.md#target-mode).
+reassessment** after new evidence. Use `--extra 0` for observation only. This limit counts
+extra decisions, not tool calls or worker reports.
+
+Use `/target status` to see the objective, configured check and extra rounds used. `/target pause`
+stops further reassessments, not a running command or worker. Switching persona or model pauses
+the target too. Restore the original pair before `/target resume`, which starts a fresh
+allowance. `/reload` discards the target. [Limits and controls](docs/REFERENCE.md#target-mode)
 
 ## Handoff
 
@@ -202,6 +207,11 @@ The recordings use the real Pi interface and scripted model replies.
 Steering reaches in-process workers during a run. Child-process workers receive it as a queued
 follow-up. [Worker controls](docs/REFERENCE.md#reading-and-messaging-workers)
 
+**After a restore**, check the notice before restarting a job. A lost worker, script or monitor
+won't report back, but a command it started may still be running. This can happen even after
+an ordinary close with Git Bash on Windows. Check the process and any [retained logs](docs/MONITORS.md#session-owned-logs-and-results)
+before repeating a command that changes files or deploys code.
+
 ## Personas
 
 Switch with **F8**. A persona guides the supervisor; workers handle individual assignments.
@@ -262,10 +272,19 @@ a strip of up to six `codemode` images, including Herdr in automatic mode.
 
 ## Optional memory companion
 
-Persona works without Mind. [pi-persona-mind](https://github.com/AeonDave/pi-persona-mind#readme)
-requires a compatible Persona loaded in the same Pi instance. For project and persona memory,
-session notes and the F10 inspector, run `pi install npm:@aeondave/pi-persona-mind`, then restart
-Pi or use `/reload`.
+Persona works without [pi-persona-mind](https://github.com/AeonDave/pi-persona-mind#readme).
+To keep project decisions, branch notes and preferences, run `pi install npm:@aeondave/pi-persona-mind`
+and restart Pi or use `/reload`. Press **F10** to inspect saved facts and **Tab** to see the last
+reference Mind prepared for the supervisor.
+
+- **Switching profiles:** `/persona off` keeps Mind active. Its neutral profile has its own
+  preferences. Save a rule for the project if it should follow every persona in that repository.
+- **Working toward a target:** Mind can supply a saved rule, but only Persona controls whether
+  the target continues. Include project rules in worker assignments: workers receive persona
+  and shared memory, not project facts or branch notes. [Try the CSV example](https://github.com/AeonDave/pi-persona-mind#try-a-target-with-a-project-rule).
+- **Controlling memory:** denying the `memory` and `backlog` tools does not disable automatic
+  notes or remove saved facts from context. To stop automatic notes, set **Memory capture mode**
+  to `off` in `/persona-settings` and reload. Disable Mind to work without its reference.
 
 ## Documentation
 
