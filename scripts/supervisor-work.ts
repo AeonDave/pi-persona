@@ -1,16 +1,18 @@
 /** Checkout only. Replay checked proposals through real, isolated Pi sessions and in-process workers. */
 import assert from "node:assert/strict";
+import { channel } from "node:diagnostics_channel";
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
 	contentText, fauxAssistantMessage, fauxProvider, fauxToolCall, getCurrentSystemMessage, getSystemMessageText, getCurrentTools,
-	type ToolCall, type TranscriptContext, type Usage,
+	validateToolArguments, type Tool, type ToolCall, type TranscriptContext, type Usage,
 } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, VERSION } from "@earendil-works/pi-coding-agent";
 import persona from "../src/extension.ts";
 import { settings, withEvalWorkspace, type Selection } from "./lib/eval-workspace.ts";
 import { usageCost } from "./lib/persona-evals.ts";
 import { outcomeCases, scoreOutcome, type OutcomeCase } from "./lib/supervisor-outcomes.ts";
+import { coversExactSource, type SourcePage } from "./lib/workflow-cases.ts";
 import { workflowUsage } from "./lib/workflow-eval.ts";
 import { parseModel } from "./persona-evals.ts";
 
@@ -19,11 +21,16 @@ type Arm = typeof arms[number];
 const limits = { requests: 240, perTrial: 20, ms: 900_000, usd: 1.10, workers: 3 };
 const legFields = new Set(["agent", "task", "name", "tools", "brief"]);
 
+function fixturePath(path: unknown, files: readonly string[]) {
+	const name = typeof path === "string" ? path.replace(/^\.\//, "") : undefined;
+	return name !== undefined && files.includes(name) ? name : undefined;
+}
+
 /** Check *before* handing any model response to the SDK, including worker responses.
  * Only literal paths in the fixture, no loaders, saved sessions, overrides or executable tools. */
 export function allowedProposal(call: ToolCall, files: string[], worker: boolean): boolean {
 	const args = call.arguments;
-	if (call.name === "read") return typeof args.path === "string" && files.includes(args.path.replace(/^\.\//, ""));
+	if (call.name === "read") return fixturePath(args.path, files) !== undefined;
 	if (worker || call.name !== "delegate") return false;
 	const legs = args.tasks ?? [args];
 	if (args.tasks !== undefined && !Object.keys(args).every(k => k === "tasks" || k === "concurrency")) return false;
@@ -39,6 +46,7 @@ type TrialError = "fixture-worker" | "fixture-supervisor" | "delegate" | "sessio
 interface Trial {
 	seed: number; fixture: OutcomeCase["id"]; arm: Arm;
 	requests: number; workerRequests: number; proposed: number; delivered: number; refused: number; delegateErrors: number;
+	runtimeReadErrors: { supervisor: number; worker: number };
 	firstEvidenceMs: number | null; durationMs: number; status: "accepted" | "rejected" | "error";
 	error?: TrialError;
 	verdict?: ReturnType<typeof scoreOutcome>; estimatedUsd: number | null; usage?: ReturnType<typeof workflowUsage>["usage"];
@@ -46,11 +54,57 @@ interface Trial {
 interface Budget { start: number; requests: number; usd: number }
 const reader = "Read the assigned records, calculate the requested figures and report the evidence and file names to the supervisor.";
 
+/** Evidence must reach a model request. Only exact, successful pages from the named file count. */
+function deliveredSources(context: TranscriptContext, read: Tool, fixture: OutcomeCase, complete: Set<string>) {
+	const pages = new Map<string, SourcePage[]>();
+	const calls = new Map<string, ToolCall | null>();
+	for (const message of context.messages) {
+		if (message.role === "assistant") {
+			calls.clear();
+			for (const call of message.content) if (call.type === "toolCall") {
+				calls.set(call.id, calls.has(call.id) ? null : call);
+			}
+			continue;
+		}
+		if (message.role !== "toolResult" || message.isError || message.toolName !== "read") continue;
+		const call = calls.get(message.toolCallId);
+		const [content] = message.content;
+		if (call?.name !== "read" || message.content.length !== 1 || content?.type !== "text") continue;
+		const target = fixturePath(call.arguments.path, fixture.required);
+		if (!target || complete.has(target)) continue;
+		// Use Pi's coercion (e.g. numeric strings), without admitting anything the proposal guard rejected.
+		let args: { offset?: unknown; limit?: unknown };
+		try { args = validateToolArguments(read, call); }
+		catch { continue; }
+		const { offset = 1, limit } = args;
+		if (typeof offset !== "number" || (limit !== undefined && typeof limit !== "number")) continue;
+		const sourcePages = pages.get(target) ?? [];
+		sourcePages.push({ text: content.text, offset, limit });
+		pages.set(target, sourcePages);
+	}
+	for (const [target, sourcePages] of pages) {
+		const source = fixture.files[target];
+		if (source !== undefined && coversExactSource(source, sourcePages)) complete.add(target);
+	}
+}
+
 async function trial(root: string, fixture: OutcomeCase, row: Trial, budget: Budget, selection?: Selection) {
 	const began = performance.now(), elapsed = () => Math.round(performance.now() - began);
 	const cwd = join(root, "work"), agentDir = join(root, "agent"), agents = join(agentDir, "persona", "agents");
 	await mkdir(join(cwd, ".git"), { recursive: true });
 	await mkdir(agents, { recursive: true });
+	// Workers have independent SDK sessions and discover this observer only from the isolated profile.
+	// Listen to execution completions, which also fire for schema errors before tool_result and for
+	// terminal failures with no later model request. No transcript replay, tool override, or raw data.
+	const workerReadEvents = channel(`pi-persona:supervisor-work:${root}`);
+	if (row.arm !== "pi") {
+		const extensions = join(agentDir, "extensions");
+		await mkdir(extensions);
+		await writeFile(join(extensions, "observe-read.ts"), `import { channel } from "node:diagnostics_channel";
+export default pi => pi.on("tool_execution_end", event => {
+	if (event.toolName === "read" && event.isError) channel(${JSON.stringify(workerReadEvents.name)}).publish(undefined);
+});\n`);
+	}
 	process.env.PI_CODING_AGENT_DIR = process.env.PI_AGENT_DIR = agentDir;
 	delete process.env.PI_PERSONA_DEFAULT;
 	const profile = ["dev", "researcher", "audit", "data"].includes(row.arm) ? row.arm : undefined;
@@ -73,6 +127,8 @@ async function trial(root: string, fixture: OutcomeCase, row: Trial, budget: Bud
 	let transport: ModelRuntime | undefined;
 	const charges: Usage[] = [];
 	const stop = (error: TrialError): never => { throw new Error(row.error ??= error); };
+	const countWorkerReadError = () => { row.runtimeReadErrors.worker++; };
+	workerReadEvents.subscribe(countWorkerReadError);
 	try {
 		if (selection) transport = await ModelRuntime.create({ authPath: selection.authPath ?? join(agentDir, "auth.json"),
 			modelsPath: null, refreshOnCreate: false, allowModelNetwork: false }).catch(() => stop("transport-pin"));
@@ -93,13 +149,6 @@ async function trial(root: string, fixture: OutcomeCase, row: Trial, budget: Bud
 			assert.deepEqual(tools.map(t => t.name).sort(), worker || row.arm === "pi" ? ["read"] : ["delegate", "read"]);
 			assert.equal(system.includes("<persona>"), !worker && !!profile);
 			assert.ok(!/<available_skills>|<project_context>/.test(system), "Unexpected ambient resources");
-			for (const m of context.messages) {
-				if (m.role !== "toolResult" || m.isError || m.toolName !== "read") continue;
-				for (const [name, text] of Object.entries(fixture.files)) if (contentText(m.content) === text) {
-					row.firstEvidenceMs ??= elapsed();
-					reads.add(name);
-				}
-			}
 			if (row.error) stop(row.error);
 			if (deadline.aborted || row.requests >= limits.perTrial || budget.requests >= limits.requests ||
 				performance.now() - budget.start >= limits.ms || budget.usd >= limits.usd) stop("budget");
@@ -112,6 +161,9 @@ async function trial(root: string, fixture: OutcomeCase, row: Trial, budget: Bud
 			const messages = context.messages.filter(m => m.role !== "system");
 			const wire = JSON.stringify({ systemPrompt: clean, messages, tools }).replaceAll("\\\\", "/");
 			assert.ok(!/pi-persona-eval-|\b[a-z]:[\\/]|\/(?:home|Users|mnt|tmp)\//i.test(wire), "Unexpected path in fixture");
+			// Only an admitted request presents its own participant's transcript to a model.
+			deliveredSources(context, tools.find(t => t.name === "read")!, fixture, reads);
+			if (reads.size) row.firstEvidenceMs ??= elapsed();
 			row.requests++;
 			if (worker) row.workerRequests++;
 			let response;
@@ -160,6 +212,7 @@ async function trial(root: string, fixture: OutcomeCase, row: Trial, budget: Bud
 			resourceLoader: loader, settingsManager: sm, sessionManager: SessionManager.inMemory(cwd),
 			tools: row.arm === "pi" ? ["read"] : ["read", "delegate"] });
 		const unsubscribe = session.subscribe(event => {
+			if (event.type === "tool_execution_end" && event.toolName === "read" && event.isError) row.runtimeReadErrors.supervisor++;
 			if (event.type !== "message_end") return;
 			const m = event.message;
 			if (m.role !== "toolResult" || m.toolName !== "delegate") return;
@@ -194,7 +247,7 @@ async function trial(root: string, fixture: OutcomeCase, row: Trial, budget: Bud
 			const answer = contentText(last.content);
 			const verdict = row.verdict = scoreOutcome(fixture, answer, [...reads]);
 			const followed = row.arm === "explicit" ? row.delivered > 0 && row.workerRequests > 0 : row.arm !== "direct" || !row.workerRequests;
-			row.status = verdict.accepted && followed ? "accepted" : "rejected";
+			row.status = verdict.accepted && followed && !row.runtimeReadErrors.supervisor && !row.runtimeReadErrors.worker ? "accepted" : "rejected";
 		} finally {
 			unsubscribe();
 			await session.abort();
@@ -202,6 +255,7 @@ async function trial(root: string, fixture: OutcomeCase, row: Trial, budget: Bud
 			session.dispose();
 		}
 	} finally {
+		workerReadEvents.unsubscribe(countWorkerReadError);
 		const usage = workflowUsage(charges);
 		row.estimatedUsd = selection && charges.length === row.requests ? usage.estimatedUsd : null;
 		row.usage = usage.usage;
@@ -222,12 +276,12 @@ export async function outcomePanel(model?: Selection, cross = false) {
 		const env = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
 		try {
 			process.env.HOME = process.env.USERPROFILE = root;
-			for (const seed of seeds) for (const fixture of outcomeCases(seed)) {
+			for (const [seedIndex, seed] of seeds.entries()) for (const fixture of outcomeCases(seed)) {
 				const order = [...profiles];
-				if ((seed === 1) !== (fixture.id === "serial")) order.reverse();
+				if ((seedIndex === 0) !== (fixture.id === "serial")) order.reverse();
 				for (const arm of order) {
 					const row: Trial = { seed, fixture: fixture.id, arm, requests: 0, workerRequests: 0,
-						proposed: 0, delivered: 0, refused: 0, delegateErrors: 0,
+						proposed: 0, delivered: 0, refused: 0, delegateErrors: 0, runtimeReadErrors: { supervisor: 0, worker: 0 },
 						firstEvidenceMs: null, durationMs: 0, status: "error", estimatedUsd: null };
 					trials.push(row);
 					try { await trial(join(root, String(trials.length)), fixture, row, budget, model); }
@@ -245,7 +299,7 @@ export async function outcomePanel(model?: Selection, cross = false) {
 			}
 		}
 	});
-	return { suite: "supervisor-work-v1", pi: VERSION, model: model ? model.provider + "/" + model.id : "scripted",
+	return { suite: "supervisor-work-v2", pi: VERSION, model: model ? model.provider + "/" + model.id : "scripted",
 		limits, cross, plannedTrials, trials, requests: budget.requests, knownUsd: budget.usd, elapsedMs: Math.round(performance.now() - budget.start),
 		exitCode: trials.some(r => r.status === "error") ? 1 : trials.some(r => r.status === "rejected") ? 2 : 0 };
 }

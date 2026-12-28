@@ -5,13 +5,14 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { installedContractNames } from "../../../src/core/contract.ts";
+import { isAllowed } from "../../../src/core/permissions.ts";
 import { loadContracts, loadDefinitions, loadPresets } from "../../../src/loader.ts";
 import { parseTeams } from "../../../src/orchestration/roster.ts";
 import { checkPersonaDraft, type DraftCatalog } from "../../../src/persona/draft.ts";
 import { parsePersona } from "../../../src/persona/persona.ts";
 
 const catalog: DraftCatalog = {
-	personas: ["existing-supervisor"],
+	personas: [{ name: "existing-supervisor" }],
 	agents: ["writer", "reader"],
 	teams: { panel: ["writer", { agent: "reader" }], magi: ["reader"], broken: ["unlisted-agent"], empty: [] },
 	contracts: ["report"],
@@ -125,12 +126,88 @@ test("draft warnings account for native permissions, minimum roster and default 
 		reports(check(`council: { strategy: ${strategy}, members: [reader] }`), "council.members");
 		reports(check(`orchestration: { strategy: ${strategy}, roster: magi }`), "orchestration.roster");
 	}
+	reports(check("council: { strategy: judge, members: [reader], params: { judge: writer } }"), "council.members");
+	assert.deepEqual(check("council: { strategy: judge, members: [writer, reader], params: { judge: writer } }"), []);
 	const defaults = check("orchestration: { strategy: critic-loop }");
 	reports(defaults, "orchestration.params.generator");
 	reports(defaults, "orchestration.params.critic");
 	reports(check("council: { strategy: critic-loop, members: [reader] }"), "council.params.critic");
 	assert.deepEqual(check("council: { strategy: critic-loop, members: [reader], params: { critic: writer } }"), []);
 	assert.deepEqual(check("orchestration: { strategy: critic-loop, roster: panel }"), []);
+});
+
+test("map ownership typos cannot silently preview as enforced checks", () => {
+	const preview = (value: string) => check(`council: { strategy: map, roster: panel, params: { ownership: ${value} } }`);
+	for (const allowed of ["off", "declare", "enforce"]) assert.deepEqual(preview(allowed), []);
+	reports(preview("enfore"), "council.params.ownership");
+});
+
+test("critic-loop blank actors use the roster position before the named runtime default", () => {
+	reports(check("council: { strategy: critic-loop, members: [writer], params: { critic: '' } }"), "council.params.critic");
+	assert.deepEqual(check("council: { strategy: critic-loop, members: [writer, reader], params: { critic: '' } }"), []);
+});
+
+test("critic-loop defect reviews reject rounds outside the shared runtime bound only when enabled", () => {
+	reports(check("council: { strategy: critic-loop, members: [writer, reader], params: { defects: true, rounds: 9 } }"), "council.params.rounds");
+	assert.deepEqual(check("council: { strategy: critic-loop, members: [writer, reader], params: { defects: true, rounds: 8 } }"), []);
+	assert.deepEqual(check("council: { strategy: critic-loop, members: [writer, reader], params: { rounds: 9 } }"), []);
+});
+
+test("preview rejects nested permissions without reinterpreting runtime selectors", () => {
+	const nested = draft("tools:\n  deny: [write, [edit, bash]]");
+	const permission = parsePersona(nested, "draft")?.tools;
+	assert.deepEqual(permission?.deny, ["write", "[edit, bash]"], "runtime names stay literal, never silently flatten");
+	assert.equal(isAllowed("write", permission), false);
+	for (const name of ["edit", "bash"]) assert.equal(isAllowed(name, permission), true);
+	reports(checkPersonaDraft(nested, catalog), "tools.deny");
+	for (const item of ["[edit, bash]", "[edit]", "{x: edit}", "[]", "{}"]) {
+		reports(check(`tools: { deny: [write, ${item}] }`), "tools.deny");
+		reports(check(`tools: [read, ${item}]`), "tools");
+		reports(check(`delegate: { deny: [${item}] }`), "delegate.deny");
+	}
+	reports(check("tools:\n  deny:\n    - write\n    - [edit, bash]"), "tools.deny");
+	for (const valid of [
+		"tools: { deny: [write, edit, bash] }",
+		'tools: { deny: [write, "[edit, bash]", "{x: edit}", review[EU]] }',
+		"tools:\n  deny: ['[edit]', '{edit}', review[EU]]",
+		"tools:\n  deny:\n    - '[edit, bash]'",
+	]) assert.deepEqual(check(valid), [], valid);
+});
+
+test("selectors reject accidental edge whitespace but preserve literal bracket names", () => {
+	const spaced = draft('tools: { deny: [" write "] }');
+	reports(checkPersonaDraft(spaced, catalog), "tools.deny");
+	assert.equal(isAllowed("write", parsePersona(spaced, "draft")?.tools), true, "runtime retains array-item spaces, so this deny does not match");
+
+	const clean = draft("tools: { deny: [write] }");
+	assert.deepEqual(checkPersonaDraft(clean, catalog), []);
+	assert.equal(isAllowed("write", parsePersona(clean, "draft")?.tools), false);
+
+	const leading = draft('delegate: { allow: ["[review"] }');
+	assert.equal(isAllowed("[review", parsePersona(leading, "draft")?.delegate), true);
+	assert.deepEqual(checkPersonaDraft(leading, { ...catalog, agents: ["[review"] }), []);
+
+	const literal = draft('delegate: { allow: ["review[EU]"] }');
+	const literalCatalog = { ...catalog, agents: [...catalog.agents, "review[EU]"] };
+	assert.deepEqual(checkPersonaDraft(literal, literalCatalog), []);
+	assert.equal(isAllowed("review[EU]", parsePersona(literal, "draft")?.delegate), true);
+});
+
+test("draft names and labels warn on cross-persona collisions without comparing the draft's own name and label", () => {
+	const namesAndLabels: DraftCatalog = {
+		...catalog,
+		personas: [...catalog.personas, { name: "other-canonical", label: "Other display" },
+			{ name: "earlier", label: "same-as-draft-name" }],
+	};
+	reports(checkPersonaDraft(draft("", "same-as-draft-name"), namesAndLabels), "name");
+	const canonicalPriority = checkPersonaDraft(draft("", "same-as-draft-name"), {
+		...namesAndLabels,
+		personas: [...namesAndLabels.personas, { name: "same-as-draft-name" }],
+	});
+	assert.ok(canonicalPriority.includes("name: matches a loaded persona display label."), "a canonical match must not hide a distinct label collision");
+	reports(checkPersonaDraft(draft("label: other-canonical"), namesAndLabels), "label");
+	reports(checkPersonaDraft(draft("label: Other display"), namesAndLabels), "label");
+	assert.deepEqual(checkPersonaDraft(draft("label: self", "self"), namesAndLabels), []);
 });
 
 test("malformed frontmatter never throws and diagnostics do not echo draft data", () => {
@@ -158,16 +235,18 @@ test("current bundled personas pass against the repository-only catalog (excludi
 	assert.ok(files.length > 0);
 	const drafts = files.map((file) => {
 		const content = readFileSync(join(root, "personas", file), "utf8");
-		return { file, content, name: parsePersona(content, file)?.name };
+		const persona = parsePersona(content, file);
+		assert.ok(persona?.isPersona);
+		return { file, content, persona };
 	});
 	const bundle: DraftCatalog = {
-		personas: drafts.flatMap(({ name }) => name ? [name] : []),
+		personas: drafts.map(({ persona }) => persona),
 		agents: loadDefinitions(bundled("agents")).agents.map(({ name }) => name),
 		teams: parseTeams(readFileSync(join(root, "teams.yaml"), "utf8")),
 		contracts: installedContractNames(loadContracts(bundled("contracts")).contracts),
 		presets: loadPresets(bundled("presets")).presets,
 	};
-	for (const { file, content, name } of drafts) {
-		assert.deepEqual(checkPersonaDraft(content, { ...bundle, personas: bundle.personas.filter((other) => other !== name) }), [], file);
+	for (const { file, content, persona } of drafts) {
+		assert.deepEqual(checkPersonaDraft(content, { ...bundle, personas: bundle.personas.filter(other => other !== persona) }), [], file);
 	}
 });

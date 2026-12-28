@@ -23,6 +23,11 @@ import type { AgentResult } from "../types.ts";
 
 const DEFAULT_ROUNDS = 3;
 
+/** The strict defect-review bound is shared with authoring preview; ordinary reviews stay lenient. */
+export function isValidDefectRoundCount(value: unknown): value is number {
+	return typeof value === "number" && Number.isSafeInteger(value) && value >= 1 && value <= MAX_DEFECT_ROUNDS;
+}
+
 /** Ordinary reviews are intentionally lenient, but the loop bound must still be a
  * positive integer. A fractional bound (for example 1.5) otherwise runs one critique, launches a
  * revision, then exits before that revision can be reviewed. Invalid/non-positive values follow the
@@ -82,8 +87,7 @@ export const criticLoop: Strategy = {
 
 		const enabled = input.params.defects;
 		if (enabled !== undefined && typeof enabled !== "boolean") throw new Error("critic-loop: params.defects must be boolean");
-		if (enabled && input.params.rounds !== undefined && (!Number.isSafeInteger(input.params.rounds)
-			|| input.params.rounds !== maxRounds || maxRounds > MAX_DEFECT_ROUNDS)) {
+		if (enabled && input.params.rounds !== undefined && !isValidDefectRoundCount(input.params.rounds)) {
 			throw new Error(`critic-loop: defects requires 1–${MAX_DEFECT_ROUNDS} integer rounds`);
 		}
 		const defects = enabled ? new DefectReview() : undefined;

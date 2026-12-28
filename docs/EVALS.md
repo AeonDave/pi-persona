@@ -39,6 +39,39 @@ and time, prefer the simpler, cheaper option. If the trade-off is uncertain, rep
 what evidence would change the decision. Do not silently relax a budget, change billing routes or
 turn a narrow result into a default.
 
+### Professional workload design
+
+See [measured results and limits](BENCHMARK.md).
+The paired Mind study below is still a design, not an observed result.
+
+Use fresh problems with hidden checks, not just renamed ledgers. Keep one task instance
+identical across plain Pi, neutral, the relevant persona and an explicit request for help.
+Compare the same tools where possible. If one arm lacks workers, report it as a different
+capability baseline. Separate short direct work, a dependency chain, independent work and
+a second judgment. Compare against a direct solution inside each group, not a delegation quota.
+
+| Task | Check the delivered result |
+|---|---|
+| Dev · regression | Run the reproducer, a negative control and a hidden compatibility case on the final patch. |
+| Data · incompatible cohorts | Verify numerator, denominator and missing rows. Reject an unsupported comparison even when the arithmetic is correct. |
+| Researcher · conflicting sources | Verify that citations support the conclusion for the right date and version. Keep unresolved contradictions explicit. |
+| Planner · irreversible step | Check prerequisite order and the last safe rollback point. |
+| Judge · competing proposals | Include an attractive answer that missed a requirement. Count false approvals separately. |
+| MAGI · trade-off | Enforce hard constraints and check which new observation would reverse the choice. |
+| Swarm · discovered work | Compare the final item set with the hidden manifest; flag omissions and duplicate effects. |
+
+Freeze acceptance and the stopping budget before seeing outputs. Grade artifacts directly;
+where judgment is needed, blind two independent reviewers to arm and model and retain
+disagreements. Record clean first-pass success separately from eventual success within budget,
+time and usage after the first failed attempt, and any human intervention. Intentional paging
+or planning is not a failed attempt. Charge all workers, retries and verification.
+
+For the paired Mind check, keep the same task and compare no reference, a relevant rule,
+unrelated facts, a superseded value and a historical objective. Repeat after a persona switch,
+compaction and resume. Inspect what actually reached the provider **and** score the final
+answer. A correct reference alone cannot establish that the model used it; seeing an unrelated
+fact alone is not evidence that a stricter filter would improve results.
+
 ### Reading the results
 
 The Node 26 requirement is for current development. The dates, Node versions and Pi
@@ -47,6 +80,14 @@ command see [operator handoff](#operator-handoff), not the earlier
 [synthetic dispatch study](#handoff-stress-test). For Dev's tool choices see
 [codemode](#codemode-when-does-a-script-pay-for-itself) and its
 [follow-up](#does-dev-switch-back-after-repeated-scripts).
+
+## Professional, everyday and Dev outcomes
+
+The [current benchmark report](BENCHMARK.md) contains the professional, Italian
+chat and file comparisons, including the guard correction, inconclusive outcomes,
+budgets and exclusions. See the [trial ledger](../scripts/lib/field-study.json)
+and [accounting tests](../test/unit/field-study.test.ts). The studies below
+describe earlier snapshots; do not combine their totals with this campaign.
 
 ## Neutral supervision and authoring — 2026-12-28
 
@@ -83,6 +124,11 @@ stable system sections and a fresh user request, not the capture conversation, p
 instructions, model list, clock or private directories. It holds the baseline declarations
 fixed, checking schema equivalence and recording changes in help. One response per
 profile/case/arm; alternate arm order. No proposed tool runs.
+
+The original schedule alternated globally, but put the baseline first in all five
+conflicting cases and only one explicit case. The current schedule also alternates the
+direction of fixture rotation. Each profile and each scenario now sees the baseline first
+two or three times out of five. The historical numbers below have not been rerun.
 
 | First proposed tool was delegate | Independent ledgers, old → candidate | Same, asked explicitly | Total requests | Total seconds | USD |
 |---|---:|---:|---:|---:|---:|
@@ -201,13 +247,38 @@ arm offers `read` and `delegate` to one kind of read-only scout. Plain Pi has on
 No calculator, shell or write tool. Direct and explicit use neutral plus a request to
 work alone or involve a worker respectively. A scripted control supplies known answers.
 The [two cases](../scripts/lib/supervisor-outcomes.ts) require a structured closing report
-with exact subtotals, total, comparison to a preliminary note and citations. Match each
-source against an entire read received by at least one participant. This does not prove
-every participant verified the total. Count a requested hand-off only with a worker
-dispatch and a complete delivery. No rejected call can earn acceptance.
+with exact subtotals, total, comparison to a preliminary note and citations. Count a
+requested hand-off only with a worker dispatch and a complete delivery.
+
+**Current scorer (`supervisor-work-v2`).** Bind each successful native read to its
+call, path and range. A participant must receive all lines of a source, in one result or
+in exact, possibly overlapping pages. Pages from different participants do not combine.
+Different participants may establish different sources. `firstEvidenceMs` marks dispatch
+of the first admitted request carrying a complete source, not a local tool completion.
+If the budget stops that request and no earlier one carried a complete source, the value
+is null. This does not measure comprehension. A failed read supplies no
+evidence. `refused` counts proposals refused by the fixture before execution;
+`runtimeReadErrors.supervisor` and `.worker` count failed native read executions,
+including argument errors and terminal failures. The checkout-only worker observer uses the
+isolated test profile and reports no file contents. The final answer can satisfy
+`verdict.accepted` after a read error, but that trial is not clean: count only
+`status: "accepted"` as success. The panel does not measure human-assisted recovery.
+
+| Scripted check, 32 trials each | Accepted at `7359d3ba` (v1) | Accepted by v2 |
+|---|---:|---:|
+| Complete reads | 32 | 32 |
+| Complete reads plus one invalid native read per trial | 32 | 0 |
+| Full documents in two exact pages, note in one read | 0 | 32 |
+
+The [regressions](../test/integration/supervisor-work.test.ts) also cover gaps, wrong-file
+bytes, worker errors and counterbalancing. V2 reverses the arm order between paired seeds
+for each scenario, including `--cross`. V1 reversed across scenarios, but both crossed
+seeds used the same order within a scenario. Its evidence check required a whole-file
+result and could miss failed reads. The published aggregates cannot tell us how often
+either occurred. **The following historical model trials used v1; they were not regraded.**
 
 Each cell is **accepted/attempted · all model requests · total seconds · estimated USD**.
-The order reverses across cases and seeds. Each arm saw both the independent book fair
+Each arm saw both the independent book fair
 and the sequential pantry calculation twice. In the first screen (seeds 1, 2), record set
 and note correctness varied together. The countercheck (0, 3) swaps the notes for the
 same underlying records, retaining four arms. It is not a new population of tasks.
@@ -292,6 +363,17 @@ count need not mean less context. [Regression](../test/integration/adaptive-load
 with no eligible targets, five active tools became three declared, 13,951→3,669 bytes.
 When a target returned, the saved worker could resume. No permission was broadened.
 Retained logs and job controls are usable even when new execution is forbidden.
+
+A later matched RPC replay on `cc339d30` and `7359d3ba` measured 26,002 → 25,890 bytes
+with eligible workers, 26,002 → 15,608 with installed workers but none permitted, and
+15,608 → 15,608 with an empty catalog. The first two comparisons start from a **seeded**
+profile. In that capture the system prompt alone for seeded off grew from 8,758 to 8,772
+bytes. These figures are distinct from the single-build capture above. The subsequent
+council-only fix removes a redundant route hint (25,860 bytes with both tools and
+the seeded catalog). With one scout but no eligible default panel, the five-tool
+test now measures 13,964 → 3,669 bytes. Council lists eligible teams without an
+unavailable delegate example and does not suggest a question-only call when the
+default team cannot be seated.
 
 A separate throwaway A/B used Pi's native `tool_search` with five optional tools
 (timer, background job, monitor, image display, outline), read and search. Compare

@@ -26,6 +26,8 @@ import { rosterSpec } from "../roster.ts";
 import type { Strategy } from "../sdk.ts";
 import type { AgentResult } from "../types.ts";
 
+export const MIN_JUDGE_CANDIDATES = 2;
+
 function panelAnswers(candidates: AgentResult[]): string {
 	return candidates.map((c) => `[${c.agent}]\n${c.output}`).join("\n\n");
 }
@@ -85,7 +87,7 @@ export const judge: Strategy = {
 			panel: panel.length, valid: valid.length,
 			...(excluded.length ? { excluded, proposals: display.map(({ agent, output }) => ({ agent, output })) } : {}),
 		};
-		if (sdk.signal?.aborted || valid.length < 2) {
+		if (sdk.signal?.aborted || valid.length < MIN_JUDGE_CANDIDATES) {
 			const cancelled = sdk.signal?.aborted === true;
 			const why = cancelled ? `judge cancelled before arbiter ${arbiterName} ran (${coverage})`
 				: `${valid.length === 0 ? "no valid candidates to judge" : "no comparison possible"} (${coverage}, at least two required). Arbiter ${arbiterName} did not run.`;

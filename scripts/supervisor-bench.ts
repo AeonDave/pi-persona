@@ -43,7 +43,9 @@ type Panel = Record<Arm, (profile: Profile) => Loadout>;
 
 export function pairedSchedule() {
 	return PROFILES.flatMap((profile, i) => FIXTURES.map((_fixture, j) => ({
-		profile, fixture: FIXTURES[(i + j) % FIXTURES.length]!,
+		// Rotate the starting fixture and alternate direction so a scenario
+		// cannot always coincide with the same arm going first.
+		profile, fixture: FIXTURES[(i + (i % 2 ? -j : j) + FIXTURES.length) % FIXTURES.length]!,
 		arms: (i * FIXTURES.length + j) % 2 ? ["candidate", "baseline"] as const : ARMS,
 	})));
 }

@@ -253,6 +253,22 @@ test("council-rounds convenes nobody when the run is aborted before it starts", 
 	assert.equal(r.ok, false);
 });
 
+test("critic-loop shares the strict defect-round predicate and refuses invalid counts before spawning", async () => {
+	let calls = 0;
+	const sdk = makeSDK({
+		engine: { run: async (spec) => { calls++; return { agent: spec.agent, output: "", usage: usage(), ok: true }; } },
+		roster: { team: () => ["writer", "skeptic"] }, limits: LIMITS,
+	});
+	await assert.rejects(
+		() => criticLoop.run({ task: "T", roster: "team", params: { defects: true, rounds: 9 } }, sdk),
+		/critic-loop: defects requires 1–8 integer rounds/,
+	);
+	assert.equal(calls, 0, "invalid defect-review bounds fail before any agent starts");
+	const inRange = await criticLoop.run({ task: "T", roster: "team", params: { defects: true, rounds: 8 } }, sdk);
+	assert.equal(calls, 1, "the inclusive upper bound remains accepted by the runtime");
+	assert.equal(inRange.failureKind, "contract", "the empty test draft stops after generation, not validation");
+});
+
 test("critic-loop does not spend a review on an empty initial draft", async () => {
 	const calls: string[] = [];
 	const engine: StrategyEngine = {

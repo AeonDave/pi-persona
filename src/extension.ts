@@ -2065,24 +2065,27 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		return caps ? agents.filter((a) => canDelegateTo(caps, a.name)) : agents;
 	}
 
+	// A team names a fixed roster: never advertise a subset as the real panel.
+	function councilRoster() {
+		const available = controller.capabilities?.delegateTargets ?? new Set(agents.map(agent => agent.name));
+		const result: Record<string, string[]> = Object.create(null);
+		for (const [name, members] of Object.entries(teams)) {
+			const names = members.map(member => rosterSpec(member).agent);
+			if (names.length && names.every(agent => available.has(agent))) result[name] = names;
+		}
+		return { agents: available, teams: result };
+	}
+
 	function delegationSections(ctx: ExtensionContext, active: readonly string[]): DelegationPromptSections {
 		const caps = controller.capabilities;
 		if (caps && !canFanOut(caps)) return {};
+		const delegate = toolAllowed("delegate", active);
+		const council = toolAllowed("council", active);
+		if (!delegate && (!council || !hasTargets())) return {};
 		const targets = delegateTargets();
 		const delegation = controller.activePersona?.delegation;
 		const canListModels = toolAllowed("models", active);
-		const candidates = canListModels && targets.length > 0 && ctx.model ? currentModelCatalog(ctx).candidates : undefined;
-		const teamAgents: Record<string, string[]> = {};
-		const council = toolAllowed("council", active);
-		if (council) {
-			// A team names a fixed roster. Dropping individual members would promise a
-			// different strategy from the one the runtime actually tries to launch.
-			const available = caps?.delegateTargets ?? new Set(targets.map((agent) => agent.name));
-			for (const [name, members] of Object.entries(teams)) {
-				const names = members.map((member) => rosterSpec(member).agent);
-				if (names.length && names.every((agent) => available.has(agent))) teamAgents[name] = names;
-			}
-		}
+		const candidates = delegate && canListModels && targets.length > 0 && ctx.model ? currentModelCatalog(ctx).candidates : undefined;
 		const brief = buildDelegationBrief({
 			agents: targets.map((a) => ({
 				name: a.name,
@@ -2092,7 +2095,8 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 				...(a.mcp ? { mcp: true } : {}),
 				...(a.isolation ? { isolation: a.isolation } : {}),
 			})),
-			teams: teamAgents,
+			teams: council ? councilRoster().teams : {},
+			delegate,
 			council,
 			flow: toolAllowed("flow", active),
 			canListModels,
@@ -2303,7 +2307,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		toolAllowed,
 		delegationSections,
 		checkDraft: content => checkPersonaDraft(content, {
-			personas: [...personas.map(p => p.name), ...definitionCollisions.map(c => c.name)],
+			personas: [...personas, ...definitionCollisions],
 			agents: agents.map(a => a.name),
 			teams, contracts: installedContractNames(contractDefs), presets,
 		}),
@@ -2515,6 +2519,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		controller,
 		get personas() { return personas; },
 		hasTargets,
+		councilRoster,
 		launchSnapshot: councilLaunchSnapshot,
 		runStrategyVisible,
 		runs: backgroundRuns,
@@ -2609,7 +2614,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 				profiles: (owner) => {
 					const persona = personas.find((p) => p.name === owner);
 					return [
-						...(persona?.orchestration?.strategy ? [{ name: "@orchestration", label: "Automatic orchestration" }] : []),
+						...(persona?.orchestration?.strategy ? [{ label: "Automatic orchestration" }] : []),
 						...personas.filter((p) => p.name !== owner && (p.council?.strategy || p.council?.members || p.council?.membersProblem))
 							.map((p) => ({ name: p.name, label: `Council: ${p.label}` })),
 					];
@@ -2617,14 +2622,14 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 				participants: (owner, profile) => {
 					const persona = personas.find((p) => p.name === owner);
 					if (!persona) throw new Error(`persona "${owner}" is no longer installed`);
-					const orchestrationStrategy = persona.orchestration?.strategy;
-					if (profile === "@orchestration" && orchestrationStrategy && persona.orchestration) {
+					if (profile && profile.name === undefined) {
 						const orchestration = persona.orchestration;
+						if (!orchestration?.strategy) throw new Error("Automatic orchestration is no longer configured.");
 						const panel = resolveOrchestrationMembers(orchestration, teams);
-						return runParticipants(ctx, { strategy: orchestrationStrategy, members: panel,
+						return runParticipants(ctx, { strategy: orchestration.strategy, members: panel,
 							...(orchestration.params ? { params: orchestration.params } : {}) }, owner);
 					}
-					const resolved = resolveCouncilInvocation(personas, persona, profile ? { persona: profile } : {});
+					const resolved = resolveCouncilInvocation(personas, persona, profile?.name ? { persona: profile.name } : {});
 					if (!resolved.ok) throw new Error(resolved.error);
 					const { strategy, roster, members, params } = resolved.value;
 					const panel = resolveOrchestrationMembers({ roster, ...(members ? { members } : {}) }, teams);
@@ -2742,7 +2747,14 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			let selected: Persona | undefined;
 			try {
 				const changed = await transitionPersona(ctx, () => {
-					selected = personas.find((p) => p.name === arg || p.label === arg);
+					selected = personas.find(p => p.name === arg);
+					// Labels are shortcuts, never a way to shadow a name or
+					// resolve a definition the loader rejected as ambiguous.
+					if (!selected && !definitionCollisions.some(c => c.name === arg)) {
+						const matches = personas.filter(p => p.label === arg);
+						if (matches.length > 1) throw new Error("Ambiguous label. Use a name from /persona list.");
+						selected = matches[0];
+					}
 					if (!selected) throw new Error(`"${arg}" not found. Try /persona list`);
 					return selected;
 				}, true);

@@ -114,13 +114,16 @@ export interface SourcePage {
 	limit: number | undefined;
 }
 
-/** Compare each page to the native result for the expected snapshot. Only exact pages cover lines. */
 export function coversSource(fixture: WorkflowCase, key: string, pages: readonly SourcePage[], phase: "before-edit" | "after-edit" = "after-edit"): boolean {
 	const procedure = PROCEDURES[key as keyof typeof PROCEDURES] ?? CHALLENGE_PROCEDURES[key as keyof typeof CHALLENGE_PROCEDURES];
 	// The fixed procedures each have a one-line body; the frontmatter alone does not count.
 	if (procedure) return pages.some(page => page.text.includes(procedure.body));
 	const source = (phase === "before-edit" ? fixture.files : fixture.after)[key];
-	if (typeof source !== "string") return false;
+	return typeof source === "string" && coversExactSource(source, pages);
+}
+
+/** Compare each page to the native result for the expected snapshot. Only exact pages cover lines. */
+export function coversExactSource(source: string, pages: readonly SourcePage[]): boolean {
 	const lines = source.split("\n");
 	// Native read counts the empty segment after a final newline in its continuation notice.
 	// There is no additional data row to require at that offset.

@@ -80,14 +80,17 @@ function splitTopLevel(s: string): string[] {
 }
 
 /** Parse a scalar, inline list (`[a, b]`), or inline flow map (`{ k: v }`). */
-function parseValue(raw: string): string | string[] | boolean | number | Record<string, unknown> {
+function parseValue(raw: string, nestedLists?: Set<unknown[]>): string | string[] | boolean | number | Record<string, unknown> {
 	const v = raw.trim();
 	if (v.startsWith("[") && v.endsWith("]")) {
 		const inner = v.slice(1, -1).trim();
 		if (inner === "") return [];
-		return splitTopLevel(inner)
-			.map((s) => unquote(s))
-			.filter((s) => s.length > 0);
+		const items = splitTopLevel(inner);
+		const list = items.map(unquote).filter(s => s.length > 0);
+		// Native loading keeps list items as literal strings. A draft can ask
+		// which lists contained unquoted collections before that distinction is lost.
+		if (nestedLists && items.some(item => item.startsWith("[") || item.startsWith("{"))) nestedLists.add(list);
+		return list;
 	}
 	if (v.startsWith("{") && v.endsWith("}")) {
 		const inner = v.slice(1, -1).trim();
@@ -96,7 +99,7 @@ function parseValue(raw: string): string | string[] | boolean | number | Record<
 		for (const pair of splitTopLevel(inner)) {
 			const ci = pair.indexOf(":");
 			if (ci < 0) continue;
-			obj[unquote(pair.slice(0, ci).trim())] = parseValue(pair.slice(ci + 1).trim());
+			obj[unquote(pair.slice(0, ci).trim())] = parseValue(pair.slice(ci + 1).trim(), nestedLists);
 		}
 		return obj;
 	}
@@ -125,7 +128,7 @@ interface Frame {
 }
 
 /** Parse the YAML subset (see module doc) into a plain object. */
-export function parseYamlSubset(src: string): Record<string, unknown> {
+export function parseYamlSubset(src: string, nestedLists?: Set<unknown[]>): Record<string, unknown> {
 	const root: Record<string, unknown> = {};
 	const stack: Frame[] = [{ indent: -1, container: root }];
 
@@ -153,7 +156,7 @@ export function parseYamlSubset(src: string): Record<string, unknown> {
 				top.listArr = [];
 				if (top.parent && top.selfKey) top.parent[top.selfKey] = top.listArr;
 			}
-			top.listArr.push(parseValue(itemRaw));
+			top.listArr.push(parseValue(itemRaw, nestedLists));
 			continue;
 		}
 
@@ -169,7 +172,7 @@ export function parseYamlSubset(src: string): Record<string, unknown> {
 			stack.push({ indent, container: child, selfKey: key, parent: top.container });
 		} else {
 			rejectBlockScalar(key, rest);
-			top.container[key] = parseValue(rest);
+			top.container[key] = parseValue(rest, nestedLists);
 		}
 	}
 

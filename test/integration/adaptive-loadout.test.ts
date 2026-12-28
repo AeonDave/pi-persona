@@ -108,6 +108,55 @@ test("empty catalog saves the worker schemas without losing Flow, history or fir
 			assert.deepEqual(names(7), ["council", ...cold]);
 			assert.match(flow(7), /tools\.council/);
 			assert.doesNotMatch(flow(7), /tools\.delegate|Example/);
+			const panelPrompt = getCurrentSystemPrompt(requests[7]!.messages);
+			assert.match(panelPrompt, /- scout /);
+			assert.match(panelPrompt, /design\[architect, reviewer\]/);
+			assert.doesNotMatch(panelPrompt, /delegate\(\{|Hand-off shape|Worker call:|Active delegation call policy/);
+			assert.doesNotMatch(getCurrentTools(requests[7]!.messages).find(t => t.name === "council")!.description, /\bdelegate\b/);
+
+			session.setActiveToolsByName(cold);
+			main.setResponses([done]);
+			await session.prompt("Only local history remains.");
+			assert.doesNotMatch(getCurrentSystemPrompt(requests[8]!.messages), /Sub-agents:|Teams \(rosters/);
+			session.setActiveToolsByName(active);
+			main.setResponses([done]);
+			await session.prompt("All tools are available again.");
+			assert.match(getCurrentSystemPrompt(requests[9]!.messages), /Worker call: delegate\(/);
+			assert.match(getCurrentTools(requests[9]!.messages).find(t => t.name === "council")!.description, /`delegate` tasks/);
+
+			await writeFile(join(agents, "narrow.md"), "---\nname: narrow\npersona: true\ndelegate: { allow: [reviewer] }\n---\nCheck the panel.");
+			await session.prompt("/persona reload");
+			await session.prompt("/persona narrow");
+			session.setActiveToolsByName(active.filter(name => name !== "delegate"));
+			main.setResponses([done]);
+			await session.prompt("Only one specialist is eligible.");
+			const narrow = getCurrentSystemPrompt(requests[10]!.messages);
+			assert.deepEqual(names(10), ["council", ...cold]);
+			assert.match(narrow, /- reviewer /);
+			assert.match(narrow, /review\[reviewer×4\]/);
+			const methods = getCurrentTools(requests[10]!.messages).find(t => t.name === "council")!.description;
+			assert.match(methods, /default team review/);
+			assert.doesNotMatch(methods, /default team (swarm|build|repair)/);
+			assert.doesNotMatch(methods, /`question` alone/);
+			assert.match(methods, /roster or members/);
+			assert.doesNotMatch(narrow, /- scout |design\[|Hand-off shape|delegate\(\{/);
+
+			// Restoring delegate does not grant the MAGI roster to the persona.
+			session.setActiveToolsByName(active);
+			main.setResponses([done]);
+			await session.prompt("Inspect the available teams.");
+			const councilAt = (index: number) => getCurrentTools(requests[index]!.messages).find(t => t.name === "council")!.description;
+			assert.doesNotMatch(councilAt(11), /`question` alone/);
+			assert.match(councilAt(11), /roster or members/);
+
+			// A real inline default does not require the MAGI team.
+			await writeFile(join(agents, "inline.md"), "---\nname: inline\npersona: true\ndelegate: { allow: [reviewer] }\ncouncil: { strategy: fanout, members: [reviewer] }\n---\nCheck the panel.");
+			await session.prompt("/persona reload");
+			await session.prompt("/persona inline");
+			session.setActiveToolsByName(active.filter(name => name !== "delegate"));
+			main.setResponses([done]);
+			await session.prompt("Inspect the inline team.");
+			assert.match(councilAt(12), /`question` alone/);
 		} finally {
 			try {
 				await session.abort();
@@ -265,12 +314,15 @@ test("a persona that allows no installed worker hides the worker schemas, across
 		await ask(council, fauxAssistantMessage("PANEL-ONE"), done);
 		assert.deepEqual(names(), ["council", ...cold]);
 		assert.match(result().text, /PANEL-ONE/);
+		assert.match(prompt(), /- scout /);
+		assert.doesNotMatch(prompt(), /Hand-off shape|Worker call:|Active delegation call policy|magi\[melchior/);
 		assert.match(flow(), /tools\.council/);
 		await current.session.prompt("/persona reload");
 		await ask(council, fauxAssistantMessage("PANEL-AGAIN"), done);
 		assert.deepEqual(names(), ["council", ...cold]);
 		assert.doesNotMatch(prompt(), /Council unavailable/);
 		assert.match(result().text, /PANEL-AGAIN/);
+		assert.match(prompt(), /- scout /);
 		await current.close();
 		current = await open(SessionManager.inMemory(cwd), all.filter(name => name !== "delegate"));
 		await current.session.prompt("/persona lead");
@@ -281,6 +333,7 @@ test("a persona that allows no installed worker hides the worker schemas, across
 		await ask(council, fauxAssistantMessage("PANEL-TWO"), done);
 		assert.deepEqual(names(), ["council", ...cold]);
 		assert.match(result().text, /PANEL-TWO/);
+		assert.match(prompt(), /- scout /);
 		assert.match(flow(), /tools\.council/);
 	} finally {
 		await current.close();

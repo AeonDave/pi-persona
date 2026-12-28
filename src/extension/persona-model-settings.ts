@@ -17,7 +17,8 @@ export interface PersonaModelOwner {
 }
 
 export interface PersonaModelProfile {
-	name: string;
+	/** Only borrowed councils have a name. Automatic orchestration is not a persona. */
+	name?: string;
 	label: string;
 }
 
@@ -26,10 +27,10 @@ export interface PersonaModelSettingsDeps {
 	owners: () => readonly PersonaModelOwner[];
 	/** Current active persona, used only to mark the first owner option. */
 	activeOwner: () => string | undefined;
-	/** Named council profiles this owner may inspect; undefined means the owner's own profile. */
+	/** Borrowed councils and optional automatic orchestration. */
 	profiles: (owner: string) => readonly PersonaModelProfile[];
 	/** Existing participant collector/resolver, including roster and auxiliary actors. */
-	participants: (owner: string, profile: string | undefined) => readonly ModelParticipant[];
+	participants: (owner: string, profile: PersonaModelProfile | undefined) => readonly ModelParticipant[];
 	/** Current saved assignment map for this owner. */
 	saved: (owner: string) => Readonly<Record<string, string>>;
 	/** Applies a key patch; null means delete that exact saved assignment. */
@@ -75,11 +76,11 @@ export async function openPersonaModelSettings(ctx: ExtensionContext, deps: Pers
 	if (!owner) return;
 
 	const profiles = deps.profiles(owner.name);
-	const profileChoices: Array<{ profile: string | undefined; option: string }> = [
+	const profileChoices: Array<{ profile: PersonaModelProfile | undefined; option: string }> = [
 		{ profile: undefined, option: `1. Current profile (${safeInline(owner.name, 48)})` },
 		...profiles.map((profile, index) => ({
-			profile: profile.name,
-			option: `${index + 2}. ${safeInline(profile.label, 70)} (${safeInline(profile.name, 48)})`,
+			profile,
+			option: `${index + 2}. ${safeInline(profile.label, 70)}` + (profile.name ? ` (${safeInline(profile.name, 48)})` : ""),
 		})),
 	];
 	const profileChoice = await select(ctx, "Council profile", profileChoices.map((entry) => entry.option));
@@ -112,7 +113,7 @@ export async function openPersonaModelSettings(ctx: ExtensionContext, deps: Pers
 		const rows = participants.map((participant, index) => participantRow(participant, saved, staged, index));
 		const otherAssignmentsOption = staleKeys.length > 0 ? `Manage other saved assignments (${staleKeys.length})…` : undefined;
 		const mainOptions = [...rows.map((row) => row.option), ...(otherAssignmentsOption ? [otherAssignmentsOption] : []), REFRESH, DONE];
-		const choice = await select(ctx, `Model settings · ${safeInline(owner.label, 48)}${profile ? ` · ${safeInline(profile, 40)}` : " · current profile"}`, mainOptions);
+		const choice = await select(ctx, `Model settings · ${safeInline(owner.label, 48)}${profile ? ` · ${safeInline(profile.name ?? profile.label, 40)}` : " · current profile"}`, mainOptions);
 		if (choice === undefined) return; // cancel discards the entire staged patch
 		if (!isCurrent()) return sessionChanged(ctx);
 		if (choice === DONE) {

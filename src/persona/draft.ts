@@ -1,13 +1,18 @@
 import { asBoolean, asStringArray, parseYamlSubset, splitFrontmatter } from "../core/frontmatter.ts";
+import { MAX_DEFECT_ROUNDS } from "../core/defects.ts";
 import { isThinkingLevel } from "../core/types.ts";
 import { parseAuxActor } from "../orchestration/params.ts";
 import { rosterSpec, type RosterMember } from "../orchestration/roster.ts";
 import { knownParams, validateRequiredParams } from "../orchestration/strategy.ts";
+import { isValidDefectRoundCount } from "../orchestration/strategies/critic-loop.ts";
+import { MIN_JUDGE_CANDIDATES } from "../orchestration/strategies/judge.ts";
+import { mapOwnership } from "../orchestration/strategies/map.ts";
 import { resolveStrategyName } from "./orchestrate.ts";
 import { expandCouncilPreset, parsePersona, resolveCouncilInvocation, type CouncilSpec } from "./persona.ts";
 
 export interface DraftCatalog {
-	personas: readonly string[];
+	/** An omitted persona/agent collision reserves its name, but has no selectable label. */
+	personas: readonly { name: string; label?: string }[];
 	agents: readonly string[];
 	teams: Readonly<Record<string, RosterMember[]>>;
 	contracts: readonly string[];
@@ -24,11 +29,12 @@ function isMap(value: unknown): value is Fields {
 	return value !== null && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype;
 }
 
-function isNameList(value: unknown): boolean {
-	const names = asStringArray(value);
-	// A bracket left by a split inline list is a literal selector, not the intended deny rule.
-	return !!names && (!Array.isArray(value) || value.every(item => typeof item === "string" && item.trim()))
-		&& names.every(name => !/[\[\]{}]/.test(name));
+function isNameList(value: unknown, nestedLists: ReadonlySet<unknown[]>): boolean {
+	// Pi preserves array-item spaces and treats brackets in names literally.
+	if (Array.isArray(value)) return !nestedLists.has(value) && value.every(item => typeof item === "string" && item && item === item.trim());
+	// An unclosed inline list or map survives the subset parser as a scalar.
+	return asStringArray(value)?.every(name => !(name.startsWith("[") && !name.endsWith("]"))
+		&& !(name.startsWith("{") && !name.endsWith("}"))) ?? false;
 }
 
 /** Preview only: report authored fields the runtime ignores and refs absent from this catalog. */
@@ -56,6 +62,9 @@ export function checkPersonaDraft(content: string, catalog: DraftCatalog): strin
 			if (roster || (strategy && strategy !== "critic-loop")) add(source, "choose a non-empty team from the catalog.");
 		} else {
 			if (team.some(member => !catalog.agents.includes(rosterSpec(member).agent))) add(source, "contains an agent not in the catalog.");
+			if (strategy === "judge" && team.length < MIN_JUDGE_CANDIDATES) {
+				add(source, `this strategy needs at least ${MIN_JUDGE_CANDIDATES} members for a result.`);
+			}
 			if (team.length < 2 && (strategy === "pair" || strategy === "debate" || strategy === "compete")) {
 				add(source, "this strategy needs at least two members.");
 			}
@@ -68,32 +77,45 @@ export function checkPersonaDraft(content: string, catalog: DraftCatalog): strin
 		// Use registry-owned keys, never authored keys, in diagnostics.
 		for (const [key, spec] of Object.entries(schema)) {
 			const path = `${field}.params.${key}`;
-			if (!Object.hasOwn(params, key)) {
-				if (spec.type === "agent" && spec.rosterIndex !== undefined && !team?.[spec.rosterIndex]
+			if (spec.type === "agent") {
+				const actor = Object.hasOwn(params, key) ? parseAuxActor(params[key], key) : undefined;
+				if (actor?.ok === false) add(path, "expected an agent name or member map.");
+				else if (actor?.ok && !catalog.agents.includes(actor.spec.agent)) add(path, "agent is not in the catalog.");
+				else if (!actor && spec.rosterIndex !== undefined && !team?.[spec.rosterIndex]
 					&& typeof spec.default === "string" && spec.default && !catalog.agents.includes(spec.default)) {
 					add(path, "default agent is not in the catalog.");
 				}
 				continue;
 			}
+			if (!Object.hasOwn(params, key)) continue;
 			const value = params[key];
-			if (spec.type === "agent") {
-				const actor = parseAuxActor(value, key);
-				if (actor?.ok === false) add(path, "expected an agent name or member map.");
-				else if (actor?.ok && !catalog.agents.includes(actor.spec.agent)) add(path, "agent is not in the catalog.");
+			if (strategy === "critic-loop" && key === "rounds" && params.defects === true && !isValidDefectRoundCount(value)) {
+				add(path, `defect review requires 1–${MAX_DEFECT_ROUNDS} integer rounds.`);
 			} else if (typeof value !== spec.type) add(path, `expected a ${spec.type} value.`);
-			else if (key === "contract" && typeof value === "string" && value.trim()) checkContract(path, value.trim());
+			else if (strategy === "map" && key === "ownership" && mapOwnership(value) !== value) {
+				add(path, "expected off, declare or enforce; other values disable ownership checks.");
+			} else if (key === "contract" && typeof value === "string" && value.trim()) checkContract(path, value.trim());
 		}
 	};
 
 	try {
 		const { frontmatter, body } = splitFrontmatter(content);
-		const fm = parseYamlSubset(frontmatter);
+		const nestedLists = new Set<unknown[]>();
+		const fm = parseYamlSubset(frontmatter, nestedLists);
 		if (!isMap(fm)) return ["frontmatter: expected a plain map."];
 		const persona = parsePersona(content, "draft");
 		if (!persona) add("name", "a non-empty name is required.");
 		else if (/[/\\:*?"<>|]|^\.{1,2}$|[. ]$/.test(persona.name) || /^(?:off|list|seed|restore|reload|models(?: .*)?)$/.test(persona.name)) {
 			add("name", "choose a filename-safe name distinct from /persona commands.");
-		} else if (catalog.personas.includes(persona.name) || catalog.agents.includes(persona.name)) add("name", "already used by a persona or agent.");
+		} else {
+			const otherLabel = (value: string) => catalog.personas.some(p => p.name !== persona.name && p.label === value);
+			if (catalog.personas.some(p => p.name === persona.name) || catalog.agents.includes(persona.name)) add("name", "already used by a persona or agent.");
+			if (otherLabel(persona.name)) add("name", "matches a loaded persona display label.");
+			if (persona.label !== persona.name) {
+				if (catalog.personas.some(p => p.name === persona.label)) add("label", "matches a different persona name.");
+				if (otherLabel(persona.label)) add("label", "matches a different persona display label.");
+			}
+		}
 		if (!body) add("body", "a supervisor prompt is required.");
 		if (fm.persona !== true) add("persona", "use the boolean true.");
 		if (Object.hasOwn(fm, "permissions")) add("permissions", "ignored; use tools or delegate.");
@@ -117,9 +139,9 @@ export function checkPersonaDraft(content: string, catalog: DraftCatalog): strin
 				knownKeys(raw, ["allow", "deny"], key);
 				if (Object.keys(raw).length === 0) add(key, "expected allow or deny.");
 				for (const rule of ["allow", "deny"]) {
-					if (Object.hasOwn(raw, rule) && !isNameList(raw[rule])) add(`${key}.${rule}`, "expected a list of names.");
+					if (Object.hasOwn(raw, rule) && !isNameList(raw[rule], nestedLists)) add(`${key}.${rule}`, "expected a flat list of names without leading or trailing spaces.");
 				}
-			} else if (!isNameList(raw)) add(key, "expected a list of names or an allow/deny map.");
+			} else if (!isNameList(raw, nestedLists)) add(key, "expected a flat list of names or an allow/deny map.");
 		}
 
 		const policy = block("delegation", fm.delegation, POLICY_KEYS);
@@ -127,7 +149,7 @@ export function checkPersonaDraft(content: string, catalog: DraftCatalog): strin
 		if (policy) {
 			for (const key of POLICY_KEYS) {
 				if (Object.hasOwn(policy, key) && (!Object.hasOwn(delegation ?? {}, key)
-					|| (key === "verificationAgents" && !isNameList(policy[key])))) add(`delegation.${key}`, "invalid policy value.");
+					|| (key === "verificationAgents" && !isNameList(policy[key], nestedLists)))) add(`delegation.${key}`, "invalid policy value.");
 			}
 			if (delegation?.outputContract) checkContract("delegation.outputContract", delegation.outputContract);
 			if (delegation?.verificationAgents?.some((agent) => !catalog.agents.includes(agent))) add("delegation.verificationAgents", "contains an agent not in the catalog.");

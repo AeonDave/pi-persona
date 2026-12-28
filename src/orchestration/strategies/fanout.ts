@@ -10,7 +10,7 @@ import type { Strategy } from "../sdk.ts";
 
 export const fanout: Strategy = {
 	name: "fanout",
-	when: "ONE question to a panel of distinct lenses/models, answers side by side, no vote (separate tasks → delegate)",
+	when: "ONE question to a panel of distinct lenses/models, answers side by side, no vote",
 	async run(input, sdk) {
 		const team = input.roster ? sdk.roster.team(input.roster) : [];
 		if (team.length === 0) throw new Error("fanout: a non-empty roster is required");

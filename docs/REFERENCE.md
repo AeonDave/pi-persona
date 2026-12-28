@@ -1057,9 +1057,15 @@ discovery directories. A successful direct `write` returns a `[pi-persona] Draft
 note on the submitted text. This is feedback after the staging write, **not** a save
 guard. The suffix does not make a file invisible inside a catalog.
 
-Checks include the supervisor marker, name conflicts, ignored fields, permission shapes,
-delegation policy and roster, strategy, preset and contract references against the loaded
-catalog. At most five issues are shown. Recheck after corrections. No path is opened by
+Checks include the supervisor marker, name and label conflicts, ignored fields, permission
+shapes, delegation policy and catalog references. A judge needs at least two candidates.
+With `defects: true`, critic-loop accepts 1–8 integer rounds. A blank critic falls back to
+the second roster member, then the default critic. For `map`, unknown `params.ownership`
+values fall back to `off`; the preview flags them. Use a flat list of selectors:
+`deny: [write, edit, bash]`, not `deny: [write, [edit, bash]]`. The latter leaves
+`edit` and `bash` available. Quote a literal name that begins with a bracket or brace.
+Names like `review[EU]` stay literal, as do the spaces in `" write "`, which does not
+deny `write`. At most five issues are shown. Recheck after corrections. No path is opened by
 the check; it neither installs nor activates anything. Edits, shell commands and nested
 tool calls do not produce this receipt. Check the actual destination, project trust,
 authorization, model and skill availability separately. Reload definitions after changing
@@ -1116,7 +1122,10 @@ profile default. Unset the variable to use that saved preference again.
 
 Selection runs on startup, native `/new`, `/resume`, and `/reload`, using the settings Pi supplied
 for that session. `/persona reload` refreshes definitions. Use F8 or `/persona <name>` to switch
-immediately. Automatic selection never writes `lastPersona`. With persistence enabled, a manual
+immediately. The command tries the exact name first, then a unique display label. A label
+cannot select a definition under a name omitted for a persona/agent collision. If more than
+one label matches, the selection stays unchanged. Use the name in parentheses in `/persona list`.
+Automatic selection never writes `lastPersona`. With persistence enabled, a manual
 switch updates the remembered name and a configured default still takes precedence at startup.
 Set `persist` to `false` in `/persona-settings` to keep manual switches session-local. The selected
 persona uses its usual tool grants and model settings.

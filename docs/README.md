@@ -28,8 +28,15 @@ installed version includes.
 - **For contributors:** begin at `ARCHITECTURE.md`, then `REFERENCE.md` for runtime surfaces and `STRATEGIES.md` for implementation details.
 - **For telemetry producers or consumers:** start with `TELEMETRY.md` and its conformance corpus.
 
+## Current benchmarks
+
+- [Professional, everyday and Dev outcomes](BENCHMARK.md): real-model comparisons
+  with 3.1.1, Pi, Oppi and a configured tool loop. Includes blind Italian review,
+  the evaluator correction and separate counts for correct files and clean completion.
+
 ## Development records (checkout only, not in the npm package)
 
+- [Quality roadmap](https://github.com/AeonDave/pi-persona/blob/main/ROADMAP.md): priorities and acceptance checks for the next cycle.
 - [Persona Evals](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md): the paired, recovery,
   project workflow and reviewer checks. [Post-release comparisons](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#post-release-comparisons)
   report quality, time and catalog cost per accepted result, including where plain Pi won. Run `npm run evals -- --workflows`
@@ -41,7 +48,7 @@ installed version includes.
   Proactive idle compaction is disabled on the current host
   ([gate and reopening checks](ARCHITECTURE.md#supervisor-continuity-and-the-idle-compaction-gate),
   [user view](EXPERIENCE.md#idle-compaction-availability)).
-- Keep methods, versions, failures, results and limits in `EVALS.md`. Selected study data
+- Keep the current campaign in `BENCHMARK.md`. Archive earlier studies, methods and limits in `EVALS.md`. Selected study data
   under `scripts/lib/` have offline accounting checks. Temporary environments and raw
   development logs are not part of the checkout or the npm package.
 
@@ -52,7 +59,7 @@ When touching this folder:
 - Keep names stable (`ARCHITECTURE.md`, `STRATEGIES.md`, `REFERENCE.md`) because many docs and comments link to them directly.
 - Prefer links to this folder over copying duplicate prose into code comments.
 - Update both this map and inbound links when adding new authoritative docs.
-- Do not add dated review files under `docs/`; put a decision and its figures in `EVALS.md` and behavior in the contract.
+- Do not add dated review files under `docs/`; keep current measurements in `BENCHMARK.md`, historical decisions in `EVALS.md` and behavior in the contract.
 - A few factual claims are machine-checked by `test/unit/docs/doc-claims.test.ts`. Know its blind
   spots before trusting it:
   - **Env names.** It collects the whole `PI_*` identifiers `src/**/*.ts` actually reads and fails

@@ -264,6 +264,11 @@ async function runVerification(
 	return { verifyResults, failures };
 }
 
+/** Unknown ownership modes fall back to off at runtime. Preview warns before installation. */
+export function mapOwnership(value: unknown) {
+	return value === "declare" || value === "enforce" ? value : "off";
+}
+
 export const map: Strategy = {
 	name: "map",
 	when: "N items found at runtime: splitter lists, worker handles each in parallel",
@@ -291,10 +296,7 @@ export const map: Strategy = {
 		const splitter = rosterSpec(splitterMember);
 		const worker = team[1] ? rosterSpec(team[1]) : splitter;
 		const peers = input.params.peers === true;
-		// Unknown values behave as "off" — lenient (I2: strategies are trusted project code), a
-		// typo in a persona's params never blocks a run, it just skips the extra observability.
-		const ownershipParam = input.params.ownership;
-		const ownership = ownershipParam === "declare" || ownershipParam === "enforce" ? ownershipParam : "off";
+		const ownership = mapOwnership(input.params.ownership);
 		const reviewer = verifierSpec(team, input.params.verify);
 		// Caps come from the children the run has LEFT. The
 		// splitter takes one before any worker runs, so the worker cap is one below that — past it a

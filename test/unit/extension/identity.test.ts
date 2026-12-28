@@ -7,6 +7,7 @@ import { initTheme, SessionManager } from "@earendil-works/pi-coding-agent";
 import type { EffectiveCapabilities } from "../../../src/core/capabilities.ts";
 import { IDENTITY_CONTEXT_CUSTOM_TYPE, IDENTITY_ENTRY_CUSTOM_TYPE } from "../../../src/core/session-identity.ts";
 import { installIdentity, type IdentityHost } from "../../../src/extension/identity.ts";
+import { registerExocomTools } from "../../../src/tools/exocom.ts";
 
 type AnyFn = (...args: any[]) => any;
 
@@ -193,6 +194,41 @@ test("agent_name is capability-gated and refuses the Exocom plane", async () => 
 	await assert.rejects(active.tool("agent_name").execute("1", { name: "Blue" }, undefined, undefined, makeContext()), /exocom_name/i);
 	assert.equal(identity.chosen, false);
 });
+
+for (const toolName of ["agent_name", "exocom_name"]) {
+	test(`${toolName} rejects names that normalize to empty without saving or changing identity`, async () => {
+		const m = makePi([toolName]);
+		const ctx = makeContext();
+		let changes = 0;
+		const identity = installIdentity(m.pi, makeHost({
+			exocomActive: () => toolName === "exocom_name",
+			onChanged: () => { changes++; },
+		}));
+		registerExocomTools(m.pi, () => ({} as never), (raw) => identity.rename(raw, ctx));
+		identity.start(ctx);
+		const execute = (name: string) => m.tool(toolName).execute("name", { name }, undefined, undefined, ctx);
+		const rejectEmpty = (name: string) => assert.rejects(() => execute(name), /empty|must contain visible characters/);
+		const provisional = identity.name;
+		if (toolName === "exocom_name") {
+			const label = m.tool(toolName).renderCall({ name: "<>" }, renderTheme).render(80).join("\n").trimEnd();
+			assert.equal(label, "exocom name (invalid)", "the call card must not imply a fallback name was chosen");
+		}
+		await rejectEmpty("<>");
+		assert.equal(identity.name, provisional);
+		assert.equal(identity.chosen, false);
+		assert.deepEqual(m.entries, []);
+		assert.equal(changes, 0);
+
+		const result = await execute("Blue Sky");
+		assert.equal(result.details.name, "Blue-Sky");
+		const saved = { customType: IDENTITY_ENTRY_CUSTOM_TYPE, data: { version: 1, sessionId: "session-a", name: "Blue-Sky" } };
+		await rejectEmpty("＜ ＞");
+		assert.equal(identity.name, "Blue-Sky");
+		assert.equal(identity.chosen, true);
+		assert.deepEqual(m.entries, [saved]);
+		assert.equal(changes, 1);
+	});
+}
 
 test("agent_name reports an unchanged name without confirming a fresh identity", async () => {
 	const m = makePi();

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync } from "node:crypto";
 
-import { EXOCOM_RELOAD_ENTRY, createReloadSnapshot, findReloadSnapshot, unconsumedReloadIds } from "../../../src/exocom/reload.ts";
+import { EXOCOM_RELOAD_ENTRY, authorizeReload, createReloadSnapshot, findReloadSnapshot, peekReloadId, takeReloadId, unconsumedReloadIds } from "../../../src/exocom/reload.ts";
 
 const publicKey = generateKeyPairSync("ed25519").publicKey.export({ format: "der", type: "spki" }).toString("base64");
 const target = `peer@${createHash("sha256").update("peer-session").digest("hex").slice(0, 24)}`;
@@ -13,6 +13,19 @@ const notice = (id: string) => ({
 	context: { msg_id: id, hops: 2, replyTarget: target, entry: { session_id: "peer-session", name: "peer", persona: "", purpose: "", color: "", model: "", pid: 1, endpoint: "endpoint", cwd: "cwd", context_pct: 0, inbox: 0, heartbeat_at: "2026-01-01T00:00:00.000Z", public_key: publicKey } },
 });
 const entry = (data: unknown) => ({ type: "custom", customType: EXOCOM_RELOAD_ENTRY, data });
+
+test("observing a reload authorization does not spend it or expose it to another manager", () => {
+	const owner = {};
+	const other = {};
+	authorizeReload(owner, "handoff");
+	assert.equal(peekReloadId(other), undefined);
+	assert.equal(takeReloadId(other), undefined);
+	assert.equal(peekReloadId(owner), "handoff");
+	assert.equal(peekReloadId(owner), "handoff");
+	assert.equal(takeReloadId(owner), "handoff");
+	assert.equal(peekReloadId(owner), undefined);
+	assert.equal(takeReloadId(owner), undefined);
+});
 
 test("reload snapshot keeps FIFO text and receipt identity, and consumes once across branches", () => {
 	const snapshot = createReloadSnapshot("snapshot-1", "session-1", "scope-1", "agent-dir", 1000, [notice("1"), notice("2")]);

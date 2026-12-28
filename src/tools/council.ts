@@ -10,6 +10,7 @@ import { formatCouncilResult, humanizeAggregateResult } from "../orchestration/r
 import type { FailureKind } from "../orchestration/types.ts";
 import type { AgentResult } from "../orchestration/types.ts";
 import { resolveCouncilInvocation } from "../persona/persona.ts";
+import { collectModelParticipants } from "../persona/model-participants.ts";
 import type { OrchestrationGrammar, Persona } from "../persona/persona.ts";
 import type { PersonaController } from "../persona/controller.ts";
 import { Text } from "@earendil-works/pi-tui";
@@ -30,6 +31,7 @@ export interface CouncilToolDeps {
 	controller: PersonaController;
 	personas: Persona[];
 	hasTargets(): boolean;
+	councilRoster(): { agents: ReadonlySet<string>; teams: Record<string, string[]> };
 	launchSnapshot(ctx: ExtensionContext, orch: OrchestrationGrammar): OrchestrationLaunchSnapshot;
 	runStrategyVisible(
 		ctx: ExtensionContext,
@@ -61,6 +63,17 @@ function councilCallParts(args: { strategy?: string; roster?: string; persona?: 
 	return { strategy, roster };
 }
 
+// Discovery only. A selectable specialist is not proof that the implicit panel
+// (including its auxiliary actors) is available. Never pick a replacement panel.
+function hasDefaultPanel(d: CouncilToolDeps, roster: ReturnType<CouncilToolDeps["councilRoster"]>): boolean {
+	const resolved = resolveCouncilInvocation(d.personas, d.controller.activePersona, {});
+	if (!resolved.ok) return false;
+	const { strategy, params, members, roster: name } = resolved.value;
+	if (!knownParams(strategy) || validateRequiredParams(strategy, params)) return false;
+	const panel = members ?? roster.teams[name];
+	return !!panel?.length && collectModelParticipants({ strategy, params, members: panel }).every(p => roster.agents.has(p.agent));
+}
+
 export function registerCouncilTool(pi: ExtensionAPI, d: CouncilToolDeps): void {
 	// ── council tool (deliberate → vote → ruling; the executor then applies it) ───
 	const CouncilParams = Type.Object({
@@ -88,20 +101,29 @@ export function registerCouncilTool(pi: ExtensionAPI, d: CouncilToolDeps): void 
 			}),
 		),
 	});
+	// Keep the method catalog registry-driven in both loadouts. Only compare
+	// routes when Pi actually offers both tools.
+	const describe = (delegate: boolean, defaults: boolean, teams?: Record<string, string[]>) => [
+		"Coordinate specialists; results include votes and dissent where applicable.",
+		"Use the method the user asks for, even on a small task.",
+		delegate && "`delegate` tasks[] takes known items; `map` discovers them first.",
+		"Evaluate the ruling; act only as authorized by the user. Reconvene for new decisions. Interactive background: id now, ONE follow-up with the ruling.",
+		"End turn, never poll; headless sessions return the ruling inline.",
+		defaults ? "`question` alone runs the active persona's council." : "Specify an eligible roster or members; the default panel is unavailable.",
+		"Strategies (`*` = required):",
+	].filter(Boolean).join(" ") + "\n" + strategyCatalog(teams);
 	pi.registerTool({
 		name: "council",
 		label: "Council",
-		prepareLoadout: () => d.hasTargets() ? undefined : { hiddenDeclarations: ["council"] },
-		// The method catalog is generated from the strategy registry (`when`/`roster`/`required`), never hand-written.
-		description: `${[
-			"Coordinate specialists; results include votes and dissent where applicable.",
-			"Use the method the user asks for, even on a small task.",
-			"`delegate` tasks[] takes known items; `map` discovers them first.",
-			"Evaluate the ruling; act only as authorized by the user. Reconvene for new decisions. Interactive background: id now, ONE follow-up with the ruling.",
-			"End turn, never poll; headless sessions return the ruling inline.",
-			"`question` alone runs the active persona's council. Strategies (`*` = required):",
-		].join(" ")}
-${strategyCatalog()}`,
+		description: describe(true, true),
+		prepareLoadout: ({ callable }) => {
+			if (!d.hasTargets()) return { hiddenDeclarations: ["council"] };
+			const delegate = callable.some(tool => tool.name === "delegate");
+			const roster = d.councilRoster();
+			const defaults = hasDefaultPanel(d, roster);
+			if (delegate && defaults) return undefined;
+			return { descriptions: { council: describe(delegate, defaults, roster.teams) } };
+		},
 		parameters: CouncilParams,
 		async execute(id, params, signal, _onUpdate, ctx) {
 			d.lastCtx = ctx;

@@ -62,7 +62,7 @@ const ExocomNameParams = Type.Object({
 	name: Type.String({
 		minLength: 1,
 		maxLength: 96,
-		description: `${inventedExocomNameHint()} Keep it to ${MAX_IDENTITY_NAME_CHARS} characters; longer legacy inputs are accepted for compatibility and clipped by the shared identity validator. Whitespace-only names are rejected.`,
+		description: `${inventedExocomNameHint()} Keep it to ${MAX_IDENTITY_NAME_CHARS} characters; longer legacy inputs are accepted for compatibility and clipped by the shared identity validator. Names that normalize to empty are rejected.`,
 	}),
 });
 
@@ -508,14 +508,15 @@ export function registerExocomTools(
 		async execute(_toolCallId, params: Static<typeof ExocomNameParams>) {
 			const plane = getPlane();
 			if (!plane || !onRename) throw new Error("exocom is not active for this persona");
-			if (!params.name.trim()) throw new Error("exocom_name: name must contain visible characters");
+			// Check for surviving text before display normalization can substitute "peer".
+			if (!normalizeMetadataText(params.name, 1)) throw new Error("exocom_name: name must contain visible characters");
 			const applied = normalizePeerName(onRename(normalizePeerName(params.name)));
 			return { content: [{ type: "text", text: `exocom: you are now "${applied}"` }], details: { name: applied } };
 		},
 		renderCall(args, theme, context) {
 			const pending = renderPendingCall("exocom name", theme, context);
 			if (pending) return pending;
-			return new Text(`${theme.fg("toolTitle", theme.bold("exocom name "))}${theme.fg("accent", normalizeMetadataText(args.name, 96, "peer"))}`, 0, 0);
+			return new Text(`${theme.fg("toolTitle", theme.bold("exocom name "))}${theme.fg("accent", normalizeMetadataText(args.name, 96, "(invalid)"))}`, 0, 0);
 		},
 		renderResult(result, { expanded }, theme, context) {
 			const details = result.details as unknown as { name?: string } | undefined;

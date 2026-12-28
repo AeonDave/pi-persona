@@ -45,7 +45,7 @@ export function buildSupervisorPrompt(source: SupervisorPromptSource, ctx: Exten
 			// Only the interactive terminal draws; elsewhere the blocks would be noise.
 			persona_visuals: ctx.mode === "tui" ? VIZ_GUIDE : undefined,
 			persona_clock: anchor,
-			...(source.toolAllowed("delegate") ? source.delegationSections(ctx) : {}),
+			...source.delegationSections(ctx),
 			...exocomSections(source, ctx),
 		},
 	};

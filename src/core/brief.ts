@@ -56,6 +56,8 @@ export interface BriefInput {
 	agents: BriefAgent[];
 	/** Team name → member agent names (inline specialisations flattened to their agent). */
 	teams: Record<string, string[]>;
+	/** A council-only loadout needs the roster, not direct worker call instructions. */
+	delegate?: boolean;
 	/** The persona can call `council` (default true): false omits the problem-class line. */
 	council?: boolean;
 	/** The persona can call `flow` (default true): false omits the clause that says when one earns its place. */
@@ -185,6 +187,7 @@ export function buildDelegationBrief(input: BriefInput): string | undefined {
 			`Teams (rosters for council/strategies): ${teamNames.map((t) => `${t}[${memberSummary(input.teams[t] ?? [])}]`).join(" · ")}`,
 		);
 	}
+	if (input.delegate === false) return lines.join("\n");
 	lines.push("Pi already renders tool calls. Do not narrate commands or stream a worklog; report decisions, blockers and synthesis." +
 		(input.background ? " If only background work remains, end your turn without an interim summary." : ""));
 	// Problem class -> method: one standing line; the council tool's description carries the per-strategy detail.

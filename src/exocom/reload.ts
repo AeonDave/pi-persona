@@ -20,6 +20,11 @@ export function authorizeReload(manager: object, snapshotId: string): void {
 	reloadOwners.set(manager, snapshotId);
 }
 
+/** Inspect a pending authorization without spending it on an unsuccessful start. */
+export function peekReloadId(manager: object): string | undefined {
+	return reloadOwners.get(manager);
+}
+
 export function takeReloadId(manager: object): string | undefined {
 	const id = reloadOwners.get(manager);
 	reloadOwners.delete(manager);

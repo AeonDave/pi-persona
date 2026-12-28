@@ -52,14 +52,16 @@ export function knownParams(name: string): Record<string, StrategyParam> | undef
 /** One line per strategy for the council tool's description, generated from the registry:
  *  `- name(params, required*) — when; roster: positions; default team X.` Guidance on which method fits a
  *  problem class lives with the method, so it cannot drift from what the code does. */
-export function strategyCatalog(): string {
+export function strategyCatalog(eligibleTeams?: Readonly<Record<string, readonly string[]>>): string {
 	return strategyNames()
 		.map((name) => {
 			const s = BUILTINS[name] as Strategy;
 			const keys = Object.keys(s.params ?? {}).map((k) => (s.required?.includes(k) ? `${k}*` : k));
 			const head = `- ${name}${keys.length > 0 ? `(${keys.join(", ")})` : ""}`;
 			// `magi` is the fallback every call already gets, so only a different default team is worth a mention.
-			const team = s.team && s.team !== "magi" ? `; default team ${s.team}` : "";
+			const team = !s.team || s.team === "magi" ? ""
+				: eligibleTeams && !Object.hasOwn(eligibleTeams, s.team) ? "; default team unavailable"
+				: `; default team ${s.team}`;
 			return `${head}${s.when ? ` — ${s.when}` : ""}${s.roster ? `; roster: ${s.roster}` : ""}${team}.`;
 		})
 		.join("\n");

@@ -1,7 +1,7 @@
 /**
  * exocom peer-to-peer plane — binds this instance's own socket/pipe, serves inbound frames
  * (message/bye), sends point-to-point with large-message artifact spill (R3) and a
- * single reconnect on a peer-restarting error (R4), and cleans up on stop.
+ * single reconnect on a peer-restarting error (R4, except replies), and cleans up on stop.
  *
  * Reuses the broker's length-prefixed framing (`bus/broker/framing.ts`).
  */
@@ -378,6 +378,10 @@ function dedupeDisplayNames(peers: RegistryEntry[]): DisplayPeer[] {
 
 const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+export function createExocomSigningKeys() {
+	return generateKeyPairSync("ed25519");
+}
+
 export class ExocomPlane {
 	private readonly deps: ExocomPlaneDeps;
 	private readonly netImpl: typeof import("node:net");
@@ -403,12 +407,11 @@ export class ExocomPlane {
 	private readonly sentTo = new Map<string, number>();
 	private readonly receivedFrom = new Map<string, number>();
 
-	constructor(deps: ExocomPlaneDeps) {
+	constructor(deps: ExocomPlaneDeps, pair = createExocomSigningKeys()) {
 		this.deps = deps;
 		this.netImpl = deps.net ?? nodeNet;
 		this.now = deps.now ?? Date.now;
 		this.ackTimeoutMs = deps.ackTimeoutMs ?? EXOCOM.ACK_TIMEOUT_MS;
-		const pair = generateKeyPairSync("ed25519");
 		this.privateKey = pair.privateKey;
 		this.publicKey = pair.publicKey.export({ type: "spki", format: "der" }).toString("base64");
 	}
@@ -1023,6 +1026,12 @@ export class ExocomPlane {
 			throw new Error(`exocom: reply target "${target}" does not match the authenticated sender for "${inReplyTo}"`);
 		}
 		const qualified = this.qualifiedPeer(target, inReplyTo);
+		// A pruned slot is not evidence of a change. A replacement under the
+		// same session ID is: don't send the old reply to the new activation.
+		if (cachedReply && qualified.some(peer => peer.session_id === cachedReply.session_id &&
+			(peer.endpoint !== cachedReply.endpoint || peer.public_key !== cachedReply.public_key))) {
+			throw new Error("exocom: reply not sent: the original sender's route changed. Check exocom_list before starting a new conversation.");
+		}
 		if (qualified.length > 1 && !cachedReply) {
 			throw new Error(`exocom: ambiguous qualified target "${target}"`);
 		}
@@ -1059,15 +1068,18 @@ export class ExocomPlane {
 		return { msg_id, displayName };
 	}
 
-	/** One signed frame to one peer, retried once after RECONNECT_DELAY_MS when the endpoint looks
-	 *  mid-restart. A failed attempt proves only that THIS attempt failed, so the caller sees the
-	 *  failure and a live owner keeps its registry entry; see {@link evictIfDead}. `cleanup` runs on every failure path. */
+	/** One signed frame to one peer. A connect failure can be retried once after RECONNECT_DELAY_MS
+	 *  except for replies: a restarted endpoint may no longer be the pinned sender.
+	 *  A failed attempt does not evict a live owner; see {@link evictIfDead}.
+	 *  `cleanup` runs on every failure path. */
 	private async deliver(target: string, entry: RegistryEntry, frame: ExocomFrame & { msg_id: string }, cleanup: () => void = () => {}): Promise<void> {
 		try {
 			await sendFrame(this.netImpl, entry.endpoint, frame, this.ackTimeoutMs, entry);
 			return;
 		} catch (err) {
-			if (!isRestartingError(err)) throw this.sendFailure(target, entry, err, cleanup);
+			if (!isRestartingError(err) || (frame.kind === "message" && frame.in_reply_to !== undefined)) {
+				throw this.sendFailure(target, entry, err, cleanup);
+			}
 		}
 		await delay(RECONNECT_DELAY_MS);
 		try {
@@ -1107,10 +1119,12 @@ export class ExocomPlane {
 		return { msg_id: frame.msg_id };
 	}
 
-	async stop(): Promise<void> {
+	async stop(mode: "leave" | "pause" = "leave"): Promise<void> {
 		const { agentDir, hash, identity } = this.deps;
 		const ownership = this.registeredOwnership;
-		if (ownership) {
+		// With a resumable signing identity, a delayed bye would authenticate against the
+		// resumed lease. A pause withdraws its own slot below without sending a terminal bye.
+		if (ownership && mode === "leave") {
 			const bye: ExocomBye = this.signFrame({ kind: "bye", from_session: identity.session_id, from_endpoint: identity.endpoint });
 			try {
 				await Promise.all(this.listPeers().map((p) => sendNoReply(this.netImpl, p.endpoint, bye)));

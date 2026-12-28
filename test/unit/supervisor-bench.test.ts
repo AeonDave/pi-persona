@@ -37,6 +37,16 @@ test("pairs all five profiles and five fixtures once, reversing arm order on alt
 	assert.equal(new Set(pairs.map(p => `${p.profile}/${p.fixture.id}`)).size, 25);
 	assert.deepEqual([...new Set(pairs.map(p => p.profile))].sort(), ["audit", "data", "dev", "off", "researcher"]);
 	for (const [i, pair] of pairs.entries()) assert.deepEqual(pair.arms, i % 2 ? ["candidate", "baseline"] : ["baseline", "candidate"]);
+	// Global alternation alone can put a particular task first in the
+	// same arm five times. Each profile and fixture must see both orders.
+	for (const axis of [(p: typeof pairs[number]) => p.profile, (p: typeof pairs[number]) => p.fixture.id]) {
+		for (const key of new Set(pairs.map(axis))) {
+			const group = pairs.filter(pair => axis(pair) === key);
+			const first = group.filter(pair => pair.arms[0] === "baseline").length;
+			assert.equal(group.length, 5);
+			assert.ok(first === 2 || first === 3, `${key}: baseline first ${first}/5 times`);
+		}
+	}
 	const fixtures = new Map(pairs.map(p => [p.fixture.id, p.fixture.prompt]));
 	assert.ok(fixtures.get("explicit")?.startsWith(fixtures.get("divisible")!));
 	assert.notEqual(fixtures.get("explicit"), fixtures.get("divisible"));

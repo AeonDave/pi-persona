@@ -1527,11 +1527,21 @@ on reload, retain only the one-use reload authorization until readmission. Expir
 restoration and orderly shutdown report non-delivery without quoting peer content.
 Pending ledger notifications and waits are not replayed; warn about interruptions instead.
 
+A persona change pauses the transport, not the native session. Withdraw the registry entry
+and stop the listener without announcing a terminal departure. Keep the receipt signer,
+sender budget and duplicate filter in memory for that manager, session ID, physical profile
+directory and scope only. A peer can then authenticate a reply receipt against the original
+inbound context even when both participants paused. Never substitute a newly discovered
+namesake or treat a failed receipt as success. Ending the activation discards the signer;
+it is not part of the reload snapshot.
+
 On Pi reload shutdown, `src/exocom/reload.ts` bounds a snapshot of accepted, undelivered postcards
 and replies in a native session entry, including their fenced text and authenticated reply context.
 Only the Pi instance that saved the snapshot can restore it. On reload its session manager must
 present the snapshot ID within five minutes, for the same session, branch, scope and agent directory.
-Reply routing and hop context survive the handoff. Process exit ends the handoff.
+Spend the one-use ID only after transport, tool and ledger admission. A failed bind
+leaves it pending at the original deadline. A rejected snapshot is terminal, even if part
+of its FIFO was valid. Reply routing and hop context survive the handoff. Process exit ends it.
 Ledger-backed asks, answers and offers retain their own lifecycle.
 `exocom_ask` resolves its target through the live registry to a raw session id, never a display name.
 Attribution is resolved by `from_session`, never the envelope's self-reported `from_name`.
@@ -1613,7 +1623,10 @@ another same-user process, and not a delegate/council or task/run replacement.
   sends and inbound reply hints use `name@<96-bit session hash>`, so a retained qualified target
   stays valid after a rename. Ambiguous suffix matches fail closed rather than guess. The
   authenticated registry entry (endpoint + signing key) is cached with the bounded inbound context,
-  so a stale/pruned sender can't be retargeted to a same-name twin. The reply hint is CONDITIONAL —
+  so a stale/pruned sender can't be retargeted to a same-name twin. A new endpoint or key
+  for that same session invalidates a pinned reply before dispatch. A missing row does not
+  prove replacement. This preflight cannot exclude a change after lookup; receipt validation
+  is still mandatory. A threaded reply never reconnects automatically. The reply hint is CONDITIONAL —
   reply only if it changes what someone does — so a settled point can keep running on agreement and
   thanks instead of a bare `Reply:` making answering the default.
 - **Identity is session-stable, persona is presence metadata.** `extension/identity.ts` owns one

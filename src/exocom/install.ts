@@ -37,7 +37,7 @@ import {
 import { SeenMessages, SenderBudget } from "./guards.ts";
 import { EXOCOM } from "./limits.ts";
 import { endpoint as exocomEndpointFor, ledgerPath } from "./paths.ts";
-import { ExocomPlane, type DisplayPeer } from "./plane.ts";
+import { createExocomSigningKeys, ExocomPlane, type DisplayPeer } from "./plane.ts";
 import type { ExocomArgSelection } from "./activation.ts";
 import { formatExocomStartupError, isExocomEndpointBusy } from "./availability.ts";
 import { selectExocomScope, type ExocomScope } from "./scope.ts";
@@ -68,7 +68,7 @@ import { collaborationOfferStatus } from "./collaboration.ts";
 import type { SessionIdentity } from "../extension/identity.ts";
 import { WriteWarnings } from "./write-guard.ts";
 import { ExocomPeerPresenceStore, projectExocomPeerPresence, type ExocomPeerPresence } from "./presence.ts";
-import { authorizeReload, createReloadSnapshot, EXOCOM_RELOAD_ENTRY, findReloadSnapshot, takeReloadId, unconsumedReloadIds, type ReloadSnapshot } from "./reload.ts";
+import { authorizeReload, createReloadSnapshot, EXOCOM_RELOAD_ENTRY, findReloadSnapshot, peekReloadId, takeReloadId, unconsumedReloadIds, type ReloadSnapshot } from "./reload.ts";
 
 interface ExocomNotice extends PresentedNotice {
 	receipt?: { sender: string; id: string };
@@ -156,8 +156,13 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 	const exocomWaiters: ExocomWaiter[] = [];
 	let exocomWaitSeq = 0;
 	let exocomWaitNotifier: IdleCoalescingNotifier<PresentedNotice> | undefined;
-	let exocomBudget: SenderBudget | undefined;
-	let exocomSeen: SeenMessages | undefined;
+	// A persona pause replaces the transport, not its owner. Keep its signer in memory so
+	// peers' pinned reply routes can still authenticate receipts. Keep the receive guards
+	// with it so re-admitting the same owner does not reopen a dedup or rate window.
+	let transportOwner: {
+		manager: ExtensionContext["sessionManager"]; sessionId: string; agentDir: string; hash: string;
+		keys: ReturnType<typeof createExocomSigningKeys>; budget: SenderBudget; seen: SeenMessages;
+	} | undefined;
 	let exocomNotifier: IdleCoalescingNotifier<ExocomNotice> | undefined;
 	let startupError: string | undefined;
 	let endpointBusy = false;
@@ -528,27 +533,33 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 	// so identity + the canUseBus gate reflect the persona actually active. Never throws: a
 	// bind/registry failure degrades to "exocom inactive", it must never block a normal session
 	// from starting (mirrors the broker host's own fire-and-forget-on-failure discipline).
-	async function startExocom(ctx: ExtensionContext, restoreId?: string): Promise<void> {
+	async function startExocom(ctx: ExtensionContext): Promise<void> {
 		if (!exocomRequested()) return;
 		if (!canParticipateInExocom(host.controller.capabilities)) return;
 		startupError = undefined;
 		endpointBusy = false;
-		let restoringInbox = restoreId !== undefined;
+		let restoringInbox = false;
 		try {
 			if (host.exocomArgs.error) throw new Error(host.exocomArgs.error);
 			const sessionId = ctx.sessionManager.getSessionId();
 			const requestedDir = host.userAgentDir();
 			const scope = exocomScope ?? selectExocomScope(requestedDir, ctx.cwd, host.exocomArgs.joinCode);
 			const agentDir = realpathSync.native(requestedDir);
-			exocomScope = scope;
 			const hash = scope.scopeWorkspaceId;
 			// Identity belongs to the session, including when Exocom is disabled or restarted.
 			// Until a name is chosen, the unique provisional label stays distinct from its persona.
 			const ep = exocomEndpointFor(agentDir, hash, sessionId, process.platform);
 			const persona = sanitizePeerField(host.controller.activePersona?.name ?? "", 48);
 			const model = sanitizePeerField(ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "", 96);
-			exocomBudget = new SenderBudget({ windowMs: EXOCOM.SENDER_WINDOW_MS, maxMsgs: EXOCOM.SENDER_MAX_MSGS, maxBytes: EXOCOM.SENDER_MAX_BYTES });
-			exocomSeen = new SeenMessages({ ttlMs: EXOCOM.SEEN_TTL_MS });
+			const manager = ctx.sessionManager;
+			const owner = transportOwner?.manager === manager && transportOwner.sessionId === sessionId &&
+				transportOwner.agentDir === agentDir && transportOwner.hash === hash ? transportOwner : {
+					manager, sessionId, agentDir, hash,
+					keys: createExocomSigningKeys(),
+					budget: new SenderBudget({ windowMs: EXOCOM.SENDER_WINDOW_MS, maxMsgs: EXOCOM.SENDER_MAX_MSGS, maxBytes: EXOCOM.SENDER_MAX_BYTES }),
+					seen: new SeenMessages({ ttlMs: EXOCOM.SEEN_TTL_MS }),
+				};
+			const { budget, seen } = owner;
 			exocomWaitNotifier = new IdleCoalescingNotifier<PresentedNotice>({
 				isIdle: () => exocomAcceptsDelivery() && host.canDeliverNotifications(),
 				deliver: (message, items) => deliverNotice(message, items, "pi-persona"),
@@ -617,7 +628,7 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 				// The receipt can be read before the signed frame arrives. Collecting it also
 				// consumes that wake and every timeout still armed for the answered question.
 				clearAnsweredWaiters(answer);
-				exocomSeen?.seenBefore(answer.from_session, answer.msg_id);
+				seen.seenBefore(answer.from_session, answer.msg_id);
 				exocomWaitNotifier?.discard((item) => waitNoticeMatchesAskId(item.text, answer.ask_id));
 				exocomNotifier?.discard((item) => waitNoticeMatchesAskId(item.text, answer.ask_id));
 				return { status: "answered" as const, answer };
@@ -729,7 +740,6 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 			};
 
 			const plane = new ExocomPlane({
-
 				agentDir,
 				hash,
 				identity: {
@@ -760,14 +770,14 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 					const pending = exocomNotifier?.peekPending() ?? [];
 					const queued = pending.length;
 					if (pending.some((item) => item.receipt?.sender === msg.from_session && item.receipt.id === msg.msg_id)) {
-						exocomSeen?.seenBefore(msg.from_session, msg.msg_id);
+						seen.seenBefore(msg.from_session, msg.msg_id);
 						return { accepted: true, duplicate: true };
 					}
 					if (queued >= EXOCOM_INBOX_MAX) {
 						// An accepted id stays accepted even when a later arrival filled the queue.
 						// A genuinely new id must remain retryable after the queue drains.
-						if (exocomSeen?.seenBefore(msg.from_session, msg.msg_id)) return { accepted: true, duplicate: true };
-						exocomSeen?.forget(msg.from_session, msg.msg_id);
+						if (seen.seenBefore(msg.from_session, msg.msg_id)) return { accepted: true, duplicate: true };
+						seen.forget(msg.from_session, msg.msg_id);
 						if (!exocomInboxFull) {
 							exocomInboxFull = true;
 							try {
@@ -797,8 +807,7 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 					// the separate sanitized human label above.
 					const replyTarget = fromEntry ? exocomPlane?.replyTargetFor(fromEntry) : undefined;
 					const decision = buildInboundDelivery(msg, label, {
-						budget: exocomBudget!,
-						seen: exocomSeen!,
+						budget, seen,
 						injectMaxBytes: EXOCOM.INJECT_MAX_BYTES,
 						...(replyTarget ? { replyTarget } : {}),
 					});
@@ -837,35 +846,35 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 				onSemantic: (frame, fromEntry) => {
 					if (!exocomAcceptsDelivery()) return { accepted: false, reason: "receiver starting or stopping" };
 					if (!exocomLedgerFile) return { accepted: false, reason: "ledger unavailable" };
-					if (exocomSeen?.seenBefore(frame.from_session, frame.msg_id)) return { accepted: true, duplicate: true };
+					if (seen.seenBefore(frame.from_session, frame.msg_id)) return { accepted: true, duplicate: true };
 					const bytes = Buffer.byteLength(JSON.stringify(frame), "utf8");
-					if (!exocomBudget?.allow(frame.from_session, bytes)) {
-						exocomSeen?.forget(frame.from_session, frame.msg_id);
+					if (!budget.allow(frame.from_session, bytes)) {
+						seen.forget(frame.from_session, frame.msg_id);
 						return { accepted: false, reason: "semantic rate budget" };
 					}
 					let state: LedgerState;
 					try {
 						state = currentLedgerState();
 					} catch (error) {
-						exocomSeen?.forget(frame.from_session, frame.msg_id);
+						seen.forget(frame.from_session, frame.msg_id);
 						return { accepted: false, reason: error instanceof Error ? error.message : "ledger unavailable" };
 					}
 					const label = exocomPlane?.humanDisplayLabelFor(fromEntry) ?? fromEntry.session_id;
 					if (frame.kind === "offer") {
 						const delivery = deliverCollaborationOffer(frame, state, sessionId, label, Date.now());
-						if (!delivery.accepted) { exocomSeen?.forget(frame.from_session, frame.msg_id); return delivery; }
+						if (!delivery.accepted) { seen.forget(frame.from_session, frame.msg_id); return delivery; }
 						if (delivery.notice) exocomNotifier?.notify({
 							text: delivery.notice.text, openEventId: frame.msg_id,
 							message: { from: label, text: delivery.notice.preview, id: frame.offer_id, kind: "offer" },
 						});
 					} else if (frame.kind === "ask") {
 						if (frame.to_session !== sessionId) {
-							exocomSeen?.forget(frame.from_session, frame.msg_id);
+							seen.forget(frame.from_session, frame.msg_id);
 							return { accepted: false, reason: "ask addressed to another session" };
 						}
 						const stored = state.asks.find((ask) => ask.msg_id === frame.msg_id && ask.ask_id === frame.ask_id && ask.to_session === sessionId);
 						if (!stored) {
-							exocomSeen?.forget(frame.from_session, frame.msg_id);
+							seen.forget(frame.from_session, frame.msg_id);
 							return { accepted: false, reason: "ask is not durable in the shared ledger" };
 						}
 						const block = pendingAskBlock([stored], () => label);
@@ -877,7 +886,7 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 					} else {
 						const stored = answerFor(state, frame.ask_id, sessionId);
 						if (!stored || stored.msg_id !== frame.msg_id || stored.work_key !== frame.work_key) {
-							exocomSeen?.forget(frame.from_session, frame.msg_id);
+							seen.forget(frame.from_session, frame.msg_id);
 							return { accepted: false, reason: "answer is not durable for this requester" };
 						}
 						const notifier = clearAnsweredWaiters(stored) ? exocomWaitNotifier : exocomNotifier;
@@ -887,7 +896,7 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 				},
 				onPoolChange: () => renderExocomWidget(),
 				onSent: () => renderExocomWidget(),
-			});
+			}, owner.keys);
 			const ledgerFile = ledgerPath(agentDir, hash);
 			await plane.start((publish) => {
 				// All tool accessors stay closed until both registration and ledger admission succeed.
@@ -930,6 +939,8 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 				}
 				admitLedgerSession(ledgerFile, sessionId, Date.now(), EXOCOM.LEDGER_RESULT_TTL_MS, publish);
 			});
+			transportOwner = owner;
+			exocomScope = scope;
 			exocomPlane = plane;
 			exocomSessionId = sessionId;
 			exocomLedgerFile = ledgerFile;
@@ -967,12 +978,15 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 			// Makes maxDeliveries a per-MINUTE ceiling (R6) instead of a one-shot lifetime cap.
 			exocomResetTimer = setInterval(() => exocomNotifier?.resetDeliveries(), 60_000);
 			exocomResetTimer.unref?.();
+			// Bind, tool selection and ledger admission all succeeded. Only now spend the
+			// original authorization and validate the snapshot against the current branch and scope.
+			const restoreId = takeReloadId(manager);
 			const snapshot = restoreId ? consumeReload(ctx, restoreId, scope) : takeHeld(ctx, agentDir);
 			if (snapshot) {
 				restoringInbox = true;
 				for (const item of snapshot.items) {
 					if (!plane.restoreInboundContext(item.context)) throw new Error("invalid restored peer reply context");
-					exocomSeen.seenBefore(item.receipt.sender, item.receipt.id);
+					seen.seenBefore(item.receipt.sender, item.receipt.id);
 					exocomNotifier.notify({ text: item.text, ...(item.message ? { message: item.message } : {}), receipt: item.receipt });
 				}
 			}
@@ -982,7 +996,12 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 		} catch (err) {
 			startupError = formatExocomStartupError(err);
 			if (restoringInbox) reloadWarning(ctx);
-			await stopExocom();
+			else if (peekReloadId(ctx.sessionManager)) {
+				inboxNotice(ctx, "pending peer messages could not be restored on this attempt; the original handoff remains pending with its expiry unchanged.");
+			}
+			// A refused bind never replaced the paused transport. Leave its
+			// checkpoint intact for a retry; startExocom rechecks the owner.
+			await stopExocom(undefined, !exocomPlane && transportOwner !== undefined);
 			const busy = isExocomEndpointBusy(err);
 			endpointBusy = busy;
 			let surfacedInUi = false;
@@ -1052,15 +1071,16 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 	// consumer (engine/adapter.ts, engine/inproc.ts, the buildEngine call sites) reads
 	// `host.controller.capabilities` FRESH at bind time — this does the same for exocom. Already
 	// running and still gated on ⇒ a no-op (the heartbeat already relabels under the new persona).
-	async function applyExocomGate(ctx: ExtensionContext, restoreId?: string): Promise<void> {
+	async function applyExocomGate(ctx: ExtensionContext): Promise<void> {
 		const requested = exocomRequested();
 		if (requested && canParticipateInExocom(host.controller.capabilities)) {
-			if (!exocomPlane) await startExocom(ctx, restoreId ?? takeReloadId(ctx.sessionManager));
+			if (!exocomPlane) await startExocom(ctx);
 		} else {
-			// A reload while muted must not consume the one-use receipt. The original
-			// branch, owner, scope and expiry are checked only after readmission.
-			if (restoreId && requested) authorizeReload(ctx.sessionManager, restoreId);
-			else if (restoreId) consumeReload(ctx, restoreId);
+			// Muting keeps the one-use receipt pending. Explicitly disabling Exocom discards it.
+			if (!requested) {
+				const id = takeReloadId(ctx.sessionManager);
+				if (id) consumeReload(ctx, id);
+			}
 			if (exocomPlane) await stopExocom(ctx, true);
 		}
 		syncExocomActiveTools();
@@ -1076,10 +1096,8 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 	}
 	function reconcileExocom(ctx: ExtensionContext, reload?: boolean): Promise<void> {
 		return queueExocom(() => {
-			if (reload === undefined) return applyExocomGate(ctx);
-			const id = takeReloadId(ctx.sessionManager);
-			if (id && !reload) reloadWarning(ctx);
-			return applyExocomGate(ctx, reload ? id : undefined);
+			if (reload === false && takeReloadId(ctx.sessionManager)) reloadWarning(ctx);
+			return applyExocomGate(ctx);
 		});
 	}
 
@@ -1100,6 +1118,7 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 	async function stopExocom(handoff?: ExtensionContext, pause = false): Promise<void> {
 		const wasActive = exocomStarted;
 		exocomStarted = false;
+		if (!pause) transportOwner = undefined;
 		if (exocomHeartbeat) {
 			clearInterval(exocomHeartbeat);
 			exocomHeartbeat = undefined;
@@ -1158,9 +1177,10 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 			}
 			let stopped = false;
 			try {
-				await plane.stop();
+				await plane.stop(pause ? "pause" : "leave");
 				stopped = true;
 			} catch {
+				transportOwner = undefined;
 				/* never block shutdown on a teardown error */
 			}
 			if (handoff) {
@@ -1190,8 +1210,6 @@ export function installExocom(pi: ExtensionAPI, host: ExocomHost): ExocomInstall
 		exocomInboxFull = false;
 		exocomToastNotifier?.cancel();
 		exocomToastNotifier = undefined;
-		exocomBudget = undefined;
-		exocomSeen = undefined;
 		try {
 			host.lastCtx?.ui.setWidget("persona-exocom", undefined, { placement: "aboveEditor" });
 		} catch {

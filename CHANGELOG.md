@@ -6,6 +6,28 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+## [3.2.0](https://github.com/AeonDave/pi-persona/releases/tag/v3.2.0) - 2026-12-28
+
+- Include the [current benchmarks](docs/BENCHMARK.md) with the package. Separate correct artifacts, verified completion and the cost of failed attempts.
+
+- `/persona` now prefers an exact name to a display label. An ambiguous label leaves the
+  current selection unchanged. Draft checks flag conflicting labels, invalid panel sizes,
+  defect-review bounds, missing fallback workers, invalid map ownership modes and stray
+  spaces in permission lists. A council named `@orchestration` no longer opens the
+  automatic strategy's model settings.
+- Keep eligible agents and complete teams visible when Pi deselects `delegate` but
+  `council` can still use them.
+- Fix a false reply failure when both Exocom peers temporarily lose bus access on a
+  persona switch. The original receipt checks still apply; no message is resent.
+- A failed rejoin after reload keeps queued messages until the original deadline.
+  If a sender reloads and its registered route changes, reject an old reply before sending.
+  Exocom no longer accepts a name that becomes empty after normalization.
+- Warn about nested selector lists without rejecting quoted names. Suggest an explicit
+  council roster when the default panel is unavailable.
+- Fix checkout benchmarks to recognize complete paged reads, count native read failures
+  separately from proposal refusals, time evidence only on admitted requests and
+  balance trial order within each scenario.
+
 - Omit worker-launch declarations when a persona has no eligible worker. Restore them
   on the next eligible request, without changing permissions or saved runs.
 - Hold accepted Exocom postcards briefly when a persona switch disconnects the peer bus.

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +11,7 @@ import { rpcUI } from "../setup/target-rpc-ui.ts";
 import { loadLedger } from "../../src/exocom/ledger.ts";
 import { ledgerPath, workspaceHash } from "../../src/exocom/paths.ts";
 import { readAll } from "../../src/exocom/registry.ts";
+import { ExocomPlane } from "../../src/exocom/plane.ts";
 
 // Two real SDK supervisors, offline faux models, the real local bus. Every wait is on a session event.
 
@@ -226,7 +228,7 @@ test("two SDK supervisors keep identities, routes and pending work across first 
 	});
 });
 
-test("an accepted message queued for a supervisor survives a switch to a persona without the bus", { timeout: 60_000 }, async () => {
+for (const mode of ["receiver only", "both peers", "failed rejoin", "sender reload"] as const) test(`a queued message keeps its original reply identity (${mode})`, { timeout: 60_000 }, async (t) => {
 	await workspace(async ({ agentDir, cwd, open }) => {
 		const [a, b] = await Promise.all([open("a"), open("b")]);
 		const bGate = gate();
@@ -242,10 +244,40 @@ test("an accepted message queued for a supervisor survives a switch to a persona
 			);
 			await a.session.prompt("send it");
 			assert.equal(a.tool("exocom_send").isError, false, "the sender holds a successful receipt");
+			const originalId = a.tool("exocom_send").details.msg_id;
+			assert.equal(typeof originalId, "string");
+			const sender = registered(agentDir, cwd, a.session);
+			const receiver = registered(agentDir, cwd, b.session);
+			assert.ok(sender?.public_key && receiver?.public_key && sender.public_key !== receiver.public_key);
 			await bounded(b.session.prompt("/persona mute"), "persona switch");
 			assert.equal(registered(agentDir, cwd, b.session), undefined, "B left Exocom");
 			assert.equal(b.received.length, 0, "a revoked persona cannot receive queued text");
 			assert.ok(!b.session.getActiveToolNames().some(name => name.startsWith("exocom_")));
+			if (mode === "sender reload") {
+				await a.session.reload();
+				const reloaded = registered(agentDir, cwd, a.session);
+				assert.ok(reloaded && reloaded.session_id === sender.session_id && reloaded.public_key !== sender.public_key);
+			} else if (mode !== "receiver only") {
+				await a.session.prompt("/persona mute");
+				assert.equal(registered(agentDir, cwd, a.session), undefined);
+				if (mode === "failed rejoin") {
+					const attempt = t.mock.method(ExocomPlane.prototype, "start", async () => {
+						throw new Error("temporary fixture admission failure");
+					}, { times: 1 });
+					await a.session.prompt("/persona maker");
+					assert.equal(attempt.mock.callCount(), 1);
+					assert.equal(registered(agentDir, cwd, a.session), undefined);
+					assert.ok(!a.session.getActiveToolNames().some(name => name.startsWith("exocom_")));
+				}
+				await a.session.prompt("/persona maker");
+				assert.equal(registered(agentDir, cwd, a.session)?.name, "Amber-Lathe");
+			}
+			b.steps.push(context => {
+				const hint = replyHint(context, "ACCEPTED_BEFORE_SWITCH");
+				assert.equal(hint.target, "Amber-Lathe@" + createHash("sha256").update(a.id).digest("hex").slice(0, 24));
+				assert.equal(hint.in_reply_to, originalId);
+				return call("exocom_send", { ...hint, message: "POST_SWITCH_REPLY" });
+			}, say("replied"));
 			await bounded(b.session.prompt("/persona maker"), "persona switch back");
 			assert.equal(registered(agentDir, cwd, b.session)?.name, "Cobalt-Finch", "the name is stable across leaving and rejoining");
 			bGate.open();
@@ -253,6 +285,40 @@ test("an accepted message queued for a supervisor survives a switch to a persona
 			await b.until("the accepted message", () => count(b.received, "ACCEPTED_BEFORE_SWITCH") === 1);
 			await b.session.waitForIdle();
 			assert.equal(count(b.received, "ACCEPTED_BEFORE_SWITCH"), 1);
+			assert.deepEqual([...a.failures, ...b.failures], []);
+			if (mode === "sender reload") {
+				const rejected = b.tool("exocom_send");
+				assert.equal(rejected.isError, true);
+				assert.match(rejected.text, /reply not sent.*route.*changed/i);
+				assert.doesNotMatch(rejected.text, /POST_SWITCH_REPLY|unauthenticated ack/);
+				assert.equal(b.tools.filter(tool => tool.name === "exocom_send").length, 1);
+				// A new, explicitly addressed message provides a delivery barrier:
+				// the stale reply must not precede it in the receiver's FIFO.
+				b.steps.push(() => call("exocom_list", {}),
+					() => call("exocom_send", { target: b.tool("exocom_list").details.peers[0].target, message: "FRESH_CONTACT" }),
+					say("sent"));
+				await b.session.prompt("Start a separate conversation with the current peer.");
+				assert.equal(b.tool("exocom_send").isError, false);
+				await a.until("fresh postcard", () => count(a.received, "FRESH_CONTACT") === 1);
+				await a.session.waitForIdle();
+				assert.equal(count(a.received, "POST_SWITCH_REPLY"), 0);
+				assert.deepEqual([...a.failures, ...b.failures], []);
+				return;
+			}
+			await a.until("threaded reply", () => count(a.received, "POST_SWITCH_REPLY") === 1);
+			await a.session.waitForIdle();
+			assert.equal(count(a.received, "POST_SWITCH_REPLY"), 1);
+			assert.match(a.received[0]!, /— reply ·/);
+			for (const peer of [a, b]) assert.equal(peer.tools.filter(tool => tool.name === "exocom_send").length, 1, "no retry");
+			const receipt = b.tool("exocom_send");
+			assert.equal(receipt.isError, false, receipt.text);
+			assert.equal(typeof receipt.details.msg_id, "string");
+			assert.notEqual(receipt.details.msg_id, originalId);
+			assert.ok(a.received[0]!.includes(`in_reply_to:"${receipt.details.msg_id}"`));
+			for (const [peer, original] of [[a, sender], [b, receiver]] as const) {
+				const current = registered(agentDir, cwd, peer.session);
+				assert.ok(current?.endpoint === original.endpoint && current.public_key === original.public_key);
+			}
 			assert.deepEqual([...a.failures, ...b.failures], []);
 		} finally { bGate.open(); }
 	});

@@ -113,21 +113,30 @@ test("the packaged authoring skill is listed by metadata only and its loaded exa
 
 		const catalog = join(agentDir, "persona", "agents");
 		await mkdir(catalog, { recursive: true });
+		// An existing display label is not the new supervisor's canonical name.
+		await writeFile(join(catalog, "a-earlier.md"), `---\nname: a-earlier\nlabel: ${parsed.name}\npersona: true\n---\nEARLIER SUPERVISOR\n`);
+		await session.prompt("/persona reload");
+		const shadow = await stage("shadow.persona.md", example);
+
 		await writeFile(join(catalog, `${parsed.name}.md`), example);
 		const loaded = loadDefinitions([{ path: catalog, scope: "user" }]);
 		assert.deepEqual(loaded.warnings, []);
-		assert.deepEqual(loaded.personas.map((persona) => persona.name), [parsed.name]);
+		assert.deepEqual(loaded.personas.map((persona) => persona.name), ["a-earlier", parsed.name]);
 		assert.deepEqual(loaded.agents, []);
 
 		await session.prompt("/persona reload");
 		const collision = await stage("existing.persona.md", example);
 		assert.match(collision, /Draft check:/);
 		assert.doesNotMatch(collision, /no issues found/);
+		assert.match(collision, /name: already used/);
+		assert.doesNotMatch(collision, /label: matches a different persona display label/, "a repeated name does not make its own label ambiguous");
 		assert.equal(await readFile(join(catalog, `${parsed.name}.md`), "utf8"), example);
 		await session.prompt(`/persona ${parsed.name}`);
 		faux.setResponses([done]);
 		await session.prompt("Reconcile these synthetic orders.");
-		assert.ok(requests.at(-1)!.system.includes(parsed.body.trim()), "the example is the active supervisor");
+		assert.ok(requests.at(-1)!.system.includes(parsed.body.trim()), "the exact name selects the example, not the earlier label");
+		assert.ok(!requests.at(-1)!.system.includes("EARLIER SUPERVISOR"));
+		assert.match(shadow, /Draft check:.*label/i, "warn before installing a name that will take precedence over a label");
 
 		await session.reload();
 		assert.equal(packaged().length, 1, "the skill survives a resource reload");

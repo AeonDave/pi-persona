@@ -898,6 +898,41 @@ test("a suspended model refresh cannot invalidate a newer cache through live con
 	}
 });
 
+test("a named @orchestration council cannot open the automatic roster in model settings", async () => {
+	const cwd = tempDir("pi-persona-profile-key-");
+	const dir = path.join(cwd, ".pi", "agents");
+	fs.mkdirSync(dir, { recursive: true });
+	fs.writeFileSync(path.join(dir, "host.md"), "---\nname: host\npersona: true\norchestration: { mode: strategy, strategy: fanout, roster: design }\n---\nOwner.\n");
+	fs.writeFileSync(path.join(dir, "@orchestration.md"), '---\nname: "@orchestration"\nlabel: Borrowed\npersona: true\ncouncil: { strategy: fanout, members: [scout] }\n---\nOther.\n');
+	const m = makeMockPi();
+	piPersona(m.pi);
+	const { ctx: base } = makeCtx(cwd, { hasUI: true });
+	let profile = "", opened = false;
+	const panels: string[] = [];
+	const ctx = { ...base, mode: "rpc", ui: { ...base.ui, select: async (title: string, options: string[]) => {
+		if (title === "Persona settings") {
+			if (opened) return "Close";
+			opened = true;
+			return "Models";
+		}
+		if (title === "Persona model owner") return options.find(item => item.includes("(host)"));
+		if (title === "Council profile") return options.find(item => item.includes(profile));
+		if (title.startsWith("Model settings")) panels.push(options.join("\n"));
+		return undefined;
+	} } };
+	await m.fire("session_start", undefined, ctx);
+	try {
+		for (profile of ["Automatic orchestration", "Council: Borrowed"]) {
+			opened = false;
+			await m.cmd("persona-settings", "", ctx);
+		}
+		assert.equal(panels.length, 2);
+		assert.match(panels[0]!, /architect/);
+		assert.match(panels[1]!, /scout/);
+		assert.doesNotMatch(panels[1]!, /architect/);
+	} finally { await m.fire("session_shutdown", undefined, ctx); }
+});
+
 test("manual model refresh invalidates cached candidates even after a partial provider refresh", async () => {
 	for (const { command, partial } of ["persona", "persona-settings"].flatMap((command) => [false, true].map((partial) => ({ command, partial })))) {
 		const m = makeMockPi();
@@ -2888,6 +2923,7 @@ test("/doctor exposes custom persona-agent name collisions and neither definitio
 	fs.mkdirSync(path.dirname(userPersona), { recursive: true });
 	fs.mkdirSync(path.dirname(projectAgent), { recursive: true });
 	fs.writeFileSync(userPersona, "---\nname: quartz\nlabel: Quartz\npersona: true\n---\nSupervisor\n");
+	fs.writeFileSync(path.join(path.dirname(userPersona), "other.md"), "---\nname: other\nlabel: quartz\npersona: true\n---\nDifferent supervisor\n");
 	fs.writeFileSync(projectAgent, "---\nname: quartz\ntools: [read]\n---\nWorker\n");
 	try {
 		const m = makeMockPi();
@@ -3023,6 +3059,46 @@ test("/persona activates a persona and before_agent_start injects its prompt", a
 	assert.match(injected.prompt, /You are Dev\./);
 	// An active persona upgrades the soft discovery brief to the STANDING hand-off default.
 	assert.match(injected.prompt, /You are the supervisor: you own the objective/, "active persona ⇒ standing mandate");
+});
+
+test("/persona accepts a unique label but an ambiguous label changes neither owner nor remembered choice", async (t) => {
+	const agentDir = tempDir("pi-persona-label-");
+	const previous = { PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR, PI_PERSONA_PERSIST: process.env.PI_PERSONA_PERSIST };
+	t.after(() => {
+		for (const [key, value] of Object.entries(previous)) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	});
+	process.env.PI_CODING_AGENT_DIR = agentDir;
+	process.env.PI_PERSONA_PERSIST = "on";
+	const catalog = path.join(agentDir, "persona", "agents");
+	fs.mkdirSync(catalog, { recursive: true });
+	for (const [name, label] of [["first", "Same desk"], ["second", "Same desk"], ["current", "Only desk"]]) {
+		fs.writeFileSync(path.join(catalog, `${name}.md`), `---\nname: ${name}\nlabel: ${label}\npersona: true\n---\n${name} owns this turn.\n`);
+	}
+	const m = makeMockPi();
+	piPersona(m.pi);
+	const { ctx, notes } = makeCtx(tempDir("pi-persona-label-cwd-"));
+	const selected = () => {
+		let owner: CompanionMemoryOwner | undefined;
+		m.pi.events.emit(MEMORY_OWNER_EVENT, { version: 1, sessionId: ctx.sessionManager.getSessionId(), respond: (value: CompanionMemoryOwner) => { owner = value; } });
+		return owner?.persona;
+	};
+	await m.fire("session_start", undefined, ctx);
+	try {
+		await m.cmd("persona", "Only desk", ctx);
+		assert.equal(selected(), "current");
+		const file = path.join(agentDir, "persona", "settings.json");
+		const saved = fs.readFileSync(file, "utf8");
+		assert.equal(JSON.parse(saved).lastPersona, "current");
+		await m.cmd("persona", "Same desk", ctx);
+		assert.equal(selected(), "current");
+		assert.match(notes.at(-1) ?? "", /ambiguous.*\/persona list/i);
+		assert.equal(fs.readFileSync(file, "utf8"), saved);
+		await m.cmd("persona", "second", ctx);
+		assert.equal(selected(), "second", "the failed gesture does not wedge selection");
+	} finally { await m.fire("session_shutdown", undefined, ctx); }
 });
 
 test("/persona none is not an off alias; /persona off remains the explicit deactivation command", async () => {

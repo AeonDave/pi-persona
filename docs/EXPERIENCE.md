@@ -20,6 +20,13 @@ the work. You can inspect or redirect individual workers without managing every 
 | Compare complete proposals | `judge` | An impartial verdict on an anonymous ballot, with the deciding criterion and the trade-off |
 | Run a live attack, a CTF round or an incident | `elite` | Hacker shorthand, one loop per phase that loads the right skills, researches the target online and matches each claim to its proof |
 
+For a short request, try the simplest method that meets your checks. For example,
+ask for the arrival times **and** the transfer margin, not just a recommendation.
+For a repair, ask which check failed before the change, what passed on the final
+files and what could not run. A correct file and a completed verification are
+different outcomes. If a check was refused, inspect the change before repeating
+it. [See the measured examples](BENCHMARK.md).
+
 For a decision, Dev recommends an option, explains the trade-off and says what would change
 that advice. If a premise is wrong, expect evidence, the consequence and a better path. A
 preference is your call. For a change, Dev considers callers, tests and affected documentation

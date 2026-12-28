@@ -130,16 +130,26 @@ stored evidence or the text supplied to the model.
 
 Switching to a persona without the peer bus disconnects it immediately. If a peer already
 received a queued receipt, pending postcards and replies are held in memory for up to five
-minutes. Switch back to an eligible persona on the same branch to receive them. A receipt
-confirms acceptance into a queue, not that the model read it. Closing Pi or a crash can
+minutes. Switch back to an eligible persona on the same branch to receive them. Both peers
+can leave and rejoin this way without losing the ability to confirm a reply to a queued
+message. A receipt confirms acceptance into a queue, not that the model read it. Conversely,
+a missing receipt does not prove non-delivery. Check before resending. Closing Pi or a crash can
 lose undelivered messages. A warning about interrupted questions, offers or waits means
 you should check shared work after reconnecting; those notifications are not replayed.
 
 During `/reload`, Pi saves the text of accepted postcards and replies still waiting for delivery
 in a bounded snapshot in the native session file. The window that saved the messages can restore
 them once, within five minutes, on the same session, branch, Exocom scope and agent directory.
-Replies keep their original routing and hop count. Closing Pi ends this handoff. Asks, answers
-and offers continue to use the shared ledger.
+A failed attempt to rejoin leaves the handoff pending, without restarting its five-minute
+clock. Once admitted, the receiver checks the original branch, scope and expiry before
+delivering the queue. Closing Pi ends this handoff. Asks, answers and offers continue to use
+the shared ledger.
+
+A reply stays bound to the sender that initiated the conversation. A native `/reload` of
+that sender creates a new connection identity, even with the same name and session ID.
+If the registry shows the change, **the old reply is not sent**. Check `exocom_list` and
+decide whether to start a new conversation. A missing receipt after dispatch has a different
+meaning: delivery is uncertain. Do not send a duplicate on that basis alone.
 
 Loss of a task owner's registry lease or explicit release marks unfinished work **stale**. It never
 silently reopens the task. Inspect the work and create a newly scoped task if reassignment is needed.

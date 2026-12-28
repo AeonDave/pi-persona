@@ -23,6 +23,8 @@ pi install npm:@aeondave/pi-persona
 ```
 
 Start Pi in your project. With no persona selected, the model chooses its own approach.
+In 3.2, standalone naming is optional. When upgrading, keep your installed persona
+files: the former Minimal template is no longer bundled, but your copy is not deleted.
 For a coding supervisor and a ready-made team, install the bundled definitions and select Dev:
 
 ```text
@@ -64,8 +66,8 @@ the TUI names them once at startup. [Native tools and permissions](docs/REFERENC
 | Option | Command |
 |---|---|
 | Install for this project | `pi install -l npm:@aeondave/pi-persona` |
-| Pin an npm release | `pi install npm:@aeondave/pi-persona@3.1.1` |
-| Pin the Git tag | `pi install git:github.com/AeonDave/pi-persona@v3.1.1` |
+| Pin an npm release | `pi install npm:@aeondave/pi-persona@3.2.0` |
+| Pin the Git tag | `pi install git:github.com/AeonDave/pi-persona@v3.2.0` |
 | Update an unpinned npm install | `pi update npm:@aeondave/pi-persona` |
 
 Restart Pi after updating. Run `/persona seed` to add new personas and workers while keeping
@@ -127,52 +129,16 @@ choice. [What gets transferred](docs/REFERENCE.md#handoff-to-a-fresh-session)
 
 ## Quality and benchmarks
 
-A persona changes the method and can apply explicit policies. It does not guarantee
-a better answer. In [matched checks](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#supervisor-outcome-review--2026-12-28),
-both plain Pi and the plugin made arithmetic errors on one model. Ask for a
-reproducible calculation before relying on consequential numbers. When no worker
-can run, Persona omits the worker-launch declarations; otherwise it keeps authorized
-tools discoverable rather than guessing which ones a short request needs.
+[Current benchmarks](docs/BENCHMARK.md) · [Quality roadmap](https://github.com/AeonDave/pi-persona/blob/main/ROADMAP.md)
 
-In a [17-tool OpenAI comparison](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#tool-declarations-and-log-previews),
-shorter declarations freed 739 input tokens. Tool selection held steady (not a test of
-permission or successful execution), but the older
-declarations had more cache hits and cost less in those runs. On 12 deliberately noisy
-log previews, Terra found the requested diagnostic in 5 → 12 cases and Luna in 4 → 11.
-A [second comparison](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#merge-checks-diagnostics-and-reassessment)
-tests competing errors in one log. Use [full retained logs](docs/MONITORS.md#session-owned-logs-and-results)
-when a preview isn't enough.
+The 3.2 development build matched 3.1.1 on six Italian chat requests (four
+accepted each) with half the model calls. On Terra, all five tested configurations
+passed four new Dev tasks. The candidate missed a minimum transfer time on an
+everyday task that the other four got right.
 
-In a [follow-up with repeated prompts](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#follow-up-cache-and-tool-recovery),
-the compact catalog cost less on repeated requests, but not consistently across the whole run.
-Intercom now explains how to recover from a misplaced worker task or a wrong paging field
-without starting work or marking a report as read.
-
-When a native codemode script finishes but an `edit` or `write` fails, the model now sees
-which mutation to check without receiving discarded file contents. Repeated delegation
-checkpoints keep the trigger and next action without reprinting unchanged rosters and models.
-
-In [four paired file repairs per model](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#tool-feedback-recovering-a-partial-edit),
-both versions finished every repair. On OpenAI Terra, reads fell from 16 to 8 and model
-requests from 24 to 16. Luna made one fewer read and cost 1.6% more at catalog prices.
-These are synthetic partial edits, not a general speed or cost forecast.
-
-**Start with the simplest approach that passes the checks.** On four small project tasks with
-two variants each, a snapshot taken before 3.0.0 passed two more cases than 2.0.0.
-The table charges failed attempts to the results that passed.
-
-| Matched project tasks · Terra low | Accepted | Seconds / accepted | Catalog USD / accepted |
-|---|---:|---:|---:|
-| Plain Pi | 7/8 | 12.02 | $0.002717 |
-| Persona 2.0.0 | 6/8 | 13.12 | $0.003159 |
-| Snapshot before 3.0.0 | 8/8 | 10.77 | $0.002393 |
-
-Compared with 2.0.0, that is **17.9% less time and 24.2% lower cost per accepted result**.
-Total time and estimated spend actually rose (78.72 → 86.14 s; $0.01896 → $0.01915).
-All misses came from one fee calculation. In a separate test of reopened sessions, all three
-methods passed 3/3 and plain Pi was fastest and cheapest on average.
-
-These are small, synthetic live-model studies, not a forecast or a bill. [Methods, evidence and limits](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#post-release-comparisons) · [When a worker cost more](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#engineering-comparison-direct-work-or-a-separate-reader)
+These are restricted trials, not a general quality win. Check the final files
+and the actual verification result separately: a valid change can survive a
+refused check. The report includes interruptions and the evaluator correction.
 
 ## See it work
 
@@ -306,7 +272,7 @@ profile that doesn't already load Persona. After editing the extension, use `/re
 
 Run `npm run evals -- --workflows` for project pairs or `npm run evals -- --challenges`
 for linked changes and conflicting evidence. Scripted replies test the harness, not model
-quality. [Tool feedback benchmarks](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#tool-feedback-recovering-a-partial-edit)
+quality. [Earlier tool feedback studies](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#tool-feedback-recovering-a-partial-edit)
 include a local aggregate census, `--feedback` for receipts and `--feedback-recovery` for
 native edits. Adding `--model <provider/id>` makes billable requests.
 
