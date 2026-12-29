@@ -1057,8 +1057,10 @@ discovery directories. A successful direct `write` returns a `[pi-persona] Draft
 note on the submitted text. This is feedback after the staging write, **not** a save
 guard. The suffix does not make a file invisible inside a catalog.
 
-Checks include the supervisor marker, name and label conflicts, ignored fields, permission
-shapes, delegation policy and catalog references. A judge needs at least two candidates.
+Checks include the supervisor marker, name and label conflicts (including command words),
+ignored fields, permission shapes, workers excluded by the draft's `delegate` rules
+or the active delegation default,
+a council or mandatory run with delegation explicitly disabled, and catalog references. A judge needs at least two candidates.
 With `defects: true`, critic-loop accepts 1–8 integer rounds. A blank critic falls back to
 the second roster member, then the default critic. For `map`, unknown `params.ownership`
 values fall back to `off`; the preview flags them. Use a flat list of selectors:
@@ -1493,6 +1495,18 @@ Convene the council before sign-off, then apply its merged findings yourself.
 // one-off: run this decision as a debate over the same roster — no file edit
 council({ question: "cache this or recompute?", strategy: "debate", roster: "review", params: { bestOf: 2 } })
 ```
+
+The tool advertises a question-only call only when the default group and settings pass
+its discovery checks. If the panel is unavailable or too small, supply a permitted roster
+or members. Only the seats used by that method must be eligible for the default;
+for example, explicit generator and critic settings replace those roster positions.
+The team list still shows complete teams only. Method-specific team hints describe
+a switch; repeating the profile's method keeps its panel. For example, switching
+from `critic-loop` to `debate` selects `magi`, while switching to `fanout` keeps the
+panel unless you name a replacement. A bad strategy or parameter can be overridden
+on the call. When both settings and panel need attention, the hint names
+both. A malformed `members:` block is rejected before overrides: correct the definition or borrow another
+configured council. These hints do not authorize a launch or guarantee a result.
 
 A one-off group can be composed without editing a team file. The external arbiter is also an
 agent specification, independent of the panel:

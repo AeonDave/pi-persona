@@ -68,12 +68,15 @@ test("persona defaults resolve exactly as declared when the call names no strate
 });
 
 test("the catalog tells the model which team each method defaults to, from the same field the resolver reads", () => {
+	assert.match(strategyCatalog({}), /^- debate.*default team unavailable/m);
+	assert.match(strategyCatalog({ magi: ["a", "b"] }), /^- debate.*default team magi/m);
+	assert.doesNotMatch(strategyCatalog({ magi: ["a", "b"] }), /^- fanout.*default team/m);
 	const catalog = strategyCatalog();
 	for (const name of strategyNames()) {
 		const team = getStrategy(name)?.team;
 		const line = catalog.split("\n").find((l) => l.startsWith(`- ${name}`)) ?? "";
-		// `magi` is the fallback every call already gets: only a different default team is worth the tokens
-		if (team && team !== "magi") assert.match(line, new RegExp(`default team ${team}[.;]`), `${name} advertises its team`);
+		// Switching to a MAGI method replaces even an inline panel; a teamless method inherits it.
+		if (team) assert.match(line, new RegExp(`default team ${team}[.;]`), `${name} advertises its team`);
 		else assert.doesNotMatch(line, /default team/);
 	}
 });

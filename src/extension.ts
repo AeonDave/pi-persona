@@ -2073,7 +2073,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			const names = members.map(member => rosterSpec(member).agent);
 			if (names.length && names.every(agent => available.has(agent))) result[name] = names;
 		}
-		return { agents: available, teams: result };
+		return { agents: available, teams: result, definitions: teams, contracts: installedContractNames(contractDefs) };
 	}
 
 	function delegationSections(ctx: ExtensionContext, active: readonly string[]): DelegationPromptSections {
@@ -2307,6 +2307,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		toolAllowed,
 		delegationSections,
 		checkDraft: content => checkPersonaDraft(content, {
+			delegateDefaultAllow: config.delegateDefaultAllow,
 			personas: [...personas, ...definitionCollisions],
 			agents: agents.map(a => a.name),
 			teams, contracts: installedContractNames(contractDefs), presets,

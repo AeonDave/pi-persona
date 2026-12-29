@@ -5,13 +5,14 @@
  */
 
 import { parseAuxActor } from "./params.ts";
+import type { RosterMember } from "./roster.ts";
 import type { Strategy, StrategyParam } from "./sdk.ts";
 import { compete } from "./strategies/compete.ts";
 import { councilRounds } from "./strategies/council-rounds.ts";
 import { criticLoop } from "./strategies/critic-loop.ts";
 import { debate } from "./strategies/debate.ts";
 import { fanout } from "./strategies/fanout.ts";
-import { judge } from "./strategies/judge.ts";
+import { judge, MIN_JUDGE_CANDIDATES } from "./strategies/judge.ts";
 import { magi } from "./strategies/magi.ts";
 import { map } from "./strategies/map.ts";
 import { pair } from "./strategies/pair.ts";
@@ -36,6 +37,24 @@ export function getStrategy(name: string): Strategy | undefined {
 	return Object.hasOwn(BUILTINS, name) ? BUILTINS[name] : undefined;
 }
 
+/** A nonempty panel can still be too small to produce a ruling. Discovery and
+ * draft feedback only; a running strategy still accounts for every attempted leg. */
+export function minimumPanelSize(name: string): number {
+	if (name === "judge") return MIN_JUDGE_CANDIDATES;
+	return name === "pair" || name === "debate" || name === "compete" ? 2 : 1;
+}
+
+/** Only these seats actually run. An explicit critic-loop actor replaces its
+ * seat, unlike a judge or synthesizer which participates alongside a panel. */
+export function usedSeats(name: string, team: RosterMember[], params: Record<string, unknown>): RosterMember[] {
+	if (name === "pair" || name === "map") return team.slice(0, 2);
+	if (name !== "critic-loop") return team;
+	return team.slice(0, 2).filter((_, index) => {
+		const key = index ? "critic" : "generator";
+		return !parseAuxActor(params[key], key)?.ok;
+	});
+}
+
 /** The registered built-in strategy names, sorted — for error messages and discovery. */
 export function strategyNames(): string[] {
 	return Object.keys(BUILTINS).sort();
@@ -58,8 +77,8 @@ export function strategyCatalog(eligibleTeams?: Readonly<Record<string, readonly
 			const s = BUILTINS[name] as Strategy;
 			const keys = Object.keys(s.params ?? {}).map((k) => (s.required?.includes(k) ? `${k}*` : k));
 			const head = `- ${name}${keys.length > 0 ? `(${keys.join(", ")})` : ""}`;
-			// `magi` is the fallback every call already gets, so only a different default team is worth a mention.
-			const team = !s.team || s.team === "magi" ? ""
+			// Only a strategy switch selects its team. Restating the active method keeps the profile panel.
+			const team = !s.team ? ""
 				: eligibleTeams && !Object.hasOwn(eligibleTeams, s.team) ? "; default team unavailable"
 				: `; default team ${s.team}`;
 			return `${head}${s.when ? ` — ${s.when}` : ""}${s.roster ? `; roster: ${s.roster}` : ""}${team}.`;

@@ -6,6 +6,17 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+## [3.2.1](https://github.com/AeonDave/pi-persona/releases/tag/v3.2.1) - 2026-12-29
+
+- Council distinguishes an unavailable panel, invalid settings and a malformed profile.
+  It shows when to supply a roster, override parameters or repair the definition.
+  Team hints reflect permissions and apply to method switches, not to restating the
+  active method. Worker permissions and launch behavior are unchanged.
+- Draft checks flag display labels that conflict with commands and workers excluded
+  by effective delegation rules. Explicit critic-loop actors replace their roster seats.
+- Updated the [benchmark report](docs/BENCHMARK.md) with the causes of incomplete
+  file tasks, delegation costs, reference specificity and the limits of the comparisons.
+
 ## [3.2.0](https://github.com/AeonDave/pi-persona/releases/tag/v3.2.0) - 2026-12-28
 
 - Include the [current benchmarks](docs/BENCHMARK.md) with the package. Separate correct artifacts, verified completion and the cost of failed attempts.

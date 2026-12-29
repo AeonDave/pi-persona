@@ -43,6 +43,17 @@ orchestration: { mode: parallel, roster: panel }
 `), []);
 });
 
+test("a blocked delegate tool disables a council or required run, not a solo profile", () => {
+	const closed = { ...catalog, delegateDefaultAllow: false };
+	reports(checkPersonaDraft(draft("council: { strategy: magi }"), closed), "council.roster");
+	assert.deepEqual(checkPersonaDraft(draft("delegate: [reader]\ncouncil: { strategy: magi }"), closed), []);
+	const blocked = "tools: { deny: [deleg*] }\n";
+	reports(check(blocked + "council: { strategy: magi }"), "council");
+	reports(check(blocked + "orchestration: { mode: parallel, roster: panel }"), "orchestration");
+	assert.deepEqual(check(blocked + "orchestration: { mode: solo }"), []);
+	assert.deepEqual(check("tools: { allow: [council] }\ncouncil: { strategy: magi }"), []);
+});
+
 test("uses native council fallback and inline roster precedence", () => {
 	assert.deepEqual(check("council: { strategy: magi }"), []);
 	assert.deepEqual(check("council: { strategy: fanout }\norchestration: { mode: solo, roster: panel }"), []);
@@ -70,6 +81,10 @@ test("previews catch unusable command names and silently discarded settings", ()
 	for (const name of ["off", "reload", "models", "../other", "two/parts", "order:desk"]) {
 		reports(checkPersonaDraft(draft("", name), catalog), "name");
 	}
+	for (const label of ["off", "list", "seed", "models dev", "reload", "restore"]) {
+		reports(check(`label: "${label}"`), "label");
+	}
+	assert.deepEqual(check("label: Office"), []);
 	for (const [extra, field] of [
 		["systemPromptMode: override", "systemPromptMode"], ["thinking: huge", "thinking"],
 		["preferredTools: [read, not valid]", "preferredTools"], ["coaching: sometimes", "coaching"],
@@ -134,6 +149,17 @@ test("draft warnings account for native permissions, minimum roster and default 
 	reports(check("council: { strategy: critic-loop, members: [reader] }"), "council.params.critic");
 	assert.deepEqual(check("council: { strategy: critic-loop, members: [reader], params: { critic: writer } }"), []);
 	assert.deepEqual(check("orchestration: { strategy: critic-loop, roster: panel }"), []);
+});
+
+test("preview distinguishes catalog membership from a draft's own worker permissions", () => {
+	const policy = "delegate: { allow: [reader] }\n";
+	reports(check(policy + "council: { strategy: fanout, members: [writer] }"), "council.members");
+	reports(check(policy + "council: { strategy: judge, members: [reader, reader], params: { judge: writer } }"), "council.params.judge");
+	assert.deepEqual(check(policy + "council: { strategy: fanout, members: [reader] }"), []);
+	assert.deepEqual(check(policy + "council: { strategy: critic-loop, roster: panel, params: { generator: reader } }"), [],
+		"an override replaces the excluded roster member");
+	reports(checkPersonaDraft(draft(policy + "council: { strategy: critic-loop, members: [reader] }"),
+		{ ...catalog, agents: [...catalog.agents, "verifier"] }), "council.params.critic");
 });
 
 test("map ownership typos cannot silently preview as enforced checks", () => {

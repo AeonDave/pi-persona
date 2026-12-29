@@ -4,34 +4,25 @@
 
 The [current benchmarks](docs/BENCHMARK.md) do not establish superiority. The [trial record](scripts/lib/field-study.json) covers the reviewed pre-release patch, not a published tarball. On the eight new tasks per model the candidate left 29 correct artifacts in 32 attempts, but only 23 closed without an error or refusal. The release had 27 and 24 respectively. These totals locate a gap, not its cause. Mind was not in those trials.
 
-## 1. Separate harness errors from product errors — first
+## 1. Separate harness errors from product errors
 
-**Owner:** evaluation. Start with the [existing accounting checks](test/unit/field-study.test.ts) and [protocol](docs/EVALS.md#outcome-evaluation-protocol). Keep the original results immutable.
+**Owner:** evaluation. The [closure audit](docs/EVALS.md#field-closure-audit) reconciles all 538 attempts without changing the historical record. The [offline fixtures](test/integration/field-closure.test.ts) distinguish failed, stale and current checks. All five correct but unclosed candidate files on new tasks had numeric timeout refusals. The values were not logged. That establishes the stopping point, not what the host would have done.
 
-- [ ] Reconcile every non-clean case by arm: identified task error, unverified artifact, host validation, evaluator refusal, transport failure or exhausted budget. Record unknowns rather than guessing missing arguments.
-- [ ] Replay omitted, null, valid and disallowed timeouts and early checks with missing files through the actual SDK. Verify both the tool result and the next provider-visible context. Never send local paths or loosen the command allowlist.
-- [ ] Publish a small, offline reproducible fixture set before commissioning new inference. Preserve the same outcome, permissions, environment and limits across arms; disclose any unavailable capability.
-
-**Exit:** each attempt has one terminal disposition, with artifact correctness, evidence, recovery and spend recorded separately. No false acceptance of a failed or stale check; no penalty for a host-valid omission. If the discrepancy belongs only to the evaluator, fix the evaluator and stop there.
+**Completed for this discrepancy.** In [140 synthetic proposals](docs/BENCHMARK.md#timeout-proposals), disclosing the evaluator's limit or allowing omission eliminated Luna's observed refusals. The [checkout adapter](scripts/lib/field-check.ts) discloses the limit without changing authorization and separates proposals, execution, delivery and final bytes. Use the [offline checks](docs/BENCHMARK.md#check-the-numbers) before any new funded comparison. End-to-end closure improvement remains unmeasured. No historical rescoring, native Bash change or general Persona instruction.
 
 ## 2. Make consequential mistakes reproducible
 
-**Owner:** Persona supervision and Dev verification. Start after step 1. Use the existing [supervisor trials](scripts/supervisor-work.ts), [worktree checks](test/integration/worktree-verification.test.ts) and [target checks](test/integration/target-sdk.test.ts) where applicable.
+**Controls complete; no intervention selected.** The [paired controls](docs/BENCHMARK.md#decision-boundaries) include a loss on Terra, not a demonstrated cause. Preserve these as known regressions, not a holdout. The [SDK fixtures](test/integration/field-closure.test.ts), [worker return](test/integration/goal-wake-sdk.test.ts) and [worktree checks](test/integration/worktree-verification.test.ts) distinguish a correct change from current verification after a partial edit, denial, later mutation or cancellation.
 
-- [ ] Test close boundaries, conflicting approvals and precedence with paired positive and negative controls. Include an 11-minute change against a 12-minute minimum, a valid exact boundary, a tie and a case that requires withholding approval. These known examples are regression checks, never the holdout.
-- [ ] Test the final tree after a partial edit, a rejected check, a later mutation, cancellation and a worker return. Separate a correct change from evidence that the final change was verified. Preserve valid earlier work; never imply that a refused operation ran.
-- [ ] Compare one narrow, reversible intervention at a time against the unchanged build. Attribute failures to Persona only after reproducing the mechanism; do not encode task-specific rules in the system prompt.
-
-**Exit:** pass the focused regressions and existing permission, ownership and recovery checks. Reject any intervention that increases false approvals, loses a valid result or grants an extra action. Keep the unchanged build if the evidence is inconclusive.
+Reopen a specific failure only with a reproducible mechanism. Compare one reversible change against the unchanged build. Reject an increase in false approvals, loss of a valid result or extra authority. Do not encode task rules in the system prompt.
 
 ## 3. Find when supervision and memory earn their cost
 
-**Owners:** Persona and [Mind](https://github.com/AeonDave/pi-persona-mind). Run the two comparisons separately after step 1.
+**Two diagnostic panels complete.** [Supervision and memory](docs/BENCHMARK.md#supervision-and-memory) separates 160 file trials from 25 lifecycle projections and 200 isolated answers. Explicit help gained four clean outcomes over direct work, but only one over specialists, and took longer. The current memory rule survived every tested transition and the replaced value stayed absent.
 
-- [ ] Match direct work, neutral supervision, the appropriate specialist and explicit help on short tasks, dependency chains, independent modules and second judgments. Include the cost of failed legs, repeated checks and human intervention. Preserve optional standalone naming and autonomous delegation.
-- [ ] With the same task and model, compare no reference, a relevant rule, unrelated facts, a superseded value and a dated historical objective. Repeat after a persona switch, compaction, resume and a worker wake during `/target`. Check what reached the model and whether it changed the outcome.
+**[Three follow-ups](docs/BENCHMARK.md#focused-follow-ups).** Rejected shorter `delegate` help: the same structural schema cost fewer input tokens but four pairs failed only with the shorter wording. On new work, one scout and direct each passed 20/24. Three scout attempts stopped before an answer. Make the literal file grant visible to each worker in any new comparison. Splitting independent work overlapped requests but was slower than direct in all eight cases. Keep delegation optional.
 
-**Exit:** no cross-owner disclosure, unintended persistent write, stale objective treated as an assignment or relaxed saved-worker contract. Accept a costlier approach only for a demonstrated quality or latency benefit. Do not narrow injection solely because unrelated facts were visible.
+There were fewer wrong-subject answers with the more explicit wording. All five discordant pairs put that wording first. Cross both orders on the same subjects and model, including distractors and valid corrections, before changing presentation or retrieval. Protect owner boundaries. These isolated answers do not measure whole-session Mind effectiveness.
 
 ## 4. Decide on fresh evidence
 

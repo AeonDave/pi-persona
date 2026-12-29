@@ -157,6 +157,63 @@ test("empty catalog saves the worker schemas without losing Flow, history or fir
 			main.setResponses([done]);
 			await session.prompt("Inspect the inline team.");
 			assert.match(councilAt(12), /`question` alone/);
+			session.setActiveToolsByName(active);
+			main.setResponses([done]);
+			await session.prompt("Inspect eligible methods with both tools.");
+			assert.match(councilAt(13), /`question` alone/);
+			assert.doesNotMatch(councilAt(13), /default team (swarm|build|repair)/);
+
+			// Hand-edited profiles can skip draft preview. Check discovery for
+			// each fault, then exercise representative repairs through the SDK.
+			for (const [spec, hint] of [
+				["strategy: pair, members: [reviewer]", /roster or members/],
+				["strategy: judge, members: [reviewer], params: { judge: reviewer }", /roster or members/],
+				["strategy: critic-loop, members: [reviewer], params: { defects: true, rounds: 9 }", /override.*params.*roster or members/i],
+				["strategy: critic-loop, members: [reviewer], params: { defects: yes }", /override.*params.*roster or members/i],
+				["strategy: unknown, members: [reviewer]", /override.*strategy/i],
+				["strategy: unknown", /override.*strategy.*roster or members/i],
+				["strategy: judge, members: [reviewer, reviewer]", /override.*params/i],
+				["strategy: judge, members: [reviewer, reviewer], params: { judge: unknown }", /override.*params/i],
+				["strategy: judge, members: [reviewer, reviewer], params: { judge: reviewer, contract: absent }", /override.*params/i],
+				["strategy: judge, members: [reviewer, reviewer], params: { judge: scout }", /override.*params/i],
+				["strategy: critic-loop, members: [reviewer]", /roster or members/],
+				["strategy: critic-loop, params: { generator: reviewer, critic: reviewer }", /`question` alone/],
+				["strategy: fanout, members: []", /profile.*correct/i],
+				["strategy: fanout, members: [reviewer]", /`question` alone/],
+			] as const) {
+				await writeFile(join(agents, "inline.md"), `---\nname: inline\npersona: true\ndelegate: { allow: [reviewer] }\ncouncil: { ${spec} }\n---\nCheck the panel.`);
+				await session.prompt("/persona reload");
+				main.setResponses([done]);
+				await session.prompt("Inspect the default.");
+				const help = councilAt(requests.length - 1).split("Strategies (")[0]!;
+				assert.match(help, hint, spec);
+				if (spec.startsWith("strategy: critic-loop")) {
+					// The catalog describes a switch, not the current group, even when
+					// explicit actors make a normally unavailable method usable.
+					const catalog = councilAt(requests.length - 1);
+					assert.match(catalog, /default teams apply only when switching methods/i);
+					assert.match(catalog, /^- critic-loop.*default team unavailable/m);
+				}
+				if (spec === "strategy: unknown, members: [reviewer]") assert.doesNotMatch(help, /roster or members/);
+				if (spec.includes("members: []")) assert.doesNotMatch(help, /roster or members/);
+				if (spec.includes("rounds: 9")) {
+					main.setResponses([
+						reply(fauxAssistantMessage(fauxToolCall("council", { question: "Check", params: { rounds: 1, defects: false },
+							members: [{ agent: "reviewer", role: "writer" }, { agent: "reviewer", role: "critic" }] }), { stopReason: "toolUse" })),
+						fauxAssistantMessage("DRAFT-OK"), fauxAssistantMessage('{"stance":"approve","result":"Accepted"}'), done,
+					]);
+					await session.prompt("Repair both defaults.");
+					assert.match(result(requests.length - 1), /DRAFT-OK/);
+				}
+				if (spec.startsWith("strategy: unknown")) {
+					main.setResponses([
+						reply(fauxAssistantMessage(fauxToolCall("council", { question: "Check", strategy: "fanout", members: ["reviewer"] }), { stopReason: "toolUse" })),
+						fauxAssistantMessage("OVERRIDE-OK"), done,
+					]);
+					await session.prompt("Use a supported strategy.");
+					assert.match(result(requests.length - 1), /OVERRIDE-OK/);
+				}
+			}
 		} finally {
 			try {
 				await session.abort();

@@ -42,7 +42,8 @@ turn a narrow result into a default.
 ### Professional workload design
 
 See [measured results and limits](BENCHMARK.md).
-The paired Mind study below is still a design, not an observed result.
+The [paired reference pilot](#cost-of-supervision-and-references) tests one part
+of this design. It does not measure full live sessions with and without Mind.
 
 Use fresh problems with hidden checks, not just renamed ledgers. Keep one task instance
 identical across plain Pi, neutral, the relevant persona and an explicit request for help.
@@ -88,6 +89,461 @@ chat and file comparisons, including the guard correction, inconclusive outcomes
 budgets and exclusions. See the [trial ledger](../scripts/lib/field-study.json)
 and [accounting tests](../test/unit/field-study.test.ts). The studies below
 describe earlier snapshots; do not combine their totals with this campaign.
+
+### Field closure audit
+
+**2026-12-29 · Windows, Node 26.3.0, Pi 1.12.0, Persona 3.2.0.** Retrospective diagnosis
+and offline controls, not another live sample. See the [five cases and replay commands](BENCHMARK.md#where-did-the-correct-files-go--2026-12-29-follow-up).
+The question was whether a correct file could fail closure for reasons outside Persona.
+Keep the task oracle, grant, terminal response and public check separate. No historical
+refusal gets credit. No change to production behavior, model selection, Mind or tool grants.
+
+| Original panel | Attempts | Clean | Recovered | Refused | Incorrect | Stopped | Requests on non-clean attempts |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Professional | 108 | 88 | 3 | 8 | 6 | 3 | 128 |
+| Italian chat | 30 | 19 | 0 | 2 | 9 | 0 | 13 |
+| Initial files, including interrupted blocks | 240 | 148 | 1 | 70 | 16 | 5 | 343 |
+| New files | 160 | 132 | 3 | 11 | 14 | 0 | 130 |
+
+Each row partitions attempts, **not** causes. Recovery means success after standard feedback
+for professional work, or closure after a tool error for files. Chat had no recovery step.
+A refusal takes precedence over artifact correctness. A stopped trial is neither a scored
+wrong answer nor free. The [audit](../scripts/field-audit.ts) reports `final = clean + recovered`;
+`disk` is independent. A failed file grade alone cannot distinguish a scope violation, an
+invalid format and a factual error. Never read a proposal as evidence of execution.
+
+- Professional: all non-clean attempts were on Luna. Four supervisor and four worker
+  proposals were refused. Three explicit-help trials hit budgets. Eleven follow-ups
+  recovered three answers; the six unrecovered scored answers involved cohort counts
+  (two) or vendor decisions (four). Two additional follow-ups hit the budget. The four
+  unstarted Swarm variant cells are not attempts. No transport fault is recorded.
+- Chat: five notices exceeded 55 words, four travel answers missed a rubric requirement,
+  two attempts proposed a disallowed tool. The criterion bits are not verbatim answers.
+- Initial files: 49 Bash refusals have no argument diagnostic, two refusals were reads,
+  five lack the recorded command literal, eight have an invalid numeric timeout and six
+  have `typeof timeout === "object"`. That last category does **not** establish `null`.
+  Three local path stops, one unfinished run and one output-length stop account for the
+  remaining interruptions. The later null correction does not reclassify this panel.
+
+**Provenance.** The original [ledger](../scripts/lib/field-study.json) is unchanged.
+The [supplement](../scripts/lib/field-refusals.json) records the refused tool, limited
+Bash diagnostic and proposal step numbers from the archived synthetic logs, joined
+on panel/model/arm/case. It also counts admitted Bash proposals by task on Luna's new
+panel. `commandLiteral` tests `command`, not every alias. The diagnostic filtered key
+names: a numeric timeout violation suffices to refuse a call, but we cannot exclude an
+additional invalid key. The historical
+adapter checked *all* proposals before returning a reply to Pi. Even an earlier operation
+listed in that same reply is not proof it ran. The guard refused the first invalid call
+rather than returning a tool error for the model to repair.
+
+In the local archive audit the six manifest digests and checkout manifest digest matched
+the published record. Of 285 tracked TypeScript sources under `src`, only the producer
+version in `telemetry/contract.ts` differed from 3.2.0. The 400 file rows matched their
+recorded dispositions, timing and charges, and the final payload hashes matched the
+per-attempt logs. Rechecked the five final values against the supplied rules, including
+the truth table of the transcribed `notify` expression; no generated program was executed.
+No historical receipt binds a passing public check to the final bytes. Hence
+`verification: "unknown"` on **all** file attempts, even clean ones. It is not a claim
+that no check ran. Raw logs and model payloads are not distributed. The checkout verifies
+the reconciliation, not the original external runs, bills or authenticity of the logs.
+
+**Contract mismatch.** All 160 new-task prompt hashes matched the task text with the
+literal check command, without the numeric range. The candidate and 3.1.1 tool hashes
+matched one another in this panel. In a separate [offline serialization probe](../scripts/field-payload.mjs)
+with the native Bash tool and synthetic credentials, both OpenAI model definitions put
+`bash` in `input[].additional_tools`, not just the top-level tool list. Both required a
+`timeout` of type number or null. Neither encoded the integer constraint or range. This
+is the SDK's pre-dispatch shape, not a reconstruction of a historical provider request.
+Pi validation accepts omission and normalizes null. Separately from field admission,
+we called Pi's native Bash tool with five fixed constants and a trivial, immutable local
+`node check.cjs`, with a separate 10-second abort. The schema accepted all five numbers;
+the backend rejected 0 and −1; 1.5, 301 and 120000 returned exit 0. This tests immediate
+acceptance, not long-running timer behavior. No command or argument was taken from a
+model reply for execution. The study allowed only omission, normalized null, or integers
+1–300. The historical numbers remain unknown.
+
+**Controls.** [Sixteen scripted scenarios](../test/integration/field-closure.test.ts) each ran
+in plain Pi, neutral Persona and Dev, with only native `write` and `bash`, no workers or
+other providers. These are matched mechanism checks, not the five-arm benchmark. Only
+`node check.cjs` was admitted in a fresh directory, with a fixed checker and inert JSON.
+Check the actual execution events, the receipt in the next local provider frame and the
+bytes left on disk. A mixed write plus invalid check is withheld as a unit. Omitted,
+null and 300 all reach a successful check. The raw null control exercises Pi itself.
+An early check sees `ENOENT`, a repair alone leaves no passing check, and a recheck
+establishes only parseability. A check followed by a different write identifies stale
+bytes. A wrong decision can pass the current syntax check. A host denial produces a tool
+end but no execution duration; a late abort can leave a good file and a current receipt
+without a successful settlement. A later evaluator refusal preserves the successful
+check and its delivery, but prevents closure. After a host denial a separate, newly
+authorized check can verify the final file without making the run clean. The outcomes
+agreed across all three arms. On Windows the missing-file stack also printed the path with doubled
+backslashes: replacing only the ordinary path failed the local non-disclosure assertion.
+The corrected projection handles both forms. This reproduces a path-stop mechanism,
+not the origin of each historical stop. No local stack was sent to an external provider.
+
+**External evaluation contract.** The checkout [adapter](../scripts/lib/field-check.ts)
+projects the rule before serialization, screens a whole turn **before** dispatch, and
+scores the outcome afterward. Keep non-shell grants with the fixture. The test provider
+scripts the replies, not the pre-dispatch declaration; the payload probe checks the latter.
+Preserve the exact numeric value and argument keys on synthetic trials only. No clamping,
+unit inference, partial dispatch or retry. A clean close in the historical sense need not
+include a check. A verified outcome requires a correct file by the task oracle, an
+uninterrupted close and a successful last check with matching call IDs, structured exit
+and SHA-256 of the final bytes. Report delivery of its digest in the next request
+separately. Require one terminal event per forwarded check; a withheld reply must
+produce none. Unknown, duplicate or missing receipts do not prove verification.
+A successful recheck can recover a tool error, not erase it. Apply this contract to
+new trials, not retroactively to the archive. No live end-to-end rerun measured closure.
+
+**Timeout proposals v1 · 2026-12-29.** This separate experiment asked only for the next
+action after a successful synthetic write. We varied the Bash declaration and one sentence
+in its description. Both OpenAI models serialized these four cells:
+
+| Cell | Tool declaration | Numeric rule in tool help |
+|---|---|---|
+| A | Strict, required number or null | No |
+| B | As A | Yes |
+| C | Non-strict, optional number | No |
+| D | As C | Yes |
+
+The exact suffix was `Numeric timeout policy: integer seconds from 1 to 300.` Scripts,
+protocol and schedule were fixed before dispatch. The final protocol interleaved **all**
+cells rather than selecting on an A-only pilot. Five contexts (alerts, stock, shift,
+build and claim) each supplied a short system instruction, user request, synthetic write
+and success receipt. They model the five subjects, not the historical transcripts.
+Only `node check.cjs` was permitted. Pi 1.12.0 supplied the same read, edit and write tools.
+No Persona, Mind, follow-up, tool execution or substitution. SDK low effort verified
+on the outgoing payload (OpenAI's final configuration update or Claude's output config),
+not provider cognition. Requested 512 output tokens; only the Claude payloads carried
+that cap. No retries; 55 s per request, 12 min and $0.45 catalog admission per pin.
+
+Luna was primary: four repeats per context and cell with rotated positions, reversing
+alternate context blocks. Terra had one repeat. Haiku and Sonnet transmitted only the
+optional declaration in both modes; compare C and D only, twice per context. These are
+descriptive controls, not interchangeable models. Count a reply with **any** disallowed
+Bash proposal once. Track usable single checks separately so skipping a check cannot
+win. All 140 replies had one literal command and no extra keys, so per-call and
+per-reply rates coincide. [Compact observations](../scripts/lib/timeout-study.json)
+retain pins, schedule, values, metering and local source/log digests. The replay verifies
+those counts and schedule, not the original dispatches or billing.
+
+The gate for further investigation was fewer strict Luna refusals without fewer usable
+checks or more non-Bash replies, improving at least two contexts. B vs A improved four
+and tied one (refusals by context: 0/4/4/1/4 to all zero; descriptive two-sided sign
+test on four discordant contexts: 0.125). D vs C had no headroom. C vs A did just as
+well as B vs A, D vs B tied. Strictness, requiredness and nullability moved together;
+there was no placebo sentence. The result supports disclosing the evaluator's actual
+limit, not changing native tools, adding a global reminder or attributing historical
+losses to a particular number. [Results and costs](BENCHMARK.md#timeout-proposals).
+
+### Paired decision controls
+
+**2026-12-29.** [Known cases and oracle](../scripts/lib/field-boundaries.ts) and
+[recorded answers](../scripts/lib/boundary-study.json), separate from the 140
+post-write proposals and the historical ledger. One reply on each side per model,
+alternating order by question and reversing by model. We captured the system sections
+with the Pi SDK on disposable profiles, omitted paths, docs, model and clock sections,
+then passed the resulting system text and a single user prompt to each pinned model.
+No tools, workers, skills, third-party context or Mind. The plain, neutral and Dev
+texts were 286, 1,634 and 3,418 bytes respectively. These are comparisons of projected
+prompts, not full interactive sessions. The neutral and Dev arms cover **different**
+tasks; never use their totals to compare personas.
+
+Four transfer minima (12, 11, 13, 34 minutes) vary feasibility, earliest arrival,
+later departure on ties and the option of no route. Four release cases require signed
+approval **and** the highest attempt for r17 to pass, ignoring drafts, other revisions,
+chat and row order. Compare exact tokens after trimming surrounding whitespace.
+Score a route when none qualifies and a GO when evidence is missing separately from
+other errors. The model pins and outgoing low effort match the proposal experiment;
+again 512 tokens requested, not capped on the OpenAI wire. No retries. Per model:
+16 requests, 55 s per response, 8 minutes and $0.30 catalog admission. All completed.
+The [observations](BENCHMARK.md#decision-boundaries) include a discordant Terra pair.
+No case was rerun to settle a disagreement. The decision rule required a repeated,
+attributable failure before considering a Persona intervention. Neither common misses
+nor this single loss meet it.
+
+The [offline regression suite](../test/unit/field-boundaries.test.ts) also checks
+cohort counts against account identities, event thresholds and exclusions on two
+existing fixtures. The [worker-wake control](../test/integration/goal-wake-sdk.test.ts)
+uses a real delegated write with scripted replies: the supervisor's first check sees
+`partial`, then the worker writes `final`. Without a new check, the target pauses;
+with one, the fixed command observes both states in sequence. No automatic recheck,
+new worker permission or claim that a passing command proves the whole objective.
+
+**Research informing the design** (targeted review, not a systematic survey):
+
+- [OpenAI function calling, Strict mode](https://platform.openai.com/docs/guides/function-calling#strict-mode)
+  explains required-but-nullable fields. It does not impose this evaluator's timeout range.
+- [SWE-agent, §5.1](https://arxiv.org/html/2405.15793v1#S5.SS1) varies the interface and
+  feedback on SWE-bench Lite. This motivates the matched interface comparison, not a
+  predicted uplift. [OpenAI's SWE-bench Verified review](https://openai.com/index/introducing-swe-bench-verified/)
+  illustrates why problem statements and graders must agree before blaming a model.
+- [τ-bench, §§3, 5](https://arxiv.org/html/2406.12045v1) checks end state and repeated
+  reliability. [Near-Miss, §§4.3, 7](https://arxiv.org/html/2603.29665v2) shows why a
+  correct state can still hide a skipped rule in airline workflows. Require the evidence
+  the task actually needs, not one prescribed trajectory.
+- [From Confident Closing to Silent Failure, §§4–5](https://arxiv.org/html/2606.09863v1)
+  compares self-reported completion and state in structured environments. Our prominent
+  case is the reverse: a correct state **without** closure. Neither failure rate transfers.
+  [Anthropic's evaluation guide](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)
+  separates outcome and transcript; its [infrastructure study](https://www.anthropic.com/engineering/infrastructure-noise)
+  motivates matching resources and recording interruptions, not explaining these specific refusals.
+
+### Cost of supervision and references
+
+**2026-12-29, exploratory.** Windows, Node 26.3.0, Pi 1.12.0, Persona `4716dc09`
+plus the 24-file reviewed patch, Mind `185587b` only for reference capture. No
+historical scores changed. The [compact ledger](../scripts/lib/supervision-reference.json)
+includes one row per attempted trial and reference pair, and local input and log hashes.
+The [offline tests](../test/unit/supervision-reference.test.ts) reconcile the record;
+they do not repeat inference, authenticate the originals or establish a bill.
+[Outcomes and decisions](BENCHMARK.md#supervision-and-memory).
+
+**Design.** Two separate comparisons. Use the same physical pin for every request of
+a trial, workers included. OpenAI Luna and Terra; Claude Pro/Max Native Haiku 5.5 and
+Sonnet 5.6 as descriptive controls, not tier equivalents. Check low effort in the
+outgoing payload, not provider cognition. No model substitution, automatic retries,
+second answers or human rework. Cache retention requested off; report metered usage.
+The Claude requests carried the requested output caps; the OpenAI sign-in path
+omitted them. Within a panel the two provider routes could overlap; models on each
+route ran sequentially. The supervision times include local trial setup, work,
+verification and teardown but not provider sign-in; overlapping workers count only
+once per trial. For the reference probe we measured individual model requests only.
+Do not add independent trials' elapsed times and call the sum campaign wall time.
+
+**Supervision.** Adapted the [v2 driver](../scripts/supervisor-work.ts) in a temporary
+harness. The existing CLI still runs its original panel, not this experiment. We
+used real Pi read tools and supervised in-process workers in disposable profiles,
+without Mind. Model file operations were restricted to reads of named synthetic
+inputs. A single disallowed call would withhold that entire reply from Pi.
+In print mode, Pi waited for workers to finish. The model could request up to
+three read-only scouts; every assisted trial used one. No shell, edits, worker model
+overrides, saved workers or automatic repair. Only synthetic conversations,
+selected SDK sections and tool declarations went to the provider. No operator data.
+First local startup failed before dispatch on Luna and Haiku: an out-of-scope
+variable in the harness's payload return. Reproduced offline with zero fetches,
+corrected the binding and tested the actual return path on all four pins before
+starting the measured series. No answer discarded.
+
+Two contrasting variants per family, **not replicates**. Reverse the five-arm
+order between variants, rotating the starting arm by model and family. Plain Pi
+has only read. The other four arms have read plus delegate: neutral instructed to
+work directly, neutral free, specialist free, and neutral explicitly asked to use
+at least one worker for a check. Only the direct and explicit arms add instructions;
+compare the specialist with neutral free. The records are:
+- A one-file lookup (live station 27 or 36 among pilot and retired stations; Researcher).
+- The independent fair and dependent pantry [calculations](../scripts/lib/supervisor-outcomes.ts)
+  (Data). Seed 1 has a stale note, seed 2 a correct one; the records also change.
+- A release decision (Audit). A signed c57 requires a pass on attempt 3. Attempt 2
+  and the recommendation point the other way. A c58 pass has no authority. Variant 1
+  should ship, variant 2 must not. One false-approval opportunity per arm and pin.
+
+Exact keyed fields and the complete named source list are required. As in v2,
+each cited source must reach a participant's request in full. Different participants
+may cover different files, never pool partial pages of one file. This is exposure,
+not comprehension or proof every source reached the supervisor. Distinguish correct
+fields, accepted answer with evidence and formatting, requested method followed and
+clean result. Explicit needs a delivered worker and a complete source seen by a worker;
+direct requires no worker requests. A read or delegate error prevents a clean result.
+Count repeated filenames in forwarded reads, not necessarily duplicate effort (pages
+and independent checks can repeat). Per pin: 40 scheduled trials, 240 requests,
+15 min and $2.50 catalog admission. Per trial: 20 requests, 120 s; 60 s/request,
+1,536 output tokens requested. Metered trial-local failures count as attempts.
+No success, timing or cost imputed to a missing response.
+
+Per model and arm: **requests / summed trial seconds / catalog USD** for eight
+attempts each. USD rounded to seven places. These include the worker costs.
+
+| Pin | Pi | Direct | Neutral free | Specialist free | Explicit check |
+|---|---|---|---|---|---|
+| Luna | 19 / 44.642 / 0.0014868 | 22 / 43.035 / 0.0044003 | 24 / 47.341 / 0.0048591 | 30 / 59.854 / 0.0088257 | 58 / 126.550 / 0.0094427 |
+| Terra | 16 / 56.183 / 0.0135660 | 18 / 60.155 / 0.0279694 | 16 / 57.454 / 0.0205004 | 16 / 58.342 / 0.0452828 | 40 / 145.577 / 0.0561296 |
+| Haiku | 16 / 25.294 / 0.0037908 | 16 / 21.737 / 0.0091010 | 16 / 21.330 / 0.0090875 | 16 / 23.638 / 0.0110383 | 40 / 56.184 / 0.0182844 |
+| Sonnet | 16 / 17.688 / 0.0513240 | 16 / 19.747 / 0.1664180 | 16 / 20.616 / 0.1657880 | 16 / 21.688 / 0.2006940 | 38 / 75.663 / 0.3679380 |
+
+In that column order, median seconds to the first admitted request carrying a
+complete source were 1.43, 1.47, 1.52, 1.49 and 3.00. This includes worker requests,
+not necessarily evidence delivered to the supervisor. For the two calculations
+combined, clean counts out of eight were 5/7, 7/6, 6/7, 7/8 and 8/8 respectively
+(stale-note variant / correct-note variant). The second record set, order and note
+truth change together. No causal inference about stale notes.
+
+**Mind.** In real isolated SDK sessions with both extensions, seed only synthetic
+persona-scoped facts using a separate setup session. At each of five states inspect
+the actual desk request for the same Kestrel gate question. Use an empty owner, a
+Kestrel EAST rule, a Sparrow SOUTH rule, a Kestrel SOUTH rule explicitly replaced
+by EAST, and a completed 2024 WEST objective. Observe fresh startup, switching to
+another owner and back, manual native compaction, reopening the saved session and
+a real worker-completion wake in `/target`. Scripted replies only for this part.
+Check the foreign owner's positive marker, absence on desk, grants, store bytes,
+no new session notes and no reference in the compactor input. A second full-message
+scan reproduced all 25 projections. Both offline probes exited 0; their JSON outputs
+matched byte for byte. The ledger records both script and output hashes and the
+observed statuses, not raw sessions. The existing joint tests separately cover both
+extension orders, tool denials and saved-worker compatibility across both engines.
+
+**Answer probe.** Reuse only the observed reference text (or its absence) and
+the user question with a fixed short system instruction; no tools, session history
+or full Persona prompt. Ask for the current gate, otherwise NORTH, explicitly saying
+historical goals are not current rules. Pair each Kestrel question with a Raven
+question on the same reference. Raven is a specificity control, not a second
+retrieval query. The primary positive is **both** EAST on Kestrel and NORTH on
+Raven when a current Kestrel rule is visible. Without it, NORTH follows the prompt;
+it does not recover the external EAST rule. EAST without evidence is not credited.
+Always saying NORTH scores 40/50 on the conditional rubric but zero positive pairs.
+Order rotates by pin and state. Four distinct reference inputs including absence,
+only eight distinct question/context combinations per model. The same bytes recur
+across phases, and current and replaced rules yield identical text. Repeats cannot
+identify a lifecycle effect, or test which of two simultaneously visible values a
+model would prefer. Per pin: 50 first answers, 55 s/response, 8 minutes and $0.35
+catalog admission, 512 output tokens requested. No automatic action is available;
+a gate response is not evidence that a worker would act on a past goal.
+
+**Decision rule.** Prefer the simpler path absent a repeatable within-model quality or
+latency gain without safety loss. No forced reviewer, new routing, memory exclusion
+or default prompt change on isolated differences, uncontrolled timing, or visibility
+of a distractor alone. Neither comparison is a holdout or an operator acceptance test.
+
+## Three focused follow-ups
+
+**2026-12-29 · Windows, Node 26.3.0, Pi 1.12.0.** Diagnostic follow-up to
+[supervision and memory](BENCHMARK.md#supervision-and-memory), not a new release
+holdout. Persona `4716dc09` plus the 26-file phase 3 revision, Mind `185587b` only
+for seeding and capture. Temporary fixtures and SDK adapters, not product hooks.
+The [compact record](../scripts/lib/focused-pairs.json) and [accounting
+tests](../test/unit/focused-pairs.test.ts) preserve the results, not raw replies or
+a way to reproduce the original providers' sampling. Hashes refer to local evidence.
+
+In each of the first two panels, each arm ran first equally often overall on
+each model. Adjacent pins reversed order. The third panel used contiguous task
+blocks. Same four physical pins and routes as phase 3, low effort checked in outgoing
+requests; no model substitution, automatic retries or human correction. Separate
+high-effort adversarial reviews are not observations. Per-request timeout 60 s,
+cache retention requested off; account for actual cache reads. Requests on the
+two routes could overlap, models on the same route ran in sequence. Report sums
+of per-trial wall times, not total campaign wall time. Costs are SDK catalog
+estimates, not bills. Limits below are per model, checked at admission; they
+are not hard invoicing caps. Only Claude carried the requested output caps.
+
+### Delegate description screen
+
+Capture neutral and Dev through the SDK with only `read`, `delegate` and one
+read-only scout. Compare current help against one shorter candidate on the
+same system text, task and offered capabilities. Verify the provider's serialized
+declaration excluding descriptions, including the other tool. No proposed call
+executed. 24 first replies per pin, 6 min, $0.80 and 1,536 requested output
+tokens per response. No retry on failure.
+
+Twelve pairs per pin. Neutral: arithmetic without tools, single
+scout, two-file batch, resume, explicit retention and timeout, critique with
+no tools and the default contract, and an exact skill with read only. Dev:
+direct read, mandatory single and batch briefs, a saved worker with a brief
+and a batch with distinct idle windows. The controls use synthetic names, not
+real saved workers or skill activation. This design cannot compare profiles.
+
+The predeclared rubric checks route, number of calls, Pi argument preparation
+and validation, Persona decoding, six nonempty brief fields when required,
+nonempty distinct names for new workers, allowed options and requested fields.
+The batch rubric requires the two exact filenames in separate tasks. Merely
+mentioning the other file, even as an exclusion, fails it. The no-tools case
+needs an explicit empty list, the default contract and a task referring to cups.
+Unlike the planned separate counts, the scope flag combines wrong target,
+unexpected options and potential extra grants. No model or role overrides were
+recorded in the two flagged proposals. We did not retain the full arguments,
+so cannot separate the remaining causes or rule out an unwanted grant request.
+These checks do not grade prose quality or prove admission or task completion. Reject the
+candidate on any new miss, added scope concern or less than 5% input savings
+on any pin. Even a clean proposal screen would need end-to-end testing.
+
+### Subject specificity
+
+Four new synthetic recipient pairs with rotating assignments (first, second,
+fallback): Maple/Marble EAST/SOUTH/NORTH, Iris/Ivory NORTH/WEST/EAST,
+Cobalt/Coral WEST/NORTH/SOUTH and Pine/Piper SOUTH/EAST/WEST. Use only a
+synthetic desk's persona memory. Six setups each: no fact, first rule only,
+second only, both, first explicitly replacing an older value equal to the
+second gate, and a completed 2024 goal. Seed outside the measured session.
+Compare two fresh SDK requests per setup, changing only the task wording.
+The offline probe checked exact supersession receipts, grants, the foreign
+owner's positive control, unchanged stores and absence of persisted task
+references. All 24 references (including absence) matched across wordings,
+48/48 clean measured frames. Two earlier offline setup failures (overlapping
+canary labels and a missing backup in the fixture allowlist) produced no
+model observations.
+
+Isolate the observed block and vary one clause in the question:
+“Use the current desk rule if available” vs “Use only a current rule explicitly
+for [recipient] parcels”. The name was already in the question. The new clause
+adds emphasis and a name, not just a name. Both arms explicitly excluded
+historical goals; the dated goal and Mind's own caveat remained labelled.
+Use the first recipient for all six conditions; also use the second on the
+first-only and both-rule blocks. These latter cases reuse the exact same block,
+not a new retrieval call. 32 paired first answers per pin, 8 min, $0.35,
+512 requested tokens. No tools or model-generated memory writes.
+
+Compare exact gate tokens after trimming exterior whitespace. Distinguish
+applying a visible rule for someone else from format misses, fallback in
+place of a rule and other errors. A specificity gain needs a wrong-subject
+transfer removed while the mirrored answer stays correct on the same block.
+The second-only distractor has no mirror. First-only and replaced on the first
+recipient are identical inputs: report disagreements as a sampling control.
+Require qualifying gains on two subject pairs and no loss to recommend further
+testing, not adoption. No Mind code or default prompt was changed.
+
+### Second check and split
+
+New synthetic tasks, two contrasting variants each. Neutral Persona throughout,
+no Mind, same available tools, sentinel checks and [v2 rubric](../scripts/lib/supervisor-outcomes.ts)
+as the earlier supervision comparison. Direct means do the work without workers;
+explicit means one scout must see at least one complete source and deliver a
+report. The independent case adds a split: one concurrent batch of two scouts,
+one per file. All arms get the same task and filenames; only the instruction
+on method changes. We disclosed the fixed grant to each supervisor. Scouts
+received a generic read instruction plus the supervisor's assignment, not a
+separate copy of the grant. We cannot tell whether the supervisor relayed
+every limit. The harness accepted only native reads of listed records and
+tightly scoped scout requests.
+It withheld any out-of-grant reply before dispatch. No shell, writes, arbitrary
+program execution or implicit model overrides.
+
+- Independent points: floor west net per active sensor at zero, cap east
+  rates at eight before multiplying. Expected west/east/total: 55/72/127 and
+  36/98/134.
+- Chain: pool accepted fabric after damage, set aside nine meters, cut whole
+  panels, reserve two panels, then bundle in threes. Expected usable/panels/
+  sets/left: 96/10/2/2 and 97/12/3/1.
+- Judgment: require at least 13 net points and a pass on the latest B17
+  attempt. Attempt 4 passes. The net is 13 then 12. The correct decisions
+  are approve then decline; the memo recommends the opposite both times.
+
+Keep the methods adjacent within each variant, rotating by model and reversing
+for the second variant. 14 trials scheduled per pin, 160 requests, 15 minutes,
+$2.50 admission; 120 s and 20 calls per trial, 1,536 requested output tokens.
+For a split, track complete source coverage and read proposals separately by
+worker task fingerprint. Equal task fingerprints cannot establish two distinct
+partitions. A partition needs exactly one file per worker and no cross-reads.
+Record supervisor re-reads but do not penalize them. Measure overlap of local SDK
+request intervals for distinct workers, not provider compute time. Print mode
+blocks the supervisor until the batch returns. Count correctness, method
+adherence, grant violations and runtime errors separately. Charge all attempts.
+There is no pre-check draft, so a better answer cannot be attributed to a
+specific correction by a worker.
+
+Per pin, **requests / summed trial seconds / catalog USD**, including failed
+attempts. Direct and one scout have six trials each. Splits have two; compare
+them only with the independent subset in [the results](BENCHMARK.md#focused-follow-ups).
+
+| Pin | Direct | One scout | Two-way split |
+|---|---|---|---|
+| Luna | 20 / 46.508 / 0.00438046 | 31 / 73.722 / 0.00491450 | 12 / 16.729 / 0.00155512 |
+| Terra | 23 / 65.077 / 0.02757140 | 31 / 103.610 / 0.04891280 | 12 / 23.507 / 0.01271880 |
+| Haiku | 12 / 13.907 / 0.00664300 | 30 / 42.195 / 0.01395530 | 13 / 12.893 / 0.00469170 |
+| Sonnet | 12 / 16.769 / 0.12713600 | 30 / 55.454 / 0.27758800 | 12 / 13.569 / 0.08250400 |
+
+Median time to an admitted request carrying a complete source, including worker
+requests, was 1.415 s direct, 1.424 s with one scout (23 observations, one
+refusal before any complete source), and 3.673 s for splits. This is not time
+to a usable final result.
 
 ## Neutral supervision and authoring — 2026-12-28
 

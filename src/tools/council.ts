@@ -4,13 +4,14 @@ import { Type } from "typebox";
 import { fenceUntrusted } from "../core/fence.ts";
 import { resultObservations, resultReceiptHint } from "../results/retrieval.ts";
 import { expandDetailHint, failureDetails, formatCouncilCallLabel, isInline, toastCause } from "../extension/shared.ts";
-import { knownParams, strategyCatalog, validateRequiredParams } from "../orchestration/strategy.ts";
-import { memberBaseLabel, parseRuntimeRosterMember, type RosterMember } from "../orchestration/roster.ts";
+import { knownParams, minimumPanelSize, strategyCatalog, usedSeats, validateRequiredParams } from "../orchestration/strategy.ts";
+import { isValidDefectRoundCount } from "../orchestration/strategies/critic-loop.ts";
+import { parseAuxActor } from "../orchestration/params.ts";
+import { memberBaseLabel, parseRuntimeRosterMember, rosterSpec, type RosterMember } from "../orchestration/roster.ts";
 import { formatCouncilResult, humanizeAggregateResult } from "../orchestration/render.ts";
 import type { FailureKind } from "../orchestration/types.ts";
 import type { AgentResult } from "../orchestration/types.ts";
 import { resolveCouncilInvocation } from "../persona/persona.ts";
-import { collectModelParticipants } from "../persona/model-participants.ts";
 import type { OrchestrationGrammar, Persona } from "../persona/persona.ts";
 import type { PersonaController } from "../persona/controller.ts";
 import { Text } from "@earendil-works/pi-tui";
@@ -31,7 +32,12 @@ export interface CouncilToolDeps {
 	controller: PersonaController;
 	personas: Persona[];
 	hasTargets(): boolean;
-	councilRoster(): { agents: ReadonlySet<string>; teams: Record<string, string[]> };
+	councilRoster(): {
+		agents: ReadonlySet<string>;
+		teams: Record<string, string[]>;
+		definitions: Record<string, RosterMember[]>;
+		contracts: readonly string[];
+	};
 	launchSnapshot(ctx: ExtensionContext, orch: OrchestrationGrammar): OrchestrationLaunchSnapshot;
 	runStrategyVisible(
 		ctx: ExtensionContext,
@@ -65,13 +71,33 @@ function councilCallParts(args: { strategy?: string; roster?: string; persona?: 
 
 // Discovery only. A selectable specialist is not proof that the implicit panel
 // (including its auxiliary actors) is available. Never pick a replacement panel.
-function hasDefaultPanel(d: CouncilToolDeps, roster: ReturnType<CouncilToolDeps["councilRoster"]>): boolean {
+const DEFAULT_PANEL = "`question` alone runs the active persona's council.";
+const INVALID_PROFILE = "Invalid council profile. Have it corrected or use another configured council persona.";
+const NEED_OVERRIDE = "Default council settings unavailable. Override strategy or params for this call, or correct the profile.";
+const NEED_PANEL = "Specify an eligible roster or members; the default panel is unavailable.";
+
+function defaultPanelHint(d: CouncilToolDeps, roster: ReturnType<CouncilToolDeps["councilRoster"]>): string {
 	const resolved = resolveCouncilInvocation(d.personas, d.controller.activePersona, {});
-	if (!resolved.ok) return false;
+	// A malformed members block fails before roster overrides are applied.
+	if (!resolved.ok) return INVALID_PROFILE;
 	const { strategy, params, members, roster: name } = resolved.value;
-	if (!knownParams(strategy) || validateRequiredParams(strategy, params)) return false;
-	const panel = members ?? roster.teams[name];
-	return !!panel?.length && collectModelParticipants({ strategy, params, members: panel }).every(p => roster.agents.has(p.agent));
+	const schema = knownParams(strategy);
+	let override = !schema || !!validateRequiredParams(strategy, params)
+		|| (strategy === "critic-loop" && ((params.defects !== undefined && typeof params.defects !== "boolean")
+			|| (params.defects === true && params.rounds !== undefined && !isValidDefectRoundCount(params.rounds))))
+		|| (!!schema.contract && typeof params.contract === "string" && !!params.contract.trim()
+			&& !roster.contracts.includes(params.contract.trim()));
+	const panel = members ?? (Object.hasOwn(roster.definitions, name) ? roster.definitions[name] : undefined);
+	let replacePanel = !panel || panel.length < minimumPanelSize(strategy)
+		|| usedSeats(strategy, panel, params).some(member => !roster.agents.has(rosterSpec(member).agent));
+	for (const [key, spec] of Object.entries(schema ?? {})) {
+		if (spec.type !== "agent") continue;
+		const actor = parseAuxActor(params[key], key);
+		if (actor && (!actor.ok || !roster.agents.has(actor.spec.agent))) override = true;
+		if (!actor && spec.rosterIndex !== undefined && !panel?.[spec.rosterIndex]
+			&& typeof spec.default === "string" && spec.default && !roster.agents.has(spec.default)) replacePanel = true;
+	}
+	return [override && NEED_OVERRIDE, replacePanel && NEED_PANEL].filter(Boolean).join(" ") || DEFAULT_PANEL;
 }
 
 export function registerCouncilTool(pi: ExtensionAPI, d: CouncilToolDeps): void {
@@ -103,26 +129,25 @@ export function registerCouncilTool(pi: ExtensionAPI, d: CouncilToolDeps): void 
 	});
 	// Keep the method catalog registry-driven in both loadouts. Only compare
 	// routes when Pi actually offers both tools.
-	const describe = (delegate: boolean, defaults: boolean, teams?: Record<string, string[]>) => [
+	const describe = (delegate: boolean, hint: string, teams?: Record<string, string[]>) => [
 		"Coordinate specialists; results include votes and dissent where applicable.",
 		"Use the method the user asks for, even on a small task.",
 		delegate && "`delegate` tasks[] takes known items; `map` discovers them first.",
 		"Evaluate the ruling; act only as authorized by the user. Reconvene for new decisions. Interactive background: id now, ONE follow-up with the ruling.",
 		"End turn, never poll; headless sessions return the ruling inline.",
-		defaults ? "`question` alone runs the active persona's council." : "Specify an eligible roster or members; the default panel is unavailable.",
-		"Strategies (`*` = required):",
+		hint,
+		"Strategies (`*` = required; default teams apply only when switching methods, not when restating the profile method):",
 	].filter(Boolean).join(" ") + "\n" + strategyCatalog(teams);
 	pi.registerTool({
 		name: "council",
 		label: "Council",
-		description: describe(true, true),
+		description: describe(true, DEFAULT_PANEL),
 		prepareLoadout: ({ callable }) => {
 			if (!d.hasTargets()) return { hiddenDeclarations: ["council"] };
 			const delegate = callable.some(tool => tool.name === "delegate");
 			const roster = d.councilRoster();
-			const defaults = hasDefaultPanel(d, roster);
-			if (delegate && defaults) return undefined;
-			return { descriptions: { council: describe(delegate, defaults, roster.teams) } };
+			const hint = defaultPanelHint(d, roster);
+			return { descriptions: { council: describe(delegate, hint, roster.teams) } };
 		},
 		parameters: CouncilParams,
 		async execute(id, params, signal, _onUpdate, ctx) {

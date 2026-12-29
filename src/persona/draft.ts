@@ -1,11 +1,12 @@
+import { canFanOut, resolveCapabilities } from "../core/capabilities.ts";
 import { asBoolean, asStringArray, parseYamlSubset, splitFrontmatter } from "../core/frontmatter.ts";
+import { isAllowed, type Permission } from "../core/permissions.ts";
 import { MAX_DEFECT_ROUNDS } from "../core/defects.ts";
 import { isThinkingLevel } from "../core/types.ts";
 import { parseAuxActor } from "../orchestration/params.ts";
 import { rosterSpec, type RosterMember } from "../orchestration/roster.ts";
-import { knownParams, validateRequiredParams } from "../orchestration/strategy.ts";
+import { knownParams, minimumPanelSize, usedSeats, validateRequiredParams } from "../orchestration/strategy.ts";
 import { isValidDefectRoundCount } from "../orchestration/strategies/critic-loop.ts";
-import { MIN_JUDGE_CANDIDATES } from "../orchestration/strategies/judge.ts";
 import { mapOwnership } from "../orchestration/strategies/map.ts";
 import { resolveStrategyName } from "./orchestrate.ts";
 import { expandCouncilPreset, parsePersona, resolveCouncilInvocation, type CouncilSpec } from "./persona.ts";
@@ -14,6 +15,7 @@ export interface DraftCatalog {
 	/** An omitted persona/agent collision reserves its name, but has no selectable label. */
 	personas: readonly { name: string; label?: string }[];
 	agents: readonly string[];
+	delegateDefaultAllow?: boolean;
 	teams: Readonly<Record<string, RosterMember[]>>;
 	contracts: readonly string[];
 	presets: Record<string, Partial<CouncilSpec>>;
@@ -24,6 +26,7 @@ const PERSONA_KEYS = ["name", "label", "persona", "description", "model", "think
 	"delegate", "tools", "preferredTools", "orchestration", "council", "delegation", "coaching"];
 const POLICY_KEYS = ["preferDirect", "requireBrief", "requireDisjointWrites", "requireFreshVerification", "verificationAgents", "outputContract"];
 const STRATEGY_KEYS = ["strategy", "roster", "params"];
+const PERSONA_COMMAND = /^(?:off|list|seed|restore|reload|models(?: .*)?)$/;
 
 function isMap(value: unknown): value is Fields {
 	return value !== null && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype;
@@ -55,18 +58,18 @@ export function checkPersonaDraft(content: string, catalog: DraftCatalog): strin
 	const checkContract = (field: string, name: string) => {
 		if (name !== "default" && !catalog.contracts.includes(name)) add(field, "contract is not in the catalog.");
 	};
-	const checkStrategy = (field: string, strategy: string | undefined, params: Fields = {}, roster?: string, members?: RosterMember[]) => {
+	const permitted = (agent: string, allow: Permission | undefined) => isAllowed(agent, allow, catalog.delegateDefaultAllow);
+	const checkStrategy = (field: string, allow: Permission | undefined, strategy: string | undefined, params: Fields = {}, roster?: string, members?: RosterMember[]) => {
 		const team = members ?? (roster && Object.hasOwn(catalog.teams, roster) ? catalog.teams[roster] : undefined);
 		const source = members ? field + ".members" : field + ".roster";
 		if (!team?.length) {
 			if (roster || (strategy && strategy !== "critic-loop")) add(source, "choose a non-empty team from the catalog.");
 		} else {
-			if (team.some(member => !catalog.agents.includes(rosterSpec(member).agent))) add(source, "contains an agent not in the catalog.");
-			if (strategy === "judge" && team.length < MIN_JUDGE_CANDIDATES) {
-				add(source, `this strategy needs at least ${MIN_JUDGE_CANDIDATES} members for a result.`);
-			}
-			if (team.length < 2 && (strategy === "pair" || strategy === "debate" || strategy === "compete")) {
-				add(source, "this strategy needs at least two members.");
+			const seats = strategy ? usedSeats(strategy, team, params) : team;
+			if (seats.some(member => !catalog.agents.includes(rosterSpec(member).agent))) add(source, "contains an agent not in the catalog.");
+			else if (strategy && seats.some(member => !permitted(rosterSpec(member).agent, allow))) add(source, "contains a worker excluded by the effective delegation rules.");
+			if (strategy && team.length < minimumPanelSize(strategy)) {
+				add(source, `this strategy needs at least ${minimumPanelSize(strategy)} members for a result.`);
 			}
 		}
 		if (!strategy) return;
@@ -81,9 +84,11 @@ export function checkPersonaDraft(content: string, catalog: DraftCatalog): strin
 				const actor = Object.hasOwn(params, key) ? parseAuxActor(params[key], key) : undefined;
 				if (actor?.ok === false) add(path, "expected an agent name or member map.");
 				else if (actor?.ok && !catalog.agents.includes(actor.spec.agent)) add(path, "agent is not in the catalog.");
+				else if (actor?.ok && !permitted(actor.spec.agent, allow)) add(path, "worker excluded by the effective delegation rules.");
 				else if (!actor && spec.rosterIndex !== undefined && !team?.[spec.rosterIndex]
-					&& typeof spec.default === "string" && spec.default && !catalog.agents.includes(spec.default)) {
-					add(path, "default agent is not in the catalog.");
+					&& typeof spec.default === "string" && spec.default) {
+					if (!catalog.agents.includes(spec.default)) add(path, "default agent is not in the catalog.");
+					else if (!permitted(spec.default, allow)) add(path, "default worker excluded by the effective delegation rules.");
 				}
 				continue;
 			}
@@ -105,13 +110,14 @@ export function checkPersonaDraft(content: string, catalog: DraftCatalog): strin
 		if (!isMap(fm)) return ["frontmatter: expected a plain map."];
 		const persona = parsePersona(content, "draft");
 		if (!persona) add("name", "a non-empty name is required.");
-		else if (/[/\\:*?"<>|]|^\.{1,2}$|[. ]$/.test(persona.name) || /^(?:off|list|seed|restore|reload|models(?: .*)?)$/.test(persona.name)) {
+		else if (/[/\\:*?"<>|]|^\.{1,2}$|[. ]$/.test(persona.name) || PERSONA_COMMAND.test(persona.name)) {
 			add("name", "choose a filename-safe name distinct from /persona commands.");
 		} else {
 			const otherLabel = (value: string) => catalog.personas.some(p => p.name !== persona.name && p.label === value);
 			if (catalog.personas.some(p => p.name === persona.name) || catalog.agents.includes(persona.name)) add("name", "already used by a persona or agent.");
 			if (otherLabel(persona.name)) add("name", "matches a loaded persona display label.");
 			if (persona.label !== persona.name) {
+				if (PERSONA_COMMAND.test(persona.label)) add("label", "matches a /persona command; choose a different label.");
 				if (catalog.personas.some(p => p.name === persona.label)) add("label", "matches a different persona name.");
 				if (otherLabel(persona.label)) add("label", "matches a different persona display label.");
 			}
@@ -155,6 +161,10 @@ export function checkPersonaDraft(content: string, catalog: DraftCatalog): strin
 			if (delegation?.verificationAgents?.some((agent) => !catalog.agents.includes(agent))) add("delegation.verificationAgents", "contains an agent not in the catalog.");
 		}
 
+		// Check the draft's structural gate, not the editor session's active tools.
+		const canSpawn = canFanOut(resolveCapabilities({
+			allToolNames: ["delegate"], knownAgents: [], permissions: persona ?? {},
+		}));
 		for (const field of ["orchestration", "council"] as const) {
 			const extraKeys = field === "council" ? ["preset", "members"] : ["mode", "members"];
 			const raw = block(field, fm[field], [...STRATEGY_KEYS, ...extraKeys]);
@@ -172,10 +182,13 @@ export function checkPersonaDraft(content: string, catalog: DraftCatalog): strin
 					add("orchestration.strategy", "required in strategy mode.");
 					continue;
 				}
-				checkStrategy(field, resolveStrategyName(orch), orch.params, orch.roster);
+				const strategy = resolveStrategyName(orch);
+				if (strategy && !canSpawn) add(field, "this draft's tools deny delegation.");
+				checkStrategy(field, persona.delegate, strategy, orch.params, orch.roster);
 				continue;
 			}
 
+			if (!canSpawn) add(field, "this draft's tools deny delegation.");
 			const council = persona.council;
 			if (council?.membersProblem) add("council.members", "expected a non-empty list of valid members.");
 			if (council?.preset && !Object.hasOwn(catalog.presets, council.preset)) {
@@ -190,7 +203,7 @@ export function checkPersonaDraft(content: string, catalog: DraftCatalog): strin
 			const resolved = resolveCouncilInvocation([], { ...persona, council: expanded }, {});
 			if (!resolved.ok) continue; // An invalid members block was already diagnosed above.
 			const { strategy, roster, members, params } = resolved.value;
-			checkStrategy(field, strategy, params, roster, members);
+			checkStrategy(field, persona.delegate, strategy, params, roster, members);
 		}
 	} catch (error) {
 		// Native parser errors may contain arbitrary draft text; never forward them.
