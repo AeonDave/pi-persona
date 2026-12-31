@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { copyFile, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
-import { createAgentSession, DefaultResourceLoader, ModelRegistry, ModelRuntime, SessionManager, SettingsManager, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, createCodemodeExtension, DefaultResourceLoader, ModelRegistry, ModelRuntime, SessionManager, SettingsManager, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { nativeToolNames, withNativeToolDefaults } from "../../src/extension/native-tools.ts";
 import { makeCodeOutlineTool } from "../../src/tools/code-outline.ts";
 import { makeShowImageTool } from "../../src/tools/show-image.ts";
@@ -45,9 +45,9 @@ test("defaultTools advice follows startup and explicit persona selections withou
 			{ mode: "tui", expected: [], persona: "quiet" },
 			{ mode: "tui", expected: missing, persona: "dev" },
 			{ mode: "tui", expected: ["grep", "ls", "code_outline", ...(process.platform === "win32" ? ["powershell"] : [])], persona: "dev", inactiveTool: "code_outline" },
-			{ mode: "tui", expected: ["council"], persona: "magi", inactiveTool: "council" },
-			{ mode: "tui", expected: ["ls", "project_index"], persona: "custom" },
-			{ mode: "tui", expected: [], persona: "custom", excludeTools: ["ls", "project_index"] },
+			{ mode: "tui", expected: ["council", ...missing], persona: "magi", inactiveTool: "council" },
+			{ mode: "tui", expected: ["ls", "project_index", ...missing.filter(name => name !== "ls")], persona: "custom" },
+			{ mode: "tui", expected: missing.filter(name => name !== "ls"), persona: "custom", excludeTools: ["ls", "project_index"] },
 			{ mode: "tui", expected: [], persona: "empty" },
 			{ mode: "tui", expected: [], startReason: "reload", exerciseSwitch: true },
 			{ mode: "tui", expected: [], startReason: "reload" },
@@ -110,15 +110,15 @@ test("defaultTools advice follows startup and explicit persona selections withou
 				}
 				if ("exerciseSwitch" in scenario) {
 					await session.prompt("/persona custom");
-					assert.match(notices.at(-1)?.text ?? "", /^persona: .* active\npreferred tools inactive\. Add \+ls, \+project_index to Pi's defaultTools/);
+					assert.match(notices.at(-1)?.text ?? "", /^persona: .* active\nrecommended tools inactive\. Add \+ls, \+project_index, \+grep/);
 					const runner = session.extensionRunner!;
 					const cycle = runner.getShortcuts({}).get("f8")!;
 					await cycle.handler(runner.createContext()); // custom -> dev
-					assert.deepEqual(advisories().map(({ text }) => text.match(/\+\w+/g)), [missing.map(name => `+${name}`)]);
+					assert.deepEqual(advisories(), [], "Dev adds no new advice after custom's combined notice");
 					await session.prompt("/persona custom");
 					assert.doesNotMatch(notices.at(-1)?.text ?? "", /defaultTools/, "do not repeat the same advice");
 					await cycle.handler(runner.createContext());
-					assert.equal(advisories().length, 1);
+					assert.equal(advisories().length, 0, "F8 still must not repeat any of those names");
 					for (const name of missing) assert.ok(!session.getActiveToolNames().includes(name), `selecting a preference leaves ${name} inactive`);
 					await session.prompt("/persona off");
 				}
@@ -146,6 +146,113 @@ test("defaultTools advice follows startup and explicit persona selections withou
 		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 		if (previousPersona === undefined) delete process.env.PI_PERSONA_DEFAULT;
 		else process.env.PI_PERSONA_DEFAULT = previousPersona;
+	}
+});
+
+test("/doctor fix asks in the TUI only, rechecks the proposal and edits just the user tool list without inference", { timeout: 30_000 }, async () => {
+	const root = tempDir("pi-doctor-fix-");
+	const file = join(root, "settings.json");
+	const original = '{\r\n  "custom": {"value": 9007199254740993},\r\n  "defaultTools": ["+find"]\r\n}\r\n';
+	const project = join(root, "workspace", ".pi", "settings.json");
+	await mkdir(join(root, "workspace", ".pi"), { recursive: true });
+	const before = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = root;
+	try {
+		const cwd = join(root, "workspace");
+		const faux = fauxProvider({ provider: "doctor-offline", models: [{ id: "local" }] });
+		const runtime = await ModelRuntime.create({ authPath: join(root, "auth.json"), modelsPath: null,
+			modelsStorePath: join(root, "models.json"), refreshOnCreate: false, allowModelNetwork: false });
+		runtime.registerNativeProvider(faux.provider);
+		for (const mode of ["late", "tui", "rpc", "project", "empty", "implicit"] as const) {
+			const implicit = mode === "implicit" || mode === "late";
+			const user = implicit ? '\uFEFF{\n  "theme": "dark"\n}\n' : mode === "empty" ? '{"defaultTools":[]}' : original;
+			const local = mode === "project" ? '{"defaultTools":["+project_only"]}' : '{}';
+			await writeFile(file, user);
+			await writeFile(project, local);
+			const settings = SettingsManager.create(cwd, root, { projectTrusted: true });
+			const loader = new DefaultResourceLoader({ cwd, agentDir: root, settingsManager: settings,
+				noSkills: true, noContextFiles: true, noPromptTemplates: true, noThemes: true, extensionFactories: [piPersona,
+					...(implicit ? [{ name: "codemode", factory: createCodemodeExtension(), replaceable: true, builtin: true }] : []),
+					pi => {
+						if (mode === "late") pi.on("session_start", async () => {
+							await Promise.resolve();
+							pi.setActiveTools([...pi.getActiveTools(), "codemode"]);
+						});
+					}] });
+			await loader.reload();
+			const { session } = await createAgentSession({ cwd, agentDir: root, model: faux.models[0]!, modelRuntime: runtime,
+				settingsManager: settings, resourceLoader: loader, sessionManager: SessionManager.inMemory(cwd) });
+			const notices: string[] = [], previews: string[] = [], errors: unknown[] = [];
+			let decision: "cancel" | "race" | "save" = "cancel";
+			const uiContext = { setWidget() {}, setStatus() {}, notify: (text: string) => notices.push(text),
+				select: async (title: string, choices: string[]) => {
+					previews.push(title);
+					assert.equal(choices[0], "Cancel");
+					if (decision === "race") await writeFile(file, user + " ");
+					return decision === "cancel" ? choices[0] : choices[1];
+				} } as unknown as ExtensionUIContext;
+			try {
+				await session.bindExtensions({ mode: mode === "rpc" ? "rpc" : "tui", uiContext, onError: e => errors.push(e) });
+				const active = session.getActiveToolNames();
+				if (mode === "late") {
+					assert.ok(active.includes("codemode"));
+					assert.deepEqual(notices.filter(t => t.includes("tools inactive.")), [], "later startup handler enabled codemode");
+				}
+				await session.prompt("/doctor");
+				const report = notices.at(-1)!;
+				assert.equal(previews.length, 0);
+				assert.equal(await readFile(file, "utf8"), user);
+				await session.prompt("/doctor fix");
+				assert.equal(await readFile(file, "utf8"), user);
+				if (mode === "tui") {
+					assert.match(report, /"defaultTools":\s*\["\+find","\+grep","\+ls"/);
+					assert.match(report, /\/doctor fix/);
+					assert.equal(previews.length, 1);
+					assert.ok(previews[0]!.includes(file));
+					assert.match(previews[0]!, /\+grep/);
+					assert.doesNotMatch(previews[0]!, /custom|900719/);
+					decision = "race";
+					await session.prompt("/doctor fix");
+					assert.equal(await readFile(file, "utf8"), user + " ", "concurrent edit survives");
+					decision = "save";
+					await session.prompt("/doctor fix");
+					const saved = await readFile(file, "utf8");
+					const expected = ["+find", "+grep", "+ls", ...(process.platform === "win32" ? ["+powershell"] : [])];
+					assert.equal(saved, user.replace('["+find"]', JSON.stringify(expected)) + " ");
+					assert.match(notices.at(-1)!, /\/reload/);
+					await session.prompt("/doctor");
+					assert.match(notices.at(-1)!, /already saved.*\/reload/i);
+					assert.doesNotMatch(notices.at(-1)!, /Add \+grep/);
+					await session.prompt("/doctor fix");
+					assert.equal(previews.length, 3, "a pending reload cannot apply the old plan again");
+					assert.equal(await readFile(file, "utf8"), saved);
+					assert.deepEqual(SettingsManager.create(cwd, root).getDefaultTools(), ["read", "bash", "edit", "write", ...expected.map(t => t.slice(1))]);
+				} else if (mode === "implicit") {
+					assert.equal(previews.length, 1);
+					assert.match(report, /inactive: codemode/);
+					assert.equal(notices.filter(text => text.includes("tools inactive.") && text.startsWith("pi-persona:")).length, 1);
+					decision = "save";
+					await session.prompt("/doctor fix");
+					const updated = await readFile(file, "utf8");
+					assert.ok(updated.startsWith('\uFEFF{\n  "theme": "dark",'));
+					const expected = ["grep", "find", "ls", ...(process.platform === "win32" ? ["powershell"] : []), "codemode"];
+					assert.deepEqual(SettingsManager.create(cwd, root).getDefaultTools(), ["read", "bash", "edit", "write", ...expected]);
+				} else {
+					assert.equal(previews.length, 0);
+					if (mode === "empty") assert.match(report, /defaultTools: \[\].*restrict/i);
+				}
+				assert.deepEqual(session.getActiveToolNames(), active);
+				assert.equal(await readFile(project, "utf8"), local);
+				assert.deepEqual(errors, []);
+			} finally {
+				await session.extensionRunner?.emit({ type: "session_shutdown", reason: "quit" });
+				session.dispose();
+			}
+		}
+		assert.equal(faux.state.callCount, 0);
+	} finally {
+		if (before === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = before;
 	}
 });
 

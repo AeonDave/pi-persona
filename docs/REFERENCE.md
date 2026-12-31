@@ -162,10 +162,41 @@ A configured `defaultTools` list is treated as an explicit selection even when i
 Pi's `+name` modifiers. To opt those tools in while keeping a modifier-based loadout, include them
 in the list yourself, for example `defaultTools: ["+codemode", "+grep", "+find", "+ls"]`;
 on Windows, add `"+powershell"` when you want Pi's native PowerShell tool too.
-On a fresh interactive TUI startup, a profile containing only `+name` additions can receive one
-informational notice naming available native tools it has left inactive. A restrictive persona,
-explicit tool selection or exclusion can suppress the notice. Run `/doctor` to see the advice
-again when it applies.
+With implicit defaults or a list of additions, the TUI can suggest missing native tools and
+Pi's built-in `codemode` at startup. The latter lets the model combine calls and filter results
+in scripts. It is not automatically enabled by Persona. Pi may already activate it for MCP.
+The notice also includes [persona preferences](#persona-tool-preferences). Use `/doctor` for
+a read-only report. It groups recommendations by current state: active, inactive, denied
+by the persona or a known CLI restriction, unavailable in the visible registry, or indirect
+(deferred or reachable through scripts). These are not guarantees of execution or installation.
+Pi can omit excluded tools from the registry. Optional `tool_search` can help discover deferred
+tools; it is not part of the automatic fix.
+
+**To change the defaults**, run `/doctor fix` in the interactive TUI. Check the user file path,
+current selection and proposed JSON. Cancel is the first choice; only an explicit Apply saves.
+The edit affects **all projects using this Pi profile**, including workers that inherit its
+defaults. It only adds Pi's own search tools, Windows PowerShell and codemode as needed, never
+custom tools, MCP or a persona's arbitrary tool names. A first explicit list also keeps the
+native additions that would otherwise disappear. The read-only report shows the same field
+to merge manually, not a replacement for the whole file. For example, an implicit Linux
+profile with native search active and codemode inactive gets:
+
+```json
+{"defaultTools":["+grep","+find","+ls","+codemode"]}
+```
+
+Pi's user file is `<agentDir>/settings.json`, not `persona/settings.json`. Check the path in
+the preview. Custom SDK hosts should align `PI_CODING_AGENT_DIR` with their agent directory;
+Pi's extension API doesn't expose an independently supplied SDK storage path. Read-only files
+are not replaced. On POSIX the replacement must retain the owner, group and mode bits; the
+edit is a file replacement, not a way to preserve custom ACLs or extended attributes. Use
+manual editing when those matter. The command does
+not call a model, edit project settings, activate tools in the current turn or reload Pi.
+Use `/reload` when ready, or restart. To undo, restore the previous field (remove it if it
+was implicit) and restart. Explicit selections, removals, `defaultTools: []`, CLI overrides
+and incomplete native base tools do not receive a fix. Neither do unsafe files or effective
+lists that differ from the user file, for example after project additions. A changed file or
+selection during the dialog requires a fresh review.
 
 Pi's SDK `noTools: "builtin"` selects the initial loadout; it is not a hard allowlist and the public
 extension API does not expose that flag. If an SDK caller explicitly restores all four native base
@@ -258,11 +289,14 @@ specific trade-off in the persona body. For example, prefer a direct read for on
 but compute a total over many rows before returning data. Leave the method open where
 the task offers no clear advantage.
 
-When a preferred tool is eligible but inactive in an additions-only `defaultTools` configuration,
-the TUI can suggest its exact `+name` entry at startup or when selecting the persona through
-`/persona` or F8. The operator decides whether to add it. Tool permissions and worker grants
-are configured separately through `tools`. An empty `preferredTools: []` silences these suggestions
-for that persona. Omitting the field keeps the general native-tool advice.
+Eligible inactive preferences appear alongside the general suggestions at startup or when
+selecting the persona through `/persona` or F8. The TUI suggests each missing name once per
+session activation. Startup advice runs after all `session_start` handlers, so tools enabled
+during startup by MCP are already counted. There is no notice when nothing new is recommended.
+Custom tools are
+suggestions for manual review only. Tool permissions and worker grants are configured
+separately through `tools`. An empty `preferredTools: []` opts out of suggestions and the fix
+for that persona. Omitting it keeps the general recommendations.
 
 ### Multilanguage code outline
 
@@ -1824,7 +1858,7 @@ and F9. Expand the failure card for the original diagnostic.
 
 **Commands** — `/persona [name|off|list|reload|seed|restore|models [council-persona]]` ·
 `/persona-settings [show]` · `/models [query]` · `/orchestrate <task>` ·
-`/peek [id]` · [`/target`](#target-mode) · [`/handoff [goal]`](#handoff-to-a-fresh-session) · `/exocom` · `/doctor`.
+`/peek [id]` · [`/target`](#target-mode) · [`/handoff [goal]`](#handoff-to-a-fresh-session) · `/exocom` · [`/doctor [fix]`](#native-ossearch-tools).
 
 `/persona off` deactivates the current persona. After an update, use `/persona seed` to install
 missing defaults. If a copy fails, check `/doctor` for the affected paths and retry after fixing

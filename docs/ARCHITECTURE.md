@@ -414,6 +414,16 @@ the supervisor's complete CLI tool selection. Child legs activate the same host 
 startup, including the tool-only fork-guard path. Pi may download its `rg`/`fd`
 helper binaries on first use; pi-persona adds no dependency, but does not promise zero network access.
 Startup activation requires all four native base tools and preserves partial selections.
+General and persona tool advice is a separate operator-only projection. A one-shot
+`resources_discover` check follows all startup handlers, including MCP. Neither a preference
+nor a notice authorizes activation. Only a confirmed TUI `/doctor fix` may persist additions
+to Pi's user `defaultTools`. Pi 1.12 exposes the merged list, not a setter. Require it to match
+the user field, retain implicit native additions, reject overrides of known implementations
+as fix candidates and never promote project tools. Revalidate the session, selection and file
+after confirmation. Use Pi's adjacent lock directory for a short exclusive edit and the same
+bounded read and atomic replacement primitives as Persona settings; never rewrite other fields,
+write project settings, start inference or reload the session. Recheck this lock contract when
+upgrading Pi.
 The SDK's mutable `noTools: "builtin"` initial selection is distinct from an allowlist; the public
 API cannot distinguish a caller restoring all four base tools from implicit defaults. See the
 [native-tool reference](REFERENCE.md#native-ossearch-tools) for this boundary.

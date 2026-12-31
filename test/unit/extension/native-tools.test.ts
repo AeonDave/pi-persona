@@ -40,24 +40,63 @@ test("persona preferences report active selections and recommend only eligible i
 	const options = { ...advisoryProfile,
 		tools: [...tools, { name: "mcp__local__scan", sourceInfo: { source: "extension" } }], ownExtensionPath,
 		preferredTools: ["project_index", "find", "read", "code_outline", "uninstalled", "tool_deferred", "tool_hidden", "tool_codemode", "tool_model-only", "mcp__local__scan"] };
-	assert.deepEqual(resolveToolPreferences(options), { applicablePreferences: options.preferredTools, active: ["read"], missingDefaults: ["project_index", "find", "code_outline"] });
-	assert.deepEqual(resolveToolPreferences({ ...options, preferredTools: [] }), { applicablePreferences: [], active: [], missingDefaults: [] });
-	assert.deepEqual(resolveToolPreferences({ ...options, argv: ["node", "pi", "--exclude-tools", "ls"] }), { applicablePreferences: options.preferredTools, active: ["read"], missingDefaults: [] });
-	assert.deepEqual(resolveToolPreferences({ ...options, defaultTools: undefined }), { applicablePreferences: options.preferredTools, active: ["read"], missingDefaults: [] });
-	assert.deepEqual(resolveToolPreferences({ ...options, platform: "linux", preferredTools: ["powershell", "grep"] }).missingDefaults, ["grep"]);
-	assert.deepEqual(resolveToolPreferences({ ...options, tools: tools.map(t => ["code_outline", "find"].includes(t.name)
-		? { ...t, sourceInfo: { source: "extension", path: "/other/plugin.ts" } } : t), allows: name => name !== "read" }),
-		{ applicablePreferences: options.preferredTools, active: [], missingDefaults: ["project_index"] });
+	const combined = resolveToolPreferences(options);
+	assert.deepEqual(combined.applicablePreferences, options.preferredTools);
+	assert.deepEqual(combined.active, ["read", "codemode"]);
+	assert.deepEqual(combined.missingDefaults, ["project_index", "find", "code_outline", "grep", "ls", "powershell"]);
+	assert.deepEqual(combined.indirect, ["tool_deferred", "tool_codemode"]);
+	assert.deepEqual(combined.unavailable, ["uninstalled", "tool_hidden"]);
+	assert.deepEqual(combined.proposal, ["+codemode", "+find", "+grep", "+ls", "+powershell"]);
+	assert.deepEqual(resolveToolPreferences({ ...options, preferredTools: [] }).missingDefaults, []);
+	const excluded = resolveToolPreferences({ ...options, argv: ["node", "pi", "--exclude-tools", "l*"] });
+	assert.deepEqual(excluded.denied, ["ls"]);
+	assert.deepEqual(excluded.missingDefaults, []);
+	assert.deepEqual(resolveToolPreferences({ ...options, defaultTools: undefined }).missingDefaults, [], "implicit native tools were deactivated");
+	assert.deepEqual(resolveToolPreferences({ ...options, platform: "linux", preferredTools: ["powershell", "grep"] }).missingDefaults, ["grep", "find", "ls"]);
+	const replaced = resolveToolPreferences({ ...options, tools: tools.map(t => ["code_outline", "find"].includes(t.name)
+		? { ...t, sourceInfo: { source: "extension", path: "/other/plugin.ts" } } : t), allows: name => name !== "read" });
+	assert.deepEqual(replaced.denied, ["read"]);
+	assert.deepEqual(replaced.missingDefaults, ["project_index", "grep", "ls", "powershell"]);
 });
 
 test("persona preference summaries show platform-applicable names, including uninstalled custom tools", () => {
 	const preferredTools = ["powershell", "missing_tool", "grep"];
-	assert.deepEqual(resolveToolPreferences({ ...advisoryProfile, preferredTools, platform: "linux" }), {
-		applicablePreferences: ["missing_tool", "grep"], active: [], missingDefaults: ["grep"],
-	});
-	assert.deepEqual(resolveToolPreferences({ ...advisoryProfile, preferredTools, platform: "win32" }), {
-		applicablePreferences: preferredTools, active: [], missingDefaults: ["powershell", "grep"],
-	});
+	const linux = resolveToolPreferences({ ...advisoryProfile, preferredTools, platform: "linux" });
+	assert.deepEqual(linux.applicablePreferences, ["missing_tool", "grep"]);
+	assert.deepEqual(linux.unavailable, ["missing_tool"]);
+	assert.deepEqual(linux.missingDefaults, ["grep", "find", "ls"]);
+	const windows = resolveToolPreferences({ ...advisoryProfile, preferredTools, platform: "win32" });
+	assert.deepEqual(windows.applicablePreferences, preferredTools);
+	assert.deepEqual(windows.unavailable, ["missing_tool"]);
+	assert.deepEqual(windows.missingDefaults, ["powershell", "grep", "find", "ls"]);
+});
+
+test("combine preferences and general advice; preserve implicit native activation on the first explicit setting", () => {
+	const names = ["grep", "find", "ls", "powershell"];
+	const tools = [...advisoryProfile.tools.filter(t => t.name !== "codemode"),
+		{ name: "codemode", sourceInfo: { source: "builtin", path: "builtin:codemode" }, exposure: "model-only" },
+		{ name: "project_index", sourceInfo: { source: "extension" } }];
+	const options = { ...advisoryProfile, tools, defaultTools: undefined,
+		active: [...activeBase.slice(0, 4), ...names], preferredTools: ["ls", "project_index", "missing"] };
+	const implicit = resolveToolPreferences(options);
+	assert.deepEqual(implicit.missingDefaults, ["project_index", "codemode"]);
+	assert.deepEqual(implicit.proposal, ["+grep", "+find", "+ls", "+powershell", "+codemode"], "only trusted defaults enter the user fix");
+	assert.deepEqual(implicit.unavailable, ["missing"]);
+	assert.deepEqual(implicit.inactive, ["project_index", "codemode"]);
+	assert.deepEqual(resolveToolPreferences({ ...options, preferredTools: [] }).missingDefaults, []);
+	const additive = resolveToolPreferences({ ...options, defaultTools: ["+find", "+other"], active: [...activeBase.slice(0, 4), "find"],
+		allows: name => name !== "ls" });
+	assert.deepEqual(additive.denied, ["ls"]);
+	assert.deepEqual(additive.missingDefaults, ["project_index", "grep", "powershell", "codemode"]);
+	assert.deepEqual(additive.proposal, ["+find", "+other", "+grep", "+powershell", "+codemode"]);
+	for (const defaultTools of [[], ["read"], ["-grep"], ["+\u001b[0m"], ["+foo\n"]]) {
+		const blocked = resolveToolPreferences({ ...options, defaultTools });
+		assert.equal(blocked.proposal, undefined);
+		assert.deepEqual(blocked.missingDefaults, []);
+	}
+	const replacement = tools.map(t => t.name === "codemode" ? { ...t, sourceInfo: { source: "extension" } } : t);
+	assert.equal(resolveToolPreferences({ ...options, tools: replacement }).proposal, undefined);
+	assert.equal(resolveToolPreferences({ ...options, argv: ["node", "pi", "--exclude-tools", "foo"] }).proposal, undefined);
 });
 
 test("additive native tool advisory reports only missing, eligible builtin names for the current platform", () => {

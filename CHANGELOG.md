@@ -6,6 +6,10 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 
 ## [Unreleased]
 
+- `/doctor` now combines persona and general tool recommendations, including codemode, and
+  shows which tools are inactive, denied or unavailable. In the TUI, `/doctor fix` previews
+  safe Pi user defaults and saves only after confirmation, without calling a model.
+
 ## [3.2.1](https://github.com/AeonDave/pi-persona/releases/tag/v3.2.1) - 2026-12-29
 
 - Council distinguishes an unavailable panel, invalid settings and a malformed profile.

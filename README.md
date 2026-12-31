@@ -54,9 +54,11 @@ to that list in `~/.pi/agent/settings.json`. This Windows example also keeps cod
 }
 ```
 
-On macOS or Linux, omit `+powershell`. Keep your other settings when editing the file, then
-start a new Pi session. If an additions-only list leaves eligible native tools inactive,
-the TUI names them once at startup. [Native tools and permissions](docs/REFERENCE.md#native-ossearch-tools)
+On macOS or Linux, omit `+powershell`. **Run `/doctor` first** to see what is active,
+what your persona recommends and a JSON fragment when a safe edit is available.
+In the TUI, `/doctor fix` previews additions to your Pi **user** settings for all projects
+using this profile. Choose Apply to save, then `/reload` or restart when ready.
+No model call, project edit or automatic reload. [Tool setup and limits](docs/REFERENCE.md#native-ossearch-tools)
 
 </details>
 
@@ -168,7 +170,7 @@ The recordings use the real Pi interface and scripted model replies.
 | `/peek` | Show a compact progress summary. |
 | [`/target`](#target-mode) | Start a bounded objective or inspect, pause, resume or clear it. |
 | [`/handoff [goal]`](#handoff) | Review a focused brief for a fresh session here or in a separate window. |
-| `/persona-settings` or `/doctor` | Change preferences and model assignments, or diagnose configuration. |
+| `/persona-settings` or `/doctor` | Change Persona preferences and model assignments, or diagnose configuration. `/doctor fix` previews Pi tool defaults. |
 
 Steering reaches in-process workers during a run. Child-process workers receive it as a queued
 follow-up. [Worker controls](docs/REFERENCE.md#reading-and-messaging-workers)

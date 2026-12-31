@@ -52,7 +52,8 @@ import { configuredModels, createBuildEngine, DEFAULT_ENGINE_FACTORIES, type Eng
 import { installHooks, kickNotifications, type HookHost } from "./extension/hooks.ts";
 import { installTarget } from "./extension/target.ts";
 import { userAgentDir } from "./extension/agent-dir.ts";
-import { activateNativeTools, resolveToolPreferences } from "./extension/native-tools.ts";
+import { activateNativeTools, resolveToolPreferences, toolAdvisory } from "./extension/native-tools.ts";
+import { fixToolDefaults, toolDiagnostics } from "./extension/doctor-tools.ts";
 import { makeCodeOutlineTool } from "./tools/code-outline.ts";
 import { makeShowImageTool } from "./tools/show-image.ts";
 import { makeAttachmentRenderer } from "./ui/attachment-preview.ts";
@@ -2133,12 +2134,12 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	let advisorySessionId: string | undefined;
 
 	function toolPreferenceReport() {
-		const { defaultTools } = pi.getSettings();
+		const { defaultTools, codemode } = pi.getSettings();
 		const preferredTools = controller.activePersona?.preferredTools;
-		if (!preferredTools && !defaultTools?.length) return {};
 		const caps = controller.capabilities;
-		const { applicablePreferences, active, missingDefaults } = resolveToolPreferences({
+		return resolveToolPreferences({
 			defaultTools,
+			codemodeOnly: codemode?.mode === "only",
 			tools: pi.getAllTools(),
 			active: pi.getActiveTools(),
 			platform: process.platform,
@@ -2147,25 +2148,19 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			...(preferredTools ? { preferredTools } : {}),
 			ownExtensionPath: fileURLToPath(import.meta.url),
 		});
-		return {
-			summary: applicablePreferences && `preferred tools: ${applicablePreferences.join(", ") || "none"} (active: ${active.join(", ") || "none"})`,
-			advisory: missingDefaults.length ? `${applicablePreferences ? "preferred" : "native"} tools inactive. Add ${missingDefaults.map(name => `+${name}`).join(", ")} to Pi's defaultTools to enable them.` : undefined,
-			key: [...missingDefaults].sort().join(","),
-		};
 	}
 
 	function takeToolAdvisory(ctx: ExtensionContext, selection = false): string | undefined {
-		if (ctx.mode !== "tui" || !ctx.hasUI || (selection && !controller.activePersona?.preferredTools)) return undefined;
-		const { advisory, key } = toolPreferenceReport();
-		if (!advisory || !key) return undefined;
+		if (ctx.mode !== "tui" || !ctx.hasUI || (selection && !controller.activePersona)) return undefined;
+		const advice = toolPreferenceReport();
 		const sessionId = ctx.sessionManager.getSessionId();
 		if (advisorySessionId !== sessionId) {
 			shownToolAdvisories.clear();
 			advisorySessionId = sessionId;
 		}
-		if (shownToolAdvisories.has(key)) return undefined;
-		shownToolAdvisories.add(key);
-		return advisory;
+		const fresh = advice.missingDefaults.filter(name => !shownToolAdvisories.has(name));
+		for (const name of fresh) shownToolAdvisories.add(name);
+		return toolAdvisory(advice, fresh);
 	}
 
 	function reportNativeToolDefaults(ctx: ExtensionContext): void {
@@ -2179,9 +2174,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		lines.push(`settings: ${settingsFile} (/persona-settings; preferences: next session or Pi /reload)`);
 		lines.push(`engine backend: ${config.engine === "child" ? "child-process" : "in-process"}`);
 		lines.push(`pi: ${VERSION} (requires ≥ ${MIN_PI_VERSION})${isSupportedPiVersion(VERSION) ? "" : " — BELOW FLOOR"}`);
-		const { summary, advisory } = toolPreferenceReport();
-		if (summary) lines.push(summary);
-		if (advisory) lines.push(advisory);
+		lines.push(...toolDiagnostics(toolPreferenceReport()));
 		if (gitProbeLine) lines.push(gitProbeLine);
 		const worktrees = worktreesDoctorLine();
 		if (worktrees) lines.push(worktrees);
@@ -2771,9 +2764,15 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 
 	// ── /doctor ──────────────────────────────────────────────────────────────────
 	pi.registerCommand("doctor", {
-		description: "Explain pi-persona resolution (personas/agents/teams/shadowed)",
-		handler: async (_args, ctx) => {
+		description: "Diagnose pi-persona and tools; /doctor fix previews Pi user tool additions",
+		handler: async (args, ctx) => {
 			lastCtx = ctx;
+			if (args.trim() === "fix") {
+				const session = ctx.sessionManager.getSessionId();
+				const persona = controller.activePersona;
+				return fixToolDefaults(ctx, () => !disposed && !ctx.signal?.aborted && controller.activePersona === persona &&
+					lastCtx?.sessionManager.getSessionId() === session ? toolPreferenceReport() : undefined);
+			}
 			// Probe git the way worktree isolation and change reports run it: a git that exits
 			// non-zero for this process (e.g. Rosetta x86_64 on arm64-only Command Line Tools) shows here.
 			gitProbeLine = gitDoctorLine(await defaultGitExec(["--version"]));

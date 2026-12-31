@@ -267,7 +267,9 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 	pi.on("session_compact", () => h.delegationNudge.forgetHints());
 	pi.on("session_tree", () => h.delegationNudge.forgetHints());
 	let stopConversationMaintenance: ReturnType<typeof startConversationMaintenance> | undefined;
+	let adviseSession: string | undefined;
 	pi.on("session_start", async (_event, ctx) => {
+		adviseSession = undefined;
 		h.disposed = false;
 		const memoryOwnerReady = h.memoryOwner.start(ctx.sessionManager);
 		h.companionActivities.start(ctx);
@@ -402,7 +404,14 @@ export function installHooks(pi: ExtensionAPI, h: HookHost, exocom: ExocomInstal
 			}
 		}
 		memoryOwnerReady();
-		if (_event?.reason === "startup") h.reportNativeToolDefaults(ctx);
+		if (_event?.reason === "startup" && ctx.mode === "tui" && ctx.hasUI) adviseSession = ctx.sessionManager.getSessionId();
+	});
+
+	// Runs after all session_start handlers, including MCP's activation of codemode.
+	pi.on("resources_discover", (event, ctx) => {
+		if (!adviseSession || event.reason !== "startup" || h.disposed || adviseSession !== ctx.sessionManager.getSessionId()) return;
+		adviseSession = undefined;
+		h.reportNativeToolDefaults(ctx);
 	});
 
 	pi.on("session_shutdown", async (event, ctx) => {

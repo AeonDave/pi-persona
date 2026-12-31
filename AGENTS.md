@@ -579,7 +579,10 @@ the canonical file commits. Malformed files remain untouched; never add a trunca
 Scalar preferences load when the extension activates. Pi's native `/reload` reactivates the
 extension, and native session replacement starts a fresh activation. The editor never auto-reloads
 live workers. Model edits apply to future runs through the existing participant resolver.
-`/persona reload` refreshes definitions. Pi owns native settings and compaction.
+`/persona reload` refreshes definitions. Pi owns native settings and compaction. The only Pi
+settings edit is operator-confirmed `/doctor fix` for additive built-in user defaults. Keep the
+TUI-only approval, profile and file guards and Pi lock contract in `extension/doctor-tools.ts`;
+do not use Persona's preference store or write merged project settings into the user profile.
 Initial persona selection runs at `session_start` in order: nonblank `--persona`, nonblank activation
 `PI_PERSONA_DEFAULT`, effective native `piPersona.defaultPersona`, Persona profile
 `preferences.defaultPersona`, and `lastPersona` when persistence is enabled. A reviewed handoff

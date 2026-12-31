@@ -6,6 +6,7 @@ import {
 	closeSync,
 	constants,
 	copyFileSync,
+	fchmodSync,
 	fsyncSync,
 	fstatSync,
 	linkSync,
@@ -78,6 +79,9 @@ interface FileSnapshot {
 	ino: bigint;
 	size: bigint;
 	mtimeNs: bigint;
+	mode: bigint;
+	uid: bigint;
+	gid: bigint;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -116,7 +120,7 @@ function sameIdentity(left: BigIntStats, right: BigIntStats): boolean {
 	return left.dev === right.dev && left.ino === right.ino;
 }
 
-function readBoundedFile(file: string, maxLinks = 1n, maxBytes = MAX_SETTINGS_BYTES): FileSnapshot | undefined {
+export function readBoundedFile(file: string, maxLinks = 1n, maxBytes = MAX_SETTINGS_BYTES): FileSnapshot | undefined {
 	let pathBefore: BigIntStats;
 	try {
 		pathBefore = lstatSync(file, { bigint: true });
@@ -156,14 +160,16 @@ function readBoundedFile(file: string, maxLinks = 1n, maxBytes = MAX_SETTINGS_BY
 			ino: after.ino,
 			size: after.size,
 			mtimeNs: after.mtimeNs,
+			mode: after.mode, uid: after.uid, gid: after.gid,
 		};
 	} finally {
 		closeSync(fd);
 	}
 }
 
-function sameSnapshot(left: FileSnapshot, right: FileSnapshot): boolean {
-	return left.dev === right.dev && left.ino === right.ino && left.size === right.size
+export function sameSnapshot(left: FileSnapshot, right: FileSnapshot): boolean {
+	return left.mode === right.mode && left.uid === right.uid && left.gid === right.gid &&
+		left.dev === right.dev && left.ino === right.ino && left.size === right.size
 		&& left.mtimeNs === right.mtimeNs && left.bytes.equals(right.bytes);
 }
 
@@ -433,7 +439,8 @@ function existsNoFollow(file: string): boolean {
 	}
 }
 
-function atomicWrite(file: string, payload: string, io: PersonaSettingsWriteIO, expectMissing: boolean): void {
+/** Caller owns the settings file's lock. Never use this in place of patchPersonaSettings. */
+export function atomicWrite(file: string, payload: string, io: PersonaSettingsWriteIO, expectMissing: boolean, preserve?: FileSnapshot): void {
 	const contents = Buffer.from(payload, "utf8");
 	if (contents.byteLength > MAX_SETTINGS_BYTES) {
 		throw new Error(`persona settings update exceeds ${MAX_SETTINGS_BYTES} bytes`);
@@ -442,7 +449,12 @@ function atomicWrite(file: string, payload: string, io: PersonaSettingsWriteIO, 
 	let fd: number | undefined;
 	try {
 		fd = openSync(temporary, "wx", 0o600);
+		if (preserve && process.platform !== "win32") {
+			const replacement = fstatSync(fd, { bigint: true });
+			if (preserve.uid !== replacement.uid || preserve.gid !== replacement.gid) throw new Error("Cannot preserve settings ownership");
+		}
 		writeAll(fd, contents);
+		if (preserve && process.platform !== "win32") fchmodSync(fd, Number(preserve.mode & 0o777n));
 		fsyncSync(fd);
 		closeSync(fd);
 		fd = undefined;

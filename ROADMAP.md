@@ -4,6 +4,11 @@
 
 The [current benchmarks](docs/BENCHMARK.md) do not establish superiority. The [trial record](scripts/lib/field-study.json) covers the reviewed pre-release patch, not a published tarball. On the eight new tasks per model the candidate left 29 correct artifacts in 32 attempts, but only 23 closed without an error or refusal. The release had 27 and 24 respectively. These totals locate a gap, not its cause. Mind was not in those trials.
 
+**Tool setup:** [check the actual loadout](docs/REFERENCE.md#native-ossearch-tools) before
+comparing runs. Record implicit versus explicit defaults, codemode exposure and any accepted
+`/doctor fix` change. A configuration suggestion is not evidence that a tool was enabled or
+that task quality improved.
+
 ## 1. Separate harness errors from product errors
 
 **Owner:** evaluation. The [closure audit](docs/EVALS.md#field-closure-audit) reconciles all 538 attempts without changing the historical record. The [offline fixtures](test/integration/field-closure.test.ts) distinguish failed, stale and current checks. All five correct but unclosed candidate files on new tasks had numeric timeout refusals. The values were not logged. That establishes the stopping point, not what the host would have done.
