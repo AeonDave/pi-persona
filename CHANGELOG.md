@@ -9,6 +9,15 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 - `/doctor` now combines persona and general tool recommendations, including codemode, and
   shows which tools are inactive, denied or unavailable. In the TUI, `/doctor fix` previews
   safe Pi user defaults and saves only after confirmation, without calling a model.
+- Telemetry reports each engine call of a delegated worker as `agent.attempt`: model, outcome,
+  cause, tokens and amount, before provider fallback, council recovery or a Mind format correction
+  sums them. It explains a run's total and is never added to it. Runs nobody collected and council
+  members are covered too. No prompt, output or error text is included. pi-persona-flow versions
+  without support for the event ignore it.
+- A worker in a child process (worktree, MCP) keeps its provider when a router names models with a
+  slash, such as `openrouter/vendor/model`. Its result, saved conversation and telemetry named
+  `vendor/model`, so a later `resume` could look for the model on another provider.
+- Orchestration rows get a new ID after a reload instead of reusing one from the same telemetry log.
 
 ## [3.2.1](https://github.com/AeonDave/pi-persona/releases/tag/v3.2.1) - 2026-12-29
 

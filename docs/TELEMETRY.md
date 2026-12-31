@@ -30,6 +30,28 @@ A missing final row is **not** a check with zero open defects. No defect IDs, qu
 drafts, critiques or result references cross this boundary. Invalid review metadata is
 discarded without losing the removal. Older events need no changes.
 
+A v2 `agent.attempt` event reports one engine call of a delegated worker as it returns, before retries are
+summed: `{ agentId, attempt, status, model?, failureKind?, input, output, cacheRead, cacheWrite, costUsd? }`.
+`agentId` is the `id` of an `agent.*` node: the run itself for a delegate, the member for a council.
+`attempt` counts that worker's calls from 1, so a first observation above 1 means earlier ones are missing.
+`status` is `done`, `failed` or `stopped`; `failureKind` never accompanies `done`. `model` is the
+`provider/id` the engine ran, not a name from the provider's response. It has no provider when a
+child process reports a model other than the requested one, or the request named none.
+A `done` attempt means the call finished, not that its answer was accepted: a format correction
+follows a `done` attempt. A start refused before any model ran, such as a dirty checkout for a
+worktree, can appear as a failed attempt with four zeros: nothing was used, which is not a free call.
+**Attempts break a run's total down. Never add them to the tool result that reports the run.**
+A run stopped by force or ended by an exception can have no total, or a zero one. Its attempts
+still report what was used.
+The four counters are required whole numbers. `costUsd` appears only when positive: an unpriced call
+and a free one look the same, and a call priced only in part keeps the known part.
+Unusable optional fields are dropped. A missing counter rejects the event, because a zero in its place
+would read as a free call; so does any non-finite number, as in every known event. A call the engine rejects instead of returning has no usage and publishes
+nothing. The event stays with the session that launched the run: once that session's producer has
+stopped, a late worker's attempt is dropped. An attempt can follow `agent.removed` when a stopped
+worker returns late, and must not revive the node. Session-level spend with no worker, such as a
+handoff summary, is not an attempt.
+
 `flow` is the workflow tool in pi-persona. The optional `pi-persona-flow` viewer can
 display these events; attaching, disconnecting or replaying does not run any tools.
 

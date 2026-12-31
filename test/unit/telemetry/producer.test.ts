@@ -139,6 +139,20 @@ test("producer never persists task or tool-activity details", async () => {
   assert.equal(live[1]?.payload.detail, undefined);
 });
 
+test("an attempt names its node exactly as agent.added does and never turns noise into a price", async () => {
+  const root = tempDir("pi-persona-telemetry-attempt-");
+  const live: any[] = [];
+  const p = new TelemetryProducer({ agentDir: root, cwd: "/work", sessionId: "attempt", emit: (event) => live.push(event), heartbeatMs: 0 });
+  p.start(instance);
+  const id = `async:run-1/${"lens ".repeat(60)}`;
+  p.publishAgentAdded({ id, label: "lens", kind: "subagent", status: "running" });
+  p.publishAgentAttempt({ agentId: id, attempt: 1, status: "failed", model: "provider/model", failureKind: "provider", input: 10.4, output: -1, cacheRead: Number.NaN, cacheWrite: 3, costUsd: 0 });
+  await p.flush();
+  assert.equal(live[2]?.payload.agentId, live[1]?.payload.id, "the consumer joins them by equality");
+  assert.deepEqual(live[2]?.payload, { agentId: live[1]?.payload.id, attempt: 1, status: "failed", model: "provider/model", failureKind: "provider", input: 10, output: 0, cacheRead: 0, cacheWrite: 3 });
+  assert.ok(parseTelemetryEvent(live[2]));
+});
+
 test("agent updates preserve partial-patch semantics", async () => {
   const root = tempDir("pi-persona-telemetry-patch-");
   const live: any[] = [];

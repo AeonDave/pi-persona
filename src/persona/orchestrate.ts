@@ -69,6 +69,8 @@ interface RunStrategyBase {
 	 *  `key` is a run-unique display id (disambiguates same-agent roster-role members). */
 	onAgentStatus?: SDKDeps["onAgentStatus"];
 	onAgentResult?: SDKDeps["onAgentResult"];
+	/** Every engine call, also from a sibling settling after a fatal failure: its spend is real. */
+	onAgentAttempt?: SDKDeps["onAgentAttempt"];
 	/** Per-agent streaming progress (rolling output), for live UI. */
 	onAgentProgress?: SDKDeps["onAgentProgress"];
 	/** Called as each agent starts with a handle to abort just that agent (UI stop). */
@@ -117,6 +119,7 @@ export async function runPersonaStrategy(
 	if (deps.log) sdkDeps.log = deps.log;
 	if (deps.onAgentStatus) sdkDeps.onAgentStatus = untilFatal(deps.onAgentStatus);
 	if (deps.onAgentResult) sdkDeps.onAgentResult = deps.onAgentResult;
+	if (deps.onAgentAttempt) sdkDeps.onAgentAttempt = deps.onAgentAttempt;
 	if (deps.onAgentProgress) sdkDeps.onAgentProgress = untilFatal(deps.onAgentProgress);
 	if (deps.onAgentStart) sdkDeps.onAgentStart = untilFatal(deps.onAgentStart);
 	if (deps.onAgentSteerable) sdkDeps.onAgentSteerable = untilFatal(deps.onAgentSteerable);

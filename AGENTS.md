@@ -165,6 +165,11 @@ in the development checkout (`docs/EVALS.md`).
   Ordinary delegate pins remain strict. Recovery must remain visible in metadata/UI and MAGI rulings.
   Engines classify the cause on the `AgentResult` (`failureKind` + resolved `modelUsed`); keep those
   set when you touch `inproc.ts`/`adapter.ts` or the fallback silently stops working.
+- **Attempt telemetry**: publish one `agent.attempt` per engine call, below whatever sums it.
+  Delegates and Mind pass `onAttempt` to `buildEngine` (`engine/attempts.ts`, installed under the
+  fallback); strategies use the SDK's `onAgentAttempt`, because only the SDK knows the member. Never
+  publish from `onAgentStatus`, an aggregate or a settled run. Create the recorder at launch
+  (`telemetry/attempts.ts`): it stays bound to the session that pays. See [`docs/TELEMETRY.md`](docs/TELEMETRY.md).
 - **Fork-bomb guard**: children run with env `PI_PERSONA_DISABLE=1` so pi-persona self-disables inside
   them. NEVER pass `noExtensions` (it blocks the pi-claude auth provider). The guard is **ref-counted**
   in `inproc.ts` — keep it concurrency-safe (parallel strategies build several sessions at once). Both
@@ -547,7 +552,7 @@ in the development checkout (`docs/EVALS.md`).
   in `docs/ARCHITECTURE.md`.
 
 - `src/core/` — pure kernel: frontmatter, permissions, contract (+`parseContract`), config, discovery, fence (`fenceUntrusted`), brief (`buildDelegationBrief` — the per-turn roster + standing hand-off default; `buildExocomBrief` — the per-turn exocom peer roster, the peer-vs-sub-agent split, and the relevance bound on a peer exchange), `code-outline.ts` (AST-only declaration extraction from an already-parsed tree), timer (`TimerScheduler` — the alarm engine behind the `timer` tool), session-runs (pure restore-notice helper: what a reload/resume lost + the run-id counter), types.
-- `src/engine/` — `child.ts`, `inproc.ts` (default), `adapter.ts`, `async.ts` (async tracker/peek), `worktree.ts` (git-worktree isolation), `stream.ts` (event→state).
+- `src/engine/` — `child.ts`, `inproc.ts` (default), `adapter.ts`, `async.ts` (async tracker/peek), `fallback.ts` (provider reroute), `attempts.ts` (per-call observer), `worktree.ts` (git-worktree isolation), `stream.ts` (event→state).
 - `src/orchestration/` — `sdk.ts` (`agent`/`parallel`/`reduce`), `strategy.ts` (registry), `strategies/*.ts`, `voting.ts`, `roster.ts` (teams + `rosterSpec`: a roster member is a bare name OR an inline `{ agent, role, model, skills }` that specialises one agent — every strategy runs members through `rosterSpec`).
 - `src/bus/` — `inproc.ts` (handle-based bus: send/ask/reply/onMessage), `contact.ts` (child `contact_supervisor` tool), `peers.ts` (child `contact_peer` sibling tool — one-way, engine-scoped), `broker/` (cross-process relay, on by default: `paths.ts`/`framing.ts`/`messages.ts` pure, `host.ts`/`client.ts` over `node:net`; `PI_PERSONA_BROKER=off` restores pre-broker spawn). `src/bridge.ts` — the child-mode-only wiring loaded when `PI_PERSONA_BUS` is set.
 - `src/persona/` — `persona.ts` (parse + `expandCouncilPreset`), `controller.ts`, `gating.ts`, `orchestrate.ts`, `config-store.ts` (pure model helpers), `settings-store.ts` (sole persistent settings owner).

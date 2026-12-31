@@ -794,6 +794,9 @@ test("child adapter retains the pinned provider only for an exact same-id observ
 	for (const [requested, observed, expected] of [
 		["known/model", "model", "known/model"],
 		["known/opaque:v1", "opaque:v1", "known/opaque:v1"],
+		// Routers name models with a slash of their own: it is not a provider the child switched to.
+		["router/vendor/model", "vendor/model", "router/vendor/model"],
+		["router/vendor/model", "model", "model"],
 		["known/model", "different", "different"],
 		["known/model", "foreign/model", "foreign/model"],
 		["known/model", "Model", "Model"],

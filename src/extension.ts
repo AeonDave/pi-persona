@@ -158,6 +158,7 @@ import {
 import { checkPersonaDraft } from "./persona/draft.ts";
 import { expandCouncilPreset, resolveCouncilInvocation, type OrchestrationGrammar, type Persona } from "./persona/persona.ts";
 import { migratePersonaSettings, patchPersonaSettings, readPersonaSettings, type PersonaSettings } from "./persona/settings-store.ts";
+import { attemptRecorder, type AttemptRecorder } from "./telemetry/attempts.ts";
 import { type AgentKind as TelemetryAgentKind, type AgentStatus as TelemetryAgentStatus } from "./telemetry/contract.ts";
 import { TelemetryProducer, type TelemetryAgentInput } from "./telemetry/producer.ts";
 import {
@@ -266,12 +267,15 @@ export function renderOperatorResult(label: string, output: string, ok: boolean)
  *  would otherwise share one deterministic root:
  *  the first to finish clears the other's stop/steer handles and removes its live subtree, leaving
  *  invisible orphans the overlay can no longer stop. The suffix carries no `/`, so `clearStops`'s
- *  `id === root || id.startsWith(root + "/")` scoping still covers exactly one run's subtree. */
+ *  `id === root || id.startsWith(root + "/")` scoping still covers exactly one run's subtree.
+ *  The token covers a reload: it restarts the count but continues the session's telemetry stream,
+ *  where a repeated id would merge two different runs. */
 export function makeRootIdAllocator(): (prefix: string) => string {
+	const token = randomUUID().slice(0, 8);
 	let seq = 0;
 	return (prefix) => {
 		seq += 1;
-		return `${prefix}#${seq}`;
+		return `${prefix}#${token}-${seq}`;
 	};
 }
 
@@ -598,6 +602,9 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 			status: event.phase === "start" ? "running" : event.failed ? "failed" : "done",
 		});
 	}
+
+	/** Bound to the producer live NOW: call it when a run starts, never when it settles. */
+	const newAttemptRecorder = (): AttemptRecorder => attemptRecorder(telemetry);
 
 	// node id → the last projection published for it. The tree emits "updated" whenever `detail` or
 	// `output` moves — every streamed token delta — while the projection keeps neither, so an
@@ -1851,7 +1858,9 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	// `rootId` — shared by /orchestrate, the council tool and mandated orchestration. Seeds running
 	// cores, flips ⏳ → ✓/✗ with usage, streams progress, and registers stop/steer handles.
 	function strategyTreeDeps(rootId: string, models: StrategyModels, tracked?: TrackedRun) {
+		const recordAttempt = newAttemptRecorder();
 		return {
+			onAgentAttempt: (result: AgentResult, key: string) => recordAttempt(`${rootId}/${key}`, result),
 			onAgentStart: (_agent: string, abort: () => void, key: string) => {
 				stopRegistry.set(`${rootId}/${key}`, abort);
 			},
@@ -2387,6 +2396,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 	// per-run semaphore gates the legs INSIDE a council.
 	const launchPool = new Semaphore(RUN_LIMITS.maxConcurrency);
 	installMindWorker(pi, {
+		attemptRecorder: newAttemptRecorder,
 		context: () => disposed ? undefined : lastCtx,
 		canLaunch: () => {
 			const caps = controller.capabilities;
@@ -2426,6 +2436,7 @@ export default function piPersona(pi: ExtensionAPI, options: PiPersonaOptions = 
 		config: { ledgerV2: config.ledgerV2 },
 		RUN_LIMITS,
 		publishAgentTool,
+		attemptRecorder: newAttemptRecorder,
 		stopRegistry,
 		steerRegistry,
 		drainBusBlock,

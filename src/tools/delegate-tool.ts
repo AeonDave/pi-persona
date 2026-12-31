@@ -37,6 +37,7 @@ import type { AgentTree } from "../ui/agent-tree.ts";
 import { buildCompletionReport, observedRunModel, runDisplayName, type AsyncRunTracker, type RunLauncher } from "../engine/async.ts";
 import { storageAdvisory, type BackgroundRuns } from "./background-run.ts";
 import { emptyUsage, type ProgressSnapshot, type ToolEvent } from "../engine/stream.ts";
+import type { AttemptRecorder } from "../telemetry/attempts.ts";
 import { progressPatch } from "../ui/agent-tree.ts";
 import type { ConversationTurn, WorkerConversations } from "../extension/conversations.ts";
 
@@ -239,7 +240,7 @@ export interface DelegateToolDeps extends WorkspaceSource {
 	set lastCtx(value: ExtensionContext | undefined);
 	controller: PersonaController;
 	contractNames: () => string[];
-	buildEngine: (signal?: AbortSignal, onProgress?: (s: ProgressSnapshot) => void, opts?: { async?: boolean }) => StrategyEngine;
+	buildEngine: (signal?: AbortSignal, onProgress?: (s: ProgressSnapshot) => void, opts?: { async?: boolean; onAttempt?: (result: AgentResult) => void }) => StrategyEngine;
 	/** Selected requested effort at launch; Pi may clamp it later for the selected model. */
 	launchThinking(spec: AgentRunSpec): ThinkingLevel | undefined;
 	agentTree: AgentTree;
@@ -249,6 +250,8 @@ export interface DelegateToolDeps extends WorkspaceSource {
 	launchPool?: Semaphore;
 	config: { ledgerV2: boolean };
 	publishAgentTool(agentId: string, event: ToolEvent): void;
+	/** Call it at launch: the recorder stays bound to the session that pays for the run. */
+	attemptRecorder(): AttemptRecorder;
 	stopRegistry: Map<string, () => void>;
 	steerRegistry: Map<string, SteerFn>;
 	drainBusBlock(): string;
@@ -421,6 +424,7 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 			...(fanOut ? { batch: fanOut.batch } : {}),
 		}, (onProgress, runId) => {
 			const nodeId = `async:${runId}`;
+			const recordAttempt = d.attemptRecorder();
 			// A real, HARD stop for the async run (a steer is only a soft request the child may
 			// ignore): aborting this signal makes the engine call the sub-agent's `agent.abort()`.
 			const ac = new AbortController();
@@ -440,7 +444,7 @@ export function registerDelegateTool(pi: ExtensionAPI, d: DelegateToolDeps): voi
 							if (snap.toolEvent) d.publishAgentTool(nodeId, snap.toolEvent);
 							d.agentTree.update(nodeId, progressPatch(snap, Date.now()));
 						},
-						{ async: !inline },
+						{ async: !inline, onAttempt: (result) => recordAttempt(nodeId, result) },
 						// STOP via `ac.signal` (hard abort) and STEER via the run-id key (soft redirect) —
 						// both work for the supervisor (intercom `stop`/`steer`) and the f9 overlay (`x`/`s`),
 						// for ANY persona (these are supervisor→child controls, not child tools).

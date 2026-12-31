@@ -314,6 +314,40 @@ test("a throwing recovery callback cannot discard a billed, finished result", as
 	assert.equal(r.output, "core answered");
 });
 
+test("onAgentAttempt reports every engine call with its own usage, before the recovery sums them", async () => {
+	const seen: Array<{ key: string; model: string | undefined; ok: boolean; input: number }> = [];
+	const { engine } = harness((a) => (a.n === 1
+		? { ...broken(a.agent, "x/gone"), usage: usage({ input: 40 }) }
+		: { ...good(a.agent, a.spec.model), usage: usage({ input: 2 }) }));
+	const sdk = sdkFor(engine, {
+		sessionModel: "anthropic/sonnet-5",
+		onAgentAttempt: (result, key) => {
+			seen.push({ key, model: result.modelUsed, ok: result.ok, input: result.usage.input });
+			throw new Error("the observer blew up");
+		},
+	});
+	const r = await sdk.agent({ agent: "core", task: "t", role: "security lens" });
+	assert.equal(r.ok, true, "an observer cannot eat a billed leg");
+	assert.deepEqual(seen, [
+		{ key: "core · security lens", model: "x/gone", ok: false, input: 40 },
+		{ key: "core · security lens", model: "anthropic/sonnet-5", ok: true, input: 2 },
+	]);
+	assert.equal(r.usage.input, 42);
+});
+
+test("onAgentAttempt stays silent for a leg no engine answered", async () => {
+	const seen: string[] = [];
+	const onAgentAttempt = (_result: AgentResult, key: string): void => { seen.push(key); };
+	const rejected = await sdkFor({ run: async () => { throw new Error("engine exploded"); } }, { onAgentAttempt }).agent({ agent: "core", task: "t" });
+	assert.equal(rejected.ok, false);
+	const stopped = new AbortController();
+	stopped.abort();
+	const { engine, attempts } = harness((a) => good(a.agent));
+	await sdkFor(engine, { signal: stopped.signal, onAgentAttempt }).agent({ agent: "core", task: "t" });
+	assert.equal(attempts.length, 0);
+	assert.deepEqual(seen, [], "a synthesised failure is not a call with zero usage");
+});
+
 test("one logical node: running → failed → running (re-attempt clears the failed state) → done", async () => {
 	const seen: Array<{ status: string; output?: string }> = [];
 	const { engine } = harness((a) => (a.n === 1 ? broken(a.agent, "x/gone") : good(a.agent, a.spec.model)));

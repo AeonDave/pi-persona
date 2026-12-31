@@ -14,6 +14,7 @@ import { participantKey } from "../persona/model-participants.ts";
 import type { PersonaController, PersonaHost } from "../persona/controller.ts";
 import { type EngineAdapterBroker, type EngineAdapterDeps, makeEngine } from "../engine/adapter.ts";
 import { captureStatus, diffStatus, findGitRoot, renderChangeReport } from "../engine/change-report.ts";
+import { withAttemptObserver } from "../engine/attempts.ts";
 import { withModelFallback } from "../engine/fallback.ts";
 import { captureWorktreeArtifact, defaultGitExec, describeWorktreeRecovery, type GitExec, type WorktreeArtifact, withWorktree, worktreePreflight, WorktreeRetainedError } from "../engine/worktree.ts";
 import { verifyConversationWorktree } from "../engine/conversation-worktree.ts";
@@ -76,6 +77,9 @@ export type BuildEngine = (
 		/** Build the legs with no frozen memory owner on either engine, so a loaded memory companion
 		 *  stays inactive inside them. Only Mind's own review worker uses this. */
 		memoryOwner?: false;
+		/** Every engine call as it returns, below the provider fallback that sums them. Strategy
+		 *  builds use the SDK's `onAgentAttempt` instead: only the SDK knows which member called. */
+		onAttempt?: (result: AgentResult) => void;
 	},
 ) => StrategyEngine;
 
@@ -252,6 +256,7 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 					...(onFallback ? { onFallback } : {}),
 				});
 			};
+			const observeAttempts = (eng: StrategyEngine): StrategyEngine => engOpts?.onAttempt ? withAttemptObserver(eng, engOpts.onAttempt) : eng;
 			const root = lastCtx?.cwd;
 			const gitExec = d().gitExec ?? defaultGitExec;
 			// Files-changed report for a leg that does NOT run in its own worktree: it shares the
@@ -276,7 +281,7 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 				const block = renderChangeReport(diffStatus(before, after), spec.writeSet);
 				return block ? appendBlock(result, block) : result;
 			};
-			const engine = wrapFallback({
+			const engine = wrapFallback(observeAttempts({
 				async run(spec, perProgress, perSignal, perSteer) {
 					const beforeStart = (result: AgentResult): AgentResult => spec.session ? { ...result, sessionSaved: false, sessionQuiescent: true } : result;
 					const iso = spec.isolation ?? resolveAgent(spec.agent)?.isolation;
@@ -408,7 +413,7 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 					if (wantsMcp && root) return withChangeReport(() => childEngineAt(root).run(spec, perProgress, perSignal, perSteer), spec);
 					return withChangeReport(() => base.run(spec, perProgress, perSignal, perSteer), spec);
 				},
-			});
+			}));
 			// The outermost run, so a provider-fallback retry stays one in-flight unit.
 			return { run: (spec, progress, runSignal, steer) => trackRun(controller, engine.run(spec, progress, runSignal, steer)) };
 	};

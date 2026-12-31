@@ -98,6 +98,7 @@ test("a fatal strategy exception promptly cancels active siblings and silences t
 	const caller = new AbortController();
 	const started: string[] = [];
 	const published: string[] = [];
+	const billed: string[] = [];
 	let enterSibling!: () => void;
 	const siblingEntered = new Promise<void>((resolve) => { enterSibling = resolve; });
 	let releaseSibling!: () => void;
@@ -134,6 +135,7 @@ test("a fatal strategy exception promptly cancels active siblings and silences t
 		onAgentProgress: (agent) => { published.push(`${agent}:progress`); },
 		onAgentSteerable: (agent) => { published.push(`${agent}:steerable`); },
 		onAgentResult: (result) => { if (result.agent === "sibling") captureSibling(result); },
+		onAgentAttempt: (_result, key) => { billed.push(key); },
 	});
 	try {
 		await assert.rejects(run, (error) => error === fatal);
@@ -146,6 +148,7 @@ test("a fatal strategy exception promptly cancels active siblings and silences t
 	const result = await siblingResult;
 	assert.equal(result.output, "partial", "the terminal capture still receives partial work");
 	assert.deepEqual(published, ["first:running", "sibling:running"]);
+	assert.deepEqual(billed, ["first", "sibling"], "silenced UI does not make the late sibling's call free");
 	await new Promise<void>((resolve) => setImmediate(resolve));
 	assert.deepEqual(started, ["first", "sibling"], "the remaining queued member never launched");
 });

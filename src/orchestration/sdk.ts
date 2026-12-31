@@ -193,6 +193,9 @@ interface SDKBase {
 	onAgentStatus?: (agent: string, status: AgentStatus, result: AgentResult | undefined, key: string, attempt: AgentAttemptIdentity) => void;
 	/** One final logical leg after model recovery, never intermediate attempts. Storage is non-fatal. */
 	onAgentResult?: (result: AgentResult, key: string, attempt: AgentAttemptIdentity) => void;
+	/** One engine call that returned, with its own model, cause and usage, before a recovery sums them.
+	 *  A leg no engine answered reports nothing. Observation only: a throw is contained. */
+	onAgentAttempt?: (result: AgentResult, key: string) => void;
 	/** Per-agent streaming progress (rolling output), for live UI. See `onAgentStatus.key`. */
 	onAgentProgress?: (agent: string, progress: AgentProgress, key: string, attempt: AgentAttemptIdentity) => void;
 	/** Called as each agent starts with a handle to abort just that agent (for UI stop). */
@@ -373,6 +376,7 @@ export function makeSDK(deps: SDKDeps): StrategySDK {
 						return legFailure(aSpec.agent, err, ac.signal.aborted || deps.signal?.aborted === true);
 					}
 					budget.charge(result.usage);
+					try { deps.onAgentAttempt?.(result, key); } catch { /* observation must not discard a billed leg */ }
 					return result;
 				};
 				try {

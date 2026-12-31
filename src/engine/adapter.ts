@@ -251,11 +251,12 @@ export function makeEngine(deps: EngineAdapterDeps): StrategyEngine {
 			// as the seed of the provider-fallback chain on a provider failure. The child's
 			// STREAM-REPORTED model wins over the requested spec: a resolved alias or a
 			// provider-side redirect must seed the fallback chain with what actually ran. Pi's native
-			// assistant message reports a bare model id: retain the pinned provider ONLY when that
-			// id exactly matches, never attach it to a different observed model or qualified route.
+			// assistant message reports the provider's own model id: retain the pinned provider ONLY when
+			// that id exactly matches, never attach it to a different observed model. The id can hold a
+			// slash (`vendor/model` on a router), so a slash alone does not mean another route.
 			const requestedModel = childSpec.model ?? spec.model ?? cfg.model;
 			const observedModel = child.model?.trim() || undefined;
-			const modelUsed = observedModel && !observedModel.includes("/") && requestedModel?.includes("/")
+			const modelUsed = observedModel && requestedModel?.includes("/")
 				&& requestedModel.slice(requestedModel.indexOf("/") + 1) === observedModel
 				? requestedModel : observedModel ?? requestedModel;
 			if (modelUsed) result.modelUsed = modelUsed;

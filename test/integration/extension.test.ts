@@ -54,6 +54,7 @@ import { parseTelemetryEvent } from "../../src/telemetry/contract.ts";
 import { makeEngine as makeThinkingChildEngine, type EngineAdapterBroker, type EngineAdapterDeps } from "../../src/engine/adapter.ts";
 import { makeInProcessEngine as makeThinkingInProcEngine, type InProcessDeps } from "../../src/engine/inproc.ts";
 import { emptyUsage, type ProgressSnapshot } from "../../src/engine/stream.ts";
+import type { AgentResult } from "../../src/orchestration/types.ts";
 import { createTerminalResultRecord } from "../../src/results/record.ts";
 import type { AgentRunSpec, StrategyEngine } from "../../src/orchestration/sdk.ts";
 import { InProcessBus } from "../../src/bus/inproc.ts";
@@ -5007,6 +5008,89 @@ test("terminal council review survives pruning in F9 and sends only counts on th
 	assert.doesNotMatch(ui.join("\n"), /CANARY|result:|\bD1\b|x stop|s steer|pending \/ unknown/);
 });
 
+const attemptUsage = (input: number, cost: number): AgentResult["usage"] => ({ ...emptyUsage(), input, output: input / 10, cacheRead: input * 2, cost, turns: 1 });
+const attemptModels = [{ provider: "anthropic", id: "m" }, { provider: "amazon-bedrock", id: "m" }];
+const attemptCtx = (cwd: string, opts: { hasUI?: boolean } = {}) => ({ ...makeCtx(cwd, opts).ctx, model: attemptModels[0],
+	modelRegistry: { ...registryDefaults, getAll: () => attemptModels, getAvailable: () => attemptModels } });
+const attemptsOf = (cwd: string) => readTelemetryEvents(cwd).filter((event) => event.type === "agent.attempt").map((event) => event.payload);
+
+test("a rerouted delegate publishes each engine call under its node, and the calls add up to its receipt", async () => {
+	const cwd = tempDir("pi-persona-attempts-");
+	const m = makeMockPi();
+	let calls = 0;
+	const engine: StrategyEngine = { run: async (spec) => ++calls === 1
+		? { agent: spec.agent, output: "", error: "503 ERROR-CANARY", usage: attemptUsage(100, 0.25), ok: false, failureKind: "provider", modelUsed: "anthropic/m" }
+		: { agent: spec.agent, output: "OUTPUT-CANARY", usage: attemptUsage(40, 0), ok: true, modelUsed: spec.model! } };
+	piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
+	const ctx = attemptCtx(cwd);
+	let result: any;
+	try {
+		await m.fire("session_start", undefined, ctx);
+		result = await (m.tool("delegate") as { execute: AnyFn }).execute("attempts", { agent: "operator", task: "TASK-CANARY" }, undefined, undefined, ctx);
+	} finally { await m.fire("session_shutdown", {}, ctx); }
+	assert.equal(result.isError, false);
+	assert.deepEqual(attemptsOf(cwd), [
+		{ agentId: "async:run-1", attempt: 1, status: "failed", model: "anthropic/m", failureKind: "provider", input: 100, output: 10, cacheRead: 200, cacheWrite: 0, costUsd: 0.25 },
+		{ agentId: "async:run-1", attempt: 2, status: "done", model: "amazon-bedrock/m", input: 40, output: 4, cacheRead: 80, cacheWrite: 0 },
+	]);
+	assert.equal(result.usage.input, 140, "the receipt already contains both: the events only explain it");
+	const events = readTelemetryEvents(cwd);
+	const at = (type: string) => events.findIndex((event) => event.type === type && (event.payload.id ?? event.payload.agentId) === "async:run-1");
+	assert.ok(at("agent.added") < at("agent.attempt") && at("agent.attempt") < at("agent.removed"));
+	assert.doesNotMatch(JSON.stringify(events), /CANARY/);
+});
+
+test("a council publishes the calls of every member under that member's own node", async () => {
+	const cwd = tempDir("pi-persona-council-attempts-");
+	const m = makeMockPi();
+	let calls = 0;
+	const engine: StrategyEngine = { run: async (spec) => ++calls === 1
+		? { agent: spec.agent, output: "", error: "gone", usage: attemptUsage(30, 0.5), ok: false, failureKind: "provider", modelUsed: "elsewhere/gone" }
+		: { agent: spec.agent, output: "answer", usage: attemptUsage(10, 0.125), ok: true, modelUsed: spec.model ?? "anthropic/m" } };
+	piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine } });
+	const ctx = attemptCtx(cwd);
+	let result: any;
+	try {
+		await m.fire("session_start", undefined, ctx);
+		result = await (m.tool("council") as { execute: AnyFn }).execute("attempts", { question: "decide", strategy: "fanout", roster: "magi" }, undefined, undefined, ctx);
+	} finally { await m.fire("session_shutdown", {}, ctx); }
+	assert.equal(result.isError, false);
+	const attempts = attemptsOf(cwd);
+	assert.equal(attempts.length, calls, "one event per engine call, none for the sums");
+	assert.equal(calls, 4, "three members and one recovery");
+	const added = new Set(readTelemetryEvents(cwd).filter((event) => event.type === "agent.added").map((event) => event.payload.id));
+	assert.ok(attempts.every((attempt) => added.has(attempt.agentId) && attempt.agentId !== "async:run-1"), "members, never the council root");
+	const recovered = attempts.filter((attempt) => attempt.agentId === attempts.find((entry) => entry.status === "failed")?.agentId);
+	assert.deepEqual(recovered.map((attempt) => [attempt.attempt, attempt.status, attempt.model]), [[1, "failed", "elsewhere/gone"], [2, "done", "anthropic/m"]]);
+	assert.equal(attempts.reduce((sum, attempt) => sum + Number(attempt.input), 0), result.usage.input);
+	assert.equal(attempts.reduce((sum, attempt) => sum + Number(attempt.costUsd), 0), result.usage.cost.total);
+});
+
+test("a worker that outlives its session never reports its spend to the next one", async () => {
+	const cwd = tempDir("pi-persona-late-attempt-"), next = tempDir("pi-persona-next-attempt-");
+	const m = makeMockPi();
+	let finish!: () => void;
+	let started = false;
+	const engine: StrategyEngine = { run: async (spec) => {
+		started = true;
+		await new Promise<void>((resolve) => { finish = resolve; });
+		return { agent: spec.agent, output: "late", usage: attemptUsage(10, 1), ok: true, modelUsed: "anthropic/m" };
+	} };
+	piPersona(m.pi, { engineFactories: { makeInProcessEngine: () => engine, makeEngine: () => engine }, shutdownDrainMs: 20 });
+	const ctx = attemptCtx(cwd, { hasUI: true }), after = attemptCtx(next, { hasUI: true });
+	await m.fire("session_start", undefined, ctx);
+	await (m.tool("delegate") as { execute: AnyFn }).execute("late", { agent: "operator", task: "t" }, undefined, undefined, ctx);
+	await waitUntil(() => started, "the worker to start");
+	await m.fire("session_shutdown", {}, ctx);
+	try {
+		await m.fire("session_start", undefined, after);
+		finish();
+		await new Promise<void>((resolve) => setTimeout(resolve, 20));
+	} finally { await m.fire("session_shutdown", {}, after); }
+	assert.deepEqual(attemptsOf(cwd), []);
+	assert.deepEqual(attemptsOf(next), []);
+});
+
 test("a stopped critic is not a failed council and an invalid recheck never certifies a fix", async () => {
 	for (const stop of [true, false]) {
 		const cwd = tempDir("pi-persona-review-incomplete-");
@@ -6479,6 +6563,7 @@ test("makeRootIdAllocator hands every run its own root id under the same prefix"
 	const a = next("orchestrate:magi");
 	const b = next("orchestrate:magi");
 	assert.notEqual(a, b, "two concurrent runs of one persona strategy get distinct roots");
+	assert.notEqual(a, makeRootIdAllocator()("orchestrate:magi"), "a reload restarts the count inside the same telemetry stream");
 	assert.notEqual(next("orchestrate:review"), next("orchestrate:review"));
 	// clearStops/clearSteers scope by `id === prefix || id.startsWith(prefix + "/")`, so the
 	// disambiguating suffix must never introduce a "/" of its own.

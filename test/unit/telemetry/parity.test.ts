@@ -62,12 +62,14 @@ function setLiteral(file: string, declaration: string): string[] {
 
 const KNOWN_TYPES = [
   "instance.started", "instance.updated", "instance.heartbeat", "instance.stopped",
-  "agent.added", "agent.updated", "agent.removed", "agent.cleared",
+  "agent.added", "agent.updated", "agent.attempt", "agent.removed", "agent.cleared",
   "tool.started", "tool.finished", "message.sent", "message.received", "message.replied", "peers.snapshot",
 ];
 
 const PEER = { sessionId: "s-2", displayName: "vega", persona: "dev", model: "provider/model", contextPercent: 40, status: "online", color: "#89b4fa", sent: 3, received: 4 };
 const MESSAGE = { id: "m-1", channel: "exocom", from: "orion", to: "vega", kind: "question", status: "queued", expectsReply: true, size: 128 };
+
+const ATTEMPT = { agentId: "async:run-1", attempt: 1, status: "done", input: 1200, output: 300, cacheRead: 9000, cacheWrite: 0 };
 
 const CORPUS: WireCase[] = [
   // --- accepted envelopes ------------------------------------------------------------------------
@@ -94,6 +96,10 @@ const CORPUS: WireCase[] = [
     { status: "exhausted", rounds: 1, checks: [{ open: 1, added: 0, fixed: 0, reopened: 1 }] },
   ].map((review, i) => ({ name: `invalid review ${i} drops only the optional observation`, input: wire({ type: "agent.removed", payload: { id: "c", status: "failed", review } }), accept: { id: "c", status: "failed" } })),
   { name: "legacy records cannot claim review metadata", input: wire({ version: 1, type: "agent.removed", payload: { id: "c", status: "done", review: { status: "approved", rounds: 1 } } }), accept: { id: "c", status: "done" }, envelope: { producerId: "pi-persona", producerVersion: "legacy-v1" } },
+  { name: "agent.attempt keeps the counters of one engine call, never its text", input: wire({ type: "agent.attempt", payload: { ...ATTEMPT, attempt: 2, status: "failed", model: "provider/model", failureKind: "unknown-model", costUsd: 0.0125, error: "SECRET-CANARY", task: "SECRET-CANARY", usage: { output: "SECRET-CANARY" } } }), accept: { ...ATTEMPT, attempt: 2, status: "failed", model: "provider/model", failureKind: "unknown-model", costUsd: 0.0125 } },
+  { name: "agent.attempt without a model, cause or amount claims none", input: wire({ type: "agent.attempt", payload: { ...ATTEMPT, status: "stopped" } }), accept: { ...ATTEMPT, status: "stopped" } },
+  { name: "agent.attempt drops an unusable optional field and keeps the counters", input: wire({ type: "agent.attempt", payload: { ...ATTEMPT, status: "failed", model: "", failureKind: "SECRET CANARY", costUsd: 0 } }), accept: { ...ATTEMPT, status: "failed" } },
+  { name: "agent.attempt that succeeded cannot carry a failure cause", input: wire({ type: "agent.attempt", payload: { ...ATTEMPT, failureKind: "provider" } }), accept: { ...ATTEMPT } },
   { name: "agent.cleared projects away everything", input: wire({ type: "agent.cleared", payload: { leftover: "SECRET-CANARY" } }), accept: {} },
   { name: "tool.started keeps the call identity, never the arguments", input: wire({ type: "tool.started", payload: { callId: "tc-1", agentId: "run-1", name: "Bash", status: "running", args: "SECRET-CANARY", durationMs: 5 } }), accept: { callId: "tc-1", agentId: "run-1", name: "Bash", status: "running" } },
   { name: "tool.started may name its in-flight state with the producer's own word", input: wire({ type: "tool.started", payload: { callId: "tc-1", agentId: "run-1", name: "Bash", status: "in_progress" } }), accept: { callId: "tc-1", agentId: "run-1", name: "Bash", status: "in_progress" } },
@@ -170,6 +176,15 @@ const CORPUS: WireCase[] = [
   { name: "reject: agent.updated with an array patch", input: wire({ type: "agent.updated", payload: { id: "run-1", patch: [] } }) },
   { name: "reject: agent.updated with a non-string patch value", input: wire({ type: "agent.updated", payload: { id: "run-1", patch: { status: 3 } } }) },
   { name: "reject: agent.removed with a non-terminal status", input: wire({ type: "agent.removed", payload: { id: "run-1", status: "running" } }) },
+  { name: "reject: agent.attempt without an agentId", input: wire({ type: "agent.attempt", payload: { ...ATTEMPT, agentId: "" } }) },
+  { name: "reject: agent.attempt counted from 0", input: wire({ type: "agent.attempt", payload: { ...ATTEMPT, attempt: 0 } }) },
+  { name: "reject: agent.attempt still running", input: wire({ type: "agent.attempt", payload: { ...ATTEMPT, status: "running" } }) },
+  { name: "reject: agent.attempt with a missing counter, which is not a zero", input: wire({ type: "agent.attempt", payload: { ...ATTEMPT, cacheRead: undefined } }) },
+  { name: "reject: agent.attempt with a fractional counter", input: wire({ type: "agent.attempt", payload: { ...ATTEMPT, input: 1.5 } }) },
+  { name: "reject: agent.attempt with a negative counter", input: wire({ type: "agent.attempt", payload: { ...ATTEMPT, cacheWrite: -1 } }) },
+  { name: "reject: agent.attempt with text in the output counter", input: wire({ type: "agent.attempt", payload: { ...ATTEMPT, output: "SECRET-CANARY" } }) },
+  { name: "reject: agent.attempt with a non-finite amount", input: wire({ type: "agent.attempt", payload: { ...ATTEMPT, costUsd: Number.POSITIVE_INFINITY } }) },
+  { name: "reject: agent.attempt in a legacy v1 record", input: { version: 1, id: "session-1:4", seq: 4, ts: 1, sessionId: "session-1", workspaceId: "0123456789abcdef01234567", type: "agent.attempt", payload: { ...ATTEMPT } } },
   { name: "reject: tool.started already finished", input: wire({ type: "tool.started", payload: { callId: "tc-1", agentId: "run-1", name: "Bash", status: "done" } }) },
   { name: "reject: tool.started with an empty status", input: wire({ type: "tool.started", payload: { callId: "tc-1", agentId: "run-1", name: "Bash", status: "" } }) },
   { name: "reject: tool.finished still running", input: wire({ type: "tool.finished", payload: { callId: "tc-1", agentId: "run-1", name: "Bash", status: "running" } }) },

@@ -10,6 +10,7 @@ import {
 	type KnownTelemetryEventType,
 	projectTelemetryPayload,
 	type AgentDescriptor,
+	type AttemptDescriptor,
 	type InstanceDescriptor,
 	type TelemetryEvent,
 	type TelemetryPayload,
@@ -293,6 +294,23 @@ function sanitizeAgentPatch(value: Partial<TelemetryAgentInput>): Partial<AgentD
 		...(value.agent !== undefined ? { agent: boundedText(value.agent, 80) } : {}),
 		...(value.persona !== undefined ? { persona: boundedText(value.persona, 80) } : {}),
 		...(value.model !== undefined ? { model: boundedText(value.model, 160) } : {}),
+	};
+}
+
+/** `agentId` gets the same bound as `agent.added`'s id: the consumer joins the two by equality. */
+function sanitizeAttempt(value: AttemptDescriptor): AttemptDescriptor {
+	const counter = (amount: number): number => (Number.isFinite(amount) && amount > 0 ? Math.min(Math.round(amount), Number.MAX_SAFE_INTEGER) : 0);
+	return {
+		agentId: boundedText(value.agentId, 160),
+		attempt: value.attempt,
+		status: value.status,
+		...(value.model ? { model: boundedText(value.model, 160) } : {}),
+		...(value.failureKind ? { failureKind: boundedText(value.failureKind, 64) } : {}),
+		input: counter(value.input),
+		output: counter(value.output),
+		cacheRead: counter(value.cacheRead),
+		cacheWrite: counter(value.cacheWrite),
+		...(value.costUsd !== undefined ? { costUsd: value.costUsd } : {}),
 	};
 }
 
@@ -619,6 +637,10 @@ export class TelemetryProducer {
 
 	publishAgentUpdated(id: string, patch: Partial<TelemetryAgentInput>): TelemetryEvent<"agent.updated"> | undefined {
 		return this.publish("agent.updated", { id: boundedText(id, 160), patch: sanitizeAgentPatch(patch) });
+	}
+
+	publishAgentAttempt(attempt: AttemptDescriptor): TelemetryEvent<"agent.attempt"> | undefined {
+		return this.publish("agent.attempt", sanitizeAttempt(attempt));
 	}
 
 	async flush(): Promise<void> {

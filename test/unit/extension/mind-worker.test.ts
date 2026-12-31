@@ -35,6 +35,7 @@ function harness() {
 	const owner = installMemoryOwner({ events }, () => persona);
 	owner.start(ctx.sessionManager)();
 	const seen: AgentRunSpec[] = [];
+	const recorded: Array<{ agentId: string; input: number }> = [];
 	let response: MindWorkerResponse | undefined;
 	let signal: AbortSignal | undefined;
 	const waitAttempt = (count: number): Promise<void> => seen.length >= count ? Promise.resolve() : new Promise((resolve) => attemptWaiters.push({ count, resolve }));
@@ -42,6 +43,7 @@ function harness() {
 	installMindWorker({ events }, {
 		context: () => ctx, canLaunch: () => allowed, tracker, tree, slots: new Semaphore(1), stopRegistry: stops,
 		steerRegistry: steer, startPeek() {},
+		attemptRecorder: () => (agentId, result) => { recorded.push({ agentId, input: result.usage.input }); },
 		buildEngine: (_signal, progress, options) => {
 			if (seen.length === 1) assert.equal(steer.has(tree.snapshot()[0]?.id ?? ""), false, "first steer handle is cleared before corrective engine construction");
 			assert.equal(options?.providerFallback, false);
@@ -72,6 +74,7 @@ function harness() {
 				const output = outputs.shift() ?? '{"operations":[]}';
 				const result = { agent: spec.agent, output, ok: !abort?.aborted && !failWorker, ...((abort?.aborted || failWorker) ? { failureKind: abort?.aborted ? "abort" as const : "agent" as const, error: abort?.aborted ? "Mind worker cancelled" : "Mind worker failed" } : {}), modelUsed: spec.model!, thinkingEffective: "max" as const, usage: { ...emptyUsage(), input: attempt, output: attempt * 2, cacheRead: attempt * 3, cacheWrite: attempt * 4, cost: attempt * 0.25, turns: attempt } };
 				afterAttempt?.(attempt, () => response, result);
+				options?.onAttempt?.(result); // the real engine reports each call as it returns
 				return result;
 			} };
 		},
@@ -81,7 +84,7 @@ function harness() {
 		events.emit(MIND_WORKER_EVENT, { version: 1, sessionId: "s1", persona, task: "Consolidate supplied facts", ...extra, respond: (value: MindWorkerResponse) => { answer = value; response = value; } });
 		return answer;
 	};
-	return { request, tracker, tree, stops, seen, waitAttempt, release, owner, observedDetails, signal: () => signal, fail: () => { failWorker = true; }, outputs: (values: string[]) => { outputs = [...values]; }, steer, steerCalls, startedAtByAttempt, setAfterAttempt: (fn: typeof afterAttempt) => { afterAttempt = fn; }, setAllowed: (value: boolean) => { allowed = value; }, setPersona: (value: string | null) => { persona = value; owner.changed(); }, deny: () => { allowed = false; }, busy: () => { idle = false; }, throwOn: (n: number) => { throwOnAttempt = n; }, buildThrowOn: (n: number) => { buildThrowOnAttempt = n; } };
+	return { recorded, request, tracker, tree, stops, seen, waitAttempt, release, owner, observedDetails, signal: () => signal, fail: () => { failWorker = true; }, outputs: (values: string[]) => { outputs = [...values]; }, steer, steerCalls, startedAtByAttempt, setAfterAttempt: (fn: typeof afterAttempt) => { afterAttempt = fn; }, setAllowed: (value: boolean) => { allowed = value; }, setPersona: (value: string | null) => { persona = value; owner.changed(); }, deny: () => { allowed = false; }, busy: () => { idle = false; }, throwOn: (n: number) => { throwOnAttempt = n; }, buildThrowOn: (n: number) => { buildThrowOnAttempt = n; } };
 }
 
 async function releaseAttempt(h: ReturnType<typeof harness>, n: number): Promise<void> { await h.waitAttempt(n); h.release(n); }
@@ -128,6 +131,7 @@ test("Mind correction replaces the steer callback and preserves the original sta
 	h.release(1); await h.waitAttempt(2);
 	assert.equal(h.stops.get(`async:${response.runId}`), originalStopHandle, "correction keeps the original stop handle");
 	assert.equal(h.seen.length, 2);
+	assert.deepEqual(h.recorded, [{ agentId: `async:${response.runId}`, input: 1 }], "the first call is recorded on its own, before the correction is summed");
 	assert.equal(h.seen[0]?.task, "Consolidate supplied facts");
 	assert.ok(h.seen[1]?.task.startsWith("FORMAT CORRECTION:"));
 	assert.ok(h.seen[1]?.task.endsWith("Consolidate supplied facts"));

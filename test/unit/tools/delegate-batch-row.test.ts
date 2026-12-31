@@ -42,6 +42,7 @@ function harness(preflight?: { reports(expected: number): string[]; notify(text:
 		launchThinking: (spec: any) => spec.thinking,
 		RUN_LIMITS: { maxConcurrency: 8, maxChildren: 8, timeoutMs: 1000 },
 		publishAgentTool: () => {},
+		attemptRecorder: () => () => {},
 		stopRegistry: new Map(),
 		steerRegistry: new Map(),
 		drainBusBlock: () => { drains++; return "\n\n[pi-persona] unread note"; },

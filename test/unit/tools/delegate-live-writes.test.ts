@@ -34,6 +34,7 @@ function harness(delegation: Record<string, unknown> | null = { requireDisjointW
 		launchThinking: (spec: any) => spec.thinking,
 		RUN_LIMITS: { maxConcurrency: 4, maxChildren: 4, timeoutMs: 1000 },
 		publishAgentTool: () => {},
+		attemptRecorder: () => () => {},
 		stopRegistry: new Map(),
 		steerRegistry: new Map(),
 		drainBusBlock: () => "",

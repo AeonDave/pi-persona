@@ -48,9 +48,11 @@ test("a provider reroute reaches the onFallback breadcrumb the extension wires",
 		supervisorHandle: "supervisor",
 		onFallback: (info) => seen.push(info),
 	});
-	const engine = createBuildEngine(deps)();
+	const attempts: Array<string | undefined> = [];
+	const engine = createBuildEngine(deps)(undefined, undefined, { onAttempt: (result) => attempts.push(result.modelUsed) });
 	const r = await engine.run({ agent: "a", task: "t", model: "m" });
 	assert.equal(r.ok, true);
+	assert.deepEqual(attempts, ["m", "anthropic/m"], "the observer sits below the fallback, so it sees both routes");
 	// NOTE: the brief's sketch expected { from: "anthropic/m", to: "amazon-bedrock/m" }, reasoning
 	// as if the FIRST attempt already ran under the qualified "anthropic/m" ref. It didn't: the top
 	// -level spec.model is the unqualified "m" (it must stay unqualified — a "provider/id" pin
