@@ -46,7 +46,7 @@ import { piHostModuleHint } from "./host-module.ts";
 import { nextChildHandle } from "./handles.ts";
 import { combineSignals } from "./signals.ts";
 import { toolSelectorsFailure, unknownAgentFailure, unknownContractFailure } from "./spec-preflight.ts";
-import { mergeSessionToolAllowlist, workerGrantsOutline } from "./session-tools.ts";
+import { mergeSessionToolAllowlist, withSkillSearch, workerGrantsOutline } from "./session-tools.ts";
 import { modelConfigRemedy } from "./model-registry-diagnostic.ts";
 import { applyEvent, createStreamState, emptyUsage, type ProgressSnapshot, snapshot } from "./stream.ts";
 import { armWatchdogTimeout } from "./watchdog-timeout.ts";
@@ -152,6 +152,8 @@ export interface InProcessDeps {
 	/** Persona-level bus capability (`EffectiveCapabilities.canUseBus`). Default true.
 	 *  When false, a spec's `peers` request is ignored (no `contact_peer` tool is bound). */
 	canUseBus?: boolean;
+	/** Whether the persona may pass `skill_search` on. Default true; see `withSkillSearch`. */
+	canSearchSkills?: boolean;
 	/** IDLE window (ms): a session that emits NO events for this long is treated as hung
 	 *  and aborted (mirrors the child engine's idle kill). 0/absent = no watchdog. Stays armed
 	 *  for every child, coaching or not: when it fires, the bus is asked whether THIS child has
@@ -491,9 +493,10 @@ export function makeInProcessEngine(deps: InProcessDeps): StrategyEngine {
 				return beforeStart({ agent: spec.agent, output: "", usage: emptyUsage(), ok: false, failureKind: "contract", error: `[${spec.agent}] ${error instanceof Error ? error.message : String(error)}` });
 			}
 			const thinkingMetadata = thinkingRequested !== undefined ? { thinkingRequested } : {};
-			const tools = spec.tools ?? cfg.tools;
-			const invalidTools = toolSelectorsFailure(spec.agent, tools, cfg.excludeTools);
+			const granted = spec.tools ?? cfg.tools;
+			const invalidTools = toolSelectorsFailure(spec.agent, granted, cfg.excludeTools);
 			if (invalidTools) return beforeStart(invalidTools);
+			const tools = (deps.canSearchSkills ?? true) ? withSkillSearch(granted, cfg.excludeTools, spec.skills) : granted;
 			// A requested contract is a runtime guard, not merely prompt decoration. Resolve it
 			// before model/session construction so a missing name can never run unconstrained.
 			const requestedContract = spec.outputContract?.trim();

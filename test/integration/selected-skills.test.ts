@@ -12,6 +12,9 @@ const BETA_BODY = "BETA_UNSELECTED_PRIVATE_BODY_31b2";
 const BETA_DESCRIPTION = "BETA_UNSELECTED_METADATA_98e3";
 const PROVIDER = "persona-selected-skills-test";
 
+const SKILL_SEARCH_EXTENSION = `export default (pi) => pi.registerTool({ name: "skill_search", label: "Skill search",
+	description: "Find a skill.", parameters: { type: "object", properties: {} }, execute: async () => ({ content: [], details: {} }) });`;
+
 type CapturedRequest = { system: string; skillSection: string; skillSections: number[]; toolNames: string[] };
 
 function requestText(context: TranscriptContext): CapturedRequest {
@@ -97,6 +100,19 @@ test("in-process workers preload only selected skill bodies and preserve native 
 	assert.equal(fixtureSkills.length, 63, "the measured catalog is exactly the isolated fixture (60 catalog entries + alpha + beta + locked)");
 	assert.ok(fixtureCatalogChars > selected.skillSection.length, "on this 63-skill fixture, metadata for every skill exceeds one selected body");
 	t.diagnostic(`isolated fixture native catalog: ${fixtureCatalogChars} chars / ${fixtureSkills.length} skills; selected body section: ${selected.skillSection.length} chars; delta: ${fixtureCatalogChars - selected.skillSection.length} chars`);
+});
+
+test("an in-process worker searches the skill catalog only where an extension offers it", { timeout: 20_000 }, async (t) => {
+	const fixture = await makeFixture();
+	t.after(async () => rm(fixture.root, { recursive: true, force: true }));
+	const without = await runCaptured(fixture);
+	assert.deepEqual(without.toolNames, ["read"], "Pi ignores a granted name nobody registers");
+	assert.match(without.skillSection, /alpha/, "the worker still has the native list");
+	const extension = join(fixture.root, "search.mjs");
+	await writeFile(extension, SKILL_SEARCH_EXTENSION, "utf8");
+	await writeFile(join(fixture.agentDir, "settings.json"), JSON.stringify({ extensions: [extension] }), "utf8");
+	assert.deepEqual((await runCaptured(fixture)).toolNames, ["read", "skill_search"]);
+	assert.deepEqual((await runCaptured(fixture, ["alpha"])).toolNames, ["read"], "assigned skills replace the catalog");
 });
 
 test("concurrent in-process workers keep selected skill bodies isolated", { timeout: 20_000 }, async (t) => {

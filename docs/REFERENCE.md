@@ -74,6 +74,13 @@ list remains available to discovery extensions for additional on-demand loads, a
 does not add tool grants. With `skills` omitted or empty, Pi's default catalog lists eligible skill
 names, descriptions and paths when the worker can reach `read` or `bash`.
 
+If that worker has its own tool list, Persona adds `skill_search` to it. An extension that registers
+the tool, such as Skill Optimizer, can then replace the full catalog with a short one; without such an
+extension the name has no effect. Persona does not add it when the persona may not call `skill_search`, when
+the agent denies it (`tools: { allow: [read, grep], deny: [skill_search] }`), or when `skills` is nonempty. A
+persona's denial only stops this addition: a worker whose own list names the tool, or that inherits Pi's
+default tools, can still have it. Deny it in the agent to remove it there.
+
 Both worker engines keep selected skill bodies in the system prompt across compactions and check
 them again on resume. In the supervisor, `/skill:<name>` puts the body in a user message and
 `read` returns it as tool output. Once those messages leave the retained history, the summary

@@ -7,6 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import { resolveCapabilities } from "../../../src/core/capabilities.ts";
 import { createBuildEngine, type BuildEngineDeps } from "../../../src/extension/engine.ts";
 import type { EngineAdapterDeps } from "../../../src/engine/adapter.ts";
 import type { InProcessDeps } from "../../../src/engine/inproc.ts";
@@ -83,6 +84,28 @@ test("a plain child and a cwd-pinned child get the same deadlines, progress, bro
 	assert.deepEqual(pinned, plain);
 	assert.deepEqual(plain!.childOptions, { timeoutMs: 1000, hardTimeoutMs: 7, startupTimeoutMs: 5, env: { PI_CODING_AGENT_DIR: "profile" }, onProgress });
 	assert.deepEqual([plain!.cwd, plain!.signal, plain!.broker, plain!.canUseBus, plain!.allowBlocking], [process.cwd(), signal, broker, false, true]);
+});
+
+test("a persona that may not search skills does not pass the search on to its workers", async () => {
+	const controller = (tools?: { allow?: string[]; deny?: string[] }) => ({
+		activePersona: { name: "p" },
+		capabilities: resolveCapabilities({ allToolNames: ["read", "delegate", "skill_search"], knownAgents: ["a"], permissions: tools ? { tools } : {} }),
+	}) as never;
+	for (const [tools, expected] of [
+		[undefined, true],
+		[{ deny: ["skill_search"] }, false],
+		[{ deny: ["skill_*"] }, false],
+		[{ allow: ["read"] }, false],
+		[{ allow: ["read", "skill_search"] }, true],
+	] as const) {
+		const live = { deps: { controller: controller(tools as never) } };
+		const inproc = build("inproc", undefined, undefined, undefined, live);
+		await inproc.run.run({ agent: "a", task: "t" });
+		await inproc.run.run({ agent: "a", task: "t", mcp: true });
+		const child = build("child", undefined, undefined, undefined, live);
+		await child.run.run({ agent: "a", task: "t" });
+		assert.deepEqual([inproc.inproc.at(-1)?.canSearchSkills, inproc.child.at(-1)?.canSearchSkills, child.child.at(-1)?.canSearchSkills], [expected, expected, expected], JSON.stringify(tools) ?? "no rules");
+	}
 });
 
 test("a build with memoryOwner: false hands no memory owner to any engine construction; an ordinary build still does", async () => {

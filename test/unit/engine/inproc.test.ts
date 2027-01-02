@@ -316,9 +316,20 @@ test("inproc engine enforces an agent's denied tools alongside its allowlist", a
 	});
 	const result = await engine.run({ agent: "restricted", task: "inspect" });
 	assert.equal(result.ok, true);
-	assert.deepEqual(spy.opts?.tools, ["read", "grep", "edit", "code_outline"]);
+	assert.deepEqual(spy.opts?.tools, ["read", "grep", "edit", "code_outline", "skill_search"]);
 	assert.deepEqual(spy.opts?.excludeTools, ["edit", "code*line"]);
 	assert.ok(!(spy.opts?.customTools ?? []).some((tool) => tool.name === "code_outline"), "an explicit code_outline exclusion is authoritative");
+});
+
+test("inproc engine adds no skill search when the persona may not pass it on", async () => {
+	const spy: Spy = {};
+	const engine = makeInProcessEngine({
+		resolveAgent: (name) => ({ name, model: "stub/m", tools: ["read"], systemPrompt: "bounded", source: "x" }),
+		modelRegistry: fakeRegistry, cwd: ".", canSearchSkills: false,
+		createSession: fakeSessions([msgEnd("done")], spy),
+	});
+	assert.equal((await engine.run({ agent: "a", task: "inspect" })).ok, true);
+	assert.deepEqual(spy.opts?.tools, ["read"]);
 });
 
 test("inproc engine rejects a modifier-shaped per-agent tool allowlist before creating a session", async () => {
@@ -374,7 +385,7 @@ test("inproc engine validates spec.tools override and allows normal globs/empty 
 	});
 	const glob = await validEngine.run({ agent: "restricted", task: "inspect", tools: ["read*", "grep*"] });
 	assert.equal(glob.ok, true, "ordinary Pi-persona allowlist patterns remain valid");
-	assert.deepEqual(validSpy.opts?.tools, ["read*", "grep*"]);
+	assert.deepEqual(validSpy.opts?.tools, ["read*", "grep*", "skill_search"]);
 	const empty = await validEngine.run({ agent: "restricted", task: "inspect", tools: [] });
 	assert.equal(empty.ok, true, "an explicit empty allowlist remains valid");
 	assert.deepEqual(validSpy.opts?.tools, []);

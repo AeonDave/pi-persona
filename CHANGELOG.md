@@ -22,6 +22,13 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   and omit the notice of lost work, because the system had given the old Pi's process ID to another program.
   Telemetry now tells the two apart when Windows reports that the other program started later. Sessions
   that crashed with 3.2.1 or earlier are not covered.
+- A worker with its own tool list that includes `read` or `bash` may now also call `skill_search` when an
+  installed extension provides it. Skill Optimizer then sends it a short skill list instead of every
+  description: with 448 skills, the list in a scout's prompt went from about 156,000 to 11,000 characters
+  ([measurement](docs/EVALS.md#short-skill-list-for-workers--2027-01-02)). Persona does not add it when the
+  persona or the agent denies `skill_search`, or when skills are assigned. Without such an
+  extension nothing changes. With one, workers of this kind saved by an earlier version cannot be
+  resumed: start a new one.
 - The reminder after a failed hand-off no longer says that no useful work landed. In `pi -p` that was false
   when only part of a batch or `map` failed. It now says to keep finished parts and dispatch again
   everything else: parts that failed or never started, or the whole call if it was refused before launch.

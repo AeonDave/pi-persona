@@ -1566,6 +1566,36 @@ retrieval in a large catalog. Full relevance requires an appropriate description
 application and independent verification. A counterexample using real catalog descriptions
 with private task text removed would be more informative than another identical repetition.
 
+### Short skill list for workers · 2027-01-02
+
+Workers with their own tool list, such as `scout`, received every installed skill description, because
+Skill Optimizer shortens the list only where `skill_search` may be called. Does a worker still find
+the right skill with the short list?
+
+The rule was fixed before any answer: adopt if the short list has at most one fewer correct answer
+overall, no model loses two or more, and median input falls. The bundled `scout` ran on the real
+in-process engine with Skill Optimizer 3.5.0, 448 synthetic skills and eight tasks with computed
+answers. Four tasks needed one procedure among close neighbours (another version, a general variant);
+the near miss gives a wrong number. Four needed only the files. One run per task, model and list,
+medium effort requested, alternating order. Models: Luna, Terra, GLM 5.3 Flash, DeepSeek V4.1 Flash, Haiku 5.5.
+
+| 40 sessions each | Full list | Short list |
+|---|---:|---:|
+| Correct answers | 37 | 39 |
+| Required skill opened | 20/20 | 20/20 |
+| Sessions that opened an unrelated skill | 0 | 1 |
+| Skill list in the first prompt, characters | 156,166 | 10,832 |
+| Median input tokens, cache included | 135,334 | 17,244 |
+| Summed session time | 290 s | 258 s |
+| Catalog USD | 0.3693 | 0.0638 |
+
+The short list used fewer tokens and cost less in all 40 pairs, and was faster in 28. Adopted. Four pairs
+differed in correctness: GLM lost one answer with the short list, Luna gained two and Terra one. In all
+four the worker had opened the right skill or needed none. This is **no loss seen**, not a quality gain: 40
+short pairs cannot show a small effect. It covers one read-only worker and one discovery extension.
+The sessions ran before later corrections for workers holding only `bash`, wildcard or excluded readers,
+and personas that deny `skill_search`. None changes the tested case. The raw sessions are not in the repository.
+
 ### Skill Optimizer confirmation · 2026-12-17
 
 A separate integration screen used the local Skill Optimizer 3.2.6 (`0ad4c575`) as a real

@@ -182,6 +182,7 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 				const caps = controller.capabilities;
 				if (engOpts?.canUseBus === false) deps.canUseBus = false;
 				else if (caps) deps.canUseBus = caps.canUseBus;
+				if (caps) deps.canSearchSkills = canCallTool(caps, "skill_search");
 				if (engOpts?.async) deps.allowBlocking = true;
 				return engineFactories.makeEngine(deps);
 			};
@@ -209,6 +210,7 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 				const caps = controller.capabilities;
 				if (engOpts?.canUseBus === false) ideps.canUseBus = false;
 				else if (caps) ideps.canUseBus = caps.canUseBus;
+				if (caps) ideps.canSearchSkills = canCallTool(caps, "skill_search");
 				if (engOpts?.async) ideps.allowBlocking = true;
 				base = engineFactories.makeInProcessEngine(ideps);
 			} else {

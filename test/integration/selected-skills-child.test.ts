@@ -57,6 +57,27 @@ test("real child Pi loader preloads exact skill and stops before provider for mi
 	}
 });
 
+test("a real child searches the skill catalog only where an extension offers it", { timeout: 30_000 }, async () => {
+	const root = await mkdtemp(join(tmpdir(), "persona-skills-child-search-"));
+	try {
+		const { engine, receipt } = await createFixture(root);
+		const names = async (): Promise<string[]> => {
+			const result = await engine.run({ agent: "operator", task: "test", tools: ["read"] });
+			assert.equal(result.ok, true, result.error);
+			const messages = JSON.parse((await readFile(receipt, "utf8")).trim().split("\n").at(-1)!) as { toolsAdded?: { name: string }[] }[];
+			return messages.flatMap((message) => message.toolsAdded ?? []).map((tool) => tool.name).sort();
+		};
+		assert.deepEqual(await names(), ["read"], "Pi ignores a granted name nobody registers");
+		const search = join(root, "search.mjs");
+		await writeFile(search, `export default (pi) => pi.registerTool({ name: "skill_search", label: "Skill search",
+			description: "Find a skill.", parameters: { type: "object", properties: {} }, execute: async () => ({ content: [], details: {} }) });`);
+		await writeFile(join(root, "settings.json"), JSON.stringify({ extensions: [provider, search], retry: { enabled: false }, compaction: { enabled: false } }));
+		assert.deepEqual(await names(), ["read", "skill_search"]);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
 for (const [label, handler, diagnostic] of [
 	["opaque prompt override", '() => ({ systemPrompt: "OVERRIDE_WITHOUT_SELECTED_SKILL" })', /opaque system prompt override/],
 	["skills section replacement", '(event) => { event.systemPromptOptions.sections = { skills: "REPLACED_SELECTED_SKILL" }; }', /selected skills section was replaced/i],

@@ -436,7 +436,7 @@ test("child adapter validates spec.tools override before invocation and keeps no
 	assert.equal(glob.ok, true, "ordinary Pi-persona allowlist patterns remain valid");
 	const toolsFlag = seen.indexOf("--tools");
 	assert.ok(toolsFlag >= 0);
-	assert.equal(seen[toolsFlag + 1], "read*,grep*");
+	assert.equal(seen[toolsFlag + 1], "read*,grep*,skill_search");
 	const emptySeen: string[] = [];
 	const emptyEngine = makeEngine({
 		resolveAgent,
@@ -768,7 +768,7 @@ test("child broker admits granted communication tools into a nonempty plain allo
 		const result = await engine.run({ agent: "a", task: "t", peers });
 		assert.equal(result.ok, true);
 		assert.match(result.output, /busTools=on/);
-		assert.equal(seen[seen.indexOf("--tools") + 1], peers ? "read,contact_supervisor,contact_peer" : "read,contact_supervisor");
+		assert.equal(seen[seen.indexOf("--tools") + 1], peers ? "read,skill_search,contact_supervisor,contact_peer" : "read,skill_search,contact_supervisor");
 	}
 });
 
@@ -822,8 +822,16 @@ test("bus denial and explicit empty tools never acquire a bridge tool grant", as
 		assert.equal(result.ok, true);
 		assert.match(result.output, /busTools=off/);
 		if (empty) assert.ok(seen.includes("--no-tools"));
-		else assert.equal(seen[seen.indexOf("--tools") + 1], "read");
+		else assert.equal(seen[seen.indexOf("--tools") + 1], "read,skill_search");
 	}
+});
+
+test("child adapter adds no skill search when the persona may not pass it on", async () => {
+	let seen: string[] = [];
+	const engine = makeEngine({ resolveAgent: () => ({ ...agents.a!, tools: ["read"], source: "x" }), canSearchSkills: false,
+		childOptions: { resolveInvocation: (args) => { seen = [...args]; return envDump("plain")(args); } } });
+	assert.equal((await engine.run({ agent: "a", task: "t" })).ok, true);
+	assert.equal(seen[seen.indexOf("--tools") + 1], "read");
 });
 
 test("child adapter releases its registration when pre-spawn wiring throws", async () => {

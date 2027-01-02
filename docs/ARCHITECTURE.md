@@ -986,8 +986,10 @@ system-prompt override or a replaced skills section instead of silently losing t
 
 Pi's `options.skills` metadata remains intact for installed discovery extensions to resolve
 additional skills on demand; it is not duplicated into the prompt section. Empty or omitted
-selection preserves Pi's native skills catalog. Skill selection changes prompt content only:
-tool grants and capability checks remain separate. The handoff is worker-local, so concurrent legs
+selection preserves Pi's native skills catalog. Skill selection grants no tool: capability checks
+remain separate. The one skill-related grant runs the other way. A worker that keeps the catalog and has its
+own tool list also gets `skill_search` (`withSkillSearch`), if the persona may call it and the agent does not
+deny it, so an installed discovery extension can shorten the catalog ([measurement](EVALS.md#short-skill-list-for-workers--2027-01-02)). The handoff is worker-local, so concurrent legs
 can load different selections without sharing body state. pi-skill-optimizer preserves an explicit
 skills section, including catalog-shaped examples within it, and keeps granted on-demand loading.
 

@@ -30,7 +30,7 @@ import { nextChildHandle } from "./handles.ts";
 import { combineSignals } from "./signals.ts";
 import { emptyUsage } from "./stream.ts";
 import { toolSelectorsFailure, unknownAgentFailure, unknownContractFailure } from "./spec-preflight.ts";
-import { mergeSessionToolAllowlist, workerGrantsOutline } from "./session-tools.ts";
+import { mergeSessionToolAllowlist, withSkillSearch, workerGrantsOutline } from "./session-tools.ts";
 
 /** The engine-side face of the cross-process broker (spec B3/B4/B7) — a child-engine
  *  spawn's connection to the supervisor-hosted relay. The concrete implementation
@@ -88,6 +88,8 @@ export interface EngineAdapterDeps {
 	 *  `PI_PERSONA_PEERS` env) — mirrors `inproc.ts`'s `wantsPeers` gate so the same
 	 *  persona-capability restriction holds on both engines (spec B7). */
 	canUseBus?: boolean;
+	/** Whether the persona may pass `skill_search` on. Default true; see `withSkillSearch`. */
+	canSearchSkills?: boolean;
 	/** Allow the broker-connected child's `contact_supervisor` `decision`/`interview` to
 	 *  BLOCK for a reply — async runs only. Sync runs hold the supervisor's turn, so
 	 *  blocking would deadlock: default false, mirroring `inproc.ts`'s `allowBlocking`
@@ -138,9 +140,10 @@ export function makeEngine(deps: EngineAdapterDeps): StrategyEngine {
 			} catch (error) {
 				return beforeStart({ agent: spec.agent, output: "", usage: emptyUsage(), ok: false, failureKind: "contract", error: `[${spec.agent}] ${error instanceof Error ? error.message : String(error)}` });
 			}
-			const tools = spec.tools ?? cfg.tools;
-			const invalidTools = toolSelectorsFailure(spec.agent, tools, cfg.excludeTools);
+			const granted = spec.tools ?? cfg.tools;
+			const invalidTools = toolSelectorsFailure(spec.agent, granted, cfg.excludeTools);
 			if (invalidTools) return beforeStart(invalidTools);
+			const tools = (deps.canSearchSkills ?? true) ? withSkillSearch(granted, cfg.excludeTools, spec.skills) : granted;
 
 			// Resolved (and pinned) up front: the SAME def both instructs the member and
 			// validates its output — an instruction/validation drift is impossible. A named
