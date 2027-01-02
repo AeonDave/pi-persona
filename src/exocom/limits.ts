@@ -18,3 +18,5 @@ export const EXOCOM = {
 	ARTIFACT_TTL_MS: 3_600_000, // successful spill files survive long enough for the receiver to read them
 	ARTIFACT_MAX_FILES: 256, // scope-wide bound; oldest spill files are reaped before a new one is written
 } as const;
+
+export const EXOCOM_INBOX_MAX = 3 * EXOCOM.SENDER_MAX_MSGS;

@@ -11,7 +11,7 @@ import type { RunLimits } from "../core/capabilities.ts";
 import { extractJsonCandidate } from "../core/contract.ts";
 import { fenceUntrusted } from "../core/fence.ts";
 import { emptyUsage } from "../engine/stream.ts";
-import { expandDetailHint, failureDetails, isInline } from "../extension/shared.ts";
+import { failureDetails, isInline } from "./shared.ts";
 import { pendingFlowTool, waitForFlowTool } from "../flow/pending-tool.ts";
 import { HostStop, runScript, type HostFunction } from "../flow/sandbox.ts";
 import { runInFlow, type FlowResultDetails } from "../flow/scope.ts";
@@ -22,7 +22,7 @@ import type { AgentTree } from "../ui/agent-tree.ts";
 import { compactDiagnosticPreview } from "../ui/failure-report.ts";
 import { renderPendingCall } from "../ui/pending-call.ts";
 import { createReportBody } from "../ui/report-body.ts";
-import { compactInlineText, compactVisibleText, sanitizeTerminalText } from "../ui/presentation.ts";
+import { compactInlineText, compactVisibleText, sanitizeTerminalText, expandDetailHint } from "../ui/presentation.ts";
 import { toolUsageField } from "../ui/usage.ts";
 import { launchReceipt, storageAdvisory, type BackgroundRuns, type TrackedRun } from "./background-run.ts";
 

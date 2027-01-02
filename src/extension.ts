@@ -40,7 +40,7 @@ import { canCallTool, canDelegateTo, canFanOut, type RunLimits } from "./core/ca
 import { parseExocomCommand, resolveExocomUnavailable } from "./exocom/availability.ts";
 import { isAllowed } from "./core/permissions.ts";
 import { fenceUntrusted } from "./core/fence.ts";
-import { sanitizeDisplayLabel } from "./core/display-label.ts";
+import { sanitizeDisplayLabel, sanitizePeerField, shortModel } from "./core/display-label.ts";
 import { DelegationNudge, orderByMention, PersistenceNudge, PollGuard, renderNudgeModels, renderNudgeRoster } from "./core/nudge.ts";
 import { orderModelCandidates, recommendModels, shortlistModels } from "./core/model-catalog.ts";
 import { summarizeFailure } from "./ui/failure-summary.ts";
@@ -48,11 +48,16 @@ import { modelCandidateDetails, modelCostTiers, type ModelCostMetadata } from ".
 import { isSupportedPiVersion, MIN_PI_VERSION } from "./core/pi-compat.ts";
 import { type EngineAdapterBroker } from "./engine/adapter.ts";
 import { SupervisorBroker } from "./extension/broker-host.ts";
-import { configuredModels, createBuildEngine, DEFAULT_ENGINE_FACTORIES, type EngineFactories } from "./extension/engine.ts";
+import { createBuildEngine, DEFAULT_ENGINE_FACTORIES, type EngineFactories } from "./extension/engine.ts";
+import { configuredModels } from "./engine/configured-models.ts";
+import { resolveToolPreferences, toolAdvisory } from "./extension/tool-advice.ts";
+import { deliverPendingNotes, formatPendingNotes } from "./tools/pending-notes.ts";
+import { sendPersonaFollowUp } from "./io/follow-up.ts";
+import type { PendingAsk } from "./tools/intercom.ts";
 import { installHooks, kickNotifications, type HookHost } from "./extension/hooks.ts";
 import { installTarget } from "./extension/target.ts";
 import { userAgentDir } from "./extension/agent-dir.ts";
-import { activateNativeTools, resolveToolPreferences, toolAdvisory } from "./extension/native-tools.ts";
+import { activateNativeTools } from "./engine/native-tools.ts";
 import { fixToolDefaults, toolDiagnostics } from "./extension/doctor-tools.ts";
 import { makeCodeOutlineTool } from "./tools/code-outline.ts";
 import { makeShowImageTool } from "./tools/show-image.ts";
@@ -64,45 +69,11 @@ import { installActivityIngress, installCompanionPresence } from "./extension/co
 import { installCardFrameProvider } from "./extension/card-frame.ts";
 import { installInspectorFrameProvider } from "./extension/inspector-frame.ts";
 import { buildCommunicationCardDetails } from "./ui/communication-card.ts";
-import { createCompletionInboxDelivery, createReadyReports, deliverPendingNotes, formatPendingNotes } from "./extension/completion-delivery.ts";
+import { createCompletionInboxDelivery, createReadyReports, canDeliverPersonaNotification } from "./extension/completion-delivery.ts";
 import { buildRunLabelDetails, buildSettlementDetails } from "./ui/run-labels.ts";
-import { installMemoryOwner } from "./extension/memory-owner.ts";
+import { installMemoryOwner } from "./engine/memory-owner.ts";
 import { installMindWorker } from "./extension/mind-worker.ts";
 import { inheritedMemoryPersona, MEMORY_PERSONA_ENV } from "./core/companion.ts";
-import {
-	canDeliverPersonaNotification,
-	compactNameList,
-	completionBatchSize,
-	expandDetailHint,
-	sanitizePeerField,
-	sendPersonaFollowUp,
-	toastCause,
-	type PendingAsk,
-} from "./extension/shared.ts";
-export {
-	boundExocomInboundBatch,
-	canDeliverPersonaNotification,
-	canonicalExocomTelemetryTargets,
-	coachingDisabledHint,
-	compactNameList,
-	completionBatchSize,
-	EXOCOM_INBOX_MAX,
-	exocomInboundDisposition,
-	expandDetailHint,
-	failureDetails,
-	formatCouncilCallLabel,
-	formatExocomQueuedBatchToast,
-	formatExocomQueuedToast,
-	piPersonaToolErrorPatch,
-	reconcileAnsweredAsk,
-	sanitizeLabel,
-	sanitizePeerField,
-	sendPersonaFollowUp,
-	shouldReportHeartbeatFailure,
-	toastCause,
-	type ExocomQueuedToast,
-	type PendingAsk,
-} from "./extension/shared.ts";
 import { installExocom } from "./exocom/install.ts";
 import { installIdentity } from "./extension/identity.ts";
 import { registerPersonaSettings } from "./extension/persona-settings.ts";
@@ -125,7 +96,7 @@ import { createBackgroundRuns, type TrackedRun } from "./tools/background-run.ts
 import { registerCouncilTool } from "./tools/council.ts";
 import { registerFlowTool } from "./tools/flow.ts";
 import { registerModelsTool } from "./tools/models.ts";
-import { type AsyncRun, AsyncRunTracker, boundCompletionSurface, buildCheckIn, buildPeekDigest, buildRetentionOverflowNote, IdleCoalescingNotifier, PeekWatcher, renderCompletion, runDisplayName, STALL_FLAG_MS } from "./engine/async.ts";
+import { type AsyncRun, AsyncRunTracker, boundCompletionSurface, buildCheckIn, buildPeekDigest, buildRetentionOverflowNote, IdleCoalescingNotifier, PeekWatcher, renderCompletion, runDisplayName, STALL_FLAG_MS, completionBatchSize } from "./engine/async.ts";
 import { emptyUsage, type ToolEvent } from "./engine/stream.ts";
 import { defaultGitExec, gitDoctorLine, worktreesDoctorLine } from "./engine/worktree.ts";
 import { brokerEndpoint } from "./bus/broker/paths.ts";
@@ -166,7 +137,6 @@ import {
 	personaModels,
 	withPersonaModels,
 } from "./persona/config-store.ts";
-import { shortModel } from "./tools/delegate.ts";
 import { formatIntercomDelivery, formatIntercomSender } from "./tools/intercom.ts";
 import { renderTimerFire, TimerScheduler, type TimerEntry } from "./core/timer.ts";
 import { AgentOverlay, type SavedWorkerRow } from "./ui/agent-overlay.ts";
@@ -180,7 +150,7 @@ import { type AgentNode, type AgentNodePatch, type AgentTreeChange, AgentTree, t
 import { WakeRows, type WakeRowChange } from "./ui/wake-rows.ts";
 import { LiveClock } from "./ui/live-clock.ts";
 import { filterModels, ModelPicker, orderModelRefs, type ModelPickerMetadata } from "./ui/model-picker.ts";
-import { compactInlineText } from "./ui/presentation.ts";
+import { compactInlineText, compactNameList, expandDetailHint, toastCause } from "./ui/presentation.ts";
 import { compactWidget } from "./ui/compact-widget.ts";
 import { ChildUsageLedger, formatPersonaCostStatus, formatUsage, PERSONA_COST_STATUS_KEY } from "./ui/usage.ts";
 

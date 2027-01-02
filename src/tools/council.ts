@@ -3,7 +3,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type } from "typebox";
 import { fenceUntrusted } from "../core/fence.ts";
 import { resultObservations, resultReceiptHint } from "../results/retrieval.ts";
-import { expandDetailHint, failureDetails, formatCouncilCallLabel, isInline, toastCause } from "../extension/shared.ts";
+import { failureDetails, isInline } from "./shared.ts";
 import { knownParams, minimumPanelSize, strategyCatalog, usedSeats, validateRequiredParams } from "../orchestration/strategy.ts";
 import { isValidDefectRoundCount } from "../orchestration/strategies/critic-loop.ts";
 import { parseAuxActor } from "../orchestration/params.ts";
@@ -19,7 +19,7 @@ import { compactDiagnosticPreview, projectFailureReport } from "../ui/failure-re
 import { renderPendingCall } from "../ui/pending-call.ts";
 import { createReportBody } from "../ui/report-body.ts";
 import { orchestrationLaunchLines, withOrchestrationRequest, type OrchestrationLaunchSnapshot } from "../ui/orchestration-launch.ts";
-import { compactInlineText, compactVisibleText, sanitizeTerminalText } from "../ui/presentation.ts";
+import { compactInlineText, compactVisibleText, sanitizeTerminalText, expandDetailHint, toastCause } from "../ui/presentation.ts";
 import { toolUsageField } from "../ui/usage.ts";
 import { emptyUsage } from "../engine/stream.ts";
 import { launchReceipt, storageAdvisory, type BackgroundRuns, type TrackedRun } from "./background-run.ts";
@@ -344,4 +344,10 @@ export function registerCouncilTool(pi: ExtensionAPI, d: CouncilToolDeps): void 
 			return expanded ? createReportBody(text, theme, { footer: metadata }, context?.lastComponent) : new Text(`${theme.fg("accent", text)}${theme.fg("dim", metadata)}`, 0, 0);
 		},
 	});
+}
+
+export function formatCouncilCallLabel(strategy: string, roster: string): string {
+	const safeStrategy = compactInlineText(strategy, { maxChars: 80 }) || "?";
+	const safeRoster = compactInlineText(roster, { maxChars: 80 }) || "?";
+	return `council ${safeStrategy}${strategy === roster ? "" : ` · ${safeRoster}`}`;
 }

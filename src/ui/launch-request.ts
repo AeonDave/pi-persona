@@ -1,6 +1,6 @@
 /** Frozen caller-authored launch inputs. Literal rendering never treats a task as Markdown. */
 import type { KeybindingHints } from "@earendil-works/pi-coding-agent";
-import { expandDetailHint } from "../extension/shared.ts";
+import { expandDetailHint } from "./presentation.ts";
 import { sanitizeTerminalText } from "./presentation.ts";
 import { parseVerification, VERIFICATION_DEFAULT_TIMEOUT_MS, type WorktreeVerificationSpec } from "../core/worktree-verification.ts";
 

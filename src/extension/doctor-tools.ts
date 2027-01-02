@@ -2,7 +2,7 @@ import { accessSync, constants, mkdirSync, rmdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { getAgentDir, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { atomicWrite, readBoundedFile, sameSnapshot } from "../persona/settings-store.ts";
-import { toolAdvisory, type ToolAdvice } from "./native-tools.ts";
+import { toolAdvisory, type ToolAdvice } from "./tool-advice.ts";
 
 /** Pi 1.12 exposes the merged selection but no setter for defaultTools. Never
  * copy a project/SDK override into the profile, or reserialize unrelated JSON. */

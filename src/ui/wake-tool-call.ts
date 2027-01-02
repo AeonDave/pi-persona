@@ -1,8 +1,7 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
-import { expandDetailHint } from "../extension/shared.ts";
 import { renderPendingCall, type ToolRenderContext } from "./pending-call.ts";
-import { compactInlineText, sanitizeTerminalText } from "./presentation.ts";
+import { compactInlineText, sanitizeTerminalText, expandDetailHint } from "./presentation.ts";
 
 interface WakeCallArgs {
 	action?: string;

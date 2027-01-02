@@ -7,7 +7,7 @@ import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-c
 import type { ThinkingLevel } from "../core/types.ts";
 import { getPiInvocation } from "../engine/child.ts";
 import { userAgentDir } from "./agent-dir.ts";
-import { parsePiCliArgs } from "./pi-cli-args.ts";
+import { parsePiCliArgs } from "../io/pi-cli-args.ts";
 
 export interface Destination {
 	cwd: string;

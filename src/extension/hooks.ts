@@ -18,7 +18,7 @@ import { startConversationMaintenance } from "../conversations/maintenance.ts";
 import { appendSupervisorPrompt, applySupervisorPrompt } from "../core/supervisor-prompt.ts";
 import { buildSupervisorPrompt, type DelegationPromptSections } from "./supervisor-prompt.ts";
 import { MANDATORY_HANDOFF_CUSTOM_TYPE, mandatoryHandoff, type MandatoryOutcome } from "./mandatory-handoff.ts";
-import { readClockSnapshot } from "./clock.ts";
+import { readClockSnapshot } from "../io/clock.ts";
 import { buildSessionAnchor } from "../core/time.ts";
 import { drainUntil, type AsyncRun, type AsyncRunTracker, type IdleCoalescingNotifier, type PeekWatcher } from "../engine/async.ts";
 import { settleLegGuard } from "../engine/inproc.ts";
@@ -28,14 +28,10 @@ import type { LedgerClaim } from "../exocom/ledger.ts";
 import type { DisplayPeer } from "../exocom/plane.ts";
 import { peerClaimFor, WRITE_TOOLS, writeWarningKey, writeWarningReason, writeWarningToastReason } from "../exocom/write-guard.ts";
 import { inRunningFlow, issuedByFlow } from "../flow/scope.ts";
-import {
-	canonicalExocomTelemetryTargets,
-	compactNameList,
-	piPersonaToolErrorPatch,
-	sendPersonaFollowUp,
-	toastCause,
-	type PendingAsk,
-} from "./shared.ts";
+import { canonicalExocomTelemetryTargets } from "../telemetry/exocom-targets.ts";
+import { piPersonaToolErrorPatch } from "../tools/shared.ts";
+import { sendPersonaFollowUp } from "../io/follow-up.ts";
+import type { PendingAsk } from "../tools/intercom.ts";
 import type { TimerEntry } from "../core/timer.ts";
 import type { MonitorSession } from "../monitor/session.ts";
 import { resolveStrategyName } from "../persona/orchestrate.ts";
@@ -46,8 +42,8 @@ import { TELEMETRY_EVENT_NAME } from "../telemetry/contract.ts";
 import { TelemetryProducer, TelemetryWriterBusy, type TelemetryAgentInput } from "../telemetry/producer.ts";
 import { isNonAgentNode, type AgentTree, type AgentNode } from "../ui/agent-tree.ts";
 import type { ActivityIngress } from "./companion.ts";
-import type { MemoryOwnerControl } from "./memory-owner.ts";
-import { compactInlineText } from "../ui/presentation.ts";
+import type { MemoryOwnerControl } from "../engine/memory-owner.ts";
+import { compactInlineText, compactNameList, toastCause } from "../ui/presentation.ts";
 import { DEFERRED_INPUT_CUSTOM_TYPE, programWakeIds } from "../ui/session-cards.ts";
 import type { FailureKind } from "../orchestration/types.ts";
 import type { ExocomInstall } from "../exocom/install.ts";

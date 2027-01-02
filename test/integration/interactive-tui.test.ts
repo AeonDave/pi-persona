@@ -15,7 +15,7 @@ import {
 import { getCapabilities, resetCapabilitiesCache, type Terminal } from "@earendil-works/pi-tui";
 import { PNG } from "pngjs";
 import piPersona, { type PiPersonaOptions } from "../../src/extension.ts";
-import { parsePiCliArgs } from "../../src/extension/pi-cli-args.ts";
+import { parsePiCliArgs } from "../../src/io/pi-cli-args.ts";
 
 // Keep Pi's managed binaries and model discovery offline. CI provisions rg and fd separately.
 process.env.PI_OFFLINE = "1";

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { createAgentSession, createCodemodeExtension, DefaultResourceLoader, ModelRegistry, ModelRuntime, SessionManager, SettingsManager, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
-import { nativeToolNames, withNativeToolDefaults } from "../../src/extension/native-tools.ts";
+import { nativeToolNames, withNativeToolDefaults } from "../../src/engine/native-tools.ts";
 import { makeCodeOutlineTool } from "../../src/tools/code-outline.ts";
 import { makeShowImageTool } from "../../src/tools/show-image.ts";
 import { PNG } from "pngjs";
@@ -234,7 +234,7 @@ test("/doctor fix asks in the TUI only, rechecks the proposal and edits just the
 					decision = "save";
 					await session.prompt("/doctor fix");
 					const updated = await readFile(file, "utf8");
-					assert.ok(updated.startsWith('\uFEFF{\n  "theme": "dark",'));
+					assert.ok(updated.startsWith('\uFEFF{\n  "theme": "dark",'), notices.at(-1));
 					const expected = ["grep", "find", "ls", ...(process.platform === "win32" ? ["powershell"] : []), "codemode"];
 					assert.deepEqual(SettingsManager.create(cwd, root).getDefaultTools(), ["read", "bash", "edit", "write", ...expected]);
 				} else {

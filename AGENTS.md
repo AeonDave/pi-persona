@@ -66,6 +66,11 @@ in the development checkout (`docs/EVALS.md`).
   strip-types, tsx, jiti, Bun. `erasableSyntaxOnly` is on; keep it that way.
 - tsconfig is strict + `exactOptionalPropertyTypes` + `noUncheckedIndexedAccess` +
   `noUnusedLocals` + `noUnusedParameters`. Keep `tsc` clean before moving on.
+- Imports point one way, enforced by `test/unit/dependency-direction.test.ts`: `core` uses only `core` and `node:`;
+  `src/extension/` is wiring that only `extension.ts`, `bridge.ts` and `project-instructions.ts` load;
+  `ui` never loads `tools`, even indirectly; nothing imports `src/extension.ts`; no runtime cycles.
+  `import type` is exempt except in `core` and from `src/extension.ts`. `import { type X }` still loads
+  the module. Put a shared helper in the module that owns it instead of adding an exception.
 - `src/core/*` is **pure** (no Pi imports) and unit-tested. Import host packages from
   `@earendil-works/pi-*`; never bundle copies.
 - npm publishes as `@aeondave/pi-persona`. Pi supplies the four `@earendil-works/pi-*` packages
@@ -179,7 +184,7 @@ in the development checkout (`docs/EVALS.md`).
   Session shutdown force-releases its own activation's holds at its deadline (`settleLegGuard`) and
   restores the environment once no hold of any activation remains; a dropped hold's late release is a
   no-op. Extensions a forced loader loads afterwards see no leg markers and never bind to a session.
-- Native OS/search tools are Pi-owned: `src/extension/native-tools.ts` activates existing host
+- Native OS/search tools are Pi-owned: `src/engine/native-tools.ts` activates existing host
   `grep`/`find`/`ls` and Windows `powershell` defaults without replacing implementations. Pi's
   allowlists/exclusions and explicit `defaultTools` remain authoritative; in-process legs add native
   names only for an absent grant. Pi may fetch `rg`/`fd` on first use when absent.
@@ -536,7 +541,7 @@ in the development checkout (`docs/EVALS.md`).
   peer section in F9 via its presence snapshot/subscription, with no worker controls.
 
 - Loaded companions: `core/companion.ts` defines the public local presence, live memory-owner and
-  activity contracts; `extension/{companion,memory-owner}.ts` bind them to the current native owner.
+  activity contracts; `extension/companion.ts` and `engine/memory-owner.ts` bind them to the current native owner.
   Mind requires a compatible loaded partner, never a settings-file inference. Actual selection is
   authoritative with persistence off; both engines freeze it for delegated legs (private per-child
   factory in-process, spawn-local environment for child processes). `ui/activity-rows.ts` projects

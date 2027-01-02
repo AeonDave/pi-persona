@@ -2,12 +2,11 @@
 import type { Theme, ToolDefinition, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { Text, truncateToWidth } from "@earendil-works/pi-tui";
 import { CODE_OUTLINE_MAX_OUTPUT_BYTES, CODE_OUTLINE_MAX_STRUCTURED_BYTES } from "../core/code-outline.ts";
-import { expandDetailHint } from "../extension/shared.ts";
 import type { CodeOutlineToolDetails } from "../tools/code-outline.ts";
 import { createCardFrame } from "./card-frame.ts";
 import { renderLiteralToolResult } from "./literal-tool-result.ts";
 import { pendingCallLine } from "./pending-call.ts";
-import { compactInlineText } from "./presentation.ts";
+import { compactInlineText, expandDetailHint } from "./presentation.ts";
 
 function validDetails(value: unknown): value is CodeOutlineToolDetails {
 	if (!value || typeof value !== "object") return false;

@@ -15,6 +15,7 @@
 import { MAX_CHILD_HANDLE_CHARS, type Envelope, type InProcessBus } from "../bus/inproc.ts";
 import { sanitizeDisplayLabel } from "../core/display-label.ts";
 import { fenceUntrusted } from "../core/fence.ts";
+import type { PresentedNotice } from "../ui/communication-card.ts";
 
 /** Rejected in prepareArguments, before Pi can dispatch the call or emit a tool result. */
 export function misroutedWorkerTask(raw: unknown): boolean {
@@ -213,4 +214,23 @@ export function runIntercom(params: IntercomParams, bus: InProcessBus, self: str
 				: { text: `Message not delivered to "${displayPeer}": its inbox is full of pending asks.`, details: { action: "send", ok: false, ...target } };
 		}
 	}
+}
+
+export interface PendingAsk extends PresentedNotice {
+	askId: string;
+}
+
+export function reconcileAnsweredAsk(
+	askId: string,
+	notifier: { discard: (pred: (item: PendingAsk) => boolean) => void },
+	inbox: { takeWhere: (handle: string, pred: (env: { id: string }) => boolean) => unknown },
+	handle: string,
+): void {
+	notifier.discard((item) => item.askId === askId);
+	inbox.takeWhere(handle, (env) => env.id === askId);
+}
+
+export function coachingDisabledHint(personaName: string | undefined): string {
+	const who = sanitizeDisplayLabel(personaName ?? "default", "default");
+	return `(coaching is OFF for persona "${who}". In-process supervisor contact requires \`coaching: true\`; broker-connected children and opted-in peers may still use the bus when allowed. Use "list" for reachable bus handles or "steer" with a run id to redirect a worker.)`;
 }

@@ -5,7 +5,7 @@ import { Type } from "typebox";
 import { renderWakeToolCall, wakeCallBody } from "../ui/wake-tool-call.ts";
 import type { MonitorArchive } from "../monitor/archive.ts";
 import type { ScriptSession } from "../script/session.ts";
-import { armWakeAdvice, failureDetails, WAKE_DELIVERY } from "../extension/shared.ts";
+import { armWakeAdvice, failureDetails, WAKE_DELIVERY } from "./shared.ts";
 import { compactInlineText } from "../ui/presentation.ts";
 import { renderProcessStartResult } from "../ui/process-start-result.ts";
 import { renderProcessLog } from "../monitor/log.ts";

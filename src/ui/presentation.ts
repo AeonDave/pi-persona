@@ -3,6 +3,7 @@
  * they never mutate the semantic payload delivered to the supervisor.
  */
 
+import type { KeybindingHints } from "@earendil-works/pi-coding-agent";
 import { sliceByColumn, visibleWidth } from "@earendil-works/pi-tui";
 
 // Every alternative is bounded, in two ways that matter.
@@ -183,4 +184,25 @@ export function compactVisibleText(
 		omittedLines,
 		originalChars: input.length,
 	};
+}
+
+export function expandDetailHint(hints?: Pick<KeybindingHints, "keyHint">): string {
+	return hints?.keyHint?.("app.tools.expand", "to expand") ?? "expand to see full detail";
+}
+
+/** One bounded, terminal-safe cause line for an operator toast. Error `message`s interpolate raw
+ *  provider/filesystem text (multi-line, ANSI-capable) — every toast that embeds one goes through
+ *  this so the notification stays a single sanitized line. The untruncated text keeps its other
+ *  surface (stderr, /doctor, the tool result). */
+export function toastCause(message: string, maxChars = 160): string {
+	return compactInlineText(message, { maxChars });
+}
+
+/** A fair prefix of a name list, bounded for one toast line: `"a, b, c, +N more"`. Discovery
+ *  reports (collisions, seeded files, installed personas) grow with the user's own directory, so
+ *  an unbounded `join(", ")` would let the toast wrap over many terminal rows. */
+export function compactNameList(names: readonly string[], max = 8): string {
+	const clean = names.map((name) => compactInlineText(name, { maxChars: 80 })).filter((name) => name.length > 0);
+	if (clean.length <= max) return clean.join(", ");
+	return `${clean.slice(0, max).join(", ")}, +${clean.length - max} more`;
 }

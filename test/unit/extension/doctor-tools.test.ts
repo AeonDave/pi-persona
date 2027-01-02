@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { tempDir } from "../../setup/temp-dir.ts";
 import { fixToolDefaults, toolDiagnostics } from "../../../src/extension/doctor-tools.ts";
-import { resolveToolPreferences, toolAdvisory } from "../../../src/extension/native-tools.ts";
+import { resolveToolPreferences, toolAdvisory } from "../../../src/extension/tool-advice.ts";
 
 const base = ["read", "bash", "edit", "write"];
 const profile = {

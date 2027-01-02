@@ -16,7 +16,7 @@ import { applyEvent, type ChildUsage, createLineReader, createStreamState, type 
 import { armWatchdogTimeout } from "./watchdog-timeout.ts";
 import { deadlineDiagnostic, type WatchdogDeadline } from "./deadline-diagnostic.ts";
 import { safeChildStderr } from "./model-registry-diagnostic.ts";
-import { parsePiCliArgs } from "../extension/pi-cli-args.ts";
+import { parsePiCliArgs } from "../io/pi-cli-args.ts";
 import type { WorkerSession } from "./worker-session.ts";
 
 export interface ChildRunSpec {

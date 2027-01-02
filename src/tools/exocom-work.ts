@@ -16,7 +16,7 @@ import type { ExocomPlane } from "../exocom/plane.ts";
 import type { ExocomSemanticFrame } from "../exocom/envelope.ts";
 import { EXOCOM_WAIT_MAX_MS, waitTimeoutMs } from "../exocom/wait.ts";
 import { normalizeMetadataText } from "../exocom/registry.ts";
-import { armWakeAdvice } from "../extension/shared.ts";
+import { armWakeAdvice } from "./shared.ts";
 import { renderLiteralToolResult } from "../ui/literal-tool-result.ts";
 import { renderOutgoingMessageReceipt } from "../ui/outgoing-message.ts";
 import { createReportBody } from "../ui/report-body.ts";

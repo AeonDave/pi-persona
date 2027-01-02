@@ -11,7 +11,7 @@ import { frameSigningPayload, type ExocomFrame, type ExocomMessage } from "../..
 import { installExocom, type ExocomHost } from "../../src/exocom/install.ts";
 import { endpoint } from "../../src/exocom/paths.ts";
 import { ExocomPlane } from "../../src/exocom/plane.ts";
-import { EXOCOM_INBOX_MAX } from "../../src/extension/shared.ts";
+import { EXOCOM_INBOX_MAX } from "../../src/exocom/limits.ts";
 
 function exchange(target: string, frame: ExocomMessage): Promise<ExocomFrame> {
 	return new Promise((resolve, reject) => {

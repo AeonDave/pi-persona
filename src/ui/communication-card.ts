@@ -75,3 +75,9 @@ export function communicationPreview(card: CommunicationCard, width: number): { 
 	}).join("\n");
 	return { text, truncated: truncated || remaining > 0 };
 }
+
+/** Delivery text remains authoritative; optional metadata is only its operator presentation. */
+export interface PresentedNotice {
+	text: string;
+	message?: CommunicationMessage;
+}

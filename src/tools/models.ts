@@ -3,9 +3,8 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type } from "typebox";
 import { Text } from "@earendil-works/pi-tui";
 import { renderPendingCall } from "../ui/pending-call.ts";
-import { compactInlineText } from "../ui/presentation.ts";
+import { compactInlineText, expandDetailHint } from "../ui/presentation.ts";
 import { renderLiteralToolResult } from "../ui/literal-tool-result.ts";
-import { expandDetailHint } from "../extension/shared.ts";
 
 export interface ModelsToolDeps {
 	get lastCtx(): ExtensionContext | undefined;

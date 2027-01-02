@@ -8,7 +8,7 @@
  */
 
 import { parseArgs } from "@earendil-works/pi-coding-agent";
-import { piCliArgs } from "../extension/pi-cli-args.ts";
+import { piCliArgs } from "../io/pi-cli-args.ts";
 
 export interface ExocomArgSelection {
 	joinCode?: string;

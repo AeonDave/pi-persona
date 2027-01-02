@@ -9,7 +9,7 @@ import { emptyUsage, type ChildUsage, type ProgressSnapshot } from "../engine/st
 import type { SteerFn } from "../orchestration/sdk.ts";
 import { progressPatch, type AgentTree } from "../ui/agent-tree.ts";
 import type { Semaphore } from "../orchestration/parallel.ts";
-import { shortModel } from "../tools/delegate.ts";
+import { shortModel } from "../core/display-label.ts";
 import { compactInlineText } from "../ui/presentation.ts";
 
 export const MIND_WORKER_EVENT = "pi-persona:mind-worker:v1";

@@ -12,7 +12,7 @@ import { createBashTool, createPowerShellTool, createEventBus, SessionManager, i
 
 initTheme("dark", false);
 import { KeybindingsManager, TUI_KEYBINDINGS, visibleWidth } from "@earendil-works/pi-tui";
-import { sanitizeTerminalText } from "../../src/ui/presentation.ts";
+import { sanitizeTerminalText, compactNameList, toastCause } from "../../src/ui/presentation.ts";
 import { AgentTree, inFlightAgentCount } from "../../src/ui/agent-tree.ts";
 import { parseSettlementDetails } from "../../src/ui/run-labels.ts";
 import { ACTIVITY_EVENT, COMPANION_EVENT, MEMORY_OWNER_EVENT, type CompanionPresence, type CompanionMemoryOwner } from "../../src/core/companion.ts";
@@ -24,32 +24,24 @@ import { ConversationStore } from "../../src/conversations/store.ts";
 import type { MonitorEvent, MonitorOutput } from "../../src/core/monitor.ts";
 import piPersona, {
 	announceAsyncRunSettlement,
-	canDeliverPersonaNotification,
-	coachingDisabledHint,
-	compactNameList,
 	type EngineFactories,
-	exocomInboundDisposition,
-	formatCouncilCallLabel,
-	boundExocomInboundBatch,
-	EXOCOM_INBOX_MAX,
-	completionBatchSize,
-	formatExocomQueuedBatchToast,
-	formatExocomQueuedToast,
-	shouldReportHeartbeatFailure,
 	makeRootIdAllocator,
-	type PendingAsk,
 	pendingAskBatching,
 	renderOperatorResult,
 	renderPendingAskBatch,
-	reconcileAnsweredAsk,
 	RUN_LIMITS,
-	sanitizeLabel,
-	sendPersonaFollowUp,
-	toastCause,
 } from "../../src/extension.ts";
+import { canDeliverPersonaNotification } from "../../src/extension/completion-delivery.ts";
+import { exocomInboundDisposition } from "../../src/exocom/inbound.ts";
+import { formatCouncilCallLabel } from "../../src/tools/council.ts";
+import { boundExocomInboundBatch, formatExocomQueuedBatchToast, formatExocomQueuedToast, shouldReportHeartbeatFailure } from "../../src/exocom/notices.ts";
+import { EXOCOM_INBOX_MAX } from "../../src/exocom/limits.ts";
+import { sanitizeLabel } from "../../src/core/display-label.ts";
+import { sendPersonaFollowUp } from "../../src/io/follow-up.ts";
+import { failureDetails } from "../../src/tools/shared.ts";
 import { shouldRecordDelegationOutcome } from "../../src/tools/delegate.ts";
 import { MAX_BROADCAST_DETAIL_ITEMS } from "../../src/tools/exocom.ts";
-import { MAX_INTERCOM_MESSAGE_CHARS, MAX_INTERCOM_REF_CHARS } from "../../src/tools/intercom.ts";
+import { MAX_INTERCOM_MESSAGE_CHARS, MAX_INTERCOM_REF_CHARS, coachingDisabledHint, type PendingAsk, reconcileAnsweredAsk } from "../../src/tools/intercom.ts";
 import { parseTelemetryEvent } from "../../src/telemetry/contract.ts";
 import { makeEngine as makeThinkingChildEngine, type EngineAdapterBroker, type EngineAdapterDeps } from "../../src/engine/adapter.ts";
 import { makeInProcessEngine as makeThinkingInProcEngine, type InProcessDeps } from "../../src/engine/inproc.ts";
@@ -60,7 +52,7 @@ import type { AgentRunSpec, StrategyEngine } from "../../src/orchestration/sdk.t
 import { InProcessBus } from "../../src/bus/inproc.ts";
 import { makeBrokerClient } from "../../src/bus/broker/client.ts";
 import { brokerEndpoint } from "../../src/bus/broker/paths.ts";
-import { IdleCoalescingNotifier, MAX_COMPLETION_REPORT_CHARS } from "../../src/engine/async.ts";
+import { IdleCoalescingNotifier, MAX_COMPLETION_REPORT_CHARS, completionBatchSize } from "../../src/engine/async.ts";
 import { attributePeer, fenceUntrusted } from "../../src/core/fence.ts";
 import { EVIDENCE_GUIDANCE, shouldAppendEvidenceGuidance } from "../../src/core/evidence.ts";
 import { EXOCOM_TOOL_NAMES } from "../../src/core/capabilities.ts";
@@ -70,7 +62,6 @@ import { readAll, sessionKey, writeEntry } from "../../src/exocom/registry.ts";
 import { registryEntryFixture } from "../helpers/exocom-registry.ts";
 import { allocateJoinCode, resolveJoinCode } from "../../src/exocom/codes.ts";
 import { seedDefaults } from "../../src/core/seed.ts";
-import { failureDetails } from "../../src/extension/shared.ts";
 import { runInFlow } from "../../src/flow/scope.ts";
 import { createRunBudget } from "../../src/orchestration/run-budget.ts";
 import { tempDir } from "../setup/temp-dir.ts";

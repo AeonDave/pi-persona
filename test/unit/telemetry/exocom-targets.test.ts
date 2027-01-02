@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { canonicalExocomTelemetryTargets } from "../../../src/extension.ts";
+import { canonicalExocomTelemetryTargets } from "../../../src/telemetry/exocom-targets.ts";
 
 const peers = [
 	{ session_id: "peer-session-a", name: "twin", displayName: "twin", target: "twin@0123456789abcdef01234567" },

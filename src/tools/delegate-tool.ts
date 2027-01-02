@@ -10,10 +10,12 @@ import { END_TURN_NOTE } from "../core/brief.ts";
 import { CALL_SIGN_PROMPT } from "../core/naming.ts";
 import { fenceUntrusted } from "../core/fence.ts";
 import { Text, visibleWidth } from "@earendil-works/pi-tui";
-import { configuredModels } from "../extension/engine.ts";
+import { configuredModels } from "../engine/configured-models.ts";
+import { failureDetails, isInline } from "./shared.ts";
+import { sanitizeLabel, shortModel } from "../core/display-label.ts";
 import { compactDiagnosticPreview } from "../ui/failure-report.ts";
 import { delegateSettlementPreview } from "../ui/delegate-settlement.ts";
-import { compactInlineText, compactVisibleLine, compactVisibleText, MAX_COLLAPSED_CARD_COLUMNS, sanitizeTerminalText } from "../ui/presentation.ts";
+import { compactInlineText, compactVisibleLine, compactVisibleText, MAX_COLLAPSED_CARD_COLUMNS, sanitizeTerminalText, expandDetailHint } from "../ui/presentation.ts";
 import { createReportBody } from "../ui/report-body.ts";
 import { hiddenLaunchRequestHint, launchRequestLines, readLaunchRequest, snapshotLaunchRequest, type LaunchRequest } from "../ui/launch-request.ts";
 import { effortText, modelEffortText } from "../ui/model-effort.ts";
@@ -22,12 +24,21 @@ import { renderDelegateRejection } from "../ui/delegate-rejection.ts";
 import { resolveModelRef } from "../core/models.ts";
 import { toolUsageField } from "../ui/usage.ts";
 import { admitFlowRuns, flowOf, flowRunResult, type FlowResultDetails, type FlowScope } from "../flow/scope.ts";
-import { expandDetailHint, failureDetails, isInline, sanitizeLabel } from "../extension/shared.ts";
 import {
-	DelegationLedger, type DelegateParams as DelegateCall,
-	type DelegateTask, type PlannedLeg, keyInputOf, nameFor,
-	shortModel, shouldRecordDelegationOutcome, specOf, unknownAgentError, unknownContractError, OUTPUT_CONTRACT_HINT,
-	validateDelegationBrief, coerceDelegateParams, prepareDelegateArguments,
+	DelegationLedger,
+	type DelegateParams as DelegateCall,
+	type DelegateTask,
+	type PlannedLeg,
+	keyInputOf,
+	nameFor,
+	shouldRecordDelegationOutcome,
+	specOf,
+	unknownAgentError,
+	unknownContractError,
+	OUTPUT_CONTRACT_HINT,
+	validateDelegationBrief,
+	coerceDelegateParams,
+	prepareDelegateArguments,
 } from "./delegate.ts";
 import { Semaphore } from "../orchestration/parallel.ts";
 import type { AgentRunSpec, SteerFn, StrategyEngine } from "../orchestration/sdk.ts";

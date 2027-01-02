@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { legFailure } from "../../../src/orchestration/sdk.ts";
 import type { AgentResult } from "../../../src/orchestration/types.ts";
 import { findWriteSetOverlaps, validateParallelWriteSets } from "../../../src/core/ownership.ts";
-import { coerceDelegateParams, DelegationLedger, MAX_IDENTICAL_FAILURES, nameFor, normalizeDelegateConcurrency, shortModel, shouldRecordDelegationOutcome, unknownAgentError, unknownContractError, type DelegationBrief, specOf, validateDelegationBrief } from "../../../src/tools/delegate.ts";
+import { coerceDelegateParams, DelegationLedger, MAX_IDENTICAL_FAILURES, nameFor, normalizeDelegateConcurrency, shouldRecordDelegationOutcome, unknownAgentError, unknownContractError, type DelegationBrief, specOf, validateDelegationBrief } from "../../../src/tools/delegate.ts";
+import { shortModel } from "../../../src/core/display-label.ts";
 
 const usage = () => ({ input: 1, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 1 });
 

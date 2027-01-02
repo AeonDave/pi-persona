@@ -209,16 +209,18 @@ environment edit, host patch or tool result rewrite.
 
 Domain dependencies point toward the kernel: `core ← all`; the bus and Exocom transport/ledger
 do not import presentation or the composition root. Orchestration composes engine, bus and core
-contracts; persona policy configures orchestration. Concrete engine adapters also use leaf host
-integration helpers such as native tool admission and frozen memory ownership. These helpers
-under `extension/` must not import the composition root; their directory name does not make them
-owners of engine state. Tools and UI adapt runtime contracts without becoming their source of truth.
+contracts; persona policy configures orchestration. Host integration the engine needs, such as native
+tool admission and frozen memory ownership, lives in `engine/`; process and host primitives live in
+`io/`. Tools and UI adapt runtime contracts without becoming their source of truth.
 `src/exocom/install.ts` is deliberately the
-composition adapter for that feature, colocated with Exocom but allowed to wire extension, persona,
+composition adapter for that feature, colocated with Exocom but allowed to wire persona,
 engine, telemetry, UI, and tool surfaces; it is not part of the transport/domain layer.
-`src/extension/*` contains extracted factory internals (which must not import `extension.ts`), while
-`extension.ts` remains the package entry and composition root (`package.json` `pi.extensions` →
-`./src/extension.ts`).
+`src/extension/*` contains extracted factory internals: at runtime only `extension.ts`, the child
+`bridge.ts` and `project-instructions.ts` load them. They must not import `extension.ts`, which remains
+the composition root. Other layers may use their types through `import type`; `import { type X }` still
+loads the module. The
+[dependency test](https://github.com/AeonDave/pi-persona/blob/main/test/unit/dependency-direction.test.ts) enforces this, a Pi-free core, a UI that
+does not load tools, and no runtime import cycles.
 
 Reuse follows ownership of a rule, not a common base class. Script jobs reuse the monitor lifecycle,
 process adapter and archive, with exit-only behavior and separate IDs/history. Resource groups
@@ -305,11 +307,12 @@ and control contracts; merging them into a universal task engine would hide thos
 - **`src/bridge.ts`** — the child-mode-only wiring, loaded instead of the full extension when
   `PI_PERSONA_BUS` is set (a broker child); it also reads the one-shot registration token from
   `PI_PERSONA_BUS_TOKEN` and does nothing without a well-formed one.
-- **`src/extension.ts`** — the single `ExtensionFactory` (default export `piPersona`): still the
-  only file `package.json` `pi.extensions` names. Tools/commands stay registered here; Pi lifecycle,
+- **`src/extension.ts`** — the supervisor's `ExtensionFactory` (default export `piPersona`).
+  `package.json` `pi.extensions` names it and the independent `src/project-instructions.ts`. Tools/commands stay registered here; Pi lifecycle,
   prompt composition, the pending-ask tool gate, and engine construction were extracted to
-  `src/extension/hooks.ts`, `src/extension/engine.ts`, and leaf helpers in `src/extension/shared.ts`.
-  Those modules must not import the factory. The broker host (`SupervisorBroker`) is constructed
+  `src/extension/hooks.ts` and `src/extension/engine.ts`.
+  Those modules must not import the factory. Helpers other layers share belong to the layer that owns
+  them, never to `src/extension/`. The broker host (`SupervisorBroker`) is constructed
   before `installHooks`, so shutdown never reads it before initialisation.
 
 ## Explicit session handoff
@@ -1221,7 +1224,7 @@ for the supervisor and for explicit retrieval; the default TUI projection is del
   report keeps the 12,000-character bound and retains message IDs for explicit retrieval. Inbox
   consumption commits only after the host send succeeds; active asks keep their separate reply path.
   Periodic inbox delivery uses the same snapshot, formatting budget and commit-after-send helper
-  (`extension/completion-delivery.ts`). Failed sends leave notes unread for retry; a message arriving
+  (`tools/pending-notes.ts`). Failed sends leave notes unread for retry; a message arriving
   during delivery is not part of that consumed snapshot. Explicit live result collection carries
   the same pending non-blocking notes in its tool response before suppressing the duplicate
   completion. Its separately bounded note block does not shorten the result page or change page

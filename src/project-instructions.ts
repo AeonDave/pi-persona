@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DEFAULT_MAX_BYTES, getAgentDir, type ContextEventResult, type ContextWithSystemEvent, type ExtensionAPI, type ExtensionContext, type ToolCallEventResult } from "@earendil-works/pi-coding-agent";
-import { parsePiCliArgs } from "./extension/pi-cli-args.ts";
+import { parsePiCliArgs } from "./io/pi-cli-args.ts";
 import {
 	addressesRegularInstruction, displayPath, hasWorkspaceContext, instructionIn, instructionsFor, isInstructionName, MAX_INSTRUCTION_BYTES, pathKey, resolveTarget,
 	type InstructionFile,

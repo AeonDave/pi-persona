@@ -2,7 +2,7 @@
 import type { AsyncRun } from "../engine/async.ts";
 import { compactMemberResult } from "../orchestration/render.ts";
 import { resultReceiptHint } from "../results/retrieval.ts";
-import { shortModel } from "../tools/delegate.ts";
+import { shortModel } from "../core/display-label.ts";
 import type { AgentTree } from "./agent-tree.ts";
 import { compactInlineText, sanitizeTerminalText } from "./presentation.ts";
 import { observedModel } from "./strategy-leg.ts";

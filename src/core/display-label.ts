@@ -46,3 +46,23 @@ export function sanitizeStatusLabel(value: string, fallback = "agent", maxChars 
 	if (readable.length <= limit) return readable;
 	return `${clipCodeUnits(readable, limit - 1)}…`;
 }
+
+export function sanitizePeerField(value: string, max: number): string {
+	return value
+		.normalize("NFKC")
+		.replace(/[^A-Za-z0-9._/@:+#-]+/g, "-")
+		.replace(/-{2,}/g, "-")
+		.replace(/^[-._/@:+#]+|[-._/@:+#]+$/g, "")
+		.slice(0, max);
+}
+
+export function sanitizeLabel(s: string): string {
+	return sanitizePeerField(s, 80) || "peer";
+}
+
+/** Short model name for display: drop provider + `claude-`; model ids remain opaque. */
+export function shortModel(ref: string | undefined): string {
+	if (!ref) return "";
+	const base = ref.split("/").pop() ?? ref;
+	return base.replace(/^claude-/, "");
+}

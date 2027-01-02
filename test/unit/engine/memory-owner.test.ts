@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createEventBus, SessionManager } from "@earendil-works/pi-coding-agent";
 import { MEMORY_OWNER_EVENT, MEMORY_OWNER_CHANGED_EVENT, type CompanionMemoryOwner } from "../../../src/core/companion.ts";
-import { installMemoryOwner, installFrozenMemoryOwner } from "../../../src/extension/memory-owner.ts";
+import { installMemoryOwner, installFrozenMemoryOwner } from "../../../src/engine/memory-owner.ts";
 
 test("live memory ownership is native-session-bound, readiness-aware and independent of persistence", () => {
 	const events = createEventBus(); let persona: string | null = "live-first";

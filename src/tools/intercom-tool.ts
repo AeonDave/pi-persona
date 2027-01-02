@@ -1,18 +1,17 @@
 /** `intercom` tool registration. */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
-import { failureDetails } from "../extension/shared.ts";
-import { deliverPendingNotes, formatPendingNotes } from "../extension/completion-delivery.ts";
+import { failureDetails } from "./shared.ts";
+import { deliverPendingNotes, formatPendingNotes } from "./pending-notes.ts";
 import { Text } from "@earendil-works/pi-tui";
 import { renderPendingCall } from "../ui/pending-call.ts";
-import { compactInlineText, sanitizeTerminalText } from "../ui/presentation.ts";
+import { compactInlineText, sanitizeTerminalText, expandDetailHint } from "../ui/presentation.ts";
 import { compactVisibleText } from "../ui/presentation.ts";
 import { renderLiteralPreview, renderLiteralToolResult } from "../ui/literal-tool-result.ts";
 import { createReportBody } from "../ui/report-body.ts";
 import { buildCommunicationCardDetails, communicationPreview, parseCommunicationCardDetails } from "../ui/communication-card.ts";
 import { buildRunLabelDetails, parseRunLabelDetails } from "../ui/run-labels.ts";
 import { statusPreview } from "../ui/run-status.ts";
-import { coachingDisabledHint, expandDetailHint, reconcileAnsweredAsk } from "../extension/shared.ts";
 import {
 	type AsyncRun, AsyncRunTracker, buildPeekDigest,
 	dedupeRunsById, getFullRunOutput, IdleCoalescingNotifier,
@@ -21,8 +20,7 @@ import {
 import type { PollGuard } from "../core/nudge.ts";
 import { fenceUntrusted } from "../core/fence.ts";
 import { sanitizeDisplayLabel } from "../core/display-label.ts";
-import { type IntercomOutcome, type IntercomParams, MAX_INTERCOM_MESSAGE_CHARS, MAX_INTERCOM_REF_CHARS, misroutedWorkerTask, runIntercom } from "./intercom.ts";
-import type { PendingAsk } from "../extension/shared.ts";
+import { type IntercomOutcome, type IntercomParams, MAX_INTERCOM_MESSAGE_CHARS, MAX_INTERCOM_REF_CHARS, misroutedWorkerTask, runIntercom, coachingDisabledHint, reconcileAnsweredAsk, type PendingAsk } from "./intercom.ts";
 import type { InProcessBus } from "../bus/inproc.ts";
 import type { PersonaController } from "../persona/controller.ts";
 import { flowOf } from "../flow/scope.ts";

@@ -1,7 +1,7 @@
 /** Bounded, branch-scoped handoff for postcards accepted before a Pi reload. */
-import type { PresentedNotice } from "../extension/shared.ts";
+import type { PresentedNotice } from "../ui/communication-card.ts";
+import { EXOCOM_INBOX_MAX } from "./limits.ts";
 import { validReloadInboundContext, type InboundContext } from "./plane.ts";
-import { EXOCOM_INBOX_MAX } from "../extension/shared.ts";
 import { EXOCOM } from "./limits.ts";
 
 export const EXOCOM_RELOAD_ENTRY = "pi-persona:exocom-reload:v1";

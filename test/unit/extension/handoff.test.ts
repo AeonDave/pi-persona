@@ -6,7 +6,7 @@ import { Editor } from "@earendil-works/pi-tui";
 import { HANDOFF_DRAFT_LIMIT } from "../../../src/core/handoff.ts";
 import { registerHandoff } from "../../../src/extension/handoff.ts";
 import { openHandoff, pendingHandoff, receiveHandoff, terminalEnvironment } from "../../../src/extension/handoff-window.ts";
-import { parsePiCliArgs } from "../../../src/extension/pi-cli-args.ts";
+import { parsePiCliArgs } from "../../../src/io/pi-cli-args.ts";
 import { resolvePersonaConfig } from "../../../src/core/settings.ts";
 
 initTheme("dark", false);

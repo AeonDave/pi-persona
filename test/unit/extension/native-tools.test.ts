@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { activateNativeTools, cliToolLoadoutIsExplicit, isWorkspaceReader, resolveToolPreferences, nativeToolNames, nativeToolsForHostDefaults, withNativeToolDefaults } from "../../../src/extension/native-tools.ts";
+import { activateNativeTools, cliToolLoadoutIsExplicit, isWorkspaceReader, nativeToolNames, nativeToolsForHostDefaults, withNativeToolDefaults } from "../../../src/engine/native-tools.ts";
+import { resolveToolPreferences } from "../../../src/extension/tool-advice.ts";
 
 const activeBase = ["read", "bash", "edit", "write", "codemode"];
 const advisoryProfile = {

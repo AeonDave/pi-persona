@@ -8,13 +8,13 @@ import { type ContractDef, DEFAULT_CONTRACT, installedContractNames } from "../c
 import { canCallTool, type RunLimits } from "../core/capabilities.ts";
 import type { PiPersonaConfig } from "../core/config.ts";
 import { defaultChildThinking } from "../core/leg-thinking.ts";
-import type { ModelCostMetadata } from "../core/model-tier.ts";
 import { personaModels, type PersonaConfigStore } from "../persona/config-store.ts";
 import { participantKey } from "../persona/model-participants.ts";
 import type { PersonaController, PersonaHost } from "../persona/controller.ts";
 import { type EngineAdapterBroker, type EngineAdapterDeps, makeEngine } from "../engine/adapter.ts";
 import { captureStatus, diffStatus, findGitRoot, renderChangeReport } from "../engine/change-report.ts";
 import { withAttemptObserver } from "../engine/attempts.ts";
+import { configuredModels } from "../engine/configured-models.ts";
 import { withModelFallback } from "../engine/fallback.ts";
 import { captureWorktreeArtifact, defaultGitExec, describeWorktreeRecovery, type GitExec, type WorktreeArtifact, withWorktree, worktreePreflight, WorktreeRetainedError } from "../engine/worktree.ts";
 import { verifyConversationWorktree } from "../engine/conversation-worktree.ts";
@@ -143,7 +143,7 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 			// construction below (worktree leg, MCP leg, or `PI_PERSONA_ENGINE=child`) — NOT on every
 			// `buildEngine` call, most of which build the (default) in-process engine and never
 			// touch a child at all; starting a host for those would be neither lazy nor needed.
-			// Memoized so both call sites below share ONE broker object (and its `peerGroup`
+			// Memoized so every child built below shares ONE broker object (and its `peerGroup`
 			// registration) per `buildEngine` invocation. `config.broker` off or no live
 			// `ctx` yet ⇒ stays undefined forever, so `deps.broker` is never set.
 			let brokerDepsMemo: EngineAdapterBroker | undefined;
@@ -157,23 +157,23 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 				return brokerDepsMemo;
 			};
 
-			// A child-process engine pinned to a specific cwd — the seam worktree isolation runs
-			// through (a worktree needs its own working dir, i.e. a separate process).
-			const childEngineAt = (cwd: string): StrategyEngine => {
-				const deps: EngineAdapterDeps = { resolveAgent, contracts, modelFor, childThinking, cwd, ...memoryOwner };
+			// The one child-process construction: a plain child, and a child pinned to a worktree or MCP cwd.
+			const childEngineAt = (cwd: string | undefined): StrategyEngine => {
+				const deps: EngineAdapterDeps = { resolveAgent, contracts, modelFor, childThinking, ...memoryOwner };
+				if (cwd) deps.cwd = cwd;
 				if (sessionModel) deps.defaultModel = sessionModel;
 				deps.listAgents = () => agents.map((a) => a.name);
 				deps.listContracts = contractNames;
 				if (signal) deps.signal = signal;
+				// Idle watchdog, hard cap and startup deadline on every child; same Pi settings dir as inproc.
 				deps.childOptions = {
 					timeoutMs: RUN_LIMITS.timeoutMs,
 					hardTimeoutMs: config.agentHardTimeoutMs,
 					startupTimeoutMs: config.agentStartupTimeoutMs,
 					env: childPiSettingsEnv(),
 				};
-				// Feed progress here too (mirrors the plain-child branch): without it a worktree/mcp async leg
-				// never advances its tracker snapshot, so lastAdvanceAt freezes at launch and the leg is falsely
-				// flagged stalled while a genuine later wedge goes undetected.
+				// Without progress an async leg never advances its tracker snapshot, so lastAdvanceAt freezes at
+				// launch and the leg is falsely flagged stalled while a genuine later wedge goes undetected.
 				if (onProgress) deps.childOptions.onProgress = onProgress;
 				const brokerDeps = getBrokerDeps();
 				if (brokerDeps) deps.broker = brokerDeps;
@@ -213,28 +213,7 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 				base = engineFactories.makeInProcessEngine(ideps);
 			} else {
 				if (process.env.PI_PERSONA_DEBUG) process.stderr.write("[pi-persona] engine=child\n");
-				const deps: EngineAdapterDeps = { resolveAgent, contracts, modelFor, childThinking, ...memoryOwner };
-				if (sessionModel) deps.defaultModel = sessionModel;
-				deps.listAgents = () => agents.map((a) => a.name);
-				deps.listContracts = contractNames;
-				if (signal) deps.signal = signal;
-				if (lastCtx?.cwd) deps.cwd = lastCtx.cwd;
-				deps.childOptions = {
-					timeoutMs: RUN_LIMITS.timeoutMs,
-					hardTimeoutMs: config.agentHardTimeoutMs,
-					startupTimeoutMs: config.agentStartupTimeoutMs,
-					env: childPiSettingsEnv(),
-				}; // idle watchdog + hard cap + startup deadline on every child; same Pi settings dir as inproc
-				if (onProgress) deps.childOptions.onProgress = onProgress;
-				const brokerDeps = getBrokerDeps();
-				if (brokerDeps) deps.broker = brokerDeps;
-				// Peer messaging obeys the persona's bus capability, and blocking asks are honoured
-				// only for async runs — same guards as the inproc engine above (spec B7 / §4.9).
-				const caps = controller.capabilities;
-				if (engOpts?.canUseBus === false) deps.canUseBus = false;
-				else if (caps) deps.canUseBus = caps.canUseBus;
-				if (engOpts?.async) deps.allowBlocking = true;
-				base = engineFactories.makeEngine(deps);
+				base = childEngineAt(lastCtx?.cwd);
 			}
 
 			// Worktree isolation: an agent/leg marked `isolation: worktree` runs in a throwaway git
@@ -445,50 +424,4 @@ export function createBuildEngine(d: () => BuildEngineDeps): BuildEngine {
 		const output = result.output.trim() ? `${result.output.trimEnd()}\n\n${block}` : block;
 		return { ...result, output };
 	}
-}
-
-// The host's model-level availability snapshot, plus the exact active model. A provider's
-// credentials do not grant every model in its catalog. Extension-native bridges can be
-// absent from an auth snapshot: restore only their explicit registered model lists in that
-// case, never every inherited model under their provider id.
-export function configuredModels(ctx: ExtensionContext): ModelCostMetadata[] {
-	const reg = ctx.modelRegistry;
-	const all = reg.getAll();
-	const available = reg.getAvailable();
-	const byRef = new Map(available.map((m) => [`${m.provider}\0${m.id}`, m]));
-	if (ctx.model) byRef.set(`${ctx.model.provider}\0${ctx.model.id}`, ctx.model);
-	const availableProviders = new Set(available.map((m) => m.provider));
-	const declaredRefs = new Set<string>();
-	const registered = reg.getRegisteredProviderIds();
-	for (const provider of registered) {
-		// A populated snapshot can intentionally exclude individual models for this credential.
-		if (availableProviders.has(provider)) continue;
-		let native: ReturnType<typeof reg.getRegisteredNativeProvider>;
-		try {
-			native = reg.getRegisteredNativeProvider(provider);
-			// An empty credential-filtered list is authoritative too; it need not be a stale snapshot.
-			if (reg.getProvider(provider)?.filterModels || native?.filterModels) continue;
-		} catch { continue; }
-		try {
-			const models = reg.getRegisteredProviderConfig(provider)?.models;
-			if (Array.isArray(models)) {
-				for (const model of models) {
-					if ((model.type === undefined || model.type === "chat") && typeof model.id === "string") declaredRefs.add(`${provider}\0${model.id}`);
-				}
-			}
-		} catch { /* one broken extension's metadata must not hide other providers */ }
-		try {
-			const models = native?.getModels();
-			if (Array.isArray(models)) {
-				for (const model of models) {
-					if (model.provider === provider && typeof model.id === "string") declaredRefs.add(`${provider}\0${model.id}`);
-				}
-			}
-		} catch { /* a native catalog may be temporarily unavailable */ }
-	}
-	for (const model of all) {
-		const ref = `${model.provider}\0${model.id}`;
-		if (declaredRefs.has(ref)) byRef.set(ref, model);
-	}
-	return [...byRef.values()];
 }

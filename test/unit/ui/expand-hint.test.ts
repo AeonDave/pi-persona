@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { expandDetailHint } from "../../../src/extension/shared.ts";
+import { expandDetailHint } from "../../../src/ui/presentation.ts";
 
 test("expandDetailHint uses host-injected configured keybindings", () => {
 	const keybindings = {

@@ -19,7 +19,7 @@ import { renderTimerFire, type TimerEntry } from "../../../src/core/timer.ts";
 import { restoreNotice } from "../../../src/core/session-runs.ts";
 import { createMonitorSession } from "../../../src/monitor/session.ts";
 import { createScriptSession } from "../../../src/script/session.ts";
-import { sendPersonaFollowUp } from "../../../src/extension/shared.ts";
+import { sendPersonaFollowUp } from "../../../src/io/follow-up.ts";
 
 function timer(id: string, label: string, message: string): TimerEntry {
 	return { id, label, message, armedAtEpochMs: 0, fireAtEpochMs: 900_000 };
@@ -440,7 +440,7 @@ test("settlement drift-guard: compact projection matches the live buildCompletio
 	assert.doesNotMatch(compact, /Terminal reports|Thinking \(|run-1:|\[run-|^ • |Sub-agent output|Handle each failure|salvage me/);
 	assert.equal(JSON.stringify(raw), before);
 
-	// The delivery path strips the [pi-persona] prefix (shared.ts sendPersonaFollowUp) — same projection.
+	// The delivery path strips the [pi-persona] prefix (io/follow-up.ts) — same projection.
 	const stripped = raw.replace(/^\[pi-persona\] /, "");
 	assert.equal(renderer({ content: stripped, details }, opts, theme)!.render(120)[0]?.trimEnd(), "settled · 1 done, 1 failed (to expand)");
 

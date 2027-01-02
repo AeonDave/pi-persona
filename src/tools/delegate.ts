@@ -364,13 +364,6 @@ export function coerceDelegateParams(raw: unknown): { ok: true; params: Delegate
 	return { ok: true, params: bag as DelegateParams };
 }
 
-/** Short model name for display: drop provider + `claude-`; model ids remain opaque. */
-export function shortModel(ref: string | undefined): string {
-	if (!ref) return "";
-	const base = ref.split("/").pop() ?? ref;
-	return base.replace(/^claude-/, "");
-}
-
 /** The bare display NAME for a sub-agent (no model suffix): the loader's name, or a codename
  *  for a generic operator, else the agent's own name. Exported so a caller that folds in the
  *  model itself (e.g. the async tree node, `AsyncRun.label`). */

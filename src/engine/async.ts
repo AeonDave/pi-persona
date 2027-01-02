@@ -1096,3 +1096,19 @@ export class IdleCoalescingNotifier<T> {
 		if (typeof ref === "function") ref.call(scheduled);
 	}
 }
+
+/** How many LEADING items of a queue one delivery carries untruncated: the largest prefix whose
+ *  `\n\n`-joined text stays within the completion bound, never fewer than one. The rest stay queued
+ *  for a later delivery. Shared by the planes whose items have no other retrieval path (Exocom
+ *  inbound messages, a child's blocking asks). */
+export function completionBatchSize(items: readonly string[]): number {
+	let chars = 0;
+	let count = 0;
+	for (const item of items) {
+		const withItem = chars + (count > 0 ? 2 : 0) + item.length;
+		if (count > 0 && withItem > MAX_COMPLETION_REPORT_CHARS) break;
+		chars = withItem;
+		count += 1;
+	}
+	return Math.max(1, count);
+}

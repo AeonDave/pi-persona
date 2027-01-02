@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import { configuredModels } from "../../../src/extension/engine.ts";
+import { configuredModels } from "../../../src/engine/configured-models.ts";
 
 type ModelRef = { provider: string; id: string };
 

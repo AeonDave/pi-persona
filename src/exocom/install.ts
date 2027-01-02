@@ -6,36 +6,25 @@ import { realpathSync } from "node:fs";
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import { IdleCoalescingNotifier } from "../engine/async.ts";
+import { IdleCoalescingNotifier, completionBatchSize } from "../engine/async.ts";
 import { attributePeer } from "../core/fence.ts";
 import { exocomSelfStatusLabel, exocomSelfWidgetLabel } from "../core/naming.ts";
 import type { PiPersonaConfig } from "../core/config.ts";
 import { canCallTool, canParticipateInExocom, EXOCOM_TOOL_NAMES } from "../core/capabilities.ts";
 import type { DelegationNudge } from "../core/nudge.ts";
-import { shortModel } from "../tools/delegate.ts";
+import { shortModel, sanitizePeerField } from "../core/display-label.ts";
+import { boundExocomInboundBatch, formatExocomQueuedBatchToast, shouldReportHeartbeatFailure, type ExocomQueuedToast } from "./notices.ts";
+import { sendPersonaFollowUp } from "../io/follow-up.ts";
 import { isThinkingLevel, type ThinkingLevel } from "../core/types.ts";
-import { boundDisplayRows } from "../ui/presentation.ts";
+import { boundDisplayRows, toastCause } from "../ui/presentation.ts";
 import { compactWidget } from "../ui/compact-widget.ts";
 import { modelEffortText } from "../ui/model-effort.ts";
-import { buildCommunicationCardDetails } from "../ui/communication-card.ts";
+import { buildCommunicationCardDetails, type PresentedNotice } from "../ui/communication-card.ts";
 import type { PersonaController } from "../persona/controller.ts";
 import { type InstanceDescriptor, type PeerDescriptor } from "../telemetry/contract.ts";
 import type { TelemetryProducer } from "../telemetry/producer.ts";
-import {
-	boundExocomInboundBatch,
-	completionBatchSize,
-	EXOCOM_INBOX_MAX,
-	exocomInboundDisposition,
-	formatExocomQueuedBatchToast,
-	sanitizePeerField,
-	sendPersonaFollowUp,
-	shouldReportHeartbeatFailure,
-	toastCause,
-	type ExocomQueuedToast,
-	type PresentedNotice,
-} from "../extension/shared.ts";
 import { SeenMessages, SenderBudget } from "./guards.ts";
-import { EXOCOM } from "./limits.ts";
+import { EXOCOM, EXOCOM_INBOX_MAX } from "./limits.ts";
 import { endpoint as exocomEndpointFor, ledgerPath } from "./paths.ts";
 import { createExocomSigningKeys, ExocomPlane, type DisplayPeer } from "./plane.ts";
 import type { ExocomArgSelection } from "./activation.ts";
@@ -55,7 +44,7 @@ import {
 	type LedgerPruneOptions,
 	type LedgerState,
 } from "./ledger.ts";
-import { buildInboundDelivery } from "./inbound.ts";
+import { buildInboundDelivery, exocomInboundDisposition } from "./inbound.ts";
 import { waitNoticeMatchesAskId } from "./wait.ts";
 import type { ExocomSemanticFrame } from "./envelope.ts";
 import { prune as pruneExocom, sessionKey, type RegistryEntry } from "./registry.ts";

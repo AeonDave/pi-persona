@@ -2,7 +2,7 @@
 import { resolveLegThinking } from "../core/leg-thinking.ts";
 import type { ThinkingLevel } from "../core/types.ts";
 import type { ModelParticipant, ModelSource } from "../persona/model-participants.ts";
-import { shortModel } from "../tools/delegate.ts";
+import { shortModel } from "../core/display-label.ts";
 import { compactInlineText, sanitizeTerminalText } from "./presentation.ts";
 import { hiddenLaunchRequestHint, launchRequestLines, snapshotLaunchRequest, type LaunchRequest } from "./launch-request.ts";
 import { modelEffortText } from "./model-effort.ts";

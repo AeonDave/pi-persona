@@ -2,7 +2,7 @@ import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { createEventBus, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { installMindWorker, MIND_WORKER_EVENT, MIND_WORKER_MAX_MS, type MindWorkerResponse } from "../../../src/extension/mind-worker.ts";
-import { installMemoryOwner } from "../../../src/extension/memory-owner.ts";
+import { installMemoryOwner } from "../../../src/engine/memory-owner.ts";
 import { AsyncRunTracker } from "../../../src/engine/async.ts";
 import { AgentTree } from "../../../src/ui/agent-tree.ts";
 import { renderAgentTree } from "../../helpers/agent-tree-text.ts";

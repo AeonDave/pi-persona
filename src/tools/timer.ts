@@ -3,12 +3,12 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Text } from "@earendil-works/pi-tui";
 import { renderWakeToolCall, wakeCallBody } from "../ui/wake-tool-call.ts";
 import { Type } from "typebox";
-import { armWakeAdvice, failureDetails, WAKE_DELIVERY } from "../extension/shared.ts";
+import { armWakeAdvice, failureDetails, WAKE_DELIVERY } from "./shared.ts";
 import { formatRemaining, type TimerArmRequest, type TimerScheduler } from "../core/timer.ts";
 import { formatDuration, parseInstant } from "../core/time.ts";
 import { compactInlineText } from "../ui/presentation.ts";
 import { renderLiteralToolResult } from "../ui/literal-tool-result.ts";
-import { readClockSnapshot } from "../extension/clock.ts";
+import { readClockSnapshot } from "../io/clock.ts";
 
 export interface TimerToolDeps {
 	get lastCtx(): ExtensionContext | undefined;

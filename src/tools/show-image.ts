@@ -5,10 +5,9 @@ import { pendingCallLine } from "../ui/pending-call.ts";
 import { Type } from "typebox";
 import type { ImagePreviewMode } from "../core/image-preview.ts";
 import type { ImagePreviewData } from "../image/local-image.ts";
-import { expandDetailHint } from "../extension/shared.ts";
 import { createCardFrame } from "../ui/card-frame.ts";
 import { createImagePreview, isImagePreviewData, type ConfiguredImageProtocol } from "../ui/image-preview.ts";
-import { compactInlineText, compactVisibleText, sanitizeTerminalText } from "../ui/presentation.ts";
+import { compactInlineText, compactVisibleText, sanitizeTerminalText, expandDetailHint } from "../ui/presentation.ts";
 
 const parameters = Type.Object({
 	path: Type.String({ minLength: 1, maxLength: 4096, description: "Local absolute or cwd-relative file, no URLs." }),

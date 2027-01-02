@@ -1,13 +1,6 @@
 /** Saved operator diagnostics for a rejected launch; never part of model-facing content. */
 import type { PlannedLeg } from "./delegate.ts";
-
-export const REJECTION_ARGUMENT_LIMIT = 32_768;
-export const REJECTION_GUARD_LIMIT = 16_384;
-export interface DiagnosticText { text: string; truncated: boolean }
-export function boundedDiagnostic(text: string, limit: number): DiagnosticText {
-	const prefix = text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "");
-	return { text: prefix, truncated: text.length > prefix.length };
-}
+import { boundedDiagnostic, REJECTION_ARGUMENT_LIMIT, REJECTION_GUARD_LIMIT } from "../ui/delegate-rejection.ts";
 
 export function snapshotRejectionDiagnostics(raw: unknown, effectiveConcurrency: number, tasks: readonly PlannedLeg[]) {
 	let original: string;

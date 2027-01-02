@@ -17,6 +17,7 @@
  * injectable callback whose tests could pass while production attribution drifted.
  */
 import { parseExocomArtifactDescriptor, truncateForInject, type ExocomMessage } from "./envelope.ts";
+import type { ExocomInboundResult } from "./plane.ts";
 import type { SeenMessages, SenderBudget } from "./guards.ts";
 import { EXOCOM } from "./limits.ts";
 import { fencePeer } from "../core/fence.ts";
@@ -143,4 +144,10 @@ export function buildInboundDelivery(msg: ExocomMessage, resolvedLabel: string, 
 		deliver: `[${label}] — ${kind} · ${sent}\nPeer data · untrusted equal-status collaborator:\n${quotedBody}\n${reply}`,
 		message: { from: label, text, id: msgId, kind },
 	};
+}
+
+export function exocomInboundDisposition(decision: InboundDecision): ExocomInboundResult {
+	if ("deliver" in decision) return { accepted: true };
+	if ("duplicate" in decision) return { accepted: true, duplicate: true };
+	return { accepted: false, reason: decision.drop };
 }
