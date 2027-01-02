@@ -4,6 +4,66 @@
 
 **2026-12-29 follow-ups:** [Lost closures](#where-did-the-correct-files-go--2026-12-29-follow-up) · [Timeout proposals](#timeout-proposals) · [Decision boundaries](#decision-boundaries) · [Supervision and memory](#supervision-and-memory) · [Focused follow-ups](#focused-follow-ups)
 
+**2027-01-02:** [Long reading jobs](#long-reading-jobs-can-it-finish--2027-01-02)
+
+## Long reading jobs: can it finish? · 2027-01-02
+
+**Result.** On 180 supplier agreements with Terra, Persona Dev finished every time; plain Pi told to keep
+going finished 9 times out of 16. Pi with its own example subagent extension also finished every time. The
+quality benefit comes from delegation, **not from something only Persona does**.
+
+Each agreement has original terms plus amendments that may be unsigned, late, withdrawn or misfiled. The task is
+to give notice days, fee and renewal for every file. Answers come from code, never from a model. Sixteen unseen
+seeds, three arms, rule and analysis fixed before any answer. No session was repeated, crashed or hit a limit.
+
+| Terra, medium effort, 16 seeds | Persona Dev | Plain Pi, firm request | Pi + example subagents |
+|---|---:|---:|---:|
+| Finished (175 or more of 180 right) | **16** | 9 | **16** |
+| Finished in the first answer | 16 | 0 | 16 |
+| Agreements right, of 2,880 | 2,878 | 2,021 | 2,880 |
+| "Continue" messages sent, up to 3 each | 0 | 44 | 0 |
+| Catalog USD, total | 4.55 | 2.73 | 5.11 |
+| Catalog USD per finished session | 0.284 | 0.304 | 0.319 |
+| Mean session time | 300 s | 196 s | 254 s |
+
+- **Dev against plain Pi (primary):** seven seeds to none, two-sided sign test p = 0.016.
+- **Dev against Pi with subagents (secondary):** lower cost in 13 of 16 pairs, p = 0.021, 11% less in total.
+  No time difference shown (9 to 7, p = 0.80); the mean favours the subagent extension.
+- Persona build: the source of commit `54c2e272`, not a published release.
+
+**Limits.**
+- Two sessions ran at a time on a shared computer. Read times as rough.
+- One model, one synthetic task, one length, chosen because plain Pi had failed there in pilots.
+- Every arm could only read, search and list files. With a shell, a model could script the extraction.
+  This was not tested.
+- The firm request told Pi to work in batches and not to stop early. Dev and the subagent arm got the plain
+  request. More than three "continue" messages might have finished more sessions.
+- The example's agents used the session model and read-only tools instead of their own settings.
+- Changing model can be cheaper: in a pilot, DeepSeek V4.1 Flash alone got 179/180 for $0.034 (one session).
+- In the pilots no arm was dependable with Luna at this length. At 60 agreements Terra, GLM and DeepSeek gained
+  at most one agreement from Persona and cost more.
+
+### A faster launch rule: rejected
+
+Seven of Dev's 16 sessions started their readers one at a time and were slower: 382 s on average against 236 s. The
+delegation brief asks for serial launches in some read-only cases, so we tried a wording that asks for parallel
+reading. The first hand-off was recorded, not run: 120 short sessions, four models.
+
+| Reading batches launched as intended, of 10 | Terra | Luna | GLM | DeepSeek |
+|---|---:|---:|---:|---:|
+| Current wording | 10 | 2 | 7 | 3 |
+| New wording | 7 | 7 | 3 | 5 |
+
+Ten pairs improved and ten got worse. Tasks that need a shell went from 17 of 20 to 14. **The wording stays as it
+is.** This test did not reproduce Terra's serial launches, so their cause is still open: its request asked for
+several workers and the usual tools were available, unlike the long sessions. Six sessions were stopped by the
+test's own privacy check and count as failures. GLM may have sent further calls that were not recorded. Counting both in
+the most favourable way still fails the rule (10 to 6, and Terra loses two).
+
+Catalog cost of the whole study, pilots included: $18.00, estimates and not bills. One early pilot pass saved
+nothing and its cost is unknown. [Recorded sessions](https://github.com/AeonDave/pi-persona/blob/main/scripts/lib/sweep-study.json) ·
+[Method and pilots](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md#long-reading-jobs--2027-01-02)
+
 ## Professional, everyday and Dev outcomes
 
 **Decision.** Test the result, not the presence of a persona. A shorter session can
@@ -636,7 +696,7 @@ offline; no new charges or historical rescoring.
 ```sh
 node --import tsx scripts/field-audit.ts
 node --import tsx --import ./test/setup/hermetic-env.ts scripts/field-payload.mjs
-node --import tsx --import ./test/setup/hermetic-env.ts --test test/unit/field-study.test.ts test/unit/field-audit.test.ts test/unit/timeout-study.test.ts test/unit/field-boundaries.test.ts test/unit/supervision-reference.test.ts test/unit/focused-pairs.test.ts test/integration/field-closure.test.ts test/integration/goal-wake-sdk.test.ts
+node --import tsx --import ./test/setup/hermetic-env.ts --test test/unit/field-study.test.ts test/unit/field-audit.test.ts test/unit/timeout-study.test.ts test/unit/field-boundaries.test.ts test/unit/supervision-reference.test.ts test/unit/focused-pairs.test.ts test/unit/sweep-study.test.ts test/integration/field-closure.test.ts test/integration/goal-wake-sdk.test.ts
 ```
 
 The [evaluation protocol and historical studies](https://github.com/AeonDave/pi-persona/blob/main/docs/EVALS.md) are separate.

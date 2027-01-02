@@ -82,6 +82,44 @@ command see [operator handoff](#operator-handoff), not the earlier
 [codemode](#codemode-when-does-a-script-pay-for-itself) and its
 [follow-up](#does-dev-switch-back-after-repeated-scripts).
 
+## Long reading jobs — 2027-01-02
+
+[Results and limits](BENCHMARK.md#long-reading-jobs-can-it-finish--2027-01-02) ·
+[recorded sessions](../scripts/lib/sweep-study.json) · [offline recount](../test/unit/sweep-study.test.ts)
+
+Earlier panels used small tasks, where delegation only adds overhead. This study looked for work that needs it.
+Every stage was written down before its answers. Each pilot could only choose the next test, never support a claim.
+
+| Stage, seeds | Question | Outcome |
+|---|---|---|
+| 24 agreements, 2 seeds, 4 models | Does Persona help? | Terra and DeepSeek perfect in every arm, plain Pi included. Workers also received the operator's skill list, so their cost was overstated. |
+| 60 agreements, 1 seed, 4 models | Same, isolated profile | Pi 200/240, Dev 224, Swarm 229. The whole gap was Luna (21, 45, 49 of 60). |
+| 180 agreements, 1 seed, plain Pi | Where does plain Pi fail? | DeepSeek 179, GLM 177, Terra 5, Luna 0. Terra and Luna stopped early by themselves, with room left. |
+| 180, 2 seeds, Terra and Luna | Do Dev and Swarm finish? | Terra: both 180 and 180, Pi 8 and 30 after three "continue" messages. Luna: nobody dependable. |
+| 180, same seeds, firmer request | Is the request the cause? | Terra 32 and 180. Helps, not dependable. |
+| 180, same seeds, Pi's example subagents | Is it Persona or delegation? | Terra 180 and 180. Delegation. |
+| 180, 16 unseen seeds, Terra | Confirmation | Dev 16/16, firm Pi 9/16, example subagents 16/16. |
+| 120 recorded first hand-offs | Does a parallel-first wording help? | No. Rejected. |
+
+**Rule of the confirmation.** A session is finished when at least 175 of 180 rows are right, counting every row it
+delivered. Primary: two-sided sign test on the seeds where only Dev or only firm Pi finished, p < 0.05. Secondary: time
+and cost against the subagent arm, p < 0.025 each, only if Dev finished at least as often. Results were read once, at
+the end. Arm order rotated by seed. Per session: 20 minutes, 900 model calls and $3. None was reached.
+
+**Scoring fault found on the way.** The grader first read only the last answer, while plain Pi sometimes delivered new
+rows in each message. All later figures count every delivered row, which favours plain Pi.
+
+**Subagent arm.** The extension code was Pi 1.12.0's, unchanged. Its four agents lost their fixed Claude models, shell
+and edit tools. Workers started through a small launcher that shares the sign-in, because a copied sign-in file could
+rotate the operator's token.
+
+**Not in the repository:** the task generator, the runner and the raw sessions. The record holds SHA-256 digests of
+their manifests. The offline test recomputes the published counts from recorded scores. It does not score answers again.
+
+**Decision.** Keep delegation optional. Claim dependability against plain Pi only for this model, task and length.
+The next comparison should use work in which workers fail, stall or need correction, where supervision could differ
+from simple delegation, and should include a shell.
+
 ## Professional, everyday and Dev outcomes
 
 The [current benchmark report](BENCHMARK.md) contains the professional, Italian

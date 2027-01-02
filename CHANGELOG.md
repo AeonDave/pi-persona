@@ -32,6 +32,8 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
 - The reminder after a failed hand-off no longer says that no useful work landed. In `pi -p` that was false
   when only part of a batch or `map` failed. It now says to keep finished parts and dispatch again
   everything else: parts that failed or never started, or the whole call if it was refused before launch.
+- The [benchmark report](docs/BENCHMARK.md#long-reading-jobs-can-it-finish--2027-01-02) adds a long reading job. With
+  Terra, Dev finished 16 of 16 sessions and plain Pi 9. Pi with its example subagents also finished all 16.
 
 ## [3.2.1](https://github.com/AeonDave/pi-persona/releases/tag/v3.2.1) - 2026-12-29
 

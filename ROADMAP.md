@@ -2,7 +2,7 @@
 
 **Goal:** deliver more correct, verified outcomes on everyday and development work than the previous Persona release, plain Pi and the tested alternatives. Spend less for equivalent work where the evidence supports it. This is a plan, not a feature list or a release claim.
 
-The [current benchmarks](docs/BENCHMARK.md) do not establish superiority. The [trial record](scripts/lib/field-study.json) covers the reviewed pre-release patch, not a published tarball. On the eight new tasks per model the candidate left 29 correct artifacts in 32 attempts, but only 23 closed without an error or refusal. The release had 27 and 24 respectively. These totals locate a gap, not its cause. Mind was not in those trials.
+The [current benchmarks](docs/BENCHMARK.md) do not establish general superiority. One [confirmed result](docs/BENCHMARK.md#long-reading-jobs-can-it-finish--2027-01-02) is narrow: on a long reading job with Terra, Dev finished 16 of 16 sessions and plain Pi 9. Pi with its example subagents also finished all 16, so the gain belongs to delegation. The [trial record](scripts/lib/field-study.json) covers the reviewed pre-release patch, not a published tarball. On the eight new tasks per model the candidate left 29 correct artifacts in 32 attempts, but only 23 closed without an error or refusal. The release had 27 and 24 respectively. These totals locate a gap, not its cause. Mind was not in those trials.
 
 **Tool setup:** [check the actual loadout](docs/REFERENCE.md#native-ossearch-tools) before
 comparing runs. Record implicit versus explicit defaults, codemode exposure and any accepted
@@ -33,6 +33,8 @@ There were fewer wrong-subject answers with the more explicit wording. All five 
 
 **Owner:** independent verification. Freeze a new holdout, versions, tool grants, provider routes, request/time/spend limits and a paired decision rule before seeing answers. A new paid study needs its own budget. Include long multi-module work and operator feedback with consent; synthetic examples are not operator acceptance.
 
+- [ ] Test what supervision adds beyond delegation: work in which workers fail, stall or need correction, with a shell available, against Pi with its example subagents.
+- [ ] Explain why Dev sometimes starts read-only workers one at a time on long jobs. A [parallel-first wording](docs/BENCHMARK.md#a-faster-launch-rule-rejected) did not help; reproduce the behavior before another change.
 - [ ] Compare the exact proposed and released artifacts with plain Pi, the actual Oppi extension and a named independent harness. Rotate order within model and task. Blind two reviewers to system and model for subjective outputs and retain disagreement.
 - [ ] Report first-pass and eventual success, false approvals, denied actions, time, interventions and all-attempt cost per verified result. Count interruptions and missing pairs. Never pool repeated tasks across models to manufacture significance.
 - [ ] Require a predeclared paired quality win on each primary model with no safety loss before claiming superiority over that comparator. Otherwise report the trade-off or uncertainty. Do not mistake a tie for equivalence.
