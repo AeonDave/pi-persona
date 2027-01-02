@@ -125,8 +125,15 @@ test("a failed delegate remains actionable and does not erase the by-hand run", 
 	n.observe("read", 50); // run 3, one short of the sweep
 	const repair = n.observe("delegate", 500, false);
 	assert.match(repair ?? "", /^⟢ pi-persona · hand-off repair$/m);
-	assert.match(repair ?? "", /^  Trigger: .*failed before useful work landed/m);
+	assert.match(repair ?? "", /^  Trigger: .*reported a failure/m);
 	assert.match(repair ?? "", /^  Action: .*agent.*tool grant.*re-dispatch/m);
+	// A fan-out or a `map` fails as a whole when one part does. The reminder cannot see which parts finished,
+	// so it must not say none did: a supervisor that believes it redoes work it already has.
+	assert.doesNotMatch(repair ?? "", /before useful work/);
+	assert.match(repair ?? "", /^  Action: .*keep finished parts/im);
+	// A capped batch or `map` also leaves parts that never started, and a call refused before launch ran
+	// nothing, not even the entries its error does not name.
+	assert.match(repair ?? "", /^  Action: .*everything unfinished.*failed.*never started.*whole call if it was refused before launch/m);
 	assert.ok(n.observe("bash", 50), "the failed hand-off did not buy a false reset");
 });
 

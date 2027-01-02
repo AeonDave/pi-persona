@@ -22,6 +22,9 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   and omit the notice of lost work, because the system had given the old Pi's process ID to another program.
   Telemetry now tells the two apart when Windows reports that the other program started later. Sessions
   that crashed with 3.2.1 or earlier are not covered.
+- The reminder after a failed hand-off no longer says that no useful work landed. In `pi -p` that was false
+  when only part of a batch or `map` failed. It now says to keep finished parts and dispatch again
+  everything else: parts that failed or never started, or the whole call if it was refused before launch.
 
 ## [3.2.1](https://github.com/AeonDave/pi-persona/releases/tag/v3.2.1) - 2026-12-29
 

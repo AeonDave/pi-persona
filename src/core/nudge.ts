@@ -306,8 +306,8 @@ export class DelegationNudge {
 					this.failedHandoffRepeats = 0;
 				}
 				return renderVisibleCheckpoint("hand-off repair", [
-					"Trigger: hand-off failed before useful work landed.",
-					"Action: fix agent/model/brief/tool grant, then re-dispatch.",
+					"Trigger: the hand-off reported a failure.",
+					"Action: fix the cause (agent, model, brief or tool grant). Keep finished parts and re-dispatch everything unfinished: parts that failed or never started, or the whole call if it was refused before launch.",
 				]);
 			}
 			// The operator delegated successfully — the by-hand run is over; the hand-off itself never nudges.
