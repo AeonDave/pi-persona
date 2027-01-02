@@ -18,6 +18,10 @@ used in its [GitHub releases](https://github.com/AeonDave/pi-persona/releases).
   slash, such as `openrouter/vendor/model`. Its result, saved conversation and telemetry named
   `vendor/model`, so a later `resume` could look for the model on another provider.
 - Orchestration rows get a new ID after a reload instead of reusing one from the same telemetry log.
+- On Windows, a start after a crash could report that another Pi was publishing telemetry for the session
+  and omit the notice of lost work, because the system had given the old Pi's process ID to another program.
+  Telemetry now tells the two apart when Windows reports that the other program started later. Sessions
+  that crashed with 3.2.1 or earlier are not covered.
 
 ## [3.2.1](https://github.com/AeonDave/pi-persona/releases/tag/v3.2.1) - 2026-12-29
 

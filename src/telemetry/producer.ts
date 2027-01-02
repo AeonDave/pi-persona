@@ -16,7 +16,7 @@ import {
 	type TelemetryPayload,
 } from "./contract.ts";
 import { telemetrySessionFileKey, telemetryWorkspaceId } from "./paths.ts";
-import { processState } from "../io/process-state.ts";
+import { ownerState, PROCESS_STARTED_AT, processState } from "../io/process-state.ts";
 import { waitForFileClaim } from "../io/file-claim.ts";
 
 export interface TelemetryProducerOptions {
@@ -52,8 +52,9 @@ export class TelemetryWriterBusy extends TelemetryAdmissionError {
 	constructor() { super("Another Pi is publishing telemetry for this session."); }
 }
 
-const markerName = (kind: "writer" | "prune") => `${kind}-${process.pid}-${randomUUID()}`;
-const markerPattern = /^(writer|prune|admission\.claim)-(\d+)-([0-9a-f-]{36})$/;
+// The start time tells this process from a later one with the same id. Admission claims and markers of 3.2.1 carry none.
+const markerName = (kind: "writer" | "prune") => `${kind}-${process.pid}-${PROCESS_STARTED_AT}-${randomUUID()}`;
+const markerPattern = /^(writer|prune|admission\.claim)-(\d+)-(?:(\d{13})-)?[0-9a-f-]{36}$/;
 const workspacePattern = /^[0-9a-f]{24}$/;
 
 const TERMINAL_AGENT_STATUSES = new Set(["done", "failed", "stopped"]);
@@ -381,7 +382,8 @@ function assertStreamAvailable(dir: string, ownMarker: string): void {
 		try { info = lstatSync(marker); } catch (error) { if (isMissing(error)) continue; throw error; }
 		if (!info.isFile() || info.nlink !== 1 || info.size !== 0) throw new TelemetryAdmissionError("Unsafe telemetry lease marker");
 		if (match[1] === "admission.claim") continue; // tryFileClaim arbitrates these contenders.
-		if (processState(Number(match[2])) !== "dead") {
+		const pid = Number(match[2]);
+		if ((match[3] ? ownerState(pid, Number(match[3])) : processState(pid)) !== "dead") {
 			if (match[1] === "writer") throw new TelemetryWriterBusy();
 			throw new TelemetryAdmissionError("Active telemetry prune claim");
 		}

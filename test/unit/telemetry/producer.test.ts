@@ -1,9 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, statSync, writeFileSync, rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 
 import { tempDir } from "../../setup/temp-dir.ts";
-import { TelemetryProducer } from "../../../src/telemetry/producer.ts";
+import { TelemetryProducer, TelemetryWriterBusy } from "../../../src/telemetry/producer.ts";
 import { parseTelemetryEvent, TELEMETRY_VERSION } from "../../../src/telemetry/contract.ts";
 
 /** Derived, never pinned: a release bumps package.json and src/telemetry/contract.ts, and nothing
@@ -291,6 +293,50 @@ test("producer recovers a log left in the compaction backup", async () => {
   recovered.publish("instance.heartbeat", { contextPercent: 2 });
   await recovered.flush();
   assert.equal(recoveredEvents[0]?.seq, 3);
+});
+
+test("a crashed writer whose process id was reused does not block the next start", async () => {
+  // This very process can receive the id on any system. Only Windows says for certain when another one was created.
+  for (const pid of process.platform === "win32" ? [process.pid, process.ppid] : [process.pid]) {
+    const root = tempDir("pi-persona-telemetry-reused-");
+    const open = () => new TelemetryProducer({ agentDir: root, cwd: "/work", sessionId: "reused", emit: () => {}, heartbeatMs: 0 });
+    const first = open();
+    first.start(instance);
+    await first.flush();
+    const unclosed = readFileSync(first.filePath);
+    await first.stop();
+    writeFileSync(first.filePath, unclosed);
+    const leases = `${first.filePath}.leases`;
+    mkdirSync(leases, { recursive: true });
+    const marker = (startedAt: number | undefined) => join(leases, `writer-${pid}-${startedAt === undefined ? "" : `${startedAt}-`}${randomUUID()}`);
+
+    for (const held of [marker(Date.now()), marker(undefined)]) {
+      writeFileSync(held, "");
+      assert.throws(open, TelemetryWriterBusy, "the process may be the owner: it started before this marker's time, or the marker names none");
+      rmSync(held);
+    }
+    const left = marker(Date.now() - 365 * 86_400_000);
+    writeFileSync(left, "");
+    const next = open();
+    assert.ok(next.crashedAt !== undefined, "the crash is recognized, so the supervisor can be told what was lost");
+    assert.equal(existsSync(left), false);
+    await next.stop();
+  }
+});
+
+test("a live writer keeps its stream whatever happens to the dates of its marker", async () => {
+  const root = tempDir("pi-persona-telemetry-live-");
+  const open = () => new TelemetryProducer({ agentDir: root, cwd: "/work", sessionId: "live", emit: () => {}, heartbeatMs: 0 });
+  const owner = open();
+  owner.start(instance);
+  await owner.flush();
+  const leases = `${owner.filePath}.leases`, [marker] = readdirSync(leases).filter((name) => name.startsWith("writer-"));
+  for (const at of [new Date(0), new Date(Date.now() + 86_400_000)]) {
+    utimesSync(join(leases, marker!), at, at);
+    assert.throws(open, TelemetryWriterBusy);
+  }
+  await owner.stop();
+  await open().stop();
 });
 
 test("a torn final line is repaired so the first event after a crash survives", async () => {
